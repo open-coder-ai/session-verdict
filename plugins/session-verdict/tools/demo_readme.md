@@ -6,8 +6,9 @@
 </picture>
 
 The picture is the styled guide page (`guide.html`). GitHub shows an HTML file as source code, so this page tells the
-same walkthrough in Markdown. GitHub Pages can serve the HTML pages themselves once the repository is public; that is
-a repository setting, and it is not configured here.
+same walkthrough in Markdown. The styled pages are published on GitHub Pages:
+[the guide](https://open-coder-ai.github.io/session-verdict/demo/guide.html) and
+[all demo reports](https://open-coder-ai.github.io/session-verdict/demo/index.html).
 
 ## What a report from a real session looks like
 

@@ -12,6 +12,14 @@ A Claude Code plugin that reads a session's own record, matches each claim in th
 that backs it, and re-runs your checks on a clean copy of the tree. It answers **Done**, **Partly done**,
 **Not done** or **Can't tell**, and lists what it could not see.
 
+## See a report first
+
+- [Guided walkthrough](https://open-coder-ai.github.io/session-verdict/demo/guide.html): one whole report with a
+  note beside each part.
+- [All demo reports](https://open-coder-ai.github.io/session-verdict/demo/index.html): one for each verdict, made by
+  running this tool on fixture sessions.
+- [docs/demo/](docs/demo/): the same walkthrough as Markdown, shown on GitHub.
+
 ## Install
 
 You need Python 3.10 or later and git. It uses the Python standard library only. The repo is a plugin marketplace, so
@@ -22,7 +30,8 @@ in Claude Code:
 /plugin install session-verdict@session-verdict
 ```
 
-To run it from a terminal instead, clone the repo and use `plugins/session-verdict/bin/session-verdict`.
+To run it from a terminal instead, clone the repo and run `plugins/session-verdict/bin/session-verdict` (the
+examples below call it as `session-verdict`; it is not put on your `PATH`).
 
 ## How it works
 
@@ -71,9 +80,9 @@ python3 plugins/session-verdict/bin/session-verdict check --session "$SID" --rep
   --base "$BASE" --config-dir "$DEMO/config" --out "$DEMO/out"
 ```
 
-The output. I shortened the demo folder's real path to `…` by hand in the last three lines (the pages in
-`docs/demo/` show the same `…` form, which the build script writes), and the commit and tree ids and the SHA-256
-vary:
+The output. I shortened the demo folder's real path to `…` by hand in the last two lines (the pages in
+`docs/demo/` show the same `…` form, which the build script writes). The commit and tree ids, the temporary folder
+and the SHA-256 differ on each run:
 
 ```
 # Session verdict: Done
@@ -92,6 +101,10 @@ vary:
 | --- | --- | --- |
 | test | exit 0, 3 passed | head 483a679 |
 
+## Next
+
+Write the PR description. After the check, write it with the skill's Next step from the Final claims row "All tests pass" and the Re-runs table.
+
 ## What I could not see
 
 - The commit the session started from was not in git's log, so the merge base with the base branch was used. Earlier
@@ -107,13 +120,32 @@ SHA-256: 792b8429f983807ce9b20bd8bfe4e51fd4633db916a965e62ad619e0fc6ca1ba
 ```
 
 The same folder holds `report.html`, the styled version of the report: open `"$DEMO/out/report.html"` in a
-browser. It is one self-contained file with no script and no network. [docs/demo/](docs/demo/) (GitHub shows it as a page, with pictures of the styled report) explains a whole report part by part and holds
-real reports for all four verdicts, made by running this tool on the fixture sessions in `tests/fixtures/sessions/` (regenerate them with
-`python3 plugins/session-verdict/tools/build_demo.py`; a test fails if the committed files differ from a fresh run).
+browser. It is one self-contained file with no script and no network. The [guided walkthrough](https://open-coder-ai.github.io/session-verdict/demo/guide.html) explains a whole report
+part by part, and the [demo index](https://open-coder-ai.github.io/session-verdict/demo/index.html) holds reports for
+all four verdicts. Both are made by running this tool on the fixture sessions in
+`plugins/session-verdict/tests/fixtures/sessions/`. The Markdown form is in [docs/demo/](docs/demo/).
 
-For a real session, `session-verdict list` shows the sessions recorded for a repo, and `check --session <id>` judges
-one. Inside Claude Code you can also run `/session-verdict`; see [docs/reference.md](docs/reference.md) for how the
-two compare, and why the independent check is the stronger one.
+## Use it on your own repo
+
+1. Put a `.session-verdict.json` at the repo root that lists the commands to re-run. Nothing is re-run without it:
+
+   ```json
+   {"schema": 1, "commands": {"test": ["python3", "-m", "pytest", "-q"]}}
+   ```
+
+2. After a session, from the repo, list its sessions, then check one. `--base` takes a commit id taken before the
+   session started:
+
+   ```
+   session-verdict list
+   session-verdict check --session <id> --base <sha>
+   ```
+
+   Without `--base <sha>` the setting file is not read and nothing is re-run (see
+   [docs/reference.md](docs/reference.md)).
+
+Inside Claude Code you can also run `/session-verdict`. [docs/reference.md](docs/reference.md) covers the setting
+file in full, how the two ways compare, and why the independent check is the stronger one.
 
 ## What it checks, and what it does not
 
@@ -177,10 +209,35 @@ before the session cannot, so only that is trusted to supply the commands to re-
 **Where are the details?** [docs/reference.md](docs/reference.md) holds the setting file, the two ways to run it and
 every named limit. [docs/design.md](docs/design.md) holds the design.
 
+## Develop
+
+Python 3.10 or later and git. Run these from `plugins/session-verdict`; they are the commands CI runs
+(`.github/workflows/ci.yml`):
+
+```
+python -m pip install pytest ruff
+python -m ruff check .
+python -m pytest -q
+```
+
+Layout:
+
+| Path | Holds |
+| --- | --- |
+| `.claude-plugin/marketplace.json` | the plugin marketplace entry |
+| `plugins/session-verdict/src/session_verdict/` | the checker (standard library only); its rules and word lists are in `data/` |
+| `plugins/session-verdict/bin/session-verdict` | the command-line launcher |
+| `plugins/session-verdict/skills/session-verdict/SKILL.md` | the `/session-verdict` skill |
+| `plugins/session-verdict/tests/` | the tests, helpers and fixture sessions |
+| `plugins/session-verdict/tools/` | the demo builder (`build_demo.py`) and its page text |
+| `docs/` | `reference.md`, `design.md`, `plan.md`, the demo in `docs/demo/` and the README pictures in `docs/assets/` |
+
+To rebuild the demo, run `python3 plugins/session-verdict/tools/build_demo.py` from the repo root. It writes
+`docs/demo/`, and a test fails if the committed files differ from a fresh run.
+
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). In short: run `python -m pytest -q` and `ruff check .` from
-`plugins/session-verdict` before you open a pull request.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the rules for a pull request, and how to regenerate the README pictures.
 
 ## Security
 

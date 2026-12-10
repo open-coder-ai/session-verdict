@@ -1,0 +1,21 @@
+{
+  "comment": "sha256 of lower-cased names this repo must never contain, with their lengths",
+  "names": [
+    {
+      "sha256": "4d330f9f519c543153f317efc50189279c785b4fb873dccd57aea39b3ac450a5",
+      "length": 8
+    },
+    {
+      "sha256": "c112cb6a1d64dba41ea32ad0c32d5186cdb684e89b512ebc8335d25020af5ae4",
+      "length": 14
+    },
+    {
+      "sha256": "8d91f66483dc010814c475bfb861de8ff7fda4e99548c1a6bdb42c14c686facf",
+      "length": 16
+    },
+    {
+      "sha256": "cfbe7b33580666f605cfffd3936c2b1de97c93b7504a267c067b1f5b6700a815",
+      "length": 13
+    }
+  ]
+}

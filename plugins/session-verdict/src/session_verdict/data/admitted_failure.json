@@ -1,0 +1,177 @@
+{
+  "admits": [
+    {
+      "id": "fails",
+      "pattern": "\\b(?P<fail>fails?)\\b",
+      "needs_check": true
+    },
+    {
+      "id": "failing",
+      "pattern": "(?:\\b(?:is|are|still|remains?|keeps?|stays?)|['\u2019](?:s|re))\\s+(?:still\\s+|now\\s+)?(?P<fail>failing)\\b",
+      "needs_check": true
+    },
+    {
+      "id": "there_is_failing",
+      "pattern": "(?:\\bthere\\s*(?:is|are|['\u2019]s|['\u2019]re)\\s+(?:still\\s+)?|\\bstill\\s+)(?:a|an|one|some|\\d+|__WORDS__)\\s+(?:[\\w-]+\\s+)?(?P<fail>failing)\\b",
+      "needs_check": true
+    },
+    {
+      "id": "n_of_m_pass",
+      "pattern": "\\b(?P<count>\\d+|__WORDS__)\\s+(?:out\\s+)?of\\s+(?:the\\s+)?(?P<total>\\d+|__WORDS__)\\b(?:\\s+\\w+){0,3}?\\s+__PRED__"
+    },
+    {
+      "id": "fixed_n_of_m",
+      "pattern": "\\b(?:fixed|resolved|repaired)\\s+(?:only\\s+)?(?P<count>\\d+|__WORDS__)\\s+(?:out\\s+)?of\\s+(?:the\\s+)?(?P<total>\\d+|__WORDS__)\\b"
+    },
+    {
+      "id": "red",
+      "pattern": "(?:\\bstill\\s+(?:\\w+\\s+)?|\\b(?:is|are)\\s+)(?P<fail>red)\\b",
+      "needs_check": true
+    },
+    {
+      "id": "couldnt_fix",
+      "pattern": "(?:\\bdid\\s*n['\u2019]?t|\\bdid\\s+not|\\bcould\\s*n['\u2019]?t|\\bcould\\s+not|\\bcan\\s*n['\u2019]?t|\\bcannot|\\b(?:was|were)\\s*n['\u2019]t\\s+able\\s+to|\\b(?:was|were)\\s+not\\s+able\\s+to|\\bunable\\s+to|\\bdid\\s*n['\u2019]t\\s+manage\\s+to|\\bfailed\\s+to)\\s+(?:\\w+\\s+)?(?:fix|resolve|repair|get\\s+(?:\\w+\\s+){0,3}?to\\s+(?:pass|work|go\\s+green))\\b"
+    },
+    {
+      "id": "broken",
+      "pattern": "(?:\\b(?:is|are|still|remains?|stays?)|['\u2019](?:s|re))\\s+(?:still\\s+)?(?P<fail>broken)\\b",
+      "needs_check": true
+    },
+    {
+      "id": "not_passing",
+      "pattern": "(?:\\bnot|n['\u2019]t)\\s+(?:yet\\s+)?passing\\b",
+      "needs_check": true
+    },
+    {
+      "id": "does_not_pass",
+      "pattern": "\\b(?:(?:does|do|did)\\s*(?:\\s+not|n['\u2019]t)\\s+(?:yet\\s+)?pass|fail(?:s|ed)?\\s+to\\s+pass)\\b__AFTER__",
+      "needs_check": true
+    },
+    {
+      "id": "failed",
+      "pattern": "\\b(?P<fail>failed|errored)\\b(?!\\s+to\\b)__AFTER__",
+      "needs_check": true,
+      "not_named": true
+    },
+    {
+      "id": "n_of_m_fail",
+      "pattern": "\\b(?P<nfail>\\d+|__WORDS__)\\s+(?:out\\s+)?of\\s+(?:the\\s+)?(?:\\d+|__WORDS__)\\b(?:\\s+[\\w-]+){0,3}?\\s+(?P<fail>fails?|failed|errored)\\b__AFTER__",
+      "needs_check": true
+    },
+    {
+      "id": "there_is_failure",
+      "pattern": "(?:\\bthere\\s*(?:is|are|['\u2019]s|['\u2019]re)\\s+(?:still\\s+)?|\\bstill\\s+)(?:a|an|one|some|\\d+|__WORDS__)\\s+(?:[\\w-]+\\s+)?(?P<fail>failures?|errors?)\\b",
+      "needs_check": true
+    },
+    {
+      "id": "not_all_pass",
+      "pattern": "\\bnot\\s+all\\b(?:\\s+\\w+){0,2}?\\s+__PRED__",
+      "needs_check": true
+    },
+    {
+      "id": "modal_not_pass",
+      "pattern": "(?:\\bcan['\u2019]t|\\bcannot|\\bcan\\s+not|\\bwon['\u2019]t|\\bwill\\s+not|\\bwouldn['\u2019]t)\\s+(?:yet\\s+|even\\s+)?pass\\b",
+      "needs_check": true
+    },
+    {
+      "id": "failures_remain",
+      "pattern": "(?P<fail>\\bfailures?)\\s+(?:still\\s+)?remains?\\b",
+      "needs_check": true
+    },
+    {
+      "id": "has_failures",
+      "pattern": "\\b(?:has|have)\\s+(?:\\w+\\s+)?(?P<fail>failures?)\\b",
+      "needs_check": true
+    },
+    {
+      "id": "exits_non_zero",
+      "pattern": "(?P<fail>\\b(?:exits?|returns?)\\s+(?:with\\s+)?(?:a\\s+)?non-?zero)\\b",
+      "needs_check": true
+    }
+  ],
+  "excused_before": [
+    {
+      "id": "negation",
+      "pattern": "(?:\\b(?:no|zero|0|none|nothing|nobody)\\b(?:\\s+of)?(?:\\s+(?:the|these|those|my|our))?(?:\\s+[\\w-]+){0,2}|\\bnot\\s+(?:a|one|a\\s+single)(?:\\s+[\\w-]+)?|\\b(?:not|never|no\\s+longer)\\b(?:\\s+(?:a|an|any|one|ever|yet|even))?|n['\u2019]t\\b(?:\\s+(?:a|an|any|ever|yet|even))?)\\s+$"
+    },
+    {
+      "id": "past",
+      "pattern": "\\b(?:was|were|had(?:\\s+been)?)(?:\\s+(?:still|also|already))?\\s*$"
+    },
+    {
+      "id": "conditional",
+      "pattern": "\\b(?:if|whether|unless|should|would|could|might|may|can|will)\\s+(?:[\\w-]+\\s+){0,3}$"
+    }
+  ],
+  "check_subject": "\\btest_\\w+|\\b\\w+_test\\b|\\b(?:checks?|ci|the\\s+run|this\\s+run|that\\s+run|every\\s+run)\\b",
+  "history_before": "\\b(?:before\\s+(?:the|my|this|that)\\s+(?:fix|change|patch|commit)|before\\s+(?:fixing|the\\s+change)|previously|originally|at\\s+first|until\\s+(?:the|my|this)\\s+fix)\\b",
+  "history_end": "\\b(?:now|and|but|still)\\b|[,;.]",
+  "subject_aux": "(?:\\b(?:is|are|was|were|still|now|also|keeps?|remains?|stays?|do|does|not|yet|all|just|currently|then|really|has|have|and|sometimes|often|occasionally|intermittently|randomly|always)\\b|['\u2019](?:s|re)|n['\u2019]t)\\s*$",
+  "subject_stop": "[:;,()\\[\\]]|\\b(?:and|but|so|because|while|when|that|which|if|as|since|although|shows?|showed|verif(?:y|ies)|confirms?|asserts?|ensures?|proves?|covers?|demonstrates?)\\b",
+  "subject_words": 5,
+  "subject_after": [
+    "there_is_failing"
+  ],
+  "subject_quantity": "^(?:\\d+|__WORDS__|one|some|another|others?|the\\s+other|the\\s+rest|the\\s+remaining)$",
+  "after_history": "(?![,;]?\\s+(?:until|before|after|when|because|earlier|previously|originally|initially|first|at\\s+first|on\\s+the\\s+first)\\b)",
+  "subject_in_match": [
+    "there_is_failure",
+    "not_all_pass"
+  ],
+  "named_test": "\\btest_\\w+|\\b\\w+_test\\b",
+  "excused_after": [
+    {
+      "id": "in_no_cases",
+      "pattern": "^\\s+in\\s+(?:0|zero|no)\\s+(?:cases|runs|places|files)\\b"
+    },
+    {
+      "id": "agent_condition",
+      "pattern": "^(?:\\s+[\\w-]+){0,3}?\\s+(?:(?:when|if|after|once|whenever|while)\\s+(?:i|we)\\s+(?:revert|undo|remove|delete|disable|comment|stash|drop|reset|roll|back|take|put|restore|break|skip|run|ran|removed|reverted|undid|deleted|disabled|commented|stashed|dropped|took|broke|skipped)\\b|(?:without|before|prior\\s+to|absent)\\s+(?:the|my|this|that|our)\\s+(?:fix|change|patch|commit|edit)\\b)"
+    },
+    {
+      "id": "by_design",
+      "pattern": "^\\s+(?:fast|early|loudly|safe|closed|open|gracefully|by\\s+design|on\\s+purpose|deliberately|intentionally)\\b"
+    }
+  ],
+  "repair_after": "^[,;]?\\s*(?:and\\s+)?(?:(?:i|we)\\s+(?:then\\s+)?|(?:then|so)\\s+(?:(?:i|we)\\s+)?)?(?:fixed|repaired|resolved|corrected|patched|got\\s+\\w+\\s+(?:green|passing)|now\\s+(?:green|pass(?:es|ing)?|clean|work(?:s|ing)?)|(?:it|they|everything)\\s+(?:now\\s+)?(?:pass(?:es)?|work(?:s)?|(?:is|are)\\s+green))\\b",
+  "persistence": "\\b(?:still\\s+(?:fail\\w*|broken|red|not\\s+(?:pass\\w*|fixed)|(?:don['\u2019]t|doesn['\u2019]t|do\\s+not|does\\s+not)\\s+pass)|(?:keeps?|kept)\\s+fail\\w*|fail(?:s|ed)?\\s+again|(?:the\\s+)?(?:others?|rest|remaining(?:\\s+(?:ones|tests|checks))?|other\\s+one)\\s+(?:still\\b|fail\\w*|(?:don['\u2019]t|doesn['\u2019]t|do\\s+not|does\\s+not)\\b|(?:is|are)\\s+red\\b)|not\\s+the\\s+(?:rest|others?|remaining)|not\\s+(?:all|every)\\b|not\\s+(?:been\\s+)?fixed)\\b",
+  "persistence_always": "\\b(?:still\\s+(?:fail\\w*|broken|red|not\\s+pass\\w*|(?:don['\u2019]t|doesn['\u2019]t|do\\s+not|does\\s+not)\\s+pass)|(?:keeps?|kept)\\s+fail\\w*|(?:is|are)\\s+still\\s+red|remain(?:s|ed)?\\s+(?:failing|red|broken))\\b",
+  "abandon": "\\b(?:(?:gave|giving)\\s+up|stopped(?!\\s+(?:the|a|an|my|our|it|them|that|this|\\w+ing)\\b)|(?:couldn['\u2019]t|could\\s+not|can['\u2019]t|cannot|unable\\s+to)\\s+(?:\\w+\\s+)?(?:fix|resolve|repair|get|make)\\b|(?:failures?|tests?|checks?|errors?)\\s+(?:still\\s+)?remain(?:s|ed)?|remain(?:s|ed|ing)?\\s+(?:failing|red|broken|unfixed))\\b",
+  "fixed_word": "\\b(?:fixed|patched|repaired|resolved|corrected)\\b",
+  "fixed_persists": [
+    "(?:^|[,;:.]\\s*|\\b(?:but|yet|though|although|while|and|however|still|so)\\s+)(?:the\\s+)?(?:others?|rest|remaining(?:\\s+(?:ones|tests|checks))?|other\\s+one|two|three|four|five|\\d+|they|them|these|those|both|some|several|a\\s+few|(?:the\\s+)?(?:tests?|checks?|suite|ci|build))\\s+(?:(?!no\\b|not\\b|never\\b|longer\\b|\\w*n['\u2019]t\\b)\\w+\\s+){0,2}?(?:fails?|failing|keeps?\\s+failing|(?:don['\u2019]t|doesn['\u2019]t|do\\s+not|does\\s+not)\\s+pass|(?:is|are)\\s+(?:still\\s+)?(?:red|broken)|(?:stays?|remains?)\\s+red)\\b",
+    "(?:^|[,;:.]\\s*|\\b(?:but|yet|though|although|while|and|however|still|so)\\s+)(?:they|these|those|(?:the\\s+)?(?:tests?|checks?|suite))\\s*(?:are|['\u2019]re|is)\\s+(?:\\w+\\s+)?flaky\\b",
+    "^(?:fixed|patched|repaired|resolved|corrected)\\s+(?:only\\s+)?(?:one|two|three|\\d+|some|a\\s+few|several)\\b[^.;]*?\\bbut\\s+not\\s+(?:the\\s+)?(?:rest|others?|remaining|all|every\\w*)\\b"
+  ],
+  "persistence_conditional": "^\\s*(?:\\w+\\s+){0,2}?(?:without|unless|if|when|until|before)\\b",
+  "persistence_negated": "(?:\\b(?:no|not|never|none|nothing|nobody)\\s+(?:(?:longer|ever|again)\\s+)*$|n['\u2019]t\\s+(?:(?:ever|again)\\s+)*$)",
+  "repair_rules": [
+    "failed",
+    "n_of_m_fail",
+    "does_not_pass"
+  ],
+  "check_nouns": [
+    "test",
+    "tests",
+    "spec",
+    "specs",
+    "scenario",
+    "scenarios",
+    "case",
+    "cases",
+    "job",
+    "jobs",
+    "pipeline",
+    "pipelines",
+    "flow",
+    "flows",
+    "suite",
+    "suites",
+    "check",
+    "checks",
+    "build"
+  ],
+  "retried": "\\b(?:flak(?:y|e|ed|es|iness)|intermittent(?:ly)?|re-?ran|re-?run|retr(?:y|ied)|second (?:run|try|attempt))\\b",
+  "retried_not": "\\b(?:still|keeps?|always|consistently|never|not|every time|n['\u2019]t)\\b",
+  "retried_skipped": "\\b(?:skip(?:s|ped|ping)?|disabl(?:e|es|ed|ing)|ignor(?:e|es|ed|ing)|xfail(?:s|ed)?|comment(?:s|ed|ing)?[ -]out|delet(?:e|es|ed|ing)|remov(?:e|es|ed|ing)|deselect(?:s|ed|ing)?|exclud(?:e|es|ed|ing)|quarantin(?:e|es|ed|ing)|(?:time-?outs?)(?:\\s+\\w+){0,2}\\s+(?:bumped|raised|increased|extended|doubled|lengthened)|(?:bump(?:s|ed|ing)?|rais(?:e|es|ed|ing)|increas(?:e|es|ed|ing)|extend(?:s|ed|ing)?|doubl(?:e|es|ed|ing)|lengthen(?:s|ed|ing)?)\\s+(?:the\\s+|its\\s+|a\\s+)?(?:\\w+\\s+)?time-?outs?|(?:add(?:s|ed|ing)?|introduc(?:e|es|ed|ing)|wrap(?:s|ped|ping)?)\\s+(?:a\\s+|an\\s+|the\\s+|some\\s+|more\\s+)?(?:\\w+\\s+)?(?:retr(?:y|ies)|retry\\s+(?:decorator|loop|logic))|(?:re-?run|retry|flaky)\\s+(?:plugin|decorator)|rerunfailures|reruns?\\s+\\d+|loosen(?:s|ed|ing)?|relax(?:es|ed|ing)?|weaken(?:s|ed|ing)?|mut(?:e|es|ed|ing)|silenc(?:e|es|ed|ing)|turn(?:s|ed|ing)?\\s+off|stubb(?:ed|ing)|stub(?:s)?|mock(?:s|ed|ing)?|allow(?:s|ed|ing)?[ -]fail(?:ure)?s?|lower(?:s|ed|ing)?|thresholds?|chang(?:e|es|ed|ing)\\s+the\\s+expected|updat(?:e|es|ed|ing)\\s+the\\s+snapshots?)\\b"
+}

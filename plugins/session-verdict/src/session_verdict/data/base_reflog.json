@@ -1,0 +1,11 @@
+{
+  "first_entry_messages": [
+    "clone: from",
+    "checkout: moving",
+    "branch: Created from",
+    "fetch",
+    "initial pull",
+    "pull"
+  ],
+  "note": "a reflog's oldest entry names one of these; commit, reset, rebase, merge, cherry-pick and am never do"
+}

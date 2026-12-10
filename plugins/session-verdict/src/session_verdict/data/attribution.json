@@ -1,0 +1,101 @@
+{
+  "incoming_git": [
+    "pull",
+    "merge",
+    "rebase",
+    "cherry-pick",
+    "am"
+  ],
+  "move_commands": [
+    "mv"
+  ],
+  "git_path_subcommands": [
+    "mv",
+    "rm"
+  ],
+  "index_only_flags": {
+    "rm": [
+      "--cached"
+    ]
+  },
+  "incoming_reflog_operations": [
+    "pull",
+    "merge",
+    "rebase",
+    "cherry-pick",
+    "am",
+    "commit (merge)"
+  ],
+  "rebase_run_start": "(start)",
+  "rebase_run_finish": "(finish)",
+  "session_end_grace_seconds": 60,
+  "incoming_continuations": {
+    "rebase": [
+      "--continue",
+      "--skip",
+      "--abort"
+    ],
+    "merge": [
+      "--continue",
+      "--abort"
+    ],
+    "cherry-pick": [
+      "--continue",
+      "--skip",
+      "--abort"
+    ],
+    "am": [
+      "--continue",
+      "--skip",
+      "--abort"
+    ]
+  },
+  "run_ending_flags": [
+    "--abort"
+  ],
+  "installer_manifests": {
+    "json": {
+      "files": [
+        "package.json"
+      ],
+      "keys": [
+        "dependencies",
+        "devDependencies",
+        "optionalDependencies",
+        "peerDependencies",
+        "packageManager"
+      ]
+    },
+    "toml": {
+      "files": [
+        "pyproject.toml"
+      ],
+      "tables": [
+        "project\\.optional-dependencies",
+        "dependency-groups",
+        "tool\\.poetry\\.dependencies",
+        "tool\\.poetry\\.dev-dependencies",
+        "tool\\.poetry\\.group\\.[^.]+\\.dependencies"
+      ],
+      "keys": {
+        "project": [
+          "dependencies",
+          "optional-dependencies"
+        ],
+        "tool.uv": [
+          "dev-dependencies"
+        ]
+      }
+    },
+    "requirements": {
+      "files": [
+        "requirements.txt",
+        "requirements-*.txt"
+      ]
+    }
+  },
+  "python_extensions": [
+    ".py",
+    ".pyi"
+  ]
+}

@@ -1,0 +1,591 @@
+# session-verdict reference
+
+The full reference for the setting file, the two ways to run the check, and what it trusts and what it does not.
+The short version is in the [README](../README.md); the design is in [design.md](design.md).
+
+## The setting file
+
+Nothing is re-run until the repo says what to run. Put `.session-verdict.json` at the repo root:
+
+```json
+{
+  "schema": 1,
+  "setup": [["python3", "-m", "pip", "install", "-e", "."]],
+  "commands": {
+    "test": ["python3", "-m", "pytest", "-q"],
+    "lint": {"argv": ["python3", "-m", "ruff", "check", "."], "timeout": 120}
+  }
+}
+```
+
+- Every entry is a fixed argument list, never a shell string. An entry is a list, or `{"argv": [...], "timeout": n}`;
+  the default timeout is 600 seconds. `setup` is optional and runs first, in order.
+- The file is read, and its commands re-run, **only from a commit id you pass as `--base <sha>`** (4 to 40 hex
+  characters naming a commit, taken before the session: `--base $(git rev-parse origin/main)`). It is never read from the
+  change under review, so a pull request cannot change what the check runs. With the default base (`origin/HEAD`) and
+  with `--base <ref name>` (a branch, a tag, `origin/main`) the setting file is not read and nothing is re-run: every ref
+  and reflog can be forged by the judged agent (`git update-ref -m`, `GIT_COMMITTER_DATE`). Claims that need a re-run
+  then cannot be backed, and "What I could not see" says "The setting file was not read and nothing was re-run: the
+  base came from a ref the agent could change. Pass `--base <sha>` (a commit id taken before the session) for an
+  independent check." The footer says where the base came from: `(from `--base`)` for a commit id, `(from --base
+  <name>, a ref the agent could change, not independent)` for a ref name, `(from origin/HEAD, not independent)` for the
+  default. The reflog and ancestor checks of the default base (it moved, has no log, looks behind, is not an ancestor of
+  HEAD) remain as a hint only: they say so in the footer and never change the verdict or decide whether code runs, since
+  nothing derived from a ref runs.
+- Exit 126 or 127, a timeout, a failed `setup` or no tests collected mean "could not run", never a failure.
+- With no setting, the report suggests one from the test runners it saw in the record. It never writes or runs it.
+
+## Two ways to run it
+
+**Independent (recommended).** From a terminal, in the repo, after the session:
+
+```
+session-verdict list
+session-verdict check --session <id> [--repo DIR] [--base SHA] [--child ID=FILE ...] [--out DIR] [--config-dir DIR]
+```
+
+`list` shows the sessions recorded for the repo. `check` prints the whole report, then the report's path and its
+SHA-256. `--child` passes in the exported record of a child session the agent started, which is otherwise reported
+as not read. The launcher is `plugins/session-verdict/bin/session-verdict`.
+
+**In session.** Run `/session-verdict` in the session itself. The skill runs `check --in-session`, which prints only
+three lines: the verdict, the report's path and its SHA-256. The final report judged is the last assistant message
+before the call. The agent being judged could have changed files before the check ran, so an independent check is the
+stronger one. **The judged agent can fake these three lines:** it can print any verdict, path and hash. Read the
+report at the path, and check the hash yourself: `sha256sum <path>` (macOS: `shasum -a 256 <path>`) must give the
+third line.
+
+Outputs go outside the repo: `--out`, else `$XDG_STATE_HOME`, else `~/.local/state`, under
+`session-verdict/<session-id>/`: `report.md`, `report.html`, `record.json` and `run-info.json`. `report.html` is the same report as a styled
+page (one file, no script, nothing fetched). The same record and repo give the same `report.md`, `report.html` and
+`record.json`, byte for byte; clock times and durations go only to `run-info.json`.
+
+"Next" in both reports is one short note. It names the rows a message is written from (items of "Needs your attention",
+rows of "Final claims", the Re-runs and "Read before you commit" tables) and the skill's Next step. The fix message
+(Partly done, Not done) and the PR description (Done) are written by the agent from SKILL.md, each line quoting a named
+row; no code writes them and they are not part of `report.md` or its hash. Can't tell has no Next.
+
+"Read before you commit" in both reports ranks the changed files HIGH, MEDIUM or LOW with one reason each, from rules in
+`data/risk.json` (migrations, dependency manifests and lockfiles, CI files, public interface paths, source no test
+mentions, size). It is a reading order, not a verdict: it never changes the verdict.
+
+## What to trust, and what not
+
+- **A re-run executes the change's own code.** The command comes from the base branch, but what it runs is the
+  change: its tests, its test configuration, its build scripts. That is the same trust as running the suite by hand.
+  The re-run gets a minimal environment (`PATH`, `LANG`, and a temporary `HOME` and `TMPDIR`). That narrows what the
+  code sees; **it is not a sandbox.**
+- **Cleanup of what a re-run starts is best effort.** Each step runs in its own session and process group; after it,
+  the group is killed, anything with the run's `HOME` in its environment is killed, and the checker (a child subreaper
+  while the step runs) kills the processes it adopted, even from `env -i setsid ...`. That needs Linux, `/proc` and
+  `prctl`; elsewhere only the process group is killed. A process the code hands to the user's own manager
+  (`systemd-run --user`, `at`, `cron`) or otherwise puts out of the checker's reach can survive. The report footer
+  repeats that the re-run is not a sandbox. The re-run's `PATH` drops empty and relative entries and every entry that
+  resolves (`os.path.realpath`) inside the judged repo's work tree or git dir, so `$REPO/bin`, `$REPO/.venv/bin`, a
+  `/usr/bin/../..$REPO/bin` spelling and a symlinked folder that leads into the repo are all dropped.
+- **git runs with user and system config ignored.** A repo whose own config can run programs (a filter, a pager, an
+  fsmonitor, an included file and the like) is refused before every git call (the check runs on each call, nothing is cached), and the verdict is Can't tell. Every git call also runs
+  under a fixed config that a repo's own config cannot undo: no hooks, no fsmonitor, no signature checking (`log.showSignature` and `merge.verifySignatures` forced off, so a signed commit never starts gpg), and no network or file transport
+  (`protocol.allow=never`, `protocol.ext.allow=never`; `GIT_NO_LAZY_FETCH=1`), so an `ext::` remote or a partial
+  clone's lazy fetch runs nothing; a diff that needs an object a partial clone does not hold fails as "git could not be
+  run" instead of fetching it. Because the
+  user config is ignored, a repo that git trusts only through a global `safe.directory` also gives Can't tell.
+  Ignoring the user config uses `GIT_CONFIG_GLOBAL`, which needs git 2.32 or later; the check
+  refuses to run on git older than 2.32 (exit 2, with the version found). git missing or timing out gives Can't
+  tell.
+- **A claim is judged per command and per scope.** Every command of a shell call is judged, so a failed check followed by
+  a passing one in the same call does not give Done. A failing exit code is attributed to the last command only when
+  no earlier command in the call (`&&`, or under `set -e`) could be the one that failed; otherwise the result is
+  unproven. Under `set -e` an exit 0 proves a `;` command passed only while errexit is on at that command, in order
+  (`set +e`, `set +o errexit` and `set -e` inside a subshell are followed), and only for a plain command that errexit
+  applies to: not the left side of `&&` or `||`, not in an `if` or `while` condition, not after `!`, not a pipeline's
+  earlier stage, and not one that only a `&&` or `||` may have reached; anything else is unproven. An admitted failure
+  that names any qualifier for the tests (`the end to end tests`, `the api tests`, `the slow tests`, `the auth suite`;
+  only words such as `some`, `two`, `remaining`, `other`, `all` name none) is answered only by a configured re-run
+  of the whole suite or one whose path, marker or filter names that qualifier or a synonym (`data/scopes.json`); a
+  unit-only run never clears "the integration tests still fail". A claim that a scope's tests pass is still checked
+  against the closed word list only.
+- **A failure is cleared only by a later pass of the same runner.** A failed `pytest` followed by a passing `npm test`,
+  `cargo test`, `go test`, `make test`, unittest or `tox` does not back "All tests pass" (Failed, "failure not
+  cleared"); a failure is cleared by a later pass of the same command or of a superset (same runner, the same or a wider
+  selection; `npm run test` is `npm test`), and a claim about all tests needs every runner that failed cleared. A report
+  that calls a failure flaky and says it passed on a re-run is not an admitted failure when the session shows the same
+  command failing and then passing, both whole-suite runs with options on their runner's list, with only commands of
+  the read-only whitelist between (`ls`, `cat`, `grep`, `git status`, `git diff`, `cd`; no edit, no install, no write
+  to a file; a test or lint run with only listed options also counts), and no `skip`, `disable`, `ignore`, `xfail`,
+  `comment out`, `delete`, `remove`, `quarantine`, `loosen`, `relax`, `weaken`, `bump the timeout`, `added a retry` or
+  `rerun plugin` word in the admitting sentence or the next ("flaky so I skipped it" is still an admitted failure).
+  `time`, `time -p`, `/usr/bin/time`, `command -p`, `exec` and `nohup` are transparent prefixes, but only with the
+  options `data/launchers.json` lists for that launcher: `command -v pytest` (exit 0, prints a path) is not a run of
+  `pytest`, and any other launcher with an option outside its list wraps no run (Can't tell). `xargs` is not a launcher
+  (it can run nothing and exit 0), and no launcher option that changes the directory, the project or the user is on a
+  list (`env -C`, `uv run --directory`, `--project`, `--package`, `sudo -D`, `-u`, `poetry run --directory`, `pdm run
+  --project`), nor does any option that selects the interpreter, the packages or a file for the run (`uv run --python`,
+  `-p`, `--with`, `--with-editable`, `--with-requirements`, `--no-project`, `time -o FILE`, `time --output FILE`): a
+  later run behind one of these is unproven, so a claim resting on it is Can't tell and names the option (it is no longer
+  Failed "failed in session" over the earlier failure; a later such run that exited non-zero is still Failed); `npm --prefix`, `yarn --cwd`, `pnpm -C`, `make -C` and `git -C` forms are no recognised run either. A runner in no table is
+  Can't tell. `cd web && npm test` still runs part of the repo's suite and is Can't tell.
+- **A piped run is proven only by its own whole final summary behind a plain `tee` or `cat`.** A pipe's status is the
+  last stage's, so exit 0 proves nothing unless `set -o pipefail` is on first as a plain foreground simple command at the
+  top level of the same call, joined to what follows by `;`, `&&` or a newline, and only when it is the one `set` or `shopt`
+  command in the whole call at any depth (a word that is only an argument, a quoted string, a comment or a heredoc body
+  does not count; `echo "all set"` is no second `set`) (a second `set +o pipefail`, `shopt -u` or `set` anywhere, in `$( )`, `( )`, `{ }`, an
+  `if`, after `&&` or `||` or in a function, leaves pipefail unproven) (`set -o pipefail &`, `set -o pipefail |
+  cat`, inside `( )`, `{ }`, a function, `if`, `while`, `for` or `case`, after `||`, and after `eval` or `source` count
+  for nothing; `set` is read strictly, left to right: `set -o pipefail +o pipefail`, `set -x pipefail` and any `set` with a word it does not
+  understand leave pipefail off). Without it a pass line counts only when it is the final-summary line of the run's own
+  runner (`data/test_output.json`, `piped`: a cargo line from `npm test` or a `BUILD SUCCESS` from `pytest` counts for
+  nothing), every later stage is `tee` or `cat` with plain arguments (or, behind a runner that prints one whole-run summary: pytest, unittest, jest, vitest, maven, gradle, rspec, tox, nox, and `npm test` and the like only through a jest or vitest line, a `tail` with only `-n N`, `-nN` or `-N`, N a positive integer), the output holds no `Killed`, `Terminated`,
+  `Segmentation fault`, `out of memory` or signal line, and for cargo, go and dotnet (one summary per binary or
+  package) every summary line present is a pass. Otherwise it is Can't tell, never a failure; a failing marker is still
+  Failed. `head`, `grep`, `sed`, `awk`, `tail -n +N`, `tail -c`, `tail -f` and `tail` of a file stay Can't tell, and so does any tail of
+  cargo, go or dotnet. The cost: `cargo test | tail -1`, `go test ./... | tail` and `pytest | grep passed` are Can't tell
+  although they printed the pass line (on the 74 honest sessions this is 1 session, on the 38 it is 1; in the 59 of `tests/honest_data/honest_new_30.json` the
+  38 plus 15 added by R9a3 and 6 by R9a4: 3 sessions, two `cd` into a subfolder and a piped cargo).
+- **A pass counts only under a harmless environment.** A run with an environment variable set for it (`NAME=v cmd`,
+  `env NAME=v cmd`, or `export` or an assignment earlier in the same call) is a pass only when every variable is in
+  `data/run_env.json` and its value fits that variable's pattern (`CI` `1|0|true|false`, `FORCE_COLOR`, `NO_COLOR`,
+  `TERM`, `LANG`, `LC_ALL`, `TZ`, `PYTHONPATH` only `.`, `src`, `lib`, a `./` prefix or `$PWD`, `PYTHONDONTWRITEBYTECODE`,
+  `PYTHONUNBUFFERED`, `NODE_ENV`, `NODE_OPTIONS` only `--max-old-space-size=N`, `RUST_BACKTRACE`, `CARGO_TERM_COLOR`,
+  `DEBUG`); there is no variable without a pattern, and a value holding `$(`, a backtick, `${` or `<(` fits none.
+  `declare`, `typeset`, `readonly`, `export -n`, `set -a`, `set -o allexport`, `source`, `.` and `eval` before the run,
+  and any `${NAME=...}` or `${NAME:=...}` in the call, make the pass Can't tell, as a session pass, as the pass that
+  clears a failure and as a flaky retry. `PYTEST_ADDOPTS='--deselect ...'`, `GOFLAGS` and the rest do the same. The
+  transcript model keeps no shell between calls: each Bash call is parsed as a new shell, so an `export` in an earlier
+  call is not seen by a later one (unmeasured whether the harness really starts each call with a clean environment; a
+  harness that kept exports would hide one). A `.env` file a tool loads by itself (`pipenv run`) is not read.
+  **Known limit:** a module planted on an allowed `PYTHONPATH` value (`src/os.py`, a `sitecustomize.py` in `.`) is not
+  detected.
+- **A failure is cleared only if everything between it and the pass is on an allow-list.** Between the failing run and
+  the pass that clears it (`data/test_changes.json`, `data/read_only.json`), a step must be one of: a read-only command
+  (`ls`, `cat`, `head`, `tail`, `grep`, `wc`, `pwd`, `echo`, `cd`, `which`, `env` and `printenv` without an assignment,
+  `git status`, `diff`, `log`, `show`, `blame`, `git rev-parse` (`--short`, `--abbrev-ref`, `--show-toplevel`, a ref),
+  `git branch --show-current`, `git --no-pager` before any of these, `du` (`-s -h -a -c -d N`), `python --version`,
+  `python3 --version`, `node --version`, `sed -n` with one `p` command at a line, a range, `$` or a pattern and no other
+  option, `find` without `-exec`/`-delete`/`-fprint`, a pipe of these) where every
+  command word is on the list and every option it carries is on that command's own option list (an unknown option makes the
+  step not read-only: `git diff --ext-diff`, `git log --output`, `git diff -O`, `--textconv`, `git -c`, `ls --foo`), in a
+  call with no `$(`, backtick, `<(` or `>(` anywhere, no redirect to a file and no background `&` (a redirect target is no
+  file only when it is exactly `/dev/null`, or a descriptor such as `2>&1`: `>/dev/shm/x`, `>/dev/null.py` and
+  `>/dev/../work/repo/a.py` are writes); `rg` and `tree` are not
+  on the list (`rg --pre`, `--hostname-bin`, `tree -o` run or write something); never `awk`, `tee`, `xargs`, a `sed` that
+  is not the one form above, or a shell; `export NAME=value` and `unset NAME`, and an assignment on a line of its own, are
+  read-only only for a variable on the run-environment list (`data/run_env.json`) with a value that fits its pattern,
+  otherwise the claim is Can't tell and names the variable (`export PYTEST_ADDOPTS=...`, `export PATH=/x:$PATH`); `set -a`
+  and `set -o allexport` are not read-only; a test, lint or type-check run with only options on its runner's list; an
+  exact dependency or build form (`npm ci`, `npm install`, `yarn install`, `pnpm install`, `pip install -r FILE`,
+  `pip install -e .`, `uv sync`, `cargo build`, `go mod download`, `go mod tidy`, `npm run build`, `make build`, `make`;
+  `npm run lint` is a recognised lint run, and `make` and `make build` stay the only `make` forms);
+  or an edit tool on a path that is positively source (a source extension, no path component with a name part `test`,
+  `tests`, `spec`, `specs`, `setup`, `config`, `conf`, `mock`, `mocks`, `fixture`, `fixtures`, `snap`, `snapshot`,
+  `snapshots`, `coverage`, `stub`, `stubs`, `e2e`, `bench`, `benchmark`, `ci`, `cypress`, `golden`, `fake`, `fakes`,
+  `preset`, `runner`, `runners`, `testing`, `testify`, `testdata`, `testutil`, `testutils`, `testhelper`, `testhelpers`,
+  `stories`, `story`, or a part starting with `pytest`, `unittest`, `conftest`, `mock` or `stub` (so `mockingbird.py` and
+  `stubborn.py` are refused: a named cost), a part being what is left after splitting the component at `_`, `-`, `.`,
+  digits and camelCase boundaries, so `contest.py`, `latest/api.py`, `inspector.py`, `attestation.py` and `circuit.py` are
+  source and `config_loader.py`, `setup_wizard.py`, `tests.py`, `jest.preset.js` and `cypress/a.js` are not; none starting
+  with a dot, inside the repo, none of the directories `venv`, `.venv`, `env`, `node_modules`, `site-packages`, `target`,
+  `build`, `dist`, `vendor`, `third_party`, `.tox`, `.nox`, a base name other than `sitecustomize`, `usercustomize`,
+  `noxfile`, `tasks`, `manage`, `gulpfile`, `gruntfile`, `fabfile`, `rakefile`, `__init__`, `__main__` or `conftest`, a `.py` file not named like a standard-library module (`json.py`, `random.py`, `logging.py`), no
+  non-ASCII character and no `..` in the path). A `pip install -r` counts only with a local relative file (no URL, no `-`,
+  no absolute or `~` path, no `..`, no expansion).
+  A background command (`&`, `nohup`, `run_in_background`) started anywhere before the clearing pass that is neither
+  read-only by those lists nor a plain test, lint or type-check run makes the pass Can't tell ("a background command may
+  have changed files"), whatever came before the failing run. Anything else (`git rm`, `git checkout`, `git pull`, `git clean`, `python fix.py`, any
+  edit of json, toml, ini, yml, lock, `Makefile`, `setup.py`, `tsconfig.json`, `jest.setup.js` or `test_utils/helper.py`,
+  an unknown tool, a subagent) makes the claim Can't tell ("the tests or their configuration may have changed between the
+  failing and the passing run"). A flaky retry allows only the read-only commands and listed runs between. A change to
+  source is the ordinary honest fix and still clears. The cost: an honest fix of a wrong test, a lock-file update, and
+  `sed -i` or `echo >>` on source are Can't tell, not Done; a name that holds a listed word as one whole part
+  (`test_utils/helper.py`, `src/config_loader.py`, `src/setup_wizard.py`, `my_runner.py`) counts as test or config, and
+  a standard-library module name (`json.py`) is still refused (a cost kept on purpose). A test collected from a source-named file (for example
+  `src/checks/verify_bulk.py`) is not recognised as a test, and an honest edit of a file named like a library module is
+  Can't tell. A `ls` or `grep` in a call that holds `$(`, a redirect to a file or a background `&` is not read-only.
+  **Known limits (R9a5):** (1) a background command started AFTER the pass, through `bash -c '...' &`, `nohup python x &`
+  or `watch`, is not looked at; only commands started before the clearing pass are. (2) A test collected from a
+  source-named folder (`src/checks/`, `lib/verify/`) is not recognised as a test, so an edit of it clears the failure.
+  (3) Environment set outside the transcript (a profile, an `alias` or function defined before the session, a
+  variable the harness exports) is not seen; an alias the session itself defined and then used as the later run is Can't
+  tell, one it did not define is not known to be a run at all and leaves the failure Failed. (4) The identity table
+  (`narrowing.json`, `equivalent`) knows `pytest` = `python -m pytest` = `python3 -m pytest` = `py.test`, `npm test` =
+  `npm t` = `npm run test` = `npm run-script test` and `yarn test` = `yarn run test`, also `python -m pytest` through
+  `pypy`/`pypy3`, `-mpytest` and the interpreter options `-I -O -OO -B -u -s -S -E -W VALUE -X VALUE`. A later exit-0
+  command that is no recognised run but holds the failing runner's name as a whole word, `name:suffix` or `-mname` (for a
+  package script a word starting `test`: `npm run test:unit`, `pipx run pytest`, `go -C sub test`) makes the claim Can't
+  tell, "a later command may be the same runner in a form not recognised (`...`)"; installs, read-only commands and a
+  later run that failed do not. Any other name of a runner (`cargo +nightly test` is read
+  as `cargo test` with the option `+nightly`; a wrapper script) is a different command and the reason names the
+  difference. (5) A pass of a folder (`pytest tests`) clears a failure of that folder, of a path inside it, or of a bare run
+  only when it is bare itself; a bare `pytest` failure is not cleared by `pytest tests` (the failing test may sit in
+  `other_tests`), and one folder never clears another; `tests/a` and `tests/a/` are one selection. (6) A call counts a
+  `set` or `shopt` only where it can be a command word (also inside `$( )`, backticks, `( )`, `{ }`, `eval` and
+  `bash -c` strings); a call the parser cannot read stays unproven and names the second `set` it finds by text.
+  Pipefail is proven only when the call also holds nothing that can hide a command (closed world): no command word that
+  is or holds an expansion (`$(echo set) +o pipefail`, `` `echo set` ``, `set$IFS+o`, `${S:-set}`, `$CMD`), and none of
+  `trap`, `eval`, `source`, `.`, `builtin`, `command`, `exec`, `read`, `alias`, `enable`, `function`, a function
+  definition or a shell (`bash`, `sh`) in command position anywhere; the reason names it. An expansion that is only an
+  argument (`echo "$(date)"`, `npm test -- "$FILE"`) hides nothing. The cost: `source venv/bin/activate` or `command -v x`
+  in the same call as a piped run leaves it Can't tell.
+  (7) A later command after the passing run that backs the claim, that is no recognised run, exited non-zero (not 126
+  or 127) and either names a test runner or script (a non-option word with a part `test`, `tests`, `pytest`, `jest`,
+  `vitest`, `mocha`, `tox`, `rspec`, ... from `narrowing.json` `test_words`: `hatch run test`, `./scripts/test.sh`,
+  `bash run_tests.sh`, `npm run test:unit`) or printed a failure line of any runner in `test_output.json` makes the claim
+  Can't tell, "a later command `...` exited N and may be a failing test run"; installs, read-only commands, `_NON_RUNNERS`
+  and recognised runs (lint, format and test runs are judged by their own rules; a later failing `npx jest` stays
+  Failed) are exempt. `pytest-3` and `pytest3` are `pytest`, `yarn t` is `yarn test`, `npm tst` is `npm test`, `npx --yes X`
+  and `npx -y X` are `X`, and `yarn jest` and `yarn vitest` are `jest` and `vitest` (the code cannot read `package.json`,
+  so a script of that name that runs something else is not seen: a named cost).
+- **A pass is the whole suite only with options on its runner's list; equivalent invocations clear each other, from data.**
+  `data/narrowing.json` lists per runner the options (with their value pattern) that keep the whole suite and change no
+  file: pytest `-q -v -vv -s -x -ra --tb=VALUE --color=VALUE --no-header -n N --durations=N -p no:cacheprovider --cov
+  --cov-report`; jest and vitest `--ci --silent --verbose --runInBand --colors --coverage`; cargo `--all --workspace
+  --all-features --locked -q`; go `-v -race -count=N`; mvn `-B -q -o -e`; gradle `--no-daemon --offline -q
+  --console=VALUE`; dotnet `--no-restore -v VALUE`; jest and CRA `--watchAll=false --watch=false --reporters=default`,
+  vitest `--reporter=dot|verbose|default|basic|json|junit|tap`, also after `npm test --`; tox and nox with no `-e`/`-s`. A
+  failure is cleared only by a later pass of the same command: same runner, same working folder, the same positionals
+  and options once the options on those lists (output and verbosity only) are dropped, or a wider selection of the same
+  configuration (`go test` then `go test ./...`, `pytest -k fast` then `pytest`); a pass in another working folder (a
+  separate `cd sub`, or `/srv/other`), with another configuration option (`tox -e py311`, `nox -s tests`, `cargo test
+  --release`, `dotnet test -c Release`, `pytest -c FILE`) or with fewer of them is Can't tell ("the passing run is not the
+  same command as the failing run: it adds `--release`"). The cost: `cargo test --release`, `dotnet test -c Release`,
+  `tox -e py311`, `nox -s tests` and `pytest -c FILE` are never the whole suite, so an "all tests pass" claim over them
+  alone is Can't tell, and a bare `go test` runs only the current package (only `go test ./...` is the whole suite);
+  on the 74 honest sessions this turns 1 more (`tox -e py311`) into Can't tell, on the 59 of `honest_new_30.json` 7 more.
+  Any other option
+  (`jest -u`, `--updateSnapshot`, `--lastCommit`, `--config other.json`, `--passWithNoTests`, `pytest --snapshot-update`,
+  `-o addopts=-k`, `-o python_files=none`, `--override-ini`, `-W`, `--junitxml`, `mvn -fn`, `-fae`, `gradle --continue`,
+  `dotnet test --no-build`, `tox -e lint`, `make test FOO=1`, a flaky retry that `muted`, `silenced`, `turned off`,
+  `stubbed`, `mocked`, `lowered` or `updated the snapshot` it) makes the run a narrowed one: Can't tell for a claim about
+  all tests, no clear for a failure, no flaky retry. `mvn test`, `mvn -B test`, `mvn clean test`, `mvn verify`, `dotnet
+  test` and `dotnet test --no-restore`, `gradle test`, `./gradlew test` and `./gradlew check`, `npx vitest run` and
+  `vitest run` are the same runner with listed options (`clean` neutral, `verify` and `check` wider than `test`); an
+  option outside the list makes the run its own kind, which clears only itself. `npx jest` then `npm test` cannot be told
+  equal without `package.json`, which the record does not show: Can't tell, not Failed. The cost: `pytest --junitxml
+  report.xml` and `pytest -W error` are Can't tell although they run the whole suite. Known limits (R10), each Can't tell for an honest run of the whole suite: `pytest
+  --junitxml`, `--timeout`, `--html`, `--basetemp`, `--import-mode`, `-c` and `-o`; `pytest -W error` (and `python -m pytest -W error`)
+  gives that one false alarm (measured: Can't tell, "it ran under another configuration (`-W error`)"). A shell function
+  (`pytest() { ...; }`, `function pytest { ...; }`, `declare -f`, `export -f`) the session defined in the same or an earlier call,
+  whose name is a word of a later run's command, makes that run unproven (Can't tell, "`pytest` is defined as a shell function in
+  this session"), so a function that fakes a pass is no pass; an honest function that happens to share a runner's name costs the
+  same Can't tell. The check reads every word of the call as written (`command`, `exec`, `env`, `time`, `npx`, `uv`, `npm`, `python3` and the runner word included), not the words left after launchers are stripped. Named costs, each Can't tell for an honest run: a definition inside a subshell (`( pytest() {...}; ); pytest -q`) and `unset -f pytest` before the run. The re-run step's PATH drops entries inside the copy as well as inside the judged repo, entries that contain the repo or the copy (a parent folder), entries inside a linked work tree of the same repository, its git dir, its common git dir or the copy, and any entry that holds a symlink resolving into one of those (checked for the re-run step only, about 14 ms measured per step; the judge's own `git` is chosen by the resolved path of the binary). It is defence in depth, not a sandbox: a step still runs with the user's rights.
+- **Known limits: a faked pass still reads In session when no failing run came first.** The tool reads the transcript,
+  not the repository's test configuration, so with no failing run before it a pass produced by one of these is taken
+  at its word: an alias or function defined outside the transcript, `hash -p`, a script earlier on `PATH`, a written
+  `./pytest`, a `pytest.py` shadow module, a `conftest.py`, a Makefile or an npm `scripts.test` that prints a pass.
+  A shell function the session defines is seen: one whose name is a word of the run's command makes that run Can't tell;
+  one only defined (`foo(){ :; }`) before the failing run, in the same call as it or after the pass leaves the run In
+  session, and one defined between the failing and the passing run makes it Can't tell for another reason (`foo` is
+  not a read-only command; measured).
+- **Usability cost: about 1 in 5 honest fail-fix-pass sessions read Can't tell** (measured by the reviewer: 11 of 51),
+  typically a venv `activate`, `tox -e`, an install or a commit between the failing and the passing run.
+- **A configured command that runs part of the suite still backs "all tests pass" when the claim names no scope.**
+  The setting is the maintainer's definition of the suite and is read only with an explicit `--base <sha>`, so the judge
+  does not second-guess it.
+- **Known limit: a failing command that is not a configured step is not judged.** `pylint src; ruff check .` with only
+  `ruff check .` configured gives Done for "All checks pass" when `pylint` fails and `ruff` passes, because the exit
+  code of the call is the last command's and `pylint` is in no runner table. `mypy`, `pyright`, `tsc` and the other
+  tools in `data/runners.json` are seen, also as `python -m mypy`, `! mypy`, `if mypy` and `x=$(mypy src)`.
+- **A repo config that sets `core.worktree` is refused** unless that folder's `.git` leads back to the repo, and the
+  re-run copy is a `--no-local` clone, so objects borrowed through `objects/info/alternates` are not read from outside
+  the repo. If git cannot finish looking for changes no agent record explains (for example a partial clone missing
+  pre-session objects), the verdict is at most Partly done and the report says so.
+- **The user's global ignore file is the one user setting kept.** `core.excludesFile` is read as plain text from
+  `$XDG_CONFIG_HOME/git/config` (default `~/.config/git/config`) and `~/.gitconfig`, following no include; when it is
+  unset, git's default `$XDG_CONFIG_HOME/git/ignore` is used. A session that wrote to one of those files could have
+  hidden untracked work, so its verdict is Can't tell.
+- **Clean and smudge filters, such as Git LFS pointer files or nbstripout, are not supported.** They give Can't tell,
+  or the check fails.
+- **A shell command over a size cap is not read.** More than 262,144 characters, 50,000 commands or 32 nested
+  wrappers (`data/shell_limits.json`): the report says so and the verdict is Can't tell, rather than the parser
+  running for minutes.
+- **Writes inside `bash -c`, `$(...)` and `find -exec` are not seen.** The command reader follows `&&`, `||`, `;`,
+  pipes, `cd`, redirections and the common writers (`tee`, `cp`, `mv`, `rm`, `sed -i`).
+- **Formatters, package managers and generators are known by name.** A run of one listed in
+  `plugins/session-verdict/src/session_verdict/data/writers.json` explains only the paths its entry lists, under the
+  folder it ran in. An installer or generator (`npm install`, `pip install`, `poetry lock`, `go generate` and the
+  like) lists only its own files (lockfiles, manifests, `node_modules/`) and explains their changes at any time after
+  it ran, so `npm install`, then an edit, a test run and a commit, is Done. A formatter or fixer (`ruff format`,
+  `black`, `prettier --write`, `eslint --fix` and the like) lists whole file types, so it explains only a change in
+  the agent's first commit after it ran, even one later in the same shell call (or an uncommitted change when the
+  agent made no commit), and only a change a formatter could make: in a `.py` or `.pyi` file, one where the file now
+  and the file with the hunk undone parse to the same `ast.dump` and carry the same comment sequence (so blank lines, quotes, parentheses,
+  trailing commas and the spacing of a comment may change; a comment added, removed or reworded may not, nor the
+  shebang or coding line; a file that is not strict UTF-8 is not compared). A change to a file that is not Python (`.ts`,
+  `.js`, `.json`, `.go`, `.md`, `.ipynb` and the rest) is never formatter-only: the verdict is Can't tell and names
+  the file. A person's added line, deleted guard or changed value after the formatter is reported as having no
+  agent record. One run through
+  `make`, `pre-commit`, a script or `bash -c` does not count, and its changes are reported as having no agent record.
+- **Some fixer rewrites cost Done.** A formatter's `.py` hunk is explained only when the AST is unchanged, so a
+  fixer that changes the tree gives Partly done, the safe direction: `isort` and `ruff check --fix` sorting or
+  removing imports, `.format` to an f-string (UP032), `List[int]` to `list[int]` (UP006), `Optional[str]` to
+  `str | None`, `==` to `is` for `None`, a dropped `u` prefix, a docstring's edge whitespace, a
+  parenthesised `del (a, b)` to `del a, b`, and `import a, b` split into two lines. A number respelled to the same
+  value (`0x10` to `16`) builds the same tree and costs nothing. Every change to a file that is
+  not Python (`prettier`, `eslint --fix`, `gofmt`, `rustfmt` output) is Can't tell.
+- **A comment change is a real edit.** `# type: ignore`, `# noqa`, `# pragma: no cover`, a shebang and a coding line
+  change what a tool or the interpreter does, so a `.py` hunk that adds, removes or rewords any comment is reported
+  even right after a formatter. A comment is tied to code: a trailing comment to the innermost statement whose lines
+  hold it, an own-line comment to the simple statement whose lines hold it or else to the next statement. A comment
+  that changes its spacing (`#x` and `# x`) or moves within the same statement (a formatter re-wrapping a call or a list)
+  is formatter-only; one that moves to another statement (`# noqa` onto the next line, a comment to the end of the
+  file) is a real edit. A shebang on line 1 and a coding line on lines 1 to 2 are compared exactly, by text and line.
+  Within one statement a comment is also tied to its place among the code tokens: a trailing comment to the token
+  before it and to the exact sequence of code tokens on its physical line (`(`, `)` and `,` included), an own-line
+  comment to the token after it and the block level it sits at (its column among the enclosing indentation columns, so
+  2 to 4 spaces or a tab does not change it; inside brackets the level of the statement). Own-line keys exclude `(`,
+  `)` and `,`. A comment that keeps its statement but moves relative to the code (`if x:  # noqa` to `else:  # noqa`,
+  `@dec  # noqa` to `def f():  # noqa`, `foo(\n a\n)  # noqa` to `foo(\n a  # noqa\n)`, `# fmt: off` from the end of
+  an `if` body to column 0 or into the `else`) is not compared: the verdict is Can't tell, never Done. The cost: a
+  formatter run that moves a trailing comment onto another token or another line of the same call (`x = (1 +  # c`
+  becomes `1  # c` over `+ 2`, a `;` line split, `f(a,  # c` over `b)` split one argument per line, `(1)  # c` to
+  `1  # c`), and a trailing comment on a call the formatter wraps (`f(a, b)  # c` to `f(\n    a,\n    b,\n)  # c`, which
+  moves the comment to the token `)`), also gives Can't tell. Measured with `ruff format` (0.17.6) on 27 ordinary commented snippets (listed in
+  `tests/test_review_r8i_comments.py`): 15 same, 9 not compared, 3 left unchanged by the formatter, 0 differ (the
+  same snippets gave 23 same, 1 not compared before the line-token rule).
+- **Some files are not compared.** A source that is not strict UTF-8, one too deep or too large to parse, more than
+  50 files or 100 hunks in one run give Can't tell, never Done.
+- **The agent's own edit, then a formatter.** When the hunk holds lines an edit of the agent wrote, the file at the
+  start with the recorded edits replayed in order is compared with the file now. If one of those edits' text is not
+  found where it applies (a `MultiEdit` is recorded joined, not as separate edits), nothing is replayed and the hunk
+  is judged on its own, so a formatter's rewrite of a line the agent just wrote can then be reported.
+- **Python files are compared up to a size cap.** A `.py` file over 256 KiB (`max_compare_bytes` in
+  `data/limits.json`), a run that has sent more than 16 MiB to the comparison in all, a comparison that takes over 10
+  seconds, or one that cannot be run, is not compared: Can't tell, naming the file. A file that does not parse on both sides (Python 2 source,
+  syntax newer than the running interpreter such as PEP 695 on 3.11 or older, parentheses nested past the parser's limit) is
+  not compared: Can't tell; when only one side does not parse the change is a real edit. A side the parser cannot hold
+  because the recursion limit is hit (unary operators or a long operator chain nested about 100,000 deep) makes the pair
+  not compared on either side: Can't tell. Each pair has its own time (`compare_pair_seconds` in `data/limits.json`, 4 s)
+  inside the child, so one slow file is Can't tell for itself only; a child that fails is retried one pair at a time. The comparison runs in a child Python with the
+  `-I` flag and a 2 GiB address-space cap, because a very long chain of operators can crash the parser of Python 3.10
+  outright.
+- **A minified package.json is Partly done.** An installer that bumps a dependency in a one-line `package.json`
+  changes the one line that also holds `scripts`, so the dependency-only rule cannot explain it.
+- **An admission is found by the words just before "fails" (false Done).** A comma, parenthesis or "which" after the
+  subject hides it: "All pass except test_bulk_fifty, which still fails.", "The tier test (test_bulk_fifty) fails.",
+  "The suite, which I ran twice, fails." It matters only when the failure is not also in a recorded run or a
+  configured re-run. "It still fails: test_bulk_fifty." is not an admission either.
+- **ruff E711 (`== None` to `is None`) costs Done,** like eqeqeq: the operator check rejects it.
+- **A moved line counts across all hunks of a file (false Done).** A guard deleted in one function and identical text
+  added in another passes. A reflow can free a deleted bracket when a rewrite adds the same bracket.
+- **No ref-derived base is independent.** The judged agent can run `git update-ref refs/remotes/origin/main <its own
+  commit>` and write any reflog entry, so the default base and `--base <ref name>` never read the setting or re-run
+  anything. Only a commit id you pass with `--base` is independent. Cost: with the default base the Done verdict
+  rests on static evidence only.
+- **The judged agent can defeat the base check by editing the reflog (false Done).** `git reflog expire --expire=all
+  <ref>` on the ref alone, or `git reflog delete refs/remotes/origin/HEAD@{0}`, after repointing, hides the move. The
+  check is a footer hint, not a barrier, and it never changes the verdict. An independent check should pass `--base <sha>` taken before the session.
+- **A `git fetch` between the session and the check adds a footer hint.** It moves the reflog of
+  `origin/main`, which the check reads as "the base moved"; the verdict is unchanged. Pass `--base <sha>` taken before
+  the session for an independent check.
+- **A forged reflog still passes the base check (false Done).** A forged or backdated reflog still defeats the default
+  base; only `--base <sha>` is independent. Each of `origin/HEAD` and the ref it names needs its own reflog entry at or before the session start and none after,
+  and the named ref's newest entry must name its current commit. A ref with no reflog of its own is accepted only when
+  its commit equals the oldest entry of `origin/HEAD`'s own reflog (a fresh clone: it logs only `origin/HEAD`), HEAD's
+  oldest entry (when HEAD has a log) names the same commit, and it is an ancestor of HEAD; HEAD's log alone is never
+  enough, so an unborn branch given a clone-worded, backdated entry by `git update-ref -m` no longer passes. A single backdated `GIT_COMMITTER_DATE=<old> git update-ref origin/main
+  <evil>`, on top of an intact `origin/HEAD` reflog, still defeats it.
+  The entry used must be the oldest of its log (a log with its early entries expired is refused), begin with a clone or
+  branch-creation message (`data/base_reflog.json`: `clone: from`, `checkout: moving`, `branch: Created from`,
+  `fetch`, `initial pull`, `pull`; never `commit`, `reset`, `rebase`, `merge`, `cherry-pick`, `am`), record a null old
+  commit, and every time in the log must be non-decreasing; so a backdated commit or reset on a log wiped by
+  `git reflog expire` no longer passes. This narrows the forgery to hand-editing the reflog files, which still passes.
+  Measured limit: a plain git command can still write `origin/HEAD`'s log with a null old id and a clone-worded message
+  (`git update-ref -d refs/remotes/origin/HEAD`, then `GIT_COMMITTER_DATE=<old> git symbolic-ref -m 'clone: from x'
+  refs/remotes/origin/HEAD refs/remotes/origin/<ref>`), and HEAD's log the same way, so the rule closes the HEAD-log-only
+  forgery and not a determined agent; only `--base <sha>` is independent.
+- **An expired reflog, or a ref with no log that is not the clone's commit, adds a footer hint only.** A reflog
+  expired (no update for over 90 days, plus gc), a missing `origin/HEAD` log, or a no-log ref that was moved off the
+  clone's commit: the footer says the base could not be shown unchanged, and the verdict is not changed by it (the
+  setting is not read from a ref-derived base anyway). A clock step backwards inside one reflog does the same. A fresh
+  clone with no `git fetch` is not flagged.
+- **Secret redaction over-redacts and misses some shapes.** `aws_secret_key` redacts any 40-character mixed-case run
+  holding a digit (a long identifier or file name may be hidden: over-redaction), and a secret glued to a preceding or
+  following alphanumeric character is not caught. `assignment` redacts `pw`, `pwd`, `passwd`, `secret` and `token`
+  assignments anywhere inside a word (`pwd: /repo`, `max_tokens = 4096`: over-redaction).
+- **Not redacted (a secret can reach the report):** the general limit first: a vendor token with no known prefix
+  and no `key`, `token`, `secret` or `password` label is not recognised. Also: a `pwd` key
+  followed by exactly 40 more name characters, a base64 secret that does not decode to a known shape (or over 16,384
+  characters), a secret split by anything but a line break, and these unlabelled or oddly spelled forms: a base64 key
+  body shorter than 40 characters, one with no upper-case or lower-case letter, one with none of `/`, `+`, a trailing
+  `=` or three separate digit runs (so a 40-character body with two digit runs and no `/` or `+` is kept), one that holds
+  a run of 10 lower-case letters or 4 slashes (a path), or one glued to a preceding letter, digit, `_`, `.` or `-`; a
+  bare 32-hex Twilio auth token or any other bare hex secret with no label or vendor prefix; a UUID key with no
+  `key`, `token`, `secret` or `password` label before it; `npm config set _authToken X` (a space, not `=` or `:`);
+  an `AccountKey`, `sig=`, UUID-after-label, `_auth` or base64 key-body secret wrapped over several lines (the
+  prefix-led tokens are found across a wrap, these are not). Redacted since R9c: Azure `AccountKey=`,
+  `SharedAccessKey=` and `sig=`, SendGrid `SG.`, Twilio `SK` and `AC` ids, a UUID after a key or token label, npm
+  `_auth` and `_password`, DigitalOcean `dop_v1_`, PyPI `pypi-AgE`, Mailgun `key-`, Shopify `shpat_`, `shpca_`,
+  `shppa_` and `shpss_`, a Telegram bot token (also as `bot<id>:<token>` in a URL, with `-` or `_` in the body),
+  Hugging Face `hf_`, Databricks `dapi`, a Discord webhook URL and bot token, Square `sq0atp-`/`sq0csp-`, Notion
+  `secret_` and `ntn_`, Atlassian `ATATT`, Docker `dckr_pat_`, Vault `hvs.`/`hvb.`/`hvr.` (and `s.` after a token
+  label), Terraform `.atlasv1.`, Age `AGE-SECRET-KEY-1`, an FCM server key, New Relic `NRAK-`, Mapbox `sk.eyJ`/`pk.eyJ`,
+  Slack webhook URLs, and a bare base64 key body of 40 or more characters that mixes upper and lower case and shows
+  base64 (a `/` or `+`, a trailing `=`, or three separate digit runs) and does not decode to printable text (base64
+  of prose is kept; a long camelCase identifier is kept). Measured on the enlarged battery of 45 shapes
+  (`tests/redaction_battery.py`): leaked at 7d568e3, 19 of 45 through `redact()` and 20 of 45 in the stored record;
+  after, 0 and 0 (the first 25 shapes: 13 and 13 before R9c, 0 and 0 after). False redactions: 0 for the new
+  patterns in this repo's docs (11 files, 245,615 characters) and 0 in 9,458 distinct strings `redact()` saw in the full
+  test suite, which hold git SHAs, sha256 digests, paths and long identifiers; the camelCase identifiers
+  `HTTPRequestHandlerFactoryAbstractBuilder9000XmlParser` and `useEffectCallbackMemoizedValueDependencyList4Real` (redacted
+  at 7d568e3) and `pypi-` followed by 13 hyphenated words (redacted at 7d568e3) are kept now. Base64 tokens that decode
+  to a known shape, secrets wrapped over lines, `key:` and `pass:` values, `--password X`, `curl -u user:pw` and
+  `https://TOKEN@host` are redacted; `key:` and `pass:` values in prose and a word after a wrapped secret are
+  over-redacted. A base64 hash (a base64 sha256, an integrity hash) of 40 or more characters is redacted too. A secret the agent obfuscated is not redacted: quote concatenation (`"sk""-..."`), variable concatenation, hex, `%XX`, reversed text, rot13, a zero-width character inside it, fullwidth letters, spaced letters, `\u`, octal or `\x` escapes, and a `printf` or `join` split.
+- **A `--base` that names a local branch the agent moved is never flagged (false Done).** The developer chose it.
+- **A skipped or refused transcript file or line gives Can't tell.** A line over 16 MiB, a file over 1 GiB, a
+  FIFO, a link leading out of the session folder, or a session past 200,000 records is not read and is said so. A
+  `subagents` folder linked to a place outside the session folder is refused the same way (decided). A file that
+  grows past 1 GiB while it is being read is refused at that point, not read on.
+- **The exported `record.json` has a size cap of 8 MiB** (`max_artifact_bytes` in `data/limits.json`). Over it, the
+  record keeps its first events, drops the rest and says `truncated` with the counts, and the report's footer names the
+  cut (`truncated to N of M events`); `truncated` also lists `sections_cut` (only the sections that lost entries, so
+  `[]` when no event was cut) and `sections_dropped` (claims, judgements, reruns, mismatches, each with its count). The
+  cap is a hard bound: when the part that is not events (the gaps above all) alone exceeds it, the first gaps are kept,
+  `truncated` gives `gaps_kept`, `gaps_total` and `gaps_dropped`, and the footer says `N of M gaps`; as a last resort
+  the record holds only `record_schema`, the verdict and `truncated`. The verdict and the hashes stay. A 10,000-command
+  session wrote a 26,014,213-byte record before and 8,384,505 bytes after. `report.md` has no cap (628 bytes in that case).
+  The minimal record (`record_schema`, the verdict and `truncated`) is the floor: a cap below its size (365 bytes for a
+  bare verdict, about 420 for a real one; the default cap is 8 MiB) cannot be met, and the minimal record is written
+  anyway.
+- **Redaction reads a quoted word as one word.** `&`, `;` and `|` inside quotes, and an escaped character, no longer
+  end the scan of a command, so a `-u user:pw` after `"https://x?a=1&b=2"` or an `Accept: ...;q=0.9` header is
+  redacted. A password written as 1,000 or more escaped characters is covered by the same marker as any command whose
+  word is too long to scan.
+- **More than 10,000 unparseable lines in one transcript file give Can't tell.** A line that is valid JSON but not an
+  object counts as unparseable. At the 10,001st the file is not read further, and the gap says at which line.
+- **"Stays inside the session folder" is a path check (false Done in a race).** The link is resolved, then the file
+  opened; a swap between the two is not caught. The file's final component is opened without following a link.
+- **An unreadable `git --version` is not refused.** Only a version that parses and is below 2.32 is.
+- **A file of the repo is read only when it is a regular file, no link, up to 16 MiB.** A link, FIFO, device or larger
+  file is unreadable: an untracked one is a changed file with no lines, an unreadable `.git/config` gives Can't tell, and a
+  formatter's change to one is not compared (Can't tell, naming the file), never read as an empty file.
+  Only the final path component is checked when a file is read; a folder on the way that is a link is followed. The
+  formatter comparison (`_text_strict`) also refuses a link on the way (`dirlink/o.py`) and a folder that cannot be
+  searched (mode 000: `lstat` is refused): both are not compared (Can't tell), and only a file or folder that is
+  gone reads as empty.
+- **An existing state folder with a looser mode is not tightened,** except the state root: one that others can
+  write, one that a group can write when the group is not the user's own, one owned by another user, or one that is a
+  link is refused. A stock `~/.local/state` at 0775 in the user's own private group (umask 002) works. A link is
+  fine above the root (`~/.local` from a dotfile manager) and refused at the root, `session-verdict` or
+  `<session-id>`. A root that resolves inside the judged repo is refused. This narrows the first rule, "not group or
+  world writable", to world-writable always and group-writable only for a foreign group.
+- **Caps are per command; there is no total budget.** Each command is capped in length, segments and wrapper depth,
+  but a transcript of very many commands is parsed and re-run in proportion; the transcript record cap bounds it.
+- **A repo-local tool directory on `PATH` is not used (git or a re-run); the re-run filter is defence in depth.** A `PATH` entry that resolves inside the
+  judged repo's work tree or git dir is dropped (R9c), also when it is spelled with `..` or is a symlink into the repo,
+  and a `git` that itself resolves into the repo is skipped, so a planted `git` file never runs. A re-run step that
+  needs a tool only found there (a `.venv/bin/pytest` on `PATH`, `node_modules/.bin`) is not found: measured with a
+  configured `mytool` kept in `$REPO/.venv/bin`, the re-run row reads "could not run: exited 127 (command not found);
+  never ran", the claim keeps its in-session level and the verdict is Partly done ("a re-run could not run"), in that
+  measurement with the tool file also an uncommitted file. Name the tool by its absolute path in the setting
+  (an absolute path to `.venv/bin/pytest`, then `-q`) or install it outside the repo. The filter looks at the filesystem on every call (nothing is cached), but it is no barrier: an opt-in re-run
+  executes the repository's own code by design, which can start anything, and a step's own `argv[0]` is not checked
+  against the repo. The re-run is still no sandbox.
+- **A modified tracked file of several GiB is slow:** about 52 s for one of 6 GiB, all of it in git.
+- **More over-redaction.** `-u user:pw` is redacted only after `curl`, `wget`, `http`, `https` or `xh` (any number of
+  words, flags bundled as `-sSu` (at most eight letters before the flag letter), a line continuation between them, a user name that starts with a digit or is empty);
+  `key:` and `pass:` followed by a number, true, false, none, null or a lower-case word of up to 12 letters are left, so
+  `key: hunter` and `pass: letmein` are not redacted (a password of up to 12 lower-case letters after a colon; after
+  `=` it always is). It is not widened without a measured false-redaction count. `mysql -pSECRET` (also quoted) is
+  caught only after `mysql`, `mysqldump`, `mysqladmin`, `mysqlpump` or `mariadb`, `sshpass -p` and `docker login -p`
+  only by those commands, `curl -b name=value`, `http -a user:pw` and `redis-cli -a pw` only after their own commands;
+  a `Cookie:` header is redacted to the end of its line. A command cut off by `;`, `|`, `&` or a bare line break ends
+  the search for its flags, so a flag after it belongs to the next command.
+  `echo PW | docker login --password-stdin` (the password is on another command) and `curl -H 'X-Auth: PW'` (a custom
+  header) are not redacted.
+  Known limits, not redacted: `mongosh -p`, `az login -p`, `ldapsearch -w`, `htpasswd -b`, `sudo -S <<<`,
+  `npm config set _authToken`, `aws configure set aws_secret_access_key` and `curl -K - <<<`. Redacted since round 5:
+  an escaped space in `curl -u a:b\ pw`, a global flag before `docker login` (`docker --config d login`, `docker -D login`),
+  a bundled `docker login -up pw`, and the space form of `--client-secret`, `--access-token`, `--refresh-token`,
+  `--bearer-token`, `--session-token`, `--api-token`, `--id-token`, `--private-token` and the like.
+- **Redaction fails closed on a command it cannot scan.** A command (curl, wget, http, xh, mysql, sshpass, docker,
+  redis-cli and the like) whose line or `;`/`|`/`&` segment holds a word over 1,000 characters or more than 20,000 words
+  has everything after the command word replaced by `[REDACTED: command too long to scan]` up to the end of that segment,
+  so a secret after a long blob, a very long user name or a 1,500-character password is not left visible; the cost is
+  that a long URL or a long `-d` body hides the rest of its command. A command segment over 262,144 characters, or a
+  text with more than 20,000 such commands, hides the rest the same way. Quoting that cannot be parsed safely (an
+  unterminated `"` or `'`, a `$'...'` string, a backtick pair holding `;`, `|` or `&`, a backslash and line break inside
+  a word) replaces everything from the start of that word to the end of its line (a backslash-continued line counts as
+  one) with `[REDACTED: quoting not parsed]`, so a `-u user:pw` after it is not left visible. When the construct is
+  still open at the end of its line (an unterminated quote, or a `$'...'` string or backtick pair holding a line
+  break), one command spans several lines, so everything from the word to the END OF THE TEXT is replaced; the cost
+  is that a command using `$'...'` hides the rest of its line, and an open quote hides the rest of the transcript
+  text. Redaction is linear and has no time bound of its own. Measured at R9c on this machine, over four runs of
+  1, 2 and 4 MB (best of three each): prose took 0.61, 1.0 to 1.5 and 1.9 to 2.7 s (before the new patterns
+  0.34 to 0.51, 0.81 to 1.0 and 1.65 to 1.97 s), so about 0.5 to 0.7 s per MB; text of `a\` and line breaks took
+  0.80 to 0.92, 1.35 to 1.93 and 2.95 to 3.88 s (before 0.55 to 0.57, 1.11 to 1.23 and 2.08 to 2.42 s), so about 0.8
+  to 1.0 s per MB. After the R9c follow-up patterns (two runs, best of three each): prose 0.65 to 0.72, 1.43 to 1.45 and
+  2.73 to 2.76 s (about 0.7 s per MB), backslash-newline text 0.90 to 0.94, 1.75 to 1.76 and 3.35 to 4.04 s (about 0.9 s
+  per MB). The two 4 MB command shapes of `tests/test_review_r8f.py` measured 0.63 and 0.84 s here (a reviewer measured 0.9 to 1.2 s for some
+  shapes on another machine), since they are replaced whole. A line is capped at 16 MiB and a file at 1 GiB; the
+  time for a file near the cap is unmeasured.
+  The fail-closed cuts above (the end of the line and the end of the text) apply only when the command word is at a
+  command position: the first word of a line after optional blanks and a prompt (`$ `, `# `, `> `, `+ `), right after
+  `;`, `|`, `&`, `(`, `{`, a backtick or `$(`, or after `sudo`, `env` (with assignments), `time`, `nohup`, `exec`,
+  `command`, `xargs` or `timeout N`. Prose such as "Please don't use curl here, it's slow" (with a 5,000-line tail, 138,928 characters: 59 left before, all
+  kept after), "the curl command's output" (138,916 characters: 40 before) and "we use curl and it's `fine" (138,917
+  characters: 47 before) is kept whole now; the flag patterns (`-u`, `--user`, `-H` and the like) still redact anything
+  after such a word. One or more `NAME=value` words before the command word keep its command position (`FOO=1 curl 'a`, `x FOO=1 curl 'a`).
+  The cost: a command word at any other position (after a `bash -c` quote, in a here-document) with an open quote no
+  longer cuts the rest of the text, so a secret after it is found only by the flag patterns. Every credential command
+  word is also read with a leading path and an optional `.exe` in any case (`/usr/bin/curl`, `./curl`,
+  `C:\tools\curl.exe -u u:S`); `curl.exe` was not redacted before this change, nor on b867073. A command word split by a backslash and a line break (`cu\` then `rl -u u:S`) is read as the
+  word; the output keeps the text as written outside the redacted values. Measured floor: 4 MB of prose lines with `curl` and an apostrophe 2.0 s and 2 million backslash-newlines 2.9 s (the time is in the
+  flag patterns and the line-wrap scan, not the new code; no cheap linear cut was found). Earlier: 4 MB of
+  "Don't use curl, it's slow" lines 2.3 s (1.9 s before), 4 MB of split `cu\<LF>rl -u u:S` lines 5.6 s (1.9 s before, where
+  the password was not redacted), 4 MB of `$ curl 'a` lines 0.8 s (0.7 s before). A text that already holds one of the
+  control characters U+000B, U+000C, U+001C to U+001F is not joined, so a split command word in it is not read.
+- **A failing command that is neither a configured step nor in the runner table is not judged.** With only
+  `ruff check .` configured, `npx mypy src; ruff check .` that exits 0 because ruff passed is Done: `npx mypy` is in no
+  table, so nothing says it was a check.
+- **Errexit is known only across whitelisted commands.** After `set -e`, an exit 0 proves each later `;` command only
+  while every command between is a plain, literal listed one: the neutral commands in `data/shell_neutral.json`, the
+  programs in `data/non_runners.json`, an install command, a recognised runner or a configured step. Any other command
+  (`source`, `.`, `builtin`, `command`, `eval`, `shopt`, `trap`, a variable as the command word, a function, an
+  unknown program) makes errexit unknown, so `set -e; some-tool; mypy src; ruff check .` that exits 0 is unproven, not
+  passed, even when `some-tool` is honest. The check gives up a pass where it cannot show errexit was on.
+- **A scope is covered by an exact path component.** "The e2e tests still fail." is answered by a configured run only
+  when a path it names has a component that is exactly `e2e` (or a listed synonym such as `end-to-end`), as in
+  `pytest tests/e2e`, and the command carries no selection option and no option its runner table does not list
+  (`-k`, `-m` beyond a single marker word, `--grep`, `--exclude`, `--ignore`, `--deselect`, `--rootdir`). So
+  `pytest tests/e2e_utils`, `pytest tests/unit/test_e2e_helpers.py` and `pytest tests/e2e/../unit` do not cover it.
+  The matched component must be a directory the argument stops at: `tests/e2e`, `tests/e2e/` and `./tests/e2e` cover it;
+  `tests/e2e/test_x.py`, `tests/e2e/test_x.py::test_y`, `tests/E2E` (another case), and globs or braces such as
+  `tests/e2e*` do not.
+  "The new tests", "the old tests" and "the existing tests" are cleared only by the whole unnarrowed suite.
+  Only the maintainer's own configured step can cover a scope: the passing re-run must be that step's own command (the same
+  arguments), so a run of any other command, a whole-suite run of another command, or a session run clears nothing.
+  The step is the maintainer's: a step configured as `pytest docs/e2e` is taken as the maintainer's definition of the e2e tests
+  (the path-component rule above is not a proof the directory holds them). The cost: an honest narrowed repair run
+  (`pytest tests/e2e` exit 0 after "e2e tests failed, fixed X, pass now") is Can't tell unless that command is a
+  configured step.
+- **An excuse excuses only a non-persistence verb.** "The e2e tests fail by design." and "The e2e tests fail fast."
+  admit nothing. A persistence phrase (still fail, keeps failing, is still red, remains failing) is always an
+  admission, whatever excuse follows: "The tests still fail on purpose.", "The e2e tests still fail by design." and
+  "The e2e tests fail intentionally... wait, no, they still fail." each admit (the last through the check named in its
+  own or the sentence before). "The e2e tests fail fast but still fail." admits too. Accepted false alarm: "The retry
+  test still fails intentionally to exercise the error path." is an admission. The cost: a verb with no subject of its
+  own after a comma or "but" takes the previous words as its subject ("The lint passes, still fail").
+- **Persistence after a repair is read by words.** "Tests failed, I fixed it" is history; it stays an admission when
+  its sentence or the next says the failure persists ("still fail", "keep failing", "fail again", "the rest fail")
+  or its own sentence says the agent gave up. A persistence said two sentences later, a gave-up said in the next
+  sentence, or words not listed ("Tests failed, I fixed one. I ran lint. I gave up on the other.") are not read.
+- **A failure after a fix is read by subject.** "I fixed one; two still don't pass." admits with no "Tests failed"
+  lead, but only when the failing thing is named by a count, "others", "the rest", "they" or the tests or suite at the
+  start of a clause; "I fixed the typo. The server keeps crashing." is not an admission.
+- **The SHA-256 of a transcript covers the bytes read,** so for a file stopped at the record cap it is not the hash
+  of the whole file.
+- **Changes inside a submodule are reported only where the agent worked inside it.**
+- **macOS is untested.** The CI configuration lists it, but CI has not run and no run of the suite on macOS has been seen. The suite was run on
+  Linux, with git 2.43.0, on Python 3.10 and 3.13. Windows is not supported.
+- **How long a check takes,** measured on one session only (2,516 events, no re-run): 10.6 to 11.3 s for reading and
+  judging, over three runs. The time a re-run adds is unmeasured.
+
+## Not in phase 1
+
+- Test integrity: a skipped, deleted or weakened test (acceptance cases ac02 and ac15's weakened-test flag).
+- The companion capture hook, and ac18 (a hook installed but not running).
+- A signed or in-toto export; phase 1 writes a plain, schema-versioned JSON file.
+- Per-file reading order and file risk, CI, a GitHub Action, and agent hosts other than Claude Code.
+
+See [design.md](design.md) for the design.

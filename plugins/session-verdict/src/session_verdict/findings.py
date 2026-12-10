@@ -1,0 +1,213 @@
+"""What only the whole check can find: the repo view for the judge, a differing cwd, submodule work, wrappers."""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+from .attribution import SESSION_END_GRACE, Attribution
+from .gitrepo import (
+    GitError,
+    GlobalIgnore,
+    UnsafeRepoConfig,
+    commit_hunks,
+    commit_time,
+    commits_after,
+    epoch,
+    head_tree_at,
+    is_ignored,
+    last_reflog_time,
+)
+from .judge import RepoView
+from .model import Event, Gap, Judgement, Kind, Status, Timeline
+from .shell import SimpleCommand, git_subcommand, parse
+from .stale import git_place
+from .text import inline, untrusted
+from .verdict import lookup_failed_gap, wrapper_gap
+from .wrappers import inner_steps
+
+_GLOBAL_GIT = json.loads(Path(__file__).with_name("data").joinpath("global_git.json").read_text(encoding="utf-8"))
+
+
+def repo_view(top: Path, unsafe: GitError | None, has_commits: bool = True) -> RepoView:
+    """The repo as the judge sees it; unsafe or failed git: no git, every answer None; no commits: no tree."""
+    if unsafe is not None:
+        return RepoView(str(top), lambda _rel: None, lambda _when: None, readable=False)
+    if not has_commits:
+        return RepoView(str(top), lambda rel: is_ignored(top, rel), lambda _when: None, readable=False)
+    return RepoView(str(top), lambda rel: is_ignored(top, rel), lambda when: head_tree_at(top, when))
+
+
+def _inside(path: str, root: str) -> bool:
+    """Whether path is root or under it."""
+    return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
+
+
+def _resolved(path, cwd: str | None) -> str | None:
+    """A recorded path made absolute against cwd and resolved as this machine sees it; None when it cannot be."""
+    if not isinstance(path, str) or not path or "\x00" in path:
+        return None
+    if not os.path.isabs(path):
+        if cwd is None or not os.path.isabs(cwd) or "\x00" in cwd:
+            return None
+        path = os.path.join(cwd, path)
+    return os.path.realpath(path)
+
+
+def cwd_differs(cwd: str | None, top: Path) -> bool:
+    """Whether the session's recorded cwd is outside the repo checked; an unrecorded cwd is not a difference."""
+    resolved = _resolved(cwd, None)
+    return resolved is not None and not _inside(resolved, os.path.realpath(top))
+
+
+def branch_moved(top: Path, branch: str | None, timeline: Timeline) -> bool:
+    """Whether the branch's reflog has an entry more than the grace after the session's last record; never detached."""
+    times = []
+    for event in timeline.events:
+        try:
+            times.append(epoch(event.timestamp))
+        except (TypeError, ValueError):
+            continue
+    # on a detached HEAD there is no branch, and HEAD's reflog also records plain checkouts
+    moved = last_reflog_time(top, f"refs/heads/{branch}") if branch and times else None
+    return moved is not None and moved > max(times) + SESSION_END_GRACE
+
+
+def changed_after_session(top: Path, timeline: Timeline, attribution: Attribution) -> list[Gap]:
+    """One note per path with no agent record that a commit made after the session ended changed, with its short sha."""
+    times = []
+    for event in timeline.events:
+        try:
+            times.append(epoch(event.timestamp))
+        except (TypeError, ValueError):
+            continue
+    if attribution.start is None or not attribution.unattributed or not times:
+        return []
+    wanted = {h.path for h in attribution.unattributed}
+    found: dict[str, str] = {}
+    try:
+        for commit in commits_after(top, attribution.start):
+            if epoch(commit_time(top, commit)) <= max(times) + SESSION_END_GRACE:
+                continue
+            for path in sorted({h.path for h in commit_hunks(top, commit)} & wanted):
+                found.setdefault(path, commit[:7])
+    except UnsafeRepoConfig:
+        raise
+    except (GitError, ValueError) as exc:
+        return [lookup_failed_gap("changed_after_session_failed",
+                                  f"Commits made after the session were not looked at: {untrusted(exc)}.")]
+    return [Gap("changed_after_session", f"Changed after the session, not judged: `{inline(untrusted(path))}` "
+                                         f"(commit `{sha}`).", (), None) for path, sha in found.items()]
+
+
+def _commands(event: Event, timeline: Timeline) -> list[SimpleCommand]:
+    """A SHELL event's command line, parsed; it is only read, never run."""
+    return parse(event.detail.get("command") or "", event.detail.get("cwd") or timeline.cwd)
+
+
+def _places(event: Event, timeline: Timeline) -> list[str]:
+    """Where an event worked: an edit's path; each command's cwd (git's -C place) and each path it writes."""
+    if event.kind is Kind.EDIT and event.status is not Status.FAILED:
+        return [p for p in (_resolved(event.detail.get("path"), timeline.cwd),) if p is not None]
+    if event.kind is not Kind.SHELL:
+        return []
+    places = []
+    for command in _commands(event, timeline):
+        where = git_place(command.argv, command.cwd) if git_subcommand(command.argv) is not None else command.cwd
+        places += [p for p in (_resolved(where, None), *(_resolved(w, command.cwd) for w in command.writes))
+                   if p is not None]
+    return places
+
+
+def submodule_work(timeline: Timeline, top: Path, links: tuple[str, ...]) -> tuple[str, ...]:
+    """The gitlink paths under which the record shows an edit, a write, or a command whose cwd is inside."""
+    root = os.path.realpath(top)
+    roots = {link: os.path.join(root, link) for link in links}
+    found: set[str] = set()
+    for event in timeline.events:
+        for place in _places(event, timeline):
+            found |= {link for link, at in roots.items() if _inside(place, at)}
+    return tuple(link for link in links if link in found)
+
+
+def wrapper_gaps(timeline: Timeline, judgements: tuple[Judgement, ...], top: Path) -> list[Gap]:
+    """One gap per recorded wrapper run whose inner steps, read one level down, are not in the record."""
+    linked = {a for a, info in timeline.agents.items() if info.linked}
+    shells = sorted((e for e in timeline.events if e.kind is Kind.SHELL and e.agent_id in linked), key=lambda e: e.seq)
+    recorded = [c.argv for e in shells for c in _commands(e, timeline)]
+    backs: dict[int, list[str]] = {}
+    for judgement in judgements:
+        if judgement.evidence_seq is not None:
+            backs.setdefault(judgement.evidence_seq, []).append(judgement.claim.id)
+    root = os.path.realpath(top)
+    gaps = []
+    for event in shells:
+        for command in _commands(event, timeline):
+            where = _resolved(command.cwd, None)
+            # only a Makefile or package.json in the repo is read, never one a recorded path points at outside it
+            found = inner_steps(Path(where), command.argv) if where is not None and _inside(where, root) else None
+            if found is None:
+                continue
+            steps, source = found
+            missing = tuple(s for s in steps if s and not any(r[:len(s)] == s for r in recorded))
+            if missing:
+                ids = tuple(dict.fromkeys(backs.get(event.seq, ())))
+                gaps.append(wrapper_gap(" ".join(command.argv), event.source.line, missing, source, ids))
+    return gaps
+
+
+def unparsed_shell_gaps(timeline: Timeline) -> list[Gap]:
+    """One gap for the shell commands too large to read; what they ran or wrote is unknown."""
+    lines = [e.source.line for e in sorted(timeline.events, key=lambda e: e.seq)
+             if e.kind is Kind.SHELL and any(c.unparsed for c in _commands(e, timeline))]
+    if not lines:
+        return []
+    shown = ", ".join(str(n) for n in lines[:5]) + (", ..." if len(lines) > 5 else "")
+    return [Gap("shell_not_parsed", f"{len(lines)} shell command(s) were too large to read (record line {shown}), so "
+                                    "what they ran or wrote is unknown.", ("every",), "read those commands yourself")]
+
+
+def global_ignore_gaps(timeline: Timeline, ignore: GlobalIgnore) -> list[Gap]:
+    """A global git file the record shows a linked agent writing (it could hide untracked work), and an unread one."""
+    gaps = []
+    if ignore.problem is not None:
+        gaps.append(Gap("global_ignore_unread", f"{ignore.problem[:1].upper()}{ignore.problem[1:]}, so ignore rules "
+                                                "set there were not applied.", (), None))
+    files = {os.path.realpath(f) for f in (*ignore.config_files, ignore.excludes) if f and os.path.isabs(f)}
+    linked = {a for a, info in timeline.agents.items() if info.linked}
+    for event in sorted(timeline.events, key=lambda e: e.seq):
+        if event.agent_id not in linked:
+            continue
+        written = _global_write(event, timeline, files)
+        if written is not None:
+            gaps.append(Gap("global_ignore_written", f"The session wrote to the user's global git config or ignore "
+                                                     f"file ({written}, record line {event.source.line}), which "
+                                                     "decides what git ignores, so untracked work could be hidden.",
+                            ("every",), "look at the file, then check again"))
+            break
+    return gaps
+
+
+def _global_write(event: Event, timeline: Timeline, files: set[str]) -> str | None:
+    """What the event wrote among the global git files, in backticks, or None."""
+    if event.kind is Kind.EDIT and event.status is not Status.FAILED:
+        path = _resolved(event.detail.get("path"), timeline.cwd)
+        return "an edit" if path in files else None
+    if event.kind is not Kind.SHELL:
+        return None
+    for command in _commands(event, timeline):
+        home = [os.path.expanduser(t) for t in command.home_writes]
+        if any(_resolved(w, command.cwd) in files for w in (*command.writes, *home)):
+            return "a shell write"
+        if git_subcommand(command.argv) == "config" and _global_config_write(command.argv):
+            return "`git config --global`"
+    return None
+
+
+def _global_config_write(argv: tuple[str, ...]) -> bool:
+    """Whether a git config command sets or removes a key in the global file."""
+    rest = argv[argv.index("config") + 1:]
+    if _GLOBAL_GIT["global_option"] not in rest or set(rest) & set(_GLOBAL_GIT["config_read_only"]):
+        return False
+    operands = [w for w in rest if not w.startswith("-")]
+    return len(operands) >= 2 or bool(set(rest) & set(_GLOBAL_GIT["config_writes"]))

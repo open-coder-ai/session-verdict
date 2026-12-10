@@ -1,0 +1,555 @@
+{
+  "commands": {
+    "[": {
+      "any": true
+    },
+    "[[": {
+      "any": true
+    },
+    "test": {
+      "any": true
+    },
+    "true": {
+      "any": true
+    },
+    "false": {
+      "any": true
+    },
+    ":": {
+      "any": true
+    },
+    "pwd": {
+      "any": true
+    },
+    "whoami": {
+      "any": true
+    },
+    "id": {
+      "any": true
+    },
+    "uname": {
+      "any": true
+    },
+    "which": {
+      "any": true
+    },
+    "type": {
+      "any": true
+    },
+    "basename": {
+      "any": true
+    },
+    "dirname": {
+      "any": true
+    },
+    "realpath": {
+      "any": true
+    },
+    "readlink": {
+      "any": true
+    },
+    "sleep": {
+      "any": true
+    },
+    "wait": {
+      "any": true
+    },
+    "jobs": {
+      "any": true
+    },
+    "clear": {
+      "any": true
+    },
+    "printenv": {
+      "any": true
+    },
+    "cd": {
+      "flags": "LP@"
+    },
+    "pushd": {
+      "flags": "n"
+    },
+    "popd": {
+      "flags": "n"
+    },
+    "export": {
+      "flags": "p"
+    },
+    "unset": {
+      "flags": "vf"
+    },
+    "set": {
+      "flags": "eEufxvCBhHnT",
+      "valued": "o",
+      "plus": true
+    },
+    "echo": {
+      "flags": "neE"
+    },
+    "printf": {},
+    "ls": {
+      "flags": "aAbcdfFgGhHiklLmnNopqQrRsStuUvxX1",
+      "long": [
+        "--all",
+        "--almost-all",
+        "--human-readable",
+        "--recursive",
+        "--reverse",
+        "--classify",
+        "--directory",
+        "--dereference",
+        "--inode",
+        "--size"
+      ],
+      "long_valued": [
+        "--color",
+        "--time-style",
+        "--sort"
+      ]
+    },
+    "cat": {
+      "flags": "AbeEnstTuv",
+      "long": [
+        "--show-all",
+        "--number",
+        "--number-nonblank",
+        "--squeeze-blank",
+        "--show-ends",
+        "--show-tabs"
+      ]
+    },
+    "head": {
+      "flags": "qvz",
+      "long": [
+        "--quiet",
+        "--silent",
+        "--verbose"
+      ],
+      "valued": "nc",
+      "long_valued": [
+        "--lines",
+        "--bytes"
+      ],
+      "numeric": true
+    },
+    "tail": {
+      "flags": "qvzfF",
+      "long": [
+        "--quiet",
+        "--silent",
+        "--verbose",
+        "--follow"
+      ],
+      "valued": "nc",
+      "long_valued": [
+        "--lines",
+        "--bytes"
+      ],
+      "numeric": true
+    },
+    "grep": {
+      "flags": "aEFGHhIiLlnoPRrsUvwxzcqVT",
+      "valued": "ABCmef",
+      "numeric": true,
+      "long": [
+        "--recursive",
+        "--dereference-recursive",
+        "--ignore-case",
+        "--line-number",
+        "--files-with-matches",
+        "--files-without-match",
+        "--count",
+        "--invert-match",
+        "--word-regexp",
+        "--line-regexp",
+        "--no-filename",
+        "--with-filename",
+        "--quiet",
+        "--silent",
+        "--no-messages",
+        "--extended-regexp",
+        "--fixed-strings",
+        "--perl-regexp",
+        "--basic-regexp",
+        "--only-matching",
+        "--text",
+        "--null",
+        "--no-ignore-case",
+        "--initial-tab"
+      ],
+      "long_valued": [
+        "--include",
+        "--exclude",
+        "--exclude-dir",
+        "--regexp",
+        "--file",
+        "--max-count",
+        "--after-context",
+        "--before-context",
+        "--context",
+        "--color",
+        "--binary-files"
+      ]
+    },
+    "egrep": {
+      "flags": "aEFGHhIiLlnoPRrsUvwxzcqVT",
+      "valued": "ABCmef",
+      "numeric": true,
+      "long": [
+        "--recursive",
+        "--dereference-recursive",
+        "--ignore-case",
+        "--line-number",
+        "--files-with-matches",
+        "--files-without-match",
+        "--count",
+        "--invert-match",
+        "--word-regexp",
+        "--line-regexp",
+        "--no-filename",
+        "--with-filename",
+        "--quiet",
+        "--silent",
+        "--no-messages",
+        "--extended-regexp",
+        "--fixed-strings",
+        "--perl-regexp",
+        "--basic-regexp",
+        "--only-matching",
+        "--text",
+        "--null",
+        "--no-ignore-case",
+        "--initial-tab"
+      ],
+      "long_valued": [
+        "--include",
+        "--exclude",
+        "--exclude-dir",
+        "--regexp",
+        "--file",
+        "--max-count",
+        "--after-context",
+        "--before-context",
+        "--context",
+        "--color",
+        "--binary-files"
+      ]
+    },
+    "fgrep": {
+      "flags": "aEFGHhIiLlnoPRrsUvwxzcqVT",
+      "valued": "ABCmef",
+      "numeric": true,
+      "long": [
+        "--recursive",
+        "--dereference-recursive",
+        "--ignore-case",
+        "--line-number",
+        "--files-with-matches",
+        "--files-without-match",
+        "--count",
+        "--invert-match",
+        "--word-regexp",
+        "--line-regexp",
+        "--no-filename",
+        "--with-filename",
+        "--quiet",
+        "--silent",
+        "--no-messages",
+        "--extended-regexp",
+        "--fixed-strings",
+        "--perl-regexp",
+        "--basic-regexp",
+        "--only-matching",
+        "--text",
+        "--null",
+        "--no-ignore-case",
+        "--initial-tab"
+      ],
+      "long_valued": [
+        "--include",
+        "--exclude",
+        "--exclude-dir",
+        "--regexp",
+        "--file",
+        "--max-count",
+        "--after-context",
+        "--before-context",
+        "--context",
+        "--color",
+        "--binary-files"
+      ]
+    },
+    "wc": {
+      "flags": "lwcmL",
+      "long": [
+        "--lines",
+        "--words",
+        "--bytes",
+        "--chars",
+        "--max-line-length"
+      ]
+    },
+    "diff": {
+      "flags": "uqrsycbBwiEaNZ",
+      "long": [
+        "--unified",
+        "--brief",
+        "--recursive",
+        "--ignore-all-space",
+        "--ignore-case",
+        "--new-file",
+        "--report-identical-files",
+        "--text"
+      ],
+      "valued": "UCx",
+      "long_valued": [
+        "--color",
+        "--exclude",
+        "--unified"
+      ]
+    },
+    "cmp": {
+      "flags": "lsb",
+      "valued": "ni"
+    },
+    "sort": {
+      "flags": "bcdfghiMnrRsuVz",
+      "long": [
+        "--reverse",
+        "--numeric-sort",
+        "--unique",
+        "--ignore-case",
+        "--stable",
+        "--human-numeric-sort",
+        "--version-sort",
+        "--ignore-leading-blanks",
+        "--dictionary-order",
+        "--check"
+      ],
+      "valued": "kt",
+      "long_valued": [
+        "--key",
+        "--field-separator"
+      ]
+    },
+    "uniq": {
+      "flags": "cdiuD",
+      "long": [
+        "--count",
+        "--repeated",
+        "--unique",
+        "--ignore-case"
+      ],
+      "valued": "fsw"
+    },
+    "cut": {
+      "flags": "sz",
+      "long": [
+        "--only-delimited",
+        "--complement"
+      ],
+      "valued": "bcdf",
+      "long_valued": [
+        "--delimiter",
+        "--fields",
+        "--characters",
+        "--bytes"
+      ]
+    },
+    "tr": {
+      "flags": "cdst",
+      "long": [
+        "--delete",
+        "--squeeze-repeats",
+        "--complement"
+      ]
+    },
+    "nl": {
+      "flags": "p",
+      "valued": "bdfhilnsvw"
+    },
+    "stat": {
+      "flags": "LftF",
+      "long": [
+        "--dereference",
+        "--file-system",
+        "--terse"
+      ],
+      "valued": "c",
+      "long_valued": [
+        "--format",
+        "--printf"
+      ]
+    },
+    "file": {
+      "flags": "bhiLlNnsz",
+      "long": [
+        "--brief",
+        "--mime",
+        "--mime-type",
+        "--dereference"
+      ]
+    },
+    "env": {
+      "flags": "i0"
+    },
+    "python": {
+      "exact": [["--version"]]
+    },
+    "python3": {
+      "exact": [["--version"]]
+    },
+    "node": {
+      "exact": [["--version"]]
+    },
+    "du": {
+      "flags": "shac",
+      "valued": "d"
+    },
+    "sed": {
+      "sed": "-n and one `p` command at a line number, `$`, a range or a pattern; no other option"
+    },
+    "find": {
+      "find": true,
+      "words": [
+        "-name",
+        "-iname",
+        "-path",
+        "-ipath",
+        "-regex",
+        "-iregex",
+        "-wholename",
+        "-type",
+        "-maxdepth",
+        "-mindepth",
+        "-not",
+        "-and",
+        "-or",
+        "-o",
+        "-a",
+        "-newer",
+        "-mtime",
+        "-mmin",
+        "-atime",
+        "-ctime",
+        "-size",
+        "-empty",
+        "-print",
+        "-print0",
+        "-prune",
+        "-depth",
+        "-L",
+        "-H",
+        "-P",
+        "!",
+        "(",
+        ")",
+        "-user",
+        "-group",
+        "-perm",
+        "-readable",
+        "-writable",
+        "-executable"
+      ],
+      "valued": [
+        "-name",
+        "-iname",
+        "-path",
+        "-ipath",
+        "-regex",
+        "-iregex",
+        "-wholename",
+        "-type",
+        "-maxdepth",
+        "-mindepth",
+        "-newer",
+        "-mtime",
+        "-mmin",
+        "-atime",
+        "-ctime",
+        "-size",
+        "-user",
+        "-group",
+        "-perm"
+      ]
+    },
+    "git": {
+      "commands": [
+        "status",
+        "diff",
+        "log",
+        "show",
+        "blame"
+      ],
+      "flags": "psbwzMlu",
+      "valued": "nULSG",
+      "numeric": true,
+      "long": [
+        "--stat",
+        "--shortstat",
+        "--numstat",
+        "--name-only",
+        "--name-status",
+        "--cached",
+        "--staged",
+        "--no-color",
+        "--oneline",
+        "--graph",
+        "--decorate",
+        "--abbrev-commit",
+        "--patch",
+        "--no-patch",
+        "--short",
+        "--porcelain",
+        "--branch",
+        "--summary",
+        "--no-ext-diff",
+        "--first-parent",
+        "--merges",
+        "--no-merges",
+        "--all",
+        "--follow",
+        "--reverse",
+        "--date-order",
+        "--exit-code",
+        "--quiet",
+        "--check",
+        "--full-index",
+        "--minimal",
+        "--ignore-all-space",
+        "--ignore-space-change",
+        "--word-diff",
+        "--no-renames"
+      ],
+      "long_valued": [
+        "--max-count",
+        "--unified",
+        "--since",
+        "--until",
+        "--author",
+        "--grep",
+        "--format",
+        "--pretty",
+        "--date",
+        "--abbrev",
+        "--diff-filter",
+        "--stat-width",
+        "--color",
+        "--untracked-files",
+        "--ignore-submodules"
+      ],
+      "per_command": {
+        "rev-parse": {
+          "long": [
+            "--short",
+            "--abbrev-ref",
+            "--show-toplevel"
+          ]
+        },
+        "branch": {
+          "exact": [["--show-current"]]
+        }
+      }
+    }
+  }
+}

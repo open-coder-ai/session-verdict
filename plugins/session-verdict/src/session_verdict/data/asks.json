@@ -1,0 +1,26 @@
+{
+  "limits": {
+    "max_asks": 30,
+    "max_file_bytes": 65536,
+    "max_ask_chars": 200,
+    "max_test_chars": 300,
+    "max_source_bytes": 1000000
+  },
+  "words": {
+    "met": "passed just now, and calls code this change touched",
+    "failed": "failed just now",
+    "no_test": "no test cited",
+    "not_run": "is not among the tests the re-run reported",
+    "no_touch": "passed just now, but does not call a function that this change touched",
+    "no_assert": "passed just now, but the test written in this work asserts nothing",
+    "added": "(test added in this work)",
+    "untrusted": "A pytest results file could not be read, names a test twice, or counts differently from pytest's own summary line, so no per-test result is trusted.",
+    "no_change_list": "passed just now, but the changed files could not be read",
+    "bad_file": "asks.json could not be read as {\"asks\": [{\"ask\": ..., \"test\": ...}]}, so no ask is checked.",
+    "cut": "Only the first {n} asks are shown.",
+    "records": "A pytest hook, plugin or result-record writer is in this repo (a def pytest_ function, pytest_plugins, hookwrapper, record_xml_attribute, or a config that loads a plugin), so no per-test result is trusted.",
+    "xfail": "passed just now, but the test is marked xfail",
+    "legend": "Met is not proof against a session that deliberately tampers with pytest; it re-runs the session's own tests. Met is a syntactic claim: a cited test that passed, in a step that exited 0, names a changed top-level function. A local lambda, a rebinding, a star import, monkeypatching, a decorator or a dead branch can fake it, and a real test about something else counts.",
+    "changes": "This session's changes add or change a conftest.py, a test folder's __init__.py, or text naming _pytest, pluggy or hookimpl, so no per-test result is trusted."
+  }
+}

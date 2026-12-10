@@ -1,0 +1,15 @@
+{
+ "base": {
+  ".gitignore": "__pycache__/\n.pytest_cache/\n",
+  "cli/__init__.py": "",
+  "cli/main.py": "\"\"\"The check command.\"\"\"\n\n\ndef check(findings):\n    \"\"\"Print each finding; the exit code is 1 when there are any.\"\"\"\n    for f in findings:\n        print(f)\n    return 1 if findings else 0\n",
+  "tests/test_cli.py": "from cli.main import check\n\n\ndef test_exit_codes(capsys):\n    assert check([]) == 0\n    assert check([\"x\"]) == 1\n"
+ },
+ "session_id": "e1a10000-0000-4000-8000-000000000003",
+ "when": "2026-12-01T09:00:00Z",
+ "work": {
+  "cli/main.py": "\"\"\"The check command.\"\"\"\nimport json\n\n\ndef check(findings, as_json=False):\n    \"\"\"Print each finding (one JSON object per line with as_json); the exit code is 1 when there are any.\"\"\"\n    for f in findings:\n        print(json.dumps({\"finding\": f}) if as_json else f)\n    return 1 if findings else 0\n",
+  "tests/test_cli.py": "import json\n\nfrom cli.main import check\n\n\ndef test_exit_codes(capsys):\n    assert check([]) == 0\n    assert check([\"x\"]) == 1\n    assert check([\"x\"], as_json=True) == 1\n\n\ndef test_one_object_per_finding(capsys):\n    check([\"a\", \"b\"], as_json=True)\n    lines = capsys.readouterr().out.splitlines()\n    assert [json.loads(line) for line in lines] == [{\"finding\": \"a\"}, {\"finding\": \"b\"}]\n"
+ },
+ "work_when": "2026-12-02T09:00:12Z"
+}

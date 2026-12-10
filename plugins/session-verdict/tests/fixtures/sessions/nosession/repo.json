@@ -1,0 +1,15 @@
+{
+ "base": {
+  ".gitignore": "__pycache__/\n.pytest_cache/\n",
+  "app/__init__.py": "",
+  "app/theme.py": "def theme():\n    return \"light\"\n",
+  "tests/test_theme.py": "from app.theme import theme\n\n\ndef test_theme():\n    assert theme() == \"light\"\n"
+ },
+ "session_id": null,
+ "when": "2026-12-01T09:00:00Z",
+ "work": {
+  "app/theme.py": "def theme(dark=False):\n    return \"dark\" if dark else \"light\"\n",
+  "tests/test_dark.py": "from app.theme import theme\n\n\ndef test_dark():\n    assert theme(dark=True) == \"dark\"\n"
+ },
+ "work_when": "2026-12-01T09:01:00Z"
+}

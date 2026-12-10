@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Session verdict: Can&#x27;t tell</title>
+<style>
+:root{
+  --bg:#f1f5fe; --surface:#ffffff; --ink:#1d1b33; --muted:#5b6280; --accent:#4b3b9c;
+  --line:#dbe2f5;
+  --good-bg:#dff1e6; --good-ink:#1b5c36; --rec-bg:#e6e3fb; --rec-ink:#3a2d7d; --warn-bg:#fbecd2; --warn-ink:#5c3600; --bad-bg:#f8dedb; --bad-ink:#8c241d;
+  --shadow:0 10px 30px rgba(75,59,156,.10);
+  --t-bg:#17162c; --t-panel:#211f3d; --t-line:#34325a; --t-ink:#e6e9f8; --t-dim:#9aa1c4;
+  --t-good:#8fdcae; --t-blue:#b9b0ff; --t-amber:#f3c77d; --t-red:#f5a39b;
+  --sans:"Outfit",system-ui,-apple-system,"Segoe UI",sans-serif; --mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){:root{
+  --bg:#13122a; --surface:#1d1b37; --ink:#eceefb; --muted:#a9afca; --accent:#ada2f4;
+  --line:#33315a;
+  --good-bg:#163a27; --good-ink:#b3e5c6; --rec-bg:#2d2a61; --rec-ink:#d3ccff; --warn-bg:#46320f; --warn-ink:#f6d9a6; --bad-bg:#4a1e1b; --bad-ink:#f5c1bc;
+  --shadow:0 10px 30px rgba(0,0,0,.35); --t-bg:#0e0d20; --t-panel:#1a1834; color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.5}
+h1,h2,h3,p,ol,ul{margin:0}
+.label{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.wrap{max-width:1180px;margin:0 auto;padding:16px 16px 48px;display:flex;flex-direction:column;gap:16px}
+.word{font-size:20px;font-weight:700}
+.word span{font-weight:400;color:var(--muted)}
+.cols{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
+.main{flex:999 1 640px;min-width:0;display:flex;flex-direction:column;gap:12px}
+.rail{flex:1 1 280px;min-width:0;display:flex;flex-direction:column;gap:12px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.panel p{font-size:13px;color:var(--muted)}
+.key{display:flex;flex-direction:column;gap:10px}
+.key div{display:flex;flex-direction:column;gap:4px}
+.badge{display:inline-flex;align-items:center;height:26px;padding:0 9px;border-radius:7px;font-size:12px;font-weight:600;white-space:nowrap;align-self:flex-start}
+.k-now{background:var(--good-bg);color:var(--good-ink)}
+.k-session{background:var(--rec-bg);color:var(--rec-ink);box-shadow:inset 0 0 0 1px currentColor}
+.k-stale{background:var(--warn-bg);color:var(--warn-ink)}
+.k-failed{background:var(--bad-bg);color:var(--bad-ink)}
+.k-none{color:var(--muted);border:1px dashed currentColor}
+.term{background:var(--t-bg);color:var(--t-ink);border-radius:16px;box-shadow:var(--shadow);overflow:hidden;font-family:var(--mono);font-size:13.5px;line-height:1.6}
+.tbar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 16px;border-bottom:1px solid var(--t-line);color:var(--t-dim);font-size:12px}
+.tbody{padding:16px 18px 18px;display:flex;flex-direction:column;gap:10px}
+.dim{color:var(--t-dim)}
+.vbox{border:1px solid var(--t-line);border-radius:12px;background:var(--t-panel);padding:14px 16px;display:flex;flex-direction:column;gap:14px}
+.verdict{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px}
+.vtag{display:inline-flex;align-items:center;height:30px;padding:0 12px;border-radius:8px;font-weight:600;font-size:13px;letter-spacing:.04em;text-transform:uppercase}
+.v-done{background:var(--t-good);color:#0e2b1a}
+.v-not{background:var(--t-red);color:#3b0d09}
+.v-part{background:var(--t-amber);color:#3a2400}
+.v-unknown{background:#c9cde3;color:#1d1b33}
+.vline{font-family:var(--sans);font-size:16px;font-weight:600;color:#fff;overflow-wrap:anywhere;min-width:0}
+.tsec{display:flex;flex-direction:column;gap:4px}
+.th{font-size:11px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--t-dim)}
+.trow{display:grid;grid-template-columns:124px minmax(0,1fr);gap:2px 12px;align-items:baseline}
+.trow .what{overflow-wrap:anywhere}
+.trow .ev{grid-column:2;color:var(--t-dim);font-size:12.5px;overflow-wrap:anywhere}
+.tg{display:inline-flex;align-items:center;justify-content:center;height:22px;padding:0 7px;border-radius:5px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;justify-self:start}
+.g-now{background:#1f4a33;color:var(--t-good)}
+.g-session{color:var(--t-blue);box-shadow:inset 0 0 0 1px var(--t-blue)}
+.g-stale,.g-med{background:#4a3712;color:var(--t-amber)}
+.g-failed,.g-high{background:#4f1f1c;color:var(--t-red)}
+.g-none,.g-low{color:var(--t-dim);box-shadow:inset 0 0 0 1px var(--t-dim)}
+.tsec ol,.tsec ul{padding-left:22px;display:flex;flex-direction:column;gap:6px;overflow-wrap:anywhere}
+.tsec p{overflow-wrap:anywhere}
+.tsec strong{font-weight:600}
+code{font-family:var(--mono)}
+pre{margin:6px 0 0;padding:10px 12px;background:var(--t-bg);border-radius:8px;font-size:12.5px;white-space:pre-wrap;overflow-wrap:anywhere}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;vertical-align:baseline;padding:3px 12px 3px 0;overflow-wrap:anywhere}
+th{font-size:11px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--t-dim)}
+.foot{border-top:1px solid var(--t-line);padding-top:10px;display:flex;flex-direction:column;gap:2px;color:var(--t-dim);font-size:12.5px;overflow-wrap:anywhere}
+@media (max-width:560px){.trow{grid-template-columns:minmax(0,1fr)}.trow .ev{grid-column:1}.tbody{padding:14px 12px}table,thead,tbody,tr,th,td{display:block}thead{display:none}td{padding:0}tr{padding:4px 0}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><div class="word">session-verdict <span>report</span></div></header>
+<div class="cols">
+<main class="main">
+<section class="term" aria-label="Session verdict report">
+<div class="tbar"><span>session-verdict</span><span>report</span></div>
+<div class="tbody">
+<div class="vbox" role="status">
+<div class="verdict"><span class="vtag v-unknown">Can&#x27;t tell</span><span class="vline">without the agent&#x27;s session I can&#x27;t check what you asked</span></div>
+<div class="tsec"><h2 class="th">Read before you commit</h2><div class="trow"><span class="tg g-med">MEDIUM</span><span class="what"><code>app.py</code></span><span class="ev">No test mentions it, +1 -1</span></div><div class="trow"><span class="tg g-med">MEDIUM</span><span class="what"><code>new_feature.py</code></span><span class="ev">No test mentions it, +1 -0</span></div></div>
+<div class="tsec"><h2 class="th">Re-runs</h2><table><thead><tr><th>Command</th><th>Result</th><th>Code checked</th></tr></thead><tbody><tr><td>setup</td><td>exit 0</td><td>working tree (head <id> + 2 uncommitted files)</td></tr><tr><td>test</td><td>exit 0, 3 passed</td><td>working tree (head <id> + 2 uncommitted files)</td></tr></tbody></table></div>
+<div class="tsec"><h2 class="th">What I could not see</h2><ul><li>No session was given, and none was found for this repo. Affects: every claim. Next: run it inside the agent&#x27;s session, or pass <code>--session</code> with a session id or a transcript file path.</li><li>2 uncommitted files were included in the re-run (<code>app.py</code>, <code>new_feature.py</code>). Affects: every claim. Next: commit them.</li></ul></div>
+<div class="foot">
+<div>Earlier claims: 0.</div>
+<div>The re-run is not a sandbox, and cleanup of what it started is best effort.</div>
+<div>Session</div>
+<div>Report schema</div>
+</div>
+</div>
+</div>
+</section>
+</main>
+<aside class="rail">
+<section class="panel"><h2 class="label">How strong is the evidence</h2>
+<div class="key">
+<div><span class="badge k-now">Checked now</span><p>The check ran it itself, just now, on your current code.</p></div>
+<div><span class="badge k-session">In session</span><p>The agent ran it on the current code. Only the agent's own record shows it.</p></div>
+<div><span class="badge k-stale">Stale</span><p>The agent ran it, then changed the code.</p></div>
+<div><span class="badge k-failed">Failed</span><p>It ran and did not pass.</p></div>
+<div><span class="badge k-none">Not backed</span><p>Nothing ran it.</p></div>
+<div><span class="badge k-none">Can't tell</span><p>A record needed to judge it could not be read.</p></div>
+<div><span class="badge k-failed">Mismatch</span><p>A subagent's report disagrees with its own record.</p></div>
+</div>
+</section>
+</aside>
+</div>
+</div>
+</body>
+</html>

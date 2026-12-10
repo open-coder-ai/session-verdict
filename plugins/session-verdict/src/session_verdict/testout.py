@@ -1,0 +1,177 @@
+"""Test-output reader: pass and fail counts, no-tests, collection errors and per-test results."""
+
+import json
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from xml.etree import ElementTree
+
+_DATA = json.loads(Path(__file__).with_name("data").joinpath("test_output.json").read_text(encoding="utf-8"))
+_ANSI = re.compile(_DATA["ansi"])
+_P = {e["id"]: (e["runner"], re.compile(e["pattern"], re.MULTILINE)) for e in _DATA["patterns"]}
+_KINDS = {e["id"]: e["kind"] for e in _DATA["patterns"]}
+_FLAGS = {e["id"]: e["flag"] for e in _DATA["patterns"] if e["kind"] == "flag"}
+_STATUS = _DATA["status"]
+# other runners' own success and failure lines: no counts are read from them, only whether they print one
+_MARKERS = [(e["kind"], re.compile(e["pattern"], re.MULTILINE)) for e in _DATA["markers"]]
+_OK = {e["id"]: re.compile(e["pattern"], re.MULTILINE) for e in _DATA["markers"] if e["kind"] == "ok"}
+# a piped run's own final summary: per runner, the lines that prove a pass; output that shows a kill or a crash proves none
+_PIPED = _DATA["piped"]
+_CRASH = re.compile(_PIPED["crash"], re.MULTILINE)
+_BY_COMMAND = sorted(((tuple(c.split()), e) for e in _PIPED["runners"] for c in e["commands"]), key=lambda x: -len(x[0]))
+SINKS = _PIPED["sinks"]
+_TAIL = _PIPED["tail"]
+
+
+@dataclass(frozen=True)
+class TestSummary:
+    """What a test run printed; a field with no evidence is None (counts) or False (flags)."""
+
+    __test__ = False
+    runner: str | None
+    passed: int | None
+    failed: int | None
+    errors: int | None
+    no_tests: bool
+    collection_error: bool
+    per_test: dict[str, str] = field(default_factory=dict)
+    skipped: int | None = None
+    ok: bool = False
+    bad: bool = False
+
+
+def _num(rx, text):
+    """Return the first captured integer of rx in text, or None."""
+    m = rx.search(text)
+    return int(m.group(1)) if m else None
+
+
+def _pytest_counts(body):
+    """Counts from one pytest summary body; absent categories are zero, a no-tests body has none."""
+    if body == "no tests ran":
+        return None, None, None
+    return tuple(_num(_P[i][1], body) or 0 for i in ("pytest_passed", "pytest_failed", "pytest_errors"))
+
+
+def _unittest_counts(ran, detail):
+    """Counts from Ran N plus a verdict detail such as 'failures=2, errors=1'."""
+    failed, errors, skipped = (_num(_P[i][1], detail) or 0 for i in ("unittest_failures", "unittest_errors", "unittest_skipped"))
+    return max(ran - failed - errors - skipped, 0), failed, errors
+
+
+def _summaries(text):
+    """Find every run summary as (start, end, runner, counts), in text order."""
+    found = []
+    for m in _P["pytest_summary"][1].finditer(text):
+        found.append((m.start(), m.end(), "pytest", _pytest_counts(m.group("body"))))
+    ver = _P["unittest_verdict"][1]
+    for m in _P["unittest_ran"][1].finditer(text):
+        v = ver.match(text, re.compile(r"\s*").match(text, m.end()).end())
+        if v:
+            counts = _unittest_counts(int(m.group("n")), v.group("detail") or "")
+            found.append((m.start(), v.end(), "unittest", counts))
+    return sorted(found, key=lambda f: f[0])
+
+
+def summarize(output: str) -> TestSummary:
+    """Read a test run's printed output; with several runs in it, only the last counts."""
+    text = _ANSI.sub("", output).replace("\r\n", "\n").replace("\r", "\n")
+    sums = _summaries(text)
+    start = sums[-2][1] if len(sums) > 1 else 0
+    seg = text[start:]
+    runner, counts = (sums[-1][2], sums[-1][3]) if sums else (None, (None, None, None))
+    flags = {"no_tests": False, "collection_error": False}
+    per_test: dict[str, str] = {}
+    last_hit, hit_runner = -1, None
+    for eid, (r, rx) in _P.items():
+        kind = _KINDS[eid]
+        if kind in ("summary", "count", "ran", "verdict", "detail"):
+            continue
+        for m in rx.finditer(seg):
+            if kind == "flag":
+                flags[_FLAGS[eid]] = True
+            else:
+                name, status = m.group("name"), _STATUS[m.group("status")]
+                if per_test.get(name) != "fail":
+                    per_test[name] = status
+            if m.start() >= last_hit:
+                last_hit, hit_runner = m.start(), r
+    if runner is None:
+        runner = hit_runner
+        if runner is None and _P["unittest_ran"][1].search(seg):
+            runner = "unittest"
+    skipped = None
+    if sums and counts[0] is not None:
+        span = text[sums[-1][0]:sums[-1][1]]
+        skipped = _num(_P["pytest_skipped"][1], span) or _num(_P["unittest_skipped"][1], span)
+    ok = bad = False
+    if runner is None:
+        ok = any(rx.search(text) for kind, rx in _MARKERS if kind == "ok")
+        bad = any(rx.search(text) for kind, rx in _MARKERS if kind == "bad")
+    return TestSummary(runner, *counts, flags["no_tests"], flags["collection_error"], per_test, skipped, ok, bad)
+
+
+def final_pass(output: str, words: tuple[str, ...]) -> bool:
+    """Whether output ends in the passing final summary of the runner that words name, whole and uncrashed."""
+    entry = next((e for prefix, e in _BY_COMMAND if words[:len(prefix)] == prefix), None)
+    text = _ANSI.sub("", output).replace("\r\n", "\n").replace("\r", "\n")
+    if entry is None or _CRASH.search(text):
+        return False
+    if "summary" in entry:
+        found = summarize(text)
+        return found.runner == entry["summary"] and bool(found.passed) and not (found.failed or found.errors)
+    ok = sum(len(_OK[i].findall(text)) for i in entry["ok"])
+    # a runner that prints one summary per binary or package: every one it printed must be a pass
+    return ok > 0 and (("each" not in entry) or len(re.findall(entry["each"], text, re.MULTILINE)) == ok)
+
+
+def tail_ok(args: tuple[str, ...]) -> bool:
+    """Whether tail's arguments are only a positive line count: `-n N`, `-nN` or `-N`."""
+    count, opt = _TAIL["count"], _TAIL["option"]
+    if len(args) == 2 and args[0] == opt:
+        return re.fullmatch(count, args[1]) is not None
+    return len(args) == 1 and re.fullmatch(f"{opt}?{count}", args[0]) is not None
+
+
+def single_summary(words: tuple[str, ...]) -> bool:
+    """Whether the runner words name a runner that prints one whole-run final summary, not one per binary or package."""
+    entry = next((e for prefix, e in _BY_COMMAND if words[:len(prefix)] == prefix), None)
+    return entry is not None and entry["single"]
+
+
+def junit_results(data: bytes, has_file) -> dict[str, str] | None:
+    """Per-test outcomes (ok, fail, skip) from a pytest --junitxml file, keyed by the test's id; None when the file
+    cannot be trusted: it does not parse, declares entities, names a test whose file is not in the tree, or repeats an id.
+
+    Output a test prints goes into system-out, so it cannot change an outcome. has_file(path) says whether the tree holds it.
+    """
+    if b"<!DOCTYPE" in data or b"<!ENTITY" in data:
+        return None
+    try:
+        root = ElementTree.fromstring(data)
+    except ElementTree.ParseError:
+        return None
+    found: dict[str, str] = {}
+    for case in root.iter("testcase"):
+        parts = (case.get("classname") or "").split(".")
+        path = next((p for k in range(1, len(parts) + 1) if has_file(p := "/".join(parts[:k]) + ".py")), None)
+        if path is None:
+            return None
+        node = "::".join([path, *parts[len(path[:-3].split("/")):], case.get("name") or ""])
+        kinds = {child.tag for child in case}
+        if node in found:
+            return None
+        found[node] = "fail" if kinds & {"failure", "error"} else "skip" if "skipped" in kinds else "ok"
+    return found
+
+
+def pytest_totals(output: str) -> tuple[int, int] | None:
+    """(failing, not failing) test counts from pytest's last summary line, or None when it printed none."""
+    text = _ANSI.sub("", output).replace("\r\n", "\n").replace("\r", "\n")
+    found = [f for f in _summaries(text) if f[2] == "pytest" and f[3][0] is not None]
+    if not found:
+        return None
+    counts = {kind: int(n) for n, kind in re.findall(r"(\d+) (passed|failed|errors?|skipped|xfailed|xpassed)",
+                                                       text[found[-1][0]:found[-1][1]])}
+    bad = counts.get("failed", 0) + counts.get("error", 0) + counts.get("errors", 0)
+    return bad, sum(counts.values()) - bad

@@ -1,0 +1,897 @@
+"""Changes in the repo that no linked agent's edit or recorded command explains, and which come after the last check."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import posixpath
+import re
+import stat
+import subprocess
+import sys
+import time
+from collections import Counter
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+
+from .gitrepo import (
+    GitError,
+    Hunk,
+    UnsafeRepoConfig,
+    changed_paths,
+    commit_hunks,
+    commit_time,
+    commits_after,
+    epoch,
+    git,
+    head_after_command,
+    head_at,
+    hunks_since,
+    indexed,
+    iso,
+    show_file,
+    uncommitted,
+)
+from .model import Event, Gap, Kind, Status, Timeline
+from .records import read_repo_file
+from .shell import git_subcommand, parse
+from .stale import git_place
+
+_MANY = 1 << 30
+_DATA = json.loads(Path(__file__).with_name("data").joinpath("attribution.json").read_text(encoding="utf-8"))
+_NO_START = Gap("start_not_found", "The commit the session started from could not be found, so changes "
+                "with no agent record were not looked for.", (), None)
+_INCOMING = frozenset(_DATA["incoming_git"])
+_WRITERS = json.loads(Path(__file__).with_name("data").joinpath("writers.json").read_text(encoding="utf-8"))["writers"]
+_PYTHON = re.compile(r"python(\d+)(\.\d+)*$")
+# a ref update this soon after the last record still belongs to the session
+SESSION_END_GRACE = _DATA["session_end_grace_seconds"]
+_SPACE = re.compile(r"\s+")
+_LIMITS = json.loads(Path(__file__).with_name("data").joinpath("limits.json").read_text(encoding="utf-8"))
+# a formatter's file is compared by AST only up to this size; over it, or not Python, it is not compared
+MAX_COMPARE_BYTES = _LIMITS["max_compare_bytes"]
+MAX_COMPARE_TOTAL_BYTES = _LIMITS["max_compare_total_bytes"]
+MAX_COMPARE_FILES = _LIMITS["max_compare_files"]
+MAX_COMPARE_PAIRS = _LIMITS["max_compare_pairs"]
+COMPARE_SECONDS = _LIMITS["compare_seconds"]
+COMPARE_PAIR_SECONDS = _LIMITS["compare_pair_seconds"]
+COMPARE_MEMORY_BYTES = _LIMITS["compare_memory_bytes"]
+_COMPARE_SCRIPT = Path(__file__).with_name("ast_compare.py")
+_REPLACED = "\ufffd"
+_STALE = ("", "\0")
+_PYTHON_FILES = frozenset(_DATA["python_extensions"])
+
+
+def _manifests() -> dict[str, dict]:
+    """The manifest kinds an installer may edit, each with its file-name patterns and the test for an allowed label."""
+    spec = _DATA["installer_manifests"]
+    files = {kind: [_glob(f) for f in entry["files"]] for kind, entry in spec.items()}
+    tables = re.compile("|".join(spec["toml"]["tables"]))
+    keyed = {t: set(k) for t, k in spec["toml"]["keys"].items()}
+
+    def toml(label: str) -> bool:
+        table, _, key = label.partition("\0")
+        return tables.fullmatch(table) is not None or key in keyed.get(table, ())
+
+    return {"json": {"files": files["json"], "allowed": frozenset(spec["json"]["keys"]).__contains__},
+            "toml": {"files": files["toml"], "allowed": toml},
+            "requirements": {"files": files["requirements"], "allowed": None}}
+
+
+
+@dataclass(frozen=True)
+class Attribution:
+    """Hunks no agent record explains, the paths among them after the last check, the start, the gaps, and the
+    paths a formatter wrote that could not be compared."""
+
+    unattributed: tuple[Hunk, ...]
+    after_last_check: tuple[str, ...]
+    start: str | None
+    gaps: tuple[Gap, ...]
+    uncompared: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class _Writer:
+    """A linked agent's writer run: its kind, repo folder, path patterns, event seq, command index and time."""
+
+    kind: str
+    folder: str
+    paths: tuple[re.Pattern, ...]
+    seq: int
+    index: int
+    when: float | None
+
+
+def attribute(repo: Path, timeline: Timeline, last_check_time: str | None, *, base: str | None = None) -> Attribution:
+    """Find the hunks since the session start that no linked agent's edit or command explains."""
+    try:
+        top = Path(git(repo, "rev-parse", "--show-toplevel").rstrip("\n"))
+    except UnsafeRepoConfig:
+        raise
+    except GitError:
+        return Attribution((), (), None, (_NO_START,))
+    root = os.path.realpath(top)
+    start, gaps = _start(repo, timeline, base, root)
+    if start is None:
+        return Attribution((), (), None, tuple(gaps))
+    edits, writes, moves, writers = _evidence(timeline, root)
+    hunks = hunks_since(repo, start)
+    gone = {h.path for h in hunks if not os.path.lexists(os.path.join(root, h.path))}
+    # a file git rm --cached kept explains its removal only while it is still out of the index
+    tracked = indexed(repo) if any(kept for *_, kept in moves) else frozenset()
+    unindexed = {h.path for h in hunks if h.path not in tracked}
+    uncompared: set[str] = set()
+    compare = _Compare()
+    left = [h for h in hunks if not _explained(h, edits, writes, moves, gone, unindexed)]
+    if any(_writes(w, h.path) for h in left for w in writers):
+        lines = _writer_lines(repo, start, timeline, writers)
+        _prefetch([h for h in left if any(_writes(w, h.path) for w in writers)], repo, start, root, compare)
+        left = [h for h in left if not _covering(h, writers, lines, edits, (repo, start, root), uncompared, compare)]
+    unattributed = tuple(left)
+    paths = {h.path for h in unattributed}
+    late = _late_paths(repo, start, last_check_time, paths)
+    return Attribution(unattributed, tuple(sorted(late)), start, tuple(gaps), tuple(sorted(uncompared)))
+
+
+def is_writer(argv: tuple[str, ...]) -> bool:
+    """Whether argv runs a command the writer table names, with the flags that make it write."""
+    return _writer_entry(argv) is not None
+
+
+def _writer_entry(argv: tuple[str, ...]) -> dict | None:
+    """The writer table's entry argv runs, with the flags that make it write; None when it runs none."""
+    if not argv:
+        return None
+    prog = os.path.basename(argv[0])
+    m = _PYTHON.match(prog)
+    norm = ("python" + m.group(1) if m else prog, *argv[1:])
+    for entry in _WRITERS:
+        words = tuple(entry["command"].split())
+        if norm[:len(words)] != words:
+            continue
+        rest = norm[len(words):]
+        options = {w.split("=", 1)[0] for w in rest if w.startswith("-")}
+        if entry.get("alone") and any(not w.startswith("-") for w in rest):
+            continue
+        if entry.get("needs") and not options & set(entry["needs"]):
+            continue
+        if not options & set(entry.get("unless", ())):
+            return entry
+    return None
+
+
+def _glob(pattern: str) -> re.Pattern:
+    """A path pattern as a regex: `**/` is any folders, `*` and `?` stay within a name, a trailing `/` takes all under."""
+    out, i = "", 0
+    while i < len(pattern):
+        if pattern.startswith("**/", i):
+            out, i = out + "(?:[^/]+/)*", i + 3
+            continue
+        out += "[^/]*" if pattern[i] == "*" else "[^/]" if pattern[i] == "?" else re.escape(pattern[i])
+        i += 1
+    return re.compile(out + (".*" if pattern.endswith("/") else ""))
+
+
+_MANIFESTS = _manifests()
+
+
+def _writes(writer: _Writer, path: str) -> bool:
+    """Whether the path is one the writer's kind writes, under the folder it ran in."""
+    if writer.folder != "." and not path.startswith(writer.folder + "/"):
+        return False
+    rel = path if writer.folder == "." else path[len(writer.folder) + 1:]
+    return any(rx.fullmatch(rel) for rx in writer.paths)
+
+
+def _writer_lines(repo: Path, start: str, timeline: Timeline, writers: list[_Writer]) -> dict[int, dict]:
+    """Per writer seq, the hunks by path it may account for: an installer's since it ran, a formatter's next commit."""
+    times = [t for t in (_seconds(e.timestamp) for e in timeline.events) if t is not None]
+    end = max(times, default=0.0) + SESSION_END_GRACE
+    commits = [(c, int(epoch(commit_time(repo, c)))) for c in commits_after(repo, start)]
+    made: dict[str, list[Hunk]] = {}
+    worktree = hunks_since(repo, "HEAD")
+    found: dict[int, dict] = {}
+    for w in writers:
+        if w.kind == "installer":
+            chosen, uncommitted_too = [c for c, t in commits if w.when is not None and t >= int(w.when)], True
+        else:
+            followed, commit = _agent_commit(timeline, w, commits, end)
+            chosen, uncommitted_too = ([commit] if commit else []), not followed
+        hunks = [h for c in chosen for h in made.setdefault(c, commit_hunks(repo, c))]
+        by_path: dict[str, list[Hunk]] = {}
+        for h in hunks + (worktree if uncommitted_too else []):
+            by_path.setdefault(h.path, []).append(h)
+        found[w.seq] = by_path
+    return found
+
+
+def _agent_commit(timeline: Timeline, writer: _Writer, commits: list[tuple[str, int]],
+                  end: float) -> tuple[bool, str | None]:
+    """Whether a linked agent ran git commit after the writer, even later in its call, and the commit that made."""
+    events = sorted(timeline.events, key=lambda e: e.seq)
+    for index, event in enumerate(events):
+        if event.seq < writer.seq or not _linked(timeline, event):
+            continue
+        if not _commits(event, timeline, writer.index if event.seq == writer.seq else -1):
+            continue
+        when = _seconds(event.timestamp)
+        if when is None:
+            return True, None
+        later = (_seconds(e.timestamp) for e in events[index + 1:])
+        until = next((t for t in later if t is not None), end)
+        return True, next((c for c, t in commits if int(when) <= t <= until), None)
+    return False, None
+
+
+def _commits(event: Event, timeline: Timeline, after: int) -> bool:
+    """Whether an event is a shell command, not failed, that runs git commit after its command at index after."""
+    command = event.detail.get("command")
+    if event.kind is not Kind.SHELL or event.status is Status.FAILED or not isinstance(command, str):
+        return False
+    parsed = parse(command, event.detail.get("cwd") or timeline.cwd or "/")
+    return any(git_subcommand(c.argv) == "commit" for c in parsed[after + 1:])
+
+
+def _covering(hunk: Hunk, writers: list[_Writer], lines: dict[int, dict], edits, where: tuple[Path, str, str],
+              uncompared: set[str], compare: _Compare) -> bool:
+    """Whether a writer of the hunk's path explains it: its lines are the writer's or an edit's, as its kind allows."""
+    repo, start, root = where
+    edit_added, edit_removed = Counter(), Counter()
+    for e in edits.get(hunk.path, ()):
+        edit_added.update(e.added)
+        edit_removed.update(e.removed)
+    for w in writers:
+        made = lines.get(w.seq, {}).get(hunk.path)
+        if not made or not _writes(w, hunk.path):
+            continue
+        added, removed = Counter(edit_added), Counter(edit_removed)
+        for h in made:
+            added.update(_counted(h.added))
+            removed.update(_counted(h.removed))
+        if _counted(hunk.added) - added or _counted(hunk.removed) - removed:
+            continue
+        if w.kind == "installer":
+            if _only_dependencies(hunk, repo, start, root):
+                return True
+        else:
+            now = _text_strict(root, hunk.path)
+            same = None if now is None else _same_tree(hunk, now, compare)
+            if same is False:
+                same = _replayed(hunk.path, edits.get(hunk.path, ()), where, now, compare)
+            if same:
+                return True
+            if same is None or (not same and hunk.path in compare.skipped):
+                uncompared.add(hunk.path)
+    return False
+
+
+def _pair(hunk: Hunk, now: str) -> tuple[str, str] | None:
+    """The file with this hunk undone and the file now; None when they are not compared, False-like when the hunk is stale."""
+    if not _compared(hunk.path, now) or any(_REPLACED in line for line in hunk.added + hunk.removed):
+        return None
+    rows = now.split("\n")
+    first = hunk.new_start if hunk.new_lines == 0 else hunk.new_start - 1
+    if tuple(rows[first:first + hunk.new_lines]) != hunk.added:
+        return _STALE
+    return "\n".join(rows[:first] + list(hunk.removed) + rows[first + hunk.new_lines:]), now
+
+
+def _same_tree(hunk: Hunk, now: str, compare: _Compare | None = None) -> bool | None:
+    """Whether the file now and the file with this hunk undone are one program; None when they are not compared."""
+    compare = compare or _Compare()
+    pair = _pair(hunk, now)
+    if pair is None:
+        return None
+    if hunk.path in compare.same_files:
+        return True
+    if pair == _STALE:
+        return False
+    return _ast_equal(pair[0], pair[1], compare, hunk.path)
+
+
+def _prefetch(hunks: list[Hunk], repo: Path, start: str, root: str, compare: _Compare) -> None:
+    """Ask one child about each file whole, then one about the hunks of the files that differ: no hunk gets its own."""
+    paths = list(dict.fromkeys(h.path for h in hunks))
+    whole = {}
+    for path in paths:
+        now, data = _text_strict(root, path), show_file(repo, start, path)
+        try:
+            before = data.decode("utf-8") if data else ""
+        except UnicodeDecodeError:
+            continue
+        if now is not None and _compared(path, now) and before.strip() and compare.admit(path, (before, now), whole=True):
+            whole[path] = (before, now)
+    compare.ask(list(whole.values()))
+    compare.same_files |= {p for p, pair in whole.items() if compare.memo.get(_key(pair))}
+    compare.skipped |= {p for p, pair in whole.items() if compare.memo.get(_key(pair), False) is None}
+    pairs = {}
+    for hunk in hunks:
+        now = None if hunk.path in compare.same_files else _text_strict(root, hunk.path)
+        pair = None if now is None else _pair(hunk, now)
+        if pair is None or pair == _STALE or _key(pair) in compare.memo or _key(pair) in pairs:
+            continue
+        if compare.admit(hunk.path, pair):
+            pairs[_key(pair)] = pair
+    compare.ask(list(pairs.values()))
+
+
+def _compared(path: str, now: str) -> bool:
+    """Whether a file's text may be compared: a Python file within the size limit."""
+    return os.path.splitext(path)[1] in _PYTHON_FILES and len(now.encode("utf-8")) <= MAX_COMPARE_BYTES
+
+
+def _key(pair: tuple[str, str]) -> tuple[str, str]:
+    """The memo key of a pair of sources."""
+    return tuple(hashlib.sha256(text.encode("utf-8")).hexdigest() for text in pair)
+
+
+def _ast_equal(before: str, now: str, compare: _Compare, path: str = "") -> bool | None:
+    """Whether the two sources are one program, from the memo or a child; None when it cannot be asked or answers late."""
+    pair = (before, now)
+    if _key(pair) not in compare.memo:
+        if not compare.admit(path, pair):
+            return None
+        compare.ask([pair])
+    return compare.memo.get(_key(pair))
+
+
+def _replayed(path: str, on_path, where: tuple[Path, str, str], now: str, compare: _Compare) -> bool | None:
+    """Whether the file at the start with the path's edits replayed in order is the program the file has now."""
+    if path not in compare.replays:
+        compare.replays[path] = _replay(path, on_path, where[0], where[1], now, compare)
+    return compare.replays[path]
+
+
+def _replay(path: str, on_path, repo: Path, start: str, now: str, compare: _Compare) -> bool | None:
+    """The replay of _replayed, False when an edit's text is not found where it applies, None when not compared."""
+    steps = [e.step for e in on_path]
+    if not steps or any(step is None for step in steps):
+        return False
+    data = show_file(repo, start, path)
+    try:
+        text = data.decode("utf-8") if data else ""
+    except UnicodeDecodeError:
+        return None
+    for whole, old, new, many in steps:
+        if whole:
+            text = new
+        elif old and old in text:
+            text = text.replace(old, new) if many else text.replace(old, new, 1)
+        else:
+            return False
+    if len(text.encode("utf-8", "replace")) > MAX_COMPARE_BYTES:
+        return False
+    return _ast_equal(text, now, compare, path)
+
+
+def _limit_memory() -> None:
+    """In the compare child: cap its address space, so a source whose tree is huge fails there, not here."""
+    try:
+        import resource
+        resource.setrlimit(resource.RLIMIT_AS, (COMPARE_MEMORY_BYTES, COMPARE_MEMORY_BYTES))
+    except (ImportError, ValueError, OSError):
+        pass
+
+
+@dataclass
+class _Compare:
+    """What the comparisons of one run have spent (characters sent, files), the answers so far and each path's replay."""
+
+    spent: int = 0
+    pairs: int = 0
+    files: set[str] = field(default_factory=set)
+    same_files: set[str] = field(default_factory=set)
+    skipped: set[str] = field(default_factory=set)
+    memo: dict[tuple[str, str], bool | None] = field(default_factory=dict)
+    replays: dict[str, bool | None] = field(default_factory=dict)
+
+    def admit(self, path: str, pair: tuple[str, str], whole: bool = False) -> bool:
+        """Count the pair against the file, pair and byte caps; False when it is over one."""
+        if (path not in self.files and len(self.files) >= MAX_COMPARE_FILES) or (not whole and self.pairs >= MAX_COMPARE_PAIRS):
+            return False
+        if self.spent + len(pair[0]) + len(pair[1]) > MAX_COMPARE_TOTAL_BYTES or not sys.executable:
+            return False
+        self.files.add(path)
+        self.pairs += not whole
+        self.spent += len(pair[0]) + len(pair[1])
+        return True
+
+    def ask(self, pairs: list[tuple[str, str]]) -> None:
+        """Ask one child about all the pairs and keep its answers; a child that fails leaves them not compared."""
+        if not pairs:
+            return
+        answers = _child([list(pair) for pair in pairs])
+        for pair, answer in zip(pairs, answers):
+            self.memo[_key(pair)] = {"same": True, "differ": False}.get(answer)
+
+
+def _child(pairs: list[list[str]]) -> list[str]:
+    """One answer per pair: the child judges each pair under its own time; a child that fails is retried one pair each."""
+    answers = _run_child(pairs, COMPARE_SECONDS)
+    if answers is not None:
+        return answers
+    if len(pairs) == 1:
+        return ["skip"]
+    started, out = time.monotonic(), []
+    for pair in pairs:
+        left = COMPARE_SECONDS - (time.monotonic() - started)
+        single = _run_child([pair], left) if left > 0 else None
+        out.append(single[0] if single else "skip")
+    return out
+
+
+def _run_child(pairs: list[list[str]], seconds: float) -> list[str] | None:
+    """The child's answers, one per pair, or None when it failed, answered late or answered badly."""
+    own = min(COMPARE_PAIR_SECONDS, seconds)
+    try:
+        done = subprocess.run([sys.executable, "-I", "-S", str(_COMPARE_SCRIPT), str(own), str(seconds * 0.8)],
+                              input=json.dumps(pairs), capture_output=True, text=True, timeout=seconds, check=False,
+                              preexec_fn=_limit_memory if hasattr(os, "fork") else None)
+        answers = json.loads(done.stdout) if done.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    ok = isinstance(answers, list) and len(answers) == len(pairs) and all(isinstance(a, str) for a in answers)
+    return answers if ok else None
+
+
+def _only_dependencies(hunk: Hunk, repo: Path, start: str, root: str) -> bool:
+    """Whether an installer may have made the hunk: any lockfile or folder, but in a manifest only dependency lines."""
+    base = posixpath.basename(hunk.path)
+    for kind, entry in _MANIFESTS.items():
+        if any(rx.fullmatch(base) for rx in entry["files"]):
+            before = show_file(repo, start, hunk.path)
+            text = {"old": before.decode("utf-8", errors="replace") if before else "", "new": _text_now(root, hunk.path)}
+            return (_dependency_lines(kind, entry, text["old"], hunk.old_start, hunk.removed)
+                    and _dependency_lines(kind, entry, text["new"], hunk.new_start, hunk.added))
+    return True
+
+
+def _dependency_lines(kind: str, entry: dict, text: str, first: int, lines: tuple[str, ...]) -> bool:
+    """Whether every line, numbered from first in text, is a dependency line or holds no content of its own."""
+    if kind == "requirements":
+        return all(not x.strip() or not x.lstrip().startswith(("-", "#")) for x in lines)
+    labels = _json_labels(text) if kind == "json" else _toml_labels(text, entry)
+    for number, line in enumerate(lines, first):
+        if not _SPACE.sub("", line).strip(",;[]{}"):
+            continue
+        keys = labels.get(number)
+        if not keys or not all(entry["allowed"](k) for k in keys):
+            return False
+    return True
+
+
+def _json_labels(text: str) -> dict[int, set[str]]:
+    """Per line, the top-level keys of a JSON object that are open on it or start on it."""
+    labels: dict[int, set[str]] = {}
+    depth, line, current, i, n = 0, 1, None, 0, len(text)
+    labels[1] = set()
+    while i < n:
+        c = text[i]
+        if c == "\n":
+            line += 1
+            labels[line] = {current} if current else set()
+        elif c == '"':
+            j = i + 1
+            while j < n and text[j] != '"':
+                j += 2 if text[j] == "\\" else 1
+            if depth == 1 and re.match(r"\s*:", text[j + 1:]):
+                current = text[i + 1:j]
+                labels[line].add(current)
+            i = j
+        elif c in "{[":
+            depth += 1
+        elif c in "}]":
+            depth -= 1
+        i += 1
+    return labels
+
+
+def _toml_labels(text: str, entry: dict) -> dict[int, set[str]]:
+    """Per line, `table` or `table.key` for the table and the key (a multi-line array holds its lines) it sits in."""
+    labels: dict[int, set[str]] = {}
+    table, key, depth = "", None, 0
+    for number, line in enumerate(text.split("\n"), 1):
+        head = re.fullmatch(r"\s*\[\[?\s*([^\]]+?)\s*\]\]?\s*(?:#.*)?", line)
+        if head and depth == 0:
+            table, key = head.group(1).replace('"', "").replace(" ", ""), None
+            labels[number] = {table}
+            continue
+        if depth == 0:
+            m = re.match(r"\s*([\w.\"-]+)\s*=", line)
+            key = m.group(1).strip('"') if m else None
+        labels[number] = {table if key is None else f"{table}\0{key}"}
+        depth = max(0, depth + sum(line.count(c) for c in "[{") - sum(line.count(c) for c in "]}"))
+    return labels
+
+
+def _text_now(root: str, path: str) -> str:
+    """The file's text in the working tree now, or nothing when it is gone or unreadable."""
+    data = read_repo_file(Path(root, path))
+    return "" if data is None else data.decode("utf-8", errors="replace")
+
+
+def _gone(full: str) -> bool | None:
+    """True when full does not exist, False when it does, None when that cannot be told (no right to look)."""
+    try:
+        os.lstat(full)
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except OSError:
+        return None
+    return False
+
+
+def _under_links(root: str, path: str) -> bool | None:
+    """Whether a folder between root and the file is a link or not a folder (True), is missing or fine (False), or cannot be looked at (None)."""
+    here = root
+    for part in Path(path).parts[:-1]:
+        here = os.path.join(here, part)
+        try:
+            mode = os.lstat(here).st_mode
+        except (FileNotFoundError, NotADirectoryError):
+            return False
+        except OSError:
+            return None
+        if stat.S_ISLNK(mode) or not stat.S_ISDIR(mode):
+            return True
+    return False
+
+
+def _text_strict(root: str, path: str) -> str | None:
+    """The file's text now, "" only when it is gone, or None when it is not strict UTF-8, is a link or under one, or cannot be read."""
+    full = os.path.join(root, path)
+    under = _under_links(root, path)
+    if under is not False:
+        return None
+    gone = _gone(full)
+    if gone is None:
+        return None
+    if gone:
+        return ""
+    data = read_repo_file(Path(full))
+    if data is None:
+        return None
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+def _start(repo: Path, timeline: Timeline, base: str | None, root: str) -> tuple[str | None, list[Gap]]:
+    """The commit the session started from and the gaps met finding it."""
+    gaps: list[Gap] = []
+    first = timeline.first_timestamp
+    start = head_at(repo, first) if first else None
+    if start is None and first is not None and base is not None and not base.startswith("-"):
+        merge_base = git(repo, "merge-base", "HEAD", base, check=False).strip()
+        if merge_base:
+            gaps.append(Gap("start_from_merge_base", "The commit the session started from was not in git's log, "
+                            "so the merge base with the base branch was used. Earlier work on the branch may be "
+                            "reported as having no agent record.", (), None))
+            return merge_base, gaps
+    if start is None:
+        gaps.append(_NO_START)
+        return None, gaps
+    seen, moved = _incoming(repo, timeline, root)
+    if seen:
+        gaps.append(Gap("incoming_changes_not_attributed", "The session pulled, merged, rebased or applied "
+                        "changes from elsewhere. Work before the last of those was not looked at.", (), None))
+    return (moved or start), gaps
+
+
+def _incoming(repo: Path, timeline: Timeline, root: str) -> tuple[bool, str | None]:
+    """Whether a linked command brought in changes here or maybe here, and HEAD after the last one that left an entry."""
+    runs: list[list] = []
+    seen = False
+    for event in sorted(timeline.events, key=lambda e: e.seq):
+        if not (_linked(timeline, event) and event.kind is Kind.SHELL):
+            continue
+        role = _brings_in(event, timeline, root)
+        seen = seen or role is not None
+        when = _seconds(event.timestamp)
+        if when is None:
+            continue
+        if role == "new":
+            runs.append([(when, event.timestamp), None])
+        elif role == "abort" and runs and runs[-1][1] is None:
+            runs[-1][1] = (when, event.timestamp)
+    times = [t for t in (_seconds(e.timestamp) for e in timeline.events) if t is not None]
+    end = max(times, default=0.0) + SESSION_END_GRACE
+    moved = None
+    for index, (begin, abort) in enumerate(runs):
+        stops = [(end, iso(end))] + ([abort] if abort else []) + ([runs[index + 1][0]] if index + 1 < len(runs) else [])
+        until = min(stops, key=lambda s: s[0])[1]
+        moved = head_after_command(repo, begin[1], until, tuple(_DATA["incoming_reflog_operations"]),
+                                   _DATA["rebase_run_start"], _DATA["rebase_run_finish"]) or moved
+    return seen, moved
+
+
+def _seconds(stamp) -> float | None:
+    """Seconds since the epoch for an event time, or None when it is empty or not a time."""
+    if not isinstance(stamp, str) or not stamp:
+        return None
+    try:
+        return epoch(stamp)
+    except ValueError:
+        return None
+
+
+def _brings_in(event: Event, timeline: Timeline, root: str) -> str | None:
+    """How a command bears on incoming changes: "new" or "abort" here, "other" (a continuation or unsure), or None."""
+    command = event.detail.get("command")
+    if not isinstance(command, str):
+        return None
+    cwd = event.detail.get("cwd") or timeline.cwd
+    roles = set()
+    for c in parse(command, cwd or "/"):
+        sub = git_subcommand(c.argv)
+        if sub not in _INCOMING:
+            continue
+        place = git_place(c.argv, c.cwd) if cwd else None
+        if place is None:
+            roles.add("other")
+        elif _inside(os.path.realpath(place), root):
+            roles.add(_role(c.argv, sub))
+    return next((r for r in ("new", "abort", "other") if r in roles), None)
+
+
+def _role(argv: tuple[str, ...], sub: str) -> str:
+    """The command's part in a run: "new" starts one, "abort" ends one, "other" continues one."""
+    flags = set(argv[_after_subcommand(argv):]) & set(_DATA["incoming_continuations"].get(sub, ()))
+    if not flags:
+        return "new"
+    return "abort" if flags & set(_DATA["run_ending_flags"]) else "other"
+
+
+def _after_subcommand(argv: tuple[str, ...]) -> int:
+    """The index of the first word after a git command's subcommand."""
+    return next(k for k in range(1, len(argv) + 1) if git_subcommand(argv[:k]))
+
+
+def _inside(path: str, root: str) -> bool:
+    """Whether path is the repo root or under it."""
+    return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
+
+
+def _linked(timeline: Timeline, event: Event) -> bool:
+    """Whether the event belongs to a linked agent."""
+    info = timeline.agents.get(event.agent_id)
+    return info is not None and info.linked
+
+
+def _relative(path: str, root: str, cwd: str | None) -> str | None:
+    """The path relative to the repo root, or None when it is outside the repo."""
+    if not path:
+        return None
+    if not os.path.isabs(path):
+        if cwd is None:
+            return None
+        path = os.path.join(cwd, path)
+    rel = os.path.relpath(os.path.realpath(path), root)
+    return None if rel == ".." or rel.startswith(".." + os.sep) else rel
+
+
+def _counted(lines) -> Counter:
+    """The lines, trailing whitespace removed, counted."""
+    return Counter(line.rstrip() for line in lines)
+
+
+def _operands(argv: tuple[str, ...], skip: int) -> tuple[list[str], str | None]:
+    """The words after the first skip that are not options, and the -t folder if one is given."""
+    out, options, folder, i = [], True, None, skip
+    while i < len(argv):
+        word = argv[i]
+        if options and word == "--":
+            options = False
+        elif options and word in ("-t", "--target-directory") and i + 1 < len(argv):
+            folder, i = argv[i + 1], i + 1
+        elif options and word.startswith("--target-directory="):
+            folder = word.split("=", 1)[1]
+        elif not options or not word.startswith("-"):
+            out.append(word)
+        i += 1
+    return out, folder
+
+
+def _options(argv: tuple[str, ...], skip: int) -> set[str]:
+    """The words after the first skip, before any "--", that are options."""
+    rest = argv[skip:]
+    return {w for w in (rest[: rest.index("--")] if "--" in rest else rest) if w.startswith("-")}
+
+
+def _moved_paths(argv: tuple[str, ...], cwd: str | None) -> list[tuple[str, str | None, bool]]:
+    """The (source, destination, file kept) triples, as absolute paths, a mv, git mv or git rm names."""
+    if not argv:
+        return []
+    kept = False
+    if os.path.basename(argv[0]) in _DATA["move_commands"]:
+        words, folder = _operands(argv, 1)
+        removal = False
+    elif (sub := git_subcommand(argv)) in _DATA["git_path_subcommands"]:
+        skip = _after_subcommand(argv)
+        words, folder = _operands(argv, skip)
+        cwd, removal = git_place(argv, cwd), sub == "rm"
+        kept = bool(_options(argv, skip) & set(_DATA["index_only_flags"].get(sub, ())))
+    else:
+        return []
+    if cwd is None:
+        return []
+    paths = [os.path.normpath(os.path.join(cwd, w)) for w in words]
+    if removal:
+        return [(p, None, kept) for p in paths]
+    if folder is not None:
+        return [(p, os.path.normpath(os.path.join(cwd, folder)), kept) for p in paths]
+    return [(p, paths[-1], kept) for p in paths[:-1]]
+
+
+def _evidence(timeline: Timeline, root: str):
+    """Per repo path each linked EDIT's line evidence, the paths commands write, the moves, and the writer runs."""
+    edits: dict[str, list[_Edit]] = {}
+    writes: set[str] = set()
+    moves: list[tuple[str | None, str | None, str, bool]] = []
+    writers: list[_Writer] = []
+    for event in sorted(timeline.events, key=lambda e: e.seq):
+        if not _linked(timeline, event):
+            continue
+        if event.kind is Kind.EDIT and event.status is not Status.FAILED:
+            rel = _relative(str(event.detail.get("path") or ""), root, timeline.cwd)
+            if rel is not None:
+                edits.setdefault(rel, []).append(replace(_edit_lines(event.detail), step=_step(event.detail)))
+        elif event.kind is Kind.SHELL and isinstance(event.detail.get("command"), str):
+            cwd = event.detail.get("cwd") or timeline.cwd or "/"
+            for index, command in enumerate(parse(event.detail["command"], cwd)):
+                for target in command.writes:
+                    rel = _relative(target, root, command.cwd)
+                    if rel is not None:
+                        writes.add(rel)
+                for source, dest, kept in _moved_paths(command.argv, command.cwd):
+                    rel_source = _relative(source, root, command.cwd)
+                    rel_dest = _relative(dest, root, command.cwd) if dest is not None else None
+                    if rel_source is not None or rel_dest is not None:
+                        moves.append((rel_source, rel_dest, os.path.basename(source), kept))
+                folder = _relative(command.cwd, root, None) if command.cwd else None
+                entry = _writer_entry(command.argv) if folder is not None else None
+                if entry is not None:
+                    paths = tuple(_glob(p) for p in entry.get("paths", ()))
+                    writers.append(_Writer(entry["kind"], folder.replace(os.sep, "/"), paths, event.seq, index,
+                                           _seconds(event.timestamp)))
+    return edits, writes, moves, writers
+
+
+@dataclass(frozen=True)
+class _Edit:
+    """Line evidence of one EDIT: counts of added and removed lines, of (old, new) string first lines, old-unknown."""
+
+    added: Counter
+    removed: Counter
+    pairs: Counter
+    removed_unknown: bool
+    step: tuple | None = None
+
+
+def _step(detail: dict) -> tuple | None:
+    """The (whole file, old text, new text, every occurrence) an EDIT did to its file, or None when it recorded no text."""
+    old, new = detail.get("old"), detail.get("new")
+    whole = detail.get("tool") == "Write" or detail.get("create") is True
+    if not isinstance(new, str) or not (whole or isinstance(old, str)):
+        return None
+    return whole, old, new, detail.get("replace_all") is True
+
+
+def _edit_lines(detail: dict) -> _Edit:
+    """The line evidence of one EDIT: its recorded patch when that has changed lines, else its new and old text."""
+    hunks = detail.get("hunks")
+    if isinstance(hunks, list):
+        lines = [x for h in hunks if isinstance(h, dict) for x in h.get("lines", ()) if isinstance(x, str)]
+        added = [x[1:] for x in lines if x.startswith("+")]
+        removed = [x[1:] for x in lines if x.startswith("-")]
+        if added or removed:
+            return _many(_Edit(_counted(added), _counted(removed), Counter(), False), detail)
+    old = detail.get("old")
+    edit = _Edit(_counted((detail.get("new") or "").splitlines()), _counted((old or "").splitlines()),
+                 _pairs(detail.get("old_starts"), detail.get("new_starts")), old is None)
+    return _many(edit, detail)
+
+
+def _pairs(olds, news) -> Counter:
+    """The (old, new) first lines of an EDIT's strings, without surrounding whitespace, counted."""
+    if not isinstance(olds, list) or not isinstance(news, list) or len(olds) != len(news):
+        return Counter()
+    return Counter((o.strip(), n.strip()) for o, n in zip(olds, news) if isinstance(o, str) and isinstance(n, str))
+
+
+def _unbounded(counts: Counter) -> Counter:
+    """The same keys, each counted as many times as needed."""
+    return Counter({k: _MANY for k in counts})
+
+
+def _many(edit: _Edit, detail: dict) -> _Edit:
+    """The edit with every line counted as unbounded when it was a replace_all."""
+    if detail.get("replace_all") is not True:
+        return edit
+    return _Edit(_unbounded(edit.added), _unbounded(edit.removed), _unbounded(edit.pairs), edit.removed_unknown)
+
+
+def _indent(line: str) -> str:
+    """The leading whitespace of a line."""
+    return line[: len(line) - len(line.lstrip())]
+
+
+def _left(lines: list[str], counts: Counter) -> list[str]:
+    """The lines the counts do not hold, in order."""
+    counts, out = Counter(counts), []
+    for line in lines:
+        if counts[line] > 0:
+            counts[line] -= 1
+        else:
+            out.append(line)
+    return out
+
+
+def _pair_off(r_left: list[str], a_left: list[str], old: str, new: str) -> bool:
+    """Remove one removed line reading old and one added line reading new with the same indent; whether one was found."""
+    for r in r_left:
+        if r.strip() != old:
+            continue
+        for a in a_left:
+            if a.strip() == new and _indent(a) == _indent(r):
+                r_left.remove(r)
+                a_left.remove(a)
+                return True
+    return False
+
+
+def _moved(hunk: Hunk, moves, gone: set[str], unindexed: set[str]) -> bool:
+    """Whether a move removes the hunk's path, or puts it there (the destination, or a removed source file's new place)."""
+    path = hunk.path
+    for source, dest, name, kept in moves:
+        removal = not hunk.added and ((kept and path in unindexed) or path in gone)
+        if removal and source is not None and (path == source or path.startswith(source + "/")):
+            return True
+        if dest is None:
+            continue
+        base = {dest, posixpath.normpath(posixpath.join(dest, name))}
+        if path in base:
+            return True
+        for root in base:
+            if source is not None and path.startswith(root + "/") and f"{source}/{path[len(root) + 1:]}" in gone:
+                return True
+    return False
+
+
+def _explained(hunk: Hunk, edits, writes: set[str], moves, gone: set[str], unindexed: set[str]) -> bool:
+    """Whether a command touched the path, or the EDITs hold every hunk line, unindented first lines paired exactly."""
+    if hunk.path in writes or _moved(hunk, moves, gone, unindexed):
+        return True
+    on_path = edits.get(hunk.path)
+    if not on_path:
+        return False
+    if not hunk.added and not hunk.removed:
+        return True
+    added, removed, pairs = Counter(), Counter(), Counter()
+    for e in on_path:
+        added.update(e.added)
+        removed.update(e.removed)
+        pairs.update(e.pairs)
+    a_left = _left([x.rstrip() for x in hunk.added], added)
+    r_left = _left([x.rstrip() for x in hunk.removed], removed)
+    for (old, new), count in pairs.items():
+        for _ in range(min(count, len(a_left))):
+            if not _pair_off(r_left, a_left, old, new):
+                break
+    return not a_left and (not r_left or any(e.removed_unknown for e in on_path))
+
+
+def _late_paths(repo: Path, start: str, last_check: str | None, paths: set[str]) -> set[str]:
+    """The paths that are uncommitted, or changed by a commit made after the last check; all when no check ran."""
+    if not paths:
+        return set()
+    if last_check is None:
+        return set(paths)
+    late = {path for _, path in uncommitted(repo)} & paths
+    cutoff = epoch(last_check)
+    for commit in commits_after(repo, start):
+        if epoch(commit_time(repo, commit)) > cutoff:
+            late |= set(changed_paths(repo, commit)) & paths
+    return late

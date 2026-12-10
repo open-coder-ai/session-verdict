@@ -1,0 +1,53 @@
+{
+ "_": "Every word of the README cover (cover.svg). Drawn by render.mjs: node docs/assets/render.mjs cover",
+ "layout": "cover",
+ "width": 1200,
+ "height": 440,
+ "eyebrow": "A CLAUDE CODE PLUGIN",
+ "name": "session-verdict",
+ "headline": [
+  [
+   {
+    "t": "Was the agent's work "
+   },
+   {
+    "t": "really done",
+    "accent": true
+   },
+   {
+    "t": "?"
+   }
+  ]
+ ],
+ "description": [
+  "It reads the session's own record, matches each claim in the final report",
+  "to the run that backs it, and re-runs your checks on a clean copy."
+ ],
+ "verdicts": [
+  {
+   "t": "Done",
+   "tone": "ok"
+  },
+  {
+   "t": "Partly done",
+   "tone": "warm"
+  },
+  {
+   "t": "Not done",
+   "tone": "bad"
+  },
+  {
+   "t": "Can't tell",
+   "tone": "unsure"
+  }
+ ],
+ "report": {
+  "title": "Example report: Done",
+  "rows": [
+   ["\"All 3 tests pass\"", "Checked now, in a clean copy"],
+   ["Re-runs", "test: exit 0, 3 passed"],
+   ["What I could not see", "Nothing"]
+  ]
+ },
+ "footer": "and it lists what it could not see"
+}

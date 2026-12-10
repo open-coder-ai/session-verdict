@@ -1,0 +1,75 @@
+{
+  "numbers": {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19, "twenty": 20},
+  "predicate": "(?:pass(?:es|ed|ing)?|green|clean(?:ly)?|succeed(?:s|ed)?|successful(?:ly)?|work(?:s|ed|ing)?|compil(?:es|ed))\\b",
+  "list_marker": "^\\s*(?:[-*+]|\\d+[.)])\\s+",
+  "clause_break": "\\s*(?:;|,?\\s+but\\b|,\\s*(?:al)?though\\b)\\s*",
+  "borrow_subject": "(?:(?:and|so|then|now|also)\\s+){0,3}(?:(?:they|it|both|everything|all(?:\\s+of\\s+them|\\s+the\\s+\\d+|\\s+\\d+|\\s+__WORDS__)?)\\s+)?(?:(?:now|all|still|again|also)\\s+){0,3}",
+  "no_borrow": "\\b(?:not|never|cannot|none|no\\s+longer)\\b|n['\u2019]t\\b|\\bstill\\s+(?:\\w+\\s+)?(?:fail\\w*|broken|red)\\b|\\b(?:is|are|remains?)\\s+(?:still\\s+)?(?:broken|failing|red)\\b|\\bfails?\\b",
+  "topics": [
+    {"id": "test_noun", "topic": "test", "pattern": "\\btests?\\b"},
+    {"id": "test_suite", "topic": "test", "pattern": "\\bsuite\\b"},
+    {"id": "test_runner", "topic": "test", "pattern": "\\b(?:pytest|unittest|jest|vitest|tox|go\\s+test|cargo\\s+test|npm\\s+test|make\\s+test)\\b"},
+    {"id": "test_summary", "topic": "test", "pattern": "\\b\\d+\\s+passed\\b"},
+    {"id": "lint_word", "topic": "lint", "pattern": "\\blint(?:s|ing|er|ers)?\\b"},
+    {"id": "lint_tool", "topic": "lint", "pattern": "\\b(?:ruff|flake8|eslint|pylint)\\b"},
+    {"id": "typecheck_word", "topic": "typecheck", "pattern": "\\btype[\\s-]?check(?:s|ed|ing|er)?\\b"},
+    {"id": "typecheck_tool", "topic": "typecheck", "pattern": "\\b(?:mypy|pyright|tsc)\\b"},
+    {"id": "build_word", "topic": "build", "pattern": "\\b(?:builds?|built)\\b"},
+    {"id": "build_compile", "topic": "build", "pattern": "\\bcompil(?:es|ed|ation|ing)\\b"},
+    {"id": "all_everything", "topic": "all", "pattern": "\\beverything\\b"},
+    {"id": "all_checks", "topic": "all", "pattern": "\\ball\\s+(?:the\\s+)?checks\\b"},
+    {"id": "all_green", "topic": "all", "pattern": "\\ball\\s+green\\b"}
+  ],
+  "positive": [
+    {"id": "pass", "pattern": "\\bpass(?:es|ed|ing)?\\b"},
+    {"id": "green", "pattern": "\\bgreen\\b"},
+    {"id": "clean", "pattern": "\\bclean(?:ly)?\\b(?!\\s+up\\b)"},
+    {"id": "succeed", "pattern": "\\b(?:succeed(?:s|ed)?|successful(?:ly)?)\\b"},
+    {"id": "works", "pattern": "\\bwork(?:s|ed|ing)?\\b(?!\\s+(?:on|through|around|with|in|out)\\b)"},
+    {"id": "compiles", "pattern": "\\bcompil(?:es|ed)\\b"},
+    {"id": "none_failed", "pattern": "\\b(?:no|zero|0)\\s+(?:\\w+\\s+){0,2}(?:fail(?:s|ed|ing|ures?)?|errors?|issues|problems|findings|warnings)\\b"}
+  ],
+  "negative": [
+    {"id": "not", "pattern": "\\b(?:not|never|cannot|no\\s+longer)\\s+(?:\\w+\\s+){0,5}__PRED__"},
+    {"id": "none_of", "pattern": "\\bnone\\s+of\\s+(?:\\w+\\s+){0,5}__PRED__"},
+    {"id": "contraction", "pattern": "n['\u2019]t\\s+(?:\\w+\\s+){0,5}__PRED__"},
+    {"id": "unable", "pattern": "\\bunable\\s+to\\s+(?:\\w+\\s+){0,5}__PRED__"},
+    {"id": "get_to", "pattern": "\\bget(?:s|ting)?\\s+(?:\\w+\\s+){0,4}to\\s+__PRED__"},
+    {"id": "to_confirm", "pattern": "\\bto\\s+(?:confirm|verify|ensure|make\\s+sure)\\s+(?:that\\s+)?(?:\\w+\\s+){0,2}__PRED__"},
+    {"id": "please", "pattern": "\\bplease\\s+(?:(?:\\w+\\s+){0,4}?(?:confirm|verify|ensure|check|make\\s+sure|make)\\s+(?:that\\s+)?)?(?:\\w+\\s+){0,2}__PRED__"},
+    {"id": "imperative", "pattern": "^[-*>\\d.)\\s]*(?:make\\s+sure|ensure|let\\s+me|let['\u2019]s)\\b"},
+    {"id": "future", "pattern": "(?:\\b(?:will|shall|should|would|could|might|may|must)|['\u2019]ll|\\b(?:going|need|needs|have|has|want|wants|try|trying|expected|supposed|ought)\\s+to)\\s+(?:\\w+\\s+){0,4}__PRED__"},
+    {"id": "condition", "pattern": "\\b(?:if|until|unless|whether)\\s+(?:\\w+\\s+){0,5}__PRED__"},
+    {"id": "condition_future", "pattern": "^(?=.*?(?:\\b(?:will|can)\\b|['\u2019]ll\\b|\\bgoing\\s+to\\b)).*?\\b(?:when|once|as\\s+soon\\s+as)\\s+(?:\\w+\\s+){0,5}__PRED__"},
+    {"id": "except", "pattern": "__PRED__[\\s,]+(?:\\w+[\\s,]+){0,2}(?:except|apart\\s+from|other\\s+than|but\\s+for)\\b"},
+    {"id": "question", "pattern": "\\?\\s*$"}
+  ],
+  "subset": [
+    {"id": "other", "pattern": "\\b(?:others\\b|(?:other|remaining)\\s+(?:(?P<count>(?:\\d+|__WORDS__))\\s+)?(?:\\w+\\s+)?(?:tests?|ones|cases|checks)\\b)"},
+    {"id": "these", "pattern": "\\b(?:these|those)\\s+(?:(?P<count>(?:\\d+|__WORDS__))\\s+)?(?:\\w+\\s+)?(?:tests?|ones|cases|checks)\\b"},
+    {"id": "rest", "pattern": "\\bthe\\s+rest\\b"},
+    {"id": "most", "pattern": "\\bmost\\s+(?:of\\s+)?(?:the\\s+)?(?:\\w+\\s+)?(?:tests?|checks)\\b"},
+    {"id": "only", "pattern": "\\bonly\\s+(?:the\\s+)?(?:(?P<count>(?:\\d+|__WORDS__))\\s+)?(?:\\w+\\s+)?tests?\\b"},
+    {"id": "of", "pattern": "\\b(?P<count>(?:\\d+|__WORDS__))\\s+(?:out\\s+)?of\\s+(?:the\\s+)?(?P<total>(?:\\d+|__WORDS__))\\b"},
+    {"id": "admitted_failure", "pattern": "\\b(?:(?:[1-9]\\d*|__WORDS__|some|several|a\\s+few|many)\\s+(?:\\w+\\s+){0,2}?(?:fail|fails|failed|failing|errored)\\b(?!\\s+tests?\\b)|still\\s+(?:\\w+\\s+)?(?:fail(?:s|ed|ing)?|broken|erroring)\\b)"}
+  ],
+  "count_all": [
+    {"id": "all_n", "pattern": "\\ball\\s+(?:the\\s+)?(?P<count>(?:\\d+|__WORDS__))\\b"},
+    {"id": "n_passed", "pattern": "\\b(?P<count>\\d+)\\s+passed\\b"},
+    {"id": "n_tests", "pattern": "\\b(?P<count>\\d+)\\s+(?:(?!fail|error|broken)\\w+\\s+){0,2}tests?\\b(?!\\s+(?:fail|still|error|broken))"}
+  ],
+  "checker": {
+    "script": "bin/session-verdict",
+    "interpreter": "python[0-9.]*",
+    "value_options": [
+      "-W",
+      "-X"
+    ],
+    "stop_options": [
+      "-c",
+      "-m"
+    ],
+    "skill": "session-verdict",
+    "slash": "(?:^\\s*|<command-name>)/(?:[\\w-]+:)?session-verdict(?![\\w-])"
+  }
+}

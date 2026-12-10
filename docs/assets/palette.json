@@ -1,0 +1,27 @@
+{
+ "_": "The one palette of every figure in this folder, read by render.mjs. Every text colour is checked for contrast on every fill it is drawn on by render.mjs itself, which stops with an error when one falls below 4.5.",
+ "paper": "#0F1720",
+ "panel": "#17222E",
+ "raised": "#1D2B3A",
+ "line": "#3A4B5E",
+ "ink": "#FFFFFF",
+ "soft": "#CBD5E1",
+ "muted": "#9AA8B8",
+ "accent": "#2DD4BF",
+ "warm": "#F2C14E",
+ "bad": "#F28B82",
+ "ok": "#7BE0A5",
+ "unsure": "#A5B4FC",
+ "fill": {
+  "input": "#1F2A36",
+  "check": "#143A3A",
+  "output": "#2A2A44",
+  "gap": "#33291A"
+ },
+ "text_on": {
+  "input": ["ink", "soft"],
+  "check": ["ink", "soft"],
+  "output": ["ink", "soft"],
+  "gap": ["ink", "soft"]
+ }
+}

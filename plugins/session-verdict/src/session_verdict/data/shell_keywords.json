@@ -1,0 +1,8 @@
+{
+  "leading": ["!", "if", "elif", "while", "until", "then", "else", "do"],
+  "openers": ["if", "while", "until", "for", "case", "select"],
+  "closers": ["fi", "done", "esac"],
+  "unknown": ["eval", "exec", "trap"],
+  "shells": ["bash", "sh", "dash", "zsh", "ksh"],
+  "redefiners": ["alias", "function", "enable"]
+}

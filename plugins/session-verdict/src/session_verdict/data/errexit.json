@@ -1,0 +1,26 @@
+{
+  "plain": [
+    ":",
+    "[",
+    "[[",
+    "test"
+  ],
+  "installs": [
+    "npm ci",
+    "npm install",
+    "npm i",
+    "pnpm install",
+    "pnpm i",
+    "yarn install",
+    "pip install",
+    "pip3 install",
+    "python -m pip install",
+    "python3 -m pip install",
+    "uv sync",
+    "uv pip install",
+    "poetry install",
+    "bundle install",
+    "go mod download",
+    "cargo fetch"
+  ]
+}

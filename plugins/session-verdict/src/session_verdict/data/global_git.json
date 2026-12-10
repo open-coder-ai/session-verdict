@@ -1,0 +1,28 @@
+{
+  "config_read_only": [
+    "--get",
+    "--get-all",
+    "--get-regexp",
+    "--get-urlmatch",
+    "-l",
+    "--list",
+    "get",
+    "list"
+  ],
+  "config_writes": [
+    "--unset",
+    "--unset-all",
+    "--add",
+    "--replace-all",
+    "--remove-section",
+    "--rename-section",
+    "-e",
+    "--edit",
+    "set",
+    "unset",
+    "edit",
+    "rename-section",
+    "remove-section"
+  ],
+  "global_option": "--global"
+}

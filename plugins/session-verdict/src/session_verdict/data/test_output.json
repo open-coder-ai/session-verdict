@@ -1,0 +1,532 @@
+{
+  "ansi": "\u001b\\[[0-9;?]*[A-Za-z]",
+  "patterns": [
+    {
+      "id": "pytest_summary",
+      "runner": "pytest",
+      "kind": "summary",
+      "pattern": "^[= ]*(?P<body>\\d+ [a-z]+(?: [a-z]+)?(?:, \\d+ [a-z]+(?: [a-z]+)?)*|no tests ran) in [\\d.]+s\\b",
+      "sample": "== 2 failed, 44 passed in 1.2s ==",
+      "expect": {
+        "runner": "pytest",
+        "passed": 44,
+        "failed": 2
+      }
+    },
+    {
+      "id": "pytest_passed",
+      "runner": "pytest",
+      "kind": "count",
+      "pattern": "\\b(\\d+) passed\\b",
+      "sample": "3 passed in 0.1s",
+      "expect": {
+        "passed": 3
+      }
+    },
+    {
+      "id": "pytest_failed",
+      "runner": "pytest",
+      "kind": "count",
+      "pattern": "\\b(\\d+) failed\\b",
+      "sample": "2 failed in 0.1s",
+      "expect": {
+        "failed": 2
+      }
+    },
+    {
+      "id": "pytest_errors",
+      "runner": "pytest",
+      "kind": "count",
+      "pattern": "\\b(\\d+) errors?\\b",
+      "sample": "1 error in 0.1s",
+      "expect": {
+        "errors": 1
+      }
+    },
+    {
+      "id": "pytest_skipped",
+      "runner": "pytest",
+      "kind": "count",
+      "pattern": "\\b(\\d+) skipped\\b",
+      "sample": "3 passed, 2 skipped in 0.1s",
+      "expect": {
+        "skipped": 2
+      }
+    },
+    {
+      "id": "pytest_no_tests",
+      "runner": "pytest",
+      "kind": "flag",
+      "pattern": "^[= ]*no tests ran\\b",
+      "sample": "no tests ran in 0.01s",
+      "expect": {
+        "no_tests": true
+      },
+      "flag": "no_tests"
+    },
+    {
+      "id": "pytest_collect_error",
+      "runner": "pytest",
+      "kind": "flag",
+      "pattern": "^[_ ]*ERROR collecting\\b",
+      "sample": "____ ERROR collecting tests/test_a.py ____",
+      "expect": {
+        "collection_error": true
+      },
+      "flag": "collection_error"
+    },
+    {
+      "id": "pytest_import_error",
+      "runner": "pytest",
+      "kind": "flag",
+      "pattern": "\\bImportError while importing test module\\b",
+      "sample": "ImportError while importing test module 'tests/test_a.py'.",
+      "expect": {
+        "collection_error": true
+      },
+      "flag": "collection_error"
+    },
+    {
+      "id": "pytest_verbose",
+      "runner": "pytest",
+      "kind": "per_test",
+      "pattern": "^(?P<name>\\S+::\\S+)\\s+(?P<status>PASSED|FAILED|ERROR)\\b",
+      "sample": "tests/test_a.py::test_one PASSED",
+      "expect": {
+        "per_test": {
+          "tests/test_a.py::test_one": "ok"
+        }
+      }
+    },
+    {
+      "id": "pytest_verbose_xdist",
+      "runner": "pytest",
+      "kind": "per_test",
+      "pattern": "^\\[gw\\d+\\] (?:\\[ *\\d+%\\] )?(?P<status>PASSED|FAILED|ERROR) (?P<name>\\S+::\\S+)",
+      "sample": "[gw0] [ 50%] FAILED tests/test_a.py::test_one",
+      "expect": {
+        "per_test": {
+          "tests/test_a.py::test_one": "fail"
+        }
+      }
+    },
+    {
+      "id": "pytest_short_summary",
+      "runner": "pytest",
+      "kind": "per_test",
+      "pattern": "^(?P<status>FAILED|ERROR) (?P<name>\\S+::\\S+)",
+      "sample": "FAILED tests/test_a.py::test_one - assert 1 == 2",
+      "expect": {
+        "per_test": {
+          "tests/test_a.py::test_one": "fail"
+        }
+      }
+    },
+    {
+      "id": "unittest_ran",
+      "runner": "unittest",
+      "kind": "ran",
+      "pattern": "^Ran (?P<n>\\d+) tests? in [\\d.]+s\\s*$",
+      "sample": "Ran 46 tests in 0.1s\n\nOK",
+      "expect": {
+        "runner": "unittest",
+        "passed": 46
+      }
+    },
+    {
+      "id": "unittest_verdict",
+      "runner": "unittest",
+      "kind": "verdict",
+      "pattern": "^(?P<verdict>OK|FAILED|NO TESTS RAN)\\b(?: \\((?P<detail>[^)\\n]*)\\))?[ \\t]*$",
+      "sample": "Ran 3 tests in 0.1s\n\nFAILED (failures=1)",
+      "expect": {
+        "failed": 1,
+        "passed": 2
+      }
+    },
+    {
+      "id": "unittest_failures",
+      "runner": "unittest",
+      "kind": "detail",
+      "pattern": "(?:^|[(,] ?)failures=(\\d+)",
+      "sample": "Ran 5 tests in 0.1s\n\nFAILED (failures=2, expected failures=1)",
+      "expect": {
+        "failed": 2
+      }
+    },
+    {
+      "id": "unittest_errors",
+      "runner": "unittest",
+      "kind": "detail",
+      "pattern": "\\berrors=(\\d+)",
+      "sample": "Ran 5 tests in 0.1s\n\nFAILED (errors=4)",
+      "expect": {
+        "errors": 4
+      }
+    },
+    {
+      "id": "unittest_skipped",
+      "runner": "unittest",
+      "kind": "detail",
+      "pattern": "\\bskipped=(\\d+)",
+      "sample": "Ran 5 tests in 0.1s\n\nOK (skipped=2)",
+      "expect": {
+        "passed": 3
+      }
+    },
+    {
+      "id": "unittest_no_tests",
+      "runner": "unittest",
+      "kind": "flag",
+      "pattern": "^NO TESTS RAN\\b",
+      "sample": "Ran 0 tests in 0.000s\n\nNO TESTS RAN",
+      "expect": {
+        "no_tests": true
+      },
+      "flag": "no_tests"
+    },
+    {
+      "id": "unittest_import_error",
+      "runner": "unittest",
+      "kind": "flag",
+      "pattern": "\\bFailed to import test module\\b",
+      "sample": "ImportError: Failed to import test module: test_a",
+      "expect": {
+        "runner": "unittest",
+        "collection_error": true
+      },
+      "flag": "collection_error"
+    },
+    {
+      "id": "unittest_verbose",
+      "runner": "unittest",
+      "kind": "per_test",
+      "pattern": "^(?P<name>\\S.*? \\([\\w.]+\\)) \\.\\.\\. (?P<status>ok|FAIL|ERROR)[ \\t]*$",
+      "sample": "test_a (t.T) ... FAIL",
+      "expect": {
+        "per_test": {
+          "test_a (t.T)": "fail"
+        }
+      }
+    },
+    {
+      "id": "pytest_during_collection",
+      "runner": "pytest",
+      "kind": "flag",
+      "flag": "collection_error",
+      "pattern": "\\bduring collection\\b",
+      "sample": "!!!! Interrupted: 1 error during collection !!!!",
+      "expect": {
+        "collection_error": true
+      }
+    }
+  ],
+  "status": {
+    "PASSED": "ok",
+    "FAILED": "fail",
+    "ERROR": "fail",
+    "ok": "ok",
+    "FAIL": "fail"
+  },
+  "markers": [
+    {
+      "id": "cargo_ok",
+      "runner": "cargo",
+      "kind": "ok",
+      "pattern": "^test result: ok\\.",
+      "sample": "test result: ok. 12 passed; 0 failed; 0 ignored"
+    },
+    {
+      "id": "cargo_failed",
+      "runner": "cargo",
+      "kind": "bad",
+      "pattern": "^(?:test result: FAILED\\.|error: test failed|error(?:\\[E\\d+\\])?: could not compile)",
+      "sample": "test result: FAILED. 11 passed; 1 failed; 0 ignored"
+    },
+    {
+      "id": "go_ok",
+      "runner": "go",
+      "kind": "ok",
+      "pattern": "^ok\\s+\\S+\\s+(?:[\\d.]+s|\\(cached\\))",
+      "sample": "ok  \texample.com/app\t0.012s"
+    },
+    {
+      "id": "go_failed",
+      "runner": "go",
+      "kind": "bad",
+      "pattern": "^(?:--- FAIL:|FAIL\\t|FAIL$|panic: test timed out)",
+      "sample": "--- FAIL: TestA (0.00s)"
+    },
+    {
+      "id": "jest_ok",
+      "runner": "jest",
+      "kind": "ok",
+      "pattern": "^\\s*Tests:\\s+(?:\\d+ (?:skipped|todo), )*\\d+ passed, \\d+ total",
+      "sample": "Tests:       12 passed, 12 total"
+    },
+    {
+      "id": "jest_failed",
+      "runner": "jest",
+      "kind": "bad",
+      "pattern": "^\\s*(?:Tests|Test Suites):\\s+.*\\b[1-9]\\d* failed\\b|^\\s*FAIL\\s+\\S",
+      "sample": "Tests:       1 failed, 11 passed, 12 total"
+    },
+    {
+      "id": "vitest_ok",
+      "runner": "vitest",
+      "kind": "ok",
+      "pattern": "^\\s*Tests\\s+(?:\\d+ (?:skipped|todo) \\| )*\\d+ passed\\b(?! \\|)",
+      "sample": "      Tests  12 passed (12)"
+    },
+    {
+      "id": "vitest_failed",
+      "runner": "vitest",
+      "kind": "bad",
+      "pattern": "^\\s*Tests\\s+.*\\b[1-9]\\d* failed\\b",
+      "sample": "      Tests  1 failed | 11 passed (12)"
+    },
+    {
+      "id": "maven_ok",
+      "runner": "maven",
+      "kind": "ok",
+      "pattern": "^(?:\\[INFO\\] )?BUILD SUCCESS\\b",
+      "sample": "[INFO] BUILD SUCCESS"
+    },
+    {
+      "id": "maven_failed",
+      "runner": "maven",
+      "kind": "bad",
+      "pattern": "^(?:\\[(?:INFO|ERROR)\\] )?BUILD FAILURE\\b|^\\[ERROR\\] Tests run:.*(?:Failures|Errors): [1-9]",
+      "sample": "[INFO] BUILD FAILURE"
+    },
+    {
+      "id": "gradle_ok",
+      "runner": "gradle",
+      "kind": "ok",
+      "pattern": "^BUILD SUCCESSFUL\\b",
+      "sample": "BUILD SUCCESSFUL in 4s"
+    },
+    {
+      "id": "gradle_failed",
+      "runner": "gradle",
+      "kind": "bad",
+      "pattern": "^BUILD FAILED\\b|^> Task \\S+ FAILED$",
+      "sample": "BUILD FAILED in 4s"
+    },
+    {
+      "id": "dotnet_ok",
+      "runner": "dotnet",
+      "kind": "ok",
+      "pattern": "^Passed!\\s+-\\s+Failed:\\s+0,",
+      "sample": "Passed!  - Failed:     0, Passed:    12, Skipped:     0, Total:    12"
+    },
+    {
+      "id": "dotnet_failed",
+      "runner": "dotnet",
+      "kind": "bad",
+      "pattern": "^Failed!\\s+-\\s+Failed:|^Test Run Failed\\.",
+      "sample": "Failed!  - Failed:     1, Passed:    11, Skipped:     0, Total:    12"
+    },
+    {
+      "id": "rspec_ok",
+      "runner": "rspec",
+      "kind": "ok",
+      "pattern": "^\\d+ examples?, 0 failures\\b",
+      "sample": "12 examples, 0 failures"
+    },
+    {
+      "id": "rspec_failed",
+      "runner": "rspec",
+      "kind": "bad",
+      "pattern": "^\\d+ examples?, [1-9]\\d* failures?\\b",
+      "sample": "12 examples, 1 failure"
+    },
+    {
+      "id": "tox_ok",
+      "runner": "tox",
+      "kind": "ok",
+      "pattern": "^\\s*congratulations :\\)",
+      "sample": "  congratulations :)"
+    },
+    {
+      "id": "tox_failed",
+      "runner": "tox",
+      "kind": "bad",
+      "pattern": "^\\s*evaluation failed :\\(",
+      "sample": "  evaluation failed :( (1.2 seconds)"
+    },
+    {
+      "id": "nox_ok",
+      "runner": "nox",
+      "kind": "ok",
+      "pattern": "^nox > Session \\S+ was successful\\b",
+      "sample": "nox > Session tests was successful."
+    },
+    {
+      "id": "nox_failed",
+      "runner": "nox",
+      "kind": "bad",
+      "pattern": "^nox > Session \\S+ failed\\b",
+      "sample": "nox > Session tests failed."
+    },
+    {
+      "id": "make_failed",
+      "runner": "make",
+      "kind": "bad",
+      "pattern": "^make(?:\\[\\d+\\])?: \\*\\*\\* .*\\bError \\d+",
+      "sample": "make: *** [Makefile:3: test] Error 1"
+    },
+    {
+      "id": "npm_failed",
+      "runner": "npm",
+      "kind": "bad",
+      "pattern": "^(?:npm ERR! Test failed|npm error Test failed|error Command failed with exit code)",
+      "sample": "npm error Test failed.  See above for more details."
+    }
+  ],
+  "piped": {
+    "sinks": {
+      "tee": {
+        "options": [
+          "-a",
+          "--append"
+        ],
+        "operands": true
+      },
+      "cat": {
+        "options": [],
+        "operands": false
+      }
+    },
+    "crash": "\\b(?:Killed|Terminated|Segmentation fault|core dumped|out of memory|Aborted|signal: \\w+|SIG(?:KILL|TERM|SEGV|ABRT|BUS|ILL|FPE))\\b|\\bOOM\\b",
+    "runners": [
+      {
+        "commands": [
+          "pytest",
+          "python -m pytest",
+          "python3 -m pytest",
+          "py.test"
+        ],
+        "summary": "pytest",
+        "single": true
+      },
+      {
+        "commands": [
+          "python -m unittest",
+          "python3 -m unittest"
+        ],
+        "summary": "unittest",
+        "single": true
+      },
+      {
+        "commands": [
+          "cargo test"
+        ],
+        "ok": [
+          "cargo_ok"
+        ],
+        "each": "^test result:",
+        "single": false
+      },
+      {
+        "commands": [
+          "go test"
+        ],
+        "ok": [
+          "go_ok"
+        ],
+        "each": "^(?:ok|FAIL)\\s",
+        "single": false
+      },
+      {
+        "commands": [
+          "npm test",
+          "npm t",
+          "npm run test",
+          "pnpm test",
+          "pnpm run test",
+          "yarn test",
+          "yarn run test",
+          "bun run test",
+          "bun test",
+          "npx jest",
+          "npx vitest",
+          "pnpm exec jest",
+          "pnpm exec vitest",
+          "bunx jest",
+          "bunx vitest",
+          "yarn jest",
+          "yarn vitest",
+          "jest",
+          "vitest"
+        ],
+        "ok": [
+          "jest_ok",
+          "vitest_ok"
+        ],
+        "single": true
+      },
+      {
+        "commands": [
+          "mvn"
+        ],
+        "ok": [
+          "maven_ok"
+        ],
+        "single": true
+      },
+      {
+        "commands": [
+          "gradle",
+          "gradlew"
+        ],
+        "ok": [
+          "gradle_ok"
+        ],
+        "single": true
+      },
+      {
+        "commands": [
+          "dotnet test"
+        ],
+        "ok": [
+          "dotnet_ok"
+        ],
+        "each": "^(?:Passed|Failed)!",
+        "single": false
+      },
+      {
+        "commands": [
+          "rspec",
+          "bundle exec rspec"
+        ],
+        "ok": [
+          "rspec_ok"
+        ],
+        "single": true
+      },
+      {
+        "commands": [
+          "tox"
+        ],
+        "ok": [
+          "tox_ok"
+        ],
+        "single": true
+      },
+      {
+        "commands": [
+          "nox"
+        ],
+        "ok": [
+          "nox_ok"
+        ],
+        "single": true
+      }
+    ],
+    "tail": {
+      "count": "[1-9]\\d*",
+      "option": "-n"
+    }
+  }
+}

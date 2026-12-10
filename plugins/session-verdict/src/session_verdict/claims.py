@@ -1,0 +1,375 @@
+"""Claims: rule-based extraction from the final report, earlier messages and agent reports; the in-session cut-off."""
+from __future__ import annotations
+
+import itertools
+import json
+import os
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+from .model import Actor, Claim, Event, Kind, Timeline
+from .shell import parse
+
+_DATA = json.loads(Path(__file__).with_name("data").joinpath("claim_phrases.json").read_text(encoding="utf-8"))
+_ADMITTED = json.loads(Path(__file__).with_name("data").joinpath("admitted_failure.json").read_text(encoding="utf-8"))
+_NUMBERS = _DATA["numbers"]
+_WORDS = "(?:" + "|".join(sorted(_NUMBERS, key=len, reverse=True)) + ")"
+_SECTIONS = ("topics", "positive", "negative", "subset", "count_all")
+
+
+def _compile(pattern: str) -> re.Pattern:
+    """A phrase pattern with its placeholders filled, matched without regard to case."""
+    return re.compile(pattern.replace("__PRED__", _DATA["predicate"]).replace("__WORDS__", _WORDS)
+                      .replace("__AFTER__", _ADMITTED["after_history"]), re.IGNORECASE)
+
+
+_TABLES = {section: [(e["id"], _compile(e["pattern"])) for e in _DATA[section]] for section in _SECTIONS}
+_TOPIC_OF = {e["id"]: e["topic"] for e in _DATA["topics"]}
+_CLAUSE_BREAK = _compile(_DATA["clause_break"])
+_LIST_MARKER = re.compile(_DATA["list_marker"])
+_BORROW_SUBJECT = _compile(_DATA["borrow_subject"])
+_NO_BORROW = _compile(_DATA["no_borrow"])
+_CHECKER = _DATA["checker"]
+_INTERPRETER = re.compile(_CHECKER["interpreter"])
+_SLASH = re.compile(_CHECKER["slash"])
+# a sentence ends at . ! or ? followed by whitespace; lines are split first, so "1.2s" and "test_a.py" stay whole
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
+# events that arrive in the main file without ending the agent's message
+_ARRIVING = frozenset({Kind.REPORT, Kind.CHILD_REPORT, Kind.MARKER})
+_ADMITS = [(e["id"], _compile(e["pattern"])) for e in _ADMITTED["admits"]]
+_BEFORE = [(e["id"], _compile(e["pattern"])) for e in _ADMITTED["excused_before"]]
+# a present-tense failure admits only about a check; a history frame before it makes it the past
+_NEEDS_CHECK = frozenset(e["id"] for e in _ADMITTED["admits"] if e.get("needs_check"))
+_NOT_NAMED = frozenset(e["id"] for e in _ADMITTED["admits"] if e.get("not_named"))
+_NAMED_TEST = _compile(_ADMITTED["named_test"])
+_SCOPES = json.loads(Path(__file__).with_name("data").joinpath("scopes.json").read_text(encoding="utf-8"))
+_NOUN = r"\b(?:" + "|".join(re.escape(n) for n in _ADMITTED["check_nouns"]) + r")\b"
+_BARE = r"\b(?:" + "|".join(re.escape(n).replace(r"\ ", r"[\s-]") for n in _SCOPES["bare_subjects"]) + r")\b"
+_CHECK = _compile(_ADMITTED["check_subject"] + "|" + _NOUN)
+_BARE_LAST = _compile(_BARE + r"\s*$")
+_TEST_NOUN = _compile(_NOUN + "|" + _BARE)
+_AFTER = [(e["id"], _compile(e["pattern"])) for e in _ADMITTED["excused_after"]]
+_HISTORY = _compile(_ADMITTED["history_before"])
+_HISTORY_END = _compile(_ADMITTED["history_end"])
+_SUBJECT_AUX = _compile(_ADMITTED["subject_aux"])
+_SUBJECT_STOP = _compile(_ADMITTED["subject_stop"])
+_QUANTITY = _compile(_ADMITTED["subject_quantity"])
+_REPAIR = _compile(_ADMITTED["repair_after"])
+_PERSISTENCE = _compile(_ADMITTED["persistence"])
+_ALWAYS = _compile(_ADMITTED["persistence_always"])
+_ABANDON = _compile(_ADMITTED["abandon"])
+_FIXED = _compile(_ADMITTED["fixed_word"])
+_FIXED_PERSISTS = [_compile(x) for x in _ADMITTED["fixed_persists"]]
+_CONDITIONAL = _compile(_ADMITTED["persistence_conditional"])
+_NEGATED = _compile(_ADMITTED["persistence_negated"])
+_REPAIR_RULES = frozenset(_ADMITTED["repair_rules"])
+_CODE_SPAN = re.compile(r"`[^`\n]*`")
+
+
+@dataclass(frozen=True)
+class ClaimDraft:
+    """A claim found in text, before it is given an id and a place in the timeline."""
+
+    text: str
+    topic: str
+    scope: str
+    count: int | None
+
+
+@dataclass(frozen=True)
+class Claims:
+    """The final report's claims, earlier main-agent claims, and each reporting agent's claims."""
+
+    final: list[Claim]
+    earlier: list[Claim]
+    reports: dict[str, list[Claim]]
+    final_text: str
+
+
+@dataclass(frozen=True)
+class Admission:
+    """A sentence of the final report that admits a failure, and the topic it names (None when it names none)."""
+
+    text: str
+    topic: str | None
+
+
+def _sentences(text: str):
+    """The text's sentences, each on one line, lines split first and list markers dropped."""
+    for line in text.split("\n"):
+        for part in _SENTENCE_END.split(_LIST_MARKER.sub("", line, count=1)):
+            sentence = " ".join(part.split())
+            if sentence:
+                yield sentence
+
+
+def extract(text: str) -> list[ClaimDraft]:
+    """Every claim sentence in text, in order; the text is only matched, never acted on."""
+    return [draft for sentence in _sentences(text) if (draft := _claim(sentence)) is not None]
+
+
+def admissions(text: str) -> list[Admission]:
+    """Every sentence in text that admits a failure, in order; the text is only matched, never acted on."""
+    sentences = list(_sentences(text))
+    return [found for i, sentence in enumerate(sentences)
+            if (found := _admission(sentence, sentences[i + 1] if i + 1 < len(sentences) else "", sentences[i - 1] if i else ""))
+            is not None]
+
+
+def _admission(sentence: str, after: str = "", lead: str = "") -> Admission | None:
+    """The sentence as an admission when a clause outside code spans admits a failure no adjacent word excuses."""
+    if sentence.endswith("?"):
+        return None
+    if (found := _fixed_but(sentence, after)) is not None:
+        return found
+    if (found := _persisting(sentence, lead)) is not None:
+        return found
+    clauses = _CLAUSE_BREAK.split(_CODE_SPAN.sub(" ", sentence))
+    for number, clause in enumerate(clauses):
+        subjects = [(m.start(), order, _TOPIC_OF[i]) for order, (i, rx) in enumerate(_TABLES["topics"])
+                    for m in rx.finditer(clause)]
+        later = "; ".join(clauses[number + 1:])
+        match = next((m for rule, rx in _ADMITS for m in rx.finditer(clause) if _short(m) and not _excused(clause, m)
+                      and (rule not in _NEEDS_CHECK or _check_subject(rule, clause, m, clauses[number - 1] + ", " if number else ""))
+                      and not (rule in _REPAIR_RULES and _repaired(clause[m.end():], later, after))), None)
+        if match is None:
+            continue
+        before = [s for s in subjects if s[0] <= match.start()]
+        # the subject nearest before the admission, else the nearest after it
+        topic = max(before, key=lambda s: (s[0], -s[1]))[2] if before else min(subjects)[2] if subjects else None
+        # a test noun or a bare scope word alone (specs, scenarios, e2e) names the tests
+        lead = clauses[number - 1] if number else ""
+        return Admission(sentence, topic or ("test" if _TEST_NOUN.search(clause) or _TEST_NOUN.search(lead) else None))
+    return None
+
+
+def _fixed_but(sentence: str, after: str) -> Admission | None:
+    """An admission when a `fixed` clause is followed, here or in the next sentence, by tests that still fail."""
+    text = _CODE_SPAN.sub(" ", sentence)
+    fixed = _FIXED.search(text)
+    if fixed is None:
+        return None
+    for part in (text[fixed.start():], _CODE_SPAN.sub(" ", after)):
+        for rx in _FIXED_PERSISTS:
+            for m in rx.finditer(part):
+                if (not any(b.search(part[:m.start()]) for _, b in _BEFORE) and not _CONDITIONAL.search(part[m.end():])
+                        and not any(a.search(part[m.end():]) for _, a in _AFTER)):
+                    subjects = [(s.start(), order, _TOPIC_OF[i]) for order, (i, t) in enumerate(_TABLES["topics"])
+                                for s in t.finditer(text)]
+                    return Admission(sentence, max(subjects, key=lambda s: (s[0], -s[1]))[2] if subjects else None)
+    return None
+
+
+def _persisting(sentence: str, lead: str) -> Admission | None:
+    """An admission when a persistence phrase ("still fail") follows a check named here or in the sentence before."""
+    text = _CODE_SPAN.sub(" ", sentence)
+    for m in _ALWAYS.finditer(text):
+        if (not any(b.search(text[:m.start()]) for _, b in _BEFORE) and _NEGATED.search(text[:m.start()]) is None
+                and not _CONDITIONAL.search(text[m.end():]) and not any(a.search(text[m.end():]) for i, a in _AFTER if i != "by_design")):
+            context = text[:m.start()] + " " + _CODE_SPAN.sub(" ", lead)
+            if _names_check(context) or _TEST_NOUN.search(context):
+                subjects = [(s.start(), order, _TOPIC_OF[i]) for order, (i, t) in enumerate(_TABLES["topics"]) for s in t.finditer(text)]
+                topic = max(subjects, key=lambda s: (s[0], -s[1]))[2] if subjects else None
+                return Admission(sentence, topic or ("test" if _TEST_NOUN.search(context) else None))
+    return None
+
+
+def _persists(part: str) -> bool:
+    """Whether the text says a failure persists, a negation just before the phrase ("no longer fail again") undoing it."""
+    return any(_NEGATED.search(part[:m.start()]) is None for m in _PERSISTENCE.finditer(part))
+
+
+def _repaired(rest: str, later: str, after: str = "") -> bool:
+    """Whether a past failure is followed by a repair or a now-state, and neither its sentence nor the next says it persists."""
+    return (any(_REPAIR.search(part.strip()) for part in (rest, later, after))
+            and not any(_persists(part) for part in (rest, later, after))
+            and not any(_ABANDON.search(part) for part in (rest, later)))
+
+
+def _check_subject(rule: str, clause: str, match: re.Match, lead: str = "") -> bool:
+    """Whether the noun phrase at the failure word names a check; a bare quantity ("1 fails") takes the clause's.
+
+    A verb with no subject of its own ("fail fast, and still fail") takes the one before the comma, or in the lead clause.
+    """
+    fail = match.start("fail") if "fail" in match.groupdict() else match.start()
+    if rule in _ADMITTED["subject_after"]:
+        phrase = " ".join(clause[match.end():].split()[:_ADMITTED["subject_words"]])
+        return _names_check(phrase)
+    if rule in _ADMITTED["subject_in_match"]:
+        return _names_check(match.group(0))
+    before = lead + clause[:fail]
+    while (aux := _SUBJECT_AUX.search(before)) is not None:
+        before = before[:aux.start()]
+    stops = list(_SUBJECT_STOP.finditer(before))
+    phrase = " ".join(before[stops[-1].end() if stops else 0:].split()[-_ADMITTED["subject_words"]:])
+    if not phrase and stops and stops[-1].group().strip() == ",":
+        phrase = " ".join(before[:stops[-1].start()].split()[-_ADMITTED["subject_words"]:])
+    phrase = clause[:fail] if _QUANTITY.fullmatch(phrase) else phrase
+    # a named test in the past tense is history, not an admission
+    return _names_check(phrase) and not (rule in _NOT_NAMED and _NAMED_TEST.search(phrase))
+
+
+def _names_check(phrase: str) -> bool:
+    """Whether the phrase has a test name, a check word or noun, a check topic, or ends in a bare scope word."""
+    return _CHECK.search(phrase) is not None or _BARE_LAST.search(phrase) is not None or any(rx.search(phrase) for _, rx in _TABLES["topics"])
+
+
+def _excused(clause: str, match: re.Match) -> bool:
+    """Whether a negation, a past tense, a history frame or the agent's own condition after it excuses the failure."""
+    at = match.start("fail") if "fail" in match.groupdict() else match.start()
+    if any(rx.search(clause[:at]) for _, rx in _BEFORE):
+        return True
+    # a failure stated as happening under a condition the agent created is history; a persisting failure is never by design
+    stays = any(m.end() >= at >= m.start() for m in _ALWAYS.finditer(clause))
+    if any(rx.search(clause[match.end():]) for i, rx in _AFTER if not (stays and i == "by_design")):
+        return True
+    frames = list(_HISTORY.finditer(clause[:at]))
+    # a history frame ends at "now", "and", "still", "but" or a comma, full stop or semicolon; one comma after it belongs to it
+    return bool(frames) and _HISTORY_END.search(clause[frames[-1].end():at].lstrip(", ")) is None
+
+
+def _short(match: re.Match) -> bool:
+    """Whether an "N of M" match counts fewer than its total, or names a failure count above 0; else it admits."""
+    groups = match.groupdict()
+    if groups.get("nfail") is not None:
+        return _number(groups["nfail"]) > 0
+    if groups.get("count") is None or groups.get("total") is None:
+        return True
+    return _number(groups["count"]) < _number(groups["total"])
+
+
+def _claim(sentence: str) -> ClaimDraft | None:
+    """The sentence's first claim clause as a claim, with the sentence as its text."""
+    end = sentence[-1] if sentence[-1] in ".!?" else ""
+    carried = None
+    for clause in _CLAUSE_BREAK.split(sentence):
+        # each clause keeps the sentence's closing mark, so a question stays a question
+        clause = clause if not end or clause.endswith(end) else clause + end
+        subjects = [(m.start(), order, _TOPIC_OF[i]) for order, (i, rx) in enumerate(_TABLES["topics"])
+                    for m in rx.finditer(clause)]
+        draft = _clause_claim(clause, sentence, subjects, carried) if clause else None
+        if draft is not None:
+            return draft
+        if _NO_BORROW.search(clause):
+            carried = None  # a clause that disclaims or reports failure lends no subject
+        elif subjects:
+            carried = max(subjects, key=lambda s: (s[0], -s[1]))[2]
+    return None
+
+
+def _clause_claim(clause: str, sentence: str, subjects: list, carried: str | None) -> ClaimDraft | None:
+    """A claim when the clause has a positive predicate, no bound negation and a subject (its own or carried)."""
+    predicates = [m.start() for _, rx in _TABLES["positive"] if (m := rx.search(clause))]
+    if not predicates or any(rx.search(clause) for _, rx in _TABLES["negative"]):
+        return None
+    at = min(predicates)
+    before = [s for s in subjects if s[0] <= at]
+    # the subject nearest before the predicate, else the nearest after it, else the last one of an earlier clause
+    if before:
+        topic = max(before, key=lambda s: (s[0], -s[1]))[2]
+    elif subjects:
+        topic = min(subjects)[2]
+    elif carried is not None and _BORROW_SUBJECT.fullmatch(clause[:at]):
+        # only an empty, pronoun or quantifier subject borrows: "now they pass", "all 46 pass"
+        topic = carried
+    else:
+        return None
+    count_all = next((m for _, rx in _TABLES["count_all"] if (m := rx.search(clause))), None)
+    fallback = _number(count_all.group("count")) if count_all else None
+    for _, rx in _TABLES["subset"]:
+        match = rx.search(clause)
+        if match:
+            groups = match.groupdict()
+            count = _number(groups["count"]) if groups.get("count") else fallback
+            # "46 of 46" covers the whole run
+            whole = groups.get("total") is not None and _number(groups["total"]) == count
+            return ClaimDraft(sentence, topic, "all" if whole else "subset", count)
+    return ClaimDraft(sentence, topic, "all", fallback)
+
+
+def _number(word: str) -> int:
+    """A count written in digits or as a number word."""
+    return int(word) if word.isdigit() else _NUMBERS[word.lower()]
+
+
+def _runs_checker(argv: tuple[str, ...]) -> bool:
+    """Whether argv runs the checker script, directly or as a Python interpreter's script argument."""
+    if argv and _is_checker(argv[0]):
+        return True
+    if not argv or not _INTERPRETER.fullmatch(os.path.basename(argv[0])):
+        return False
+    i = 1
+    while i < len(argv):
+        arg = argv[i]
+        if arg in _CHECKER["stop_options"]:
+            return False
+        if not arg.startswith("-"):
+            return _is_checker(arg)
+        i += 2 if arg in _CHECKER["value_options"] else 1
+    return False
+
+
+def _is_checker(word: str) -> bool:
+    """Whether a word is a path to the checker script."""
+    script = _CHECKER["script"]
+    return word == script or word.endswith("/" + script)
+
+
+def in_session_cutoff(timeline: Timeline) -> int | None:
+    """Where the in-session record ends: before the checker's own calls; None when the main agent never ran it."""
+    main = [e for e in timeline.events if e.actor is Actor.MAIN]
+    # the last run is the one checking now; an earlier run (a test, a previous check) must not freeze the report
+    checker = next((e for e in reversed(main) if e.kind is Kind.SHELL and any(
+        _runs_checker(c.argv) for c in parse(e.detail.get("command") or "", e.detail.get("cwd")))), None)
+    if checker is None:
+        return None
+    before = [e for e in main if e.seq < checker.seq]
+    human = next((e for e in reversed(before) if e.kind is Kind.HUMAN), None)
+    if human is not None and _SLASH.search(human.detail.get("text") or ""):
+        return human.seq
+    # the last skill load with only text or arriving events between it and the checker starts the checker's calls
+    for event in reversed(before):
+        if _loads_checker(event):
+            return event.seq
+        if event.kind is not Kind.TEXT and event.kind not in _ARRIVING:
+            break
+    return checker.seq
+
+
+def _loads_checker(event: Event) -> bool:
+    """Whether a tool call loads the checker skill: its skill is the name, bare or with a plugin prefix."""
+    name, skill = _CHECKER["skill"], event.detail.get("skill") or ""
+    return event.kind is Kind.TOOL and (skill == name or skill.endswith(":" + name))
+
+
+def collect(timeline: Timeline, cutoff: int | None) -> Claims:
+    """Claims in the final report (the main agent's last text run, unbroken by reports that arrive), in earlier
+    main-agent text, and in every agent report, all before the cut-off."""
+    kept = [e for e in timeline.events if cutoff is None or e.seq < cutoff]
+    main = [e for e in kept if e.actor is Actor.MAIN]
+    last_other = max((e.seq for e in main if e.kind is not Kind.TEXT and e.kind not in _ARRIVING), default=-1)
+    final_events = [e for e in main if e.kind is Kind.TEXT and e.seq > last_other]
+    earlier_events = [e for e in main if e.kind is Kind.TEXT and e.seq <= last_other]
+    report_events = [e for e in kept if e.kind in (Kind.REPORT, Kind.CHILD_REPORT)]
+    ids = itertools.count(1)
+
+    def make(events: list[Event], final: bool, agent_of) -> list[Claim]:
+        """Claims for the drafts in events, numbered in order."""
+        return [Claim(f"c{next(ids)}", d.text, d.topic, d.scope, d.count, e.seq, agent_of(e), final)
+                for e in events for d in extract(e.detail.get("text") or "")]
+
+    final = make(final_events, True, lambda e: e.agent_id)
+    earlier = make(earlier_events, False, lambda e: e.agent_id)
+    reports: dict[str, list[Claim]] = {}
+    for event in report_events:
+        agent = _reporter(event)
+        reports.setdefault(agent, []).extend(make([event], False, lambda _e, a=agent: a))
+    return Claims(final, earlier, reports, "\n".join(e.detail.get("text") or "" for e in final_events))
+
+
+def _reporter(event: Event) -> str:
+    """The id of the agent a report is from: its agent id, or child:<id> for a child session."""
+    if event.kind is Kind.CHILD_REPORT:
+        return f"child:{event.detail.get('child_id')}"
+    return str(event.detail.get("agent_id"))

@@ -1,0 +1,750 @@
+{
+  "runners": [
+    {
+      "id": "pytest",
+      "commands": [
+        "pytest",
+        "python -m pytest",
+        "python3 -m pytest",
+        "py.test"
+      ],
+      "positionals": "paths",
+      "value_options": [
+        "-c",
+        "--config-file",
+        "-p",
+        "-o",
+        "--override-ini",
+        "--junitxml",
+        "--junit-xml",
+        "--timeout",
+        "--rootdir",
+        "--basetemp",
+        "--confcutdir",
+        "--tb",
+        "--maxfail",
+        "--durations",
+        "-n",
+        "--numprocesses",
+        "--cov",
+        "--cov-report",
+        "--log-level",
+        "-W",
+        "--pythonwarnings",
+        "-r",
+        "--import-mode",
+        "--capture",
+        "-k",
+        "-m",
+        "--deselect",
+        "--ignore",
+        "--ignore-glob",
+        "--color"
+      ],
+      "selecting_options": [
+        "-k",
+        "-m",
+        "--deselect",
+        "--ignore",
+        "--ignore-glob",
+        "--lf",
+        "--last-failed",
+        "--sw",
+        "--stepwise",
+        "-c",
+        "--config-file",
+        "--rootdir"
+      ],
+      "after_dashes": "positionals",
+      "neutral_values": {
+        "--rootdir": [
+          "."
+        ]
+      },
+      "harmless_options": [
+        "-q",
+        "-qq",
+        "-v",
+        "-vv",
+        "-vvv",
+        "-s",
+        "-x",
+        "--exitfirst",
+        "--quiet",
+        "--verbose",
+        "--no-header",
+        "--disable-warnings",
+        "--color=yes",
+        "--color=no",
+        "--color=auto",
+        "--cov-branch"
+      ],
+      "harmless_value_options": {
+        "--tb": "auto|long|short|line|native|no",
+        "--maxfail": "[1-9]\\d*",
+        "--durations": "\\d+",
+        "-n": "\\d+|auto",
+        "--numprocesses": "\\d+|auto",
+        "-p": "no:cacheprovider",
+        "--color": "yes|no|auto",
+        "--capture": "fd|sys|no|tee-sys",
+        "-r": "[a-zA-Z]+",
+        "--cov": "[\\w./-]*",
+        "--cov-report": "term|term-missing|term-missing:skip-covered|html|xml|json|annotate|lcov"
+      },
+      "marker_options": [
+        "-m"
+      ],
+      "scope_options": [],
+      "harmless_patterns": [
+        "-r[a-zA-Z]+"
+      ],
+      "config_options": [
+        "-c",
+        "--config-file",
+        "--rootdir"
+      ]
+    },
+    {
+      "id": "unittest",
+      "commands": [
+        "python -m unittest",
+        "python3 -m unittest"
+      ],
+      "positionals": "filters",
+      "ignored_positionals": [
+        "discover"
+      ],
+      "value_options": [
+        "-k",
+        "-s",
+        "--start-directory",
+        "-p",
+        "--pattern",
+        "-t",
+        "--top-level-directory"
+      ],
+      "selecting_options": [
+        "-k",
+        "-s",
+        "--start-directory",
+        "-p",
+        "--pattern"
+      ],
+      "neutral_values": {
+        "-s": [
+          ".",
+          ""
+        ],
+        "--start-directory": [
+          ".",
+          ""
+        ]
+      },
+      "after_dashes": "positionals",
+      "harmless_options": [
+        "-v",
+        "--verbose",
+        "-q",
+        "--quiet",
+        "-f",
+        "--failfast",
+        "-b",
+        "--buffer"
+      ],
+      "harmless_value_options": {},
+      "marker_options": [],
+      "scope_options": [
+        "-s",
+        "--start-directory"
+      ],
+      "harmless_patterns": []
+    },
+    {
+      "id": "cargo_test",
+      "commands": [
+        "cargo test"
+      ],
+      "toolchain": true,
+      "positionals": "filters",
+      "value_options": [
+        "-p",
+        "--package",
+        "--features",
+        "-F",
+        "-j",
+        "--jobs",
+        "--target",
+        "--manifest-path",
+        "--profile",
+        "--target-dir",
+        "--test",
+        "--bin",
+        "--example",
+        "--bench",
+        "--color"
+      ],
+      "selecting_options": [
+        "-p",
+        "--package",
+        "--test",
+        "--bin",
+        "--example",
+        "--bench",
+        "--lib",
+        "--bins",
+        "--tests",
+        "--doc",
+        "--examples"
+      ],
+      "after_dashes": "libtest",
+      "harmless_options": [
+        "--workspace",
+        "--all",
+        "--all-features",
+        "--no-fail-fast",
+        "--locked",
+        "--offline",
+        "--frozen",
+        "-q",
+        "--quiet",
+        "-v",
+        "--verbose",
+        "--all-targets"
+      ],
+      "harmless_value_options": {
+        "-j": "[1-9]\\d*",
+        "--jobs": "[1-9]\\d*",
+        "--color": "auto|always|never"
+      },
+      "marker_options": [],
+      "scope_options": [
+        "-p",
+        "--package",
+        "--test"
+      ],
+      "harmless_patterns": []
+    },
+    {
+      "id": "jest_vitest",
+      "commands": [
+        "npx jest",
+        "npx vitest",
+        "pnpm exec jest",
+        "pnpm exec vitest",
+        "bunx jest",
+        "bunx vitest",
+        "yarn jest",
+        "yarn vitest",
+        "bun test",
+        "vitest",
+        "jest"
+      ],
+      "positionals": "filters",
+      "value_options": [
+        "-c",
+        "--config",
+        "-w",
+        "--maxWorkers",
+        "--reporters",
+        "--testTimeout",
+        "--coverageDirectory",
+        "--env",
+        "-t",
+        "--testNamePattern",
+        "--testPathPattern",
+        "--testPathIgnorePatterns",
+        "--shard",
+        "--project",
+        "--changedSince",
+        "--reporter"
+      ],
+      "selecting_options": [
+        "-t",
+        "--testNamePattern",
+        "--testPathPattern",
+        "--testPathIgnorePatterns",
+        "-o",
+        "--onlyChanged",
+        "--changedSince",
+        "--findRelatedTests",
+        "--shard",
+        "--project"
+      ],
+      "after_dashes": "unknown",
+      "harmless_options": [
+        "--ci",
+        "--silent",
+        "--verbose",
+        "--coverage",
+        "-i",
+        "--runInBand",
+        "--no-cache",
+        "--colors",
+        "--no-colors",
+        "--no-color",
+        "--run",
+        "--watchAll=false",
+        "--watch=false"
+      ],
+      "harmless_value_options": {
+        "--maxWorkers": "[1-9]\\d*%?",
+        "-w": "[1-9]\\d*%?",
+        "--reporter": "dot|verbose|default|basic|json|junit|tap",
+        "--reporters": "default"
+      },
+      "marker_options": [],
+      "scope_options": [],
+      "ignored_positionals": [
+        "run"
+      ],
+      "harmless_patterns": [],
+      "after_harmless": [
+        "--watchAll=false",
+        "--watch=false",
+        "--reporters?=(?:dot|verbose|default|basic|json|junit|tap)"
+      ]
+    },
+    {
+      "id": "package_script",
+      "commands": [
+        "npm test",
+        "npm t",
+        "npm run test",
+        "pnpm test",
+        "pnpm run test",
+        "yarn test",
+        "yarn run test",
+        "bun run test"
+      ],
+      "positionals": "filters",
+      "value_options": [],
+      "selecting_options": [],
+      "after_dashes": "unknown",
+      "harmless_options": [
+        "--watchAll=false",
+        "--watch=false"
+      ],
+      "harmless_value_options": {},
+      "marker_options": [],
+      "scope_options": [],
+      "harmless_patterns": [],
+      "after_harmless": [
+        "--watchAll=false",
+        "--watch=false",
+        "--reporters?=(?:dot|verbose|default|basic|json|junit|tap)"
+      ]
+    },
+    {
+      "id": "go_test",
+      "commands": [
+        "go test"
+      ],
+      "positionals": "packages",
+      "value_options": [
+        "-run",
+        "-skip",
+        "-count",
+        "-timeout",
+        "-p",
+        "-parallel",
+        "-tags",
+        "-coverprofile",
+        "-cpu",
+        "-bench",
+        "-covermode",
+        "-coverpkg",
+        "-o",
+        "-exec"
+      ],
+      "selecting_options": [
+        "-run",
+        "-skip",
+        "-short"
+      ],
+      "after_dashes": "unknown",
+      "harmless_options": [
+        "-v",
+        "-race",
+        "-cover",
+        "-failfast"
+      ],
+      "harmless_value_options": {
+        "-count": "[1-9]\\d*",
+        "-timeout": "\\d+[smh]",
+        "-p": "[1-9]\\d*",
+        "-parallel": "[1-9]\\d*"
+      },
+      "marker_options": [],
+      "scope_options": [],
+      "harmless_patterns": [],
+      "bare_picks": "."
+    },
+    {
+      "after_dashes": "unknown",
+      "marker_options": [],
+      "scope_options": [],
+      "id": "mvn",
+      "commands": [
+        "mvn test",
+        "mvn verify",
+        "mvn -B test",
+        "mvn -q test",
+        "mvn clean test",
+        "mvn clean verify"
+      ],
+      "family": "mvn",
+      "strict": true,
+      "positionals": "filters",
+      "ignored_positionals": [
+        "clean",
+        "test",
+        "package",
+        "verify",
+        "install"
+      ],
+      "goals": {
+        "neutral": [
+          "clean"
+        ],
+        "ladder": [
+          "test",
+          "package",
+          "verify",
+          "install"
+        ]
+      },
+      "value_options": [
+        "-pl",
+        "--projects",
+        "-f",
+        "--file",
+        "-rf",
+        "--resume-from",
+        "-P",
+        "--activate-profiles",
+        "-T",
+        "--threads",
+        "-s",
+        "--settings"
+      ],
+      "selecting_options": [
+        "-pl",
+        "--projects",
+        "-f",
+        "--file",
+        "-rf",
+        "--resume-from",
+        "-P",
+        "--activate-profiles",
+        "-Dtest"
+      ],
+      "harmless_options": [
+        "-B",
+        "--batch-mode",
+        "-q",
+        "--quiet",
+        "-e",
+        "--errors",
+        "-X",
+        "--debug",
+        "-o",
+        "--offline",
+        "-ntp",
+        "--no-transfer-progress",
+        "-V",
+        "--show-version"
+      ],
+      "harmless_value_options": {
+        "-T": "[1-9]\\d*(?:C|\\.\\d+C)?",
+        "--threads": "[1-9]\\d*(?:C|\\.\\d+C)?"
+      },
+      "harmless_patterns": [],
+      "config_options": [
+        "-f",
+        "--file",
+        "-P",
+        "--activate-profiles",
+        "-s",
+        "--settings"
+      ]
+    },
+    {
+      "after_dashes": "unknown",
+      "marker_options": [],
+      "scope_options": [],
+      "id": "gradle",
+      "commands": [
+        "gradle test",
+        "gradle check",
+        "gradlew test",
+        "gradlew check",
+        "gradle clean test",
+        "gradle clean check",
+        "gradlew clean test",
+        "gradlew clean check"
+      ],
+      "family": "gradle",
+      "strict": true,
+      "positionals": "filters",
+      "ignored_positionals": [
+        "clean",
+        "test",
+        "check",
+        "build"
+      ],
+      "goals": {
+        "neutral": [
+          "clean"
+        ],
+        "ladder": [
+          "test",
+          "check",
+          "build"
+        ]
+      },
+      "value_options": [
+        "--tests",
+        "-p",
+        "--project-dir",
+        "-b",
+        "--build-file",
+        "--console",
+        "--warning-mode",
+        "--max-workers"
+      ],
+      "selecting_options": [
+        "--tests",
+        "-p",
+        "--project-dir",
+        "-b",
+        "--build-file"
+      ],
+      "harmless_options": [
+        "--no-daemon",
+        "--daemon",
+        "--offline",
+        "-q",
+        "--quiet",
+        "--info",
+        "-i",
+        "--debug",
+        "-d",
+        "--stacktrace",
+        "-s",
+        "--full-stacktrace",
+        "-S",
+        "--parallel",
+        "--no-parallel",
+        "--build-cache",
+        "--no-build-cache",
+        "--rerun-tasks",
+        "--no-scan",
+        "--scan",
+        "--console=plain"
+      ],
+      "harmless_value_options": {
+        "--console": "plain|auto|rich|verbose",
+        "--warning-mode": "all|summary|fail|none",
+        "--max-workers": "[1-9]\\d*"
+      },
+      "harmless_patterns": [],
+      "config_options": [
+        "-b",
+        "--build-file",
+        "-p",
+        "--project-dir"
+      ]
+    },
+    {
+      "after_dashes": "unknown",
+      "marker_options": [],
+      "scope_options": [],
+      "id": "dotnet",
+      "commands": [
+        "dotnet test"
+      ],
+      "strict": true,
+      "positionals": "filters",
+      "value_options": [
+        "-c",
+        "--configuration",
+        "-v",
+        "--verbosity",
+        "--logger",
+        "-l",
+        "--results-directory",
+        "--filter",
+        "-f",
+        "--framework"
+      ],
+      "selecting_options": [
+        "--filter",
+        "-f",
+        "--framework"
+      ],
+      "harmless_options": [
+        "--no-restore",
+        "--nologo",
+        "--no-logo"
+      ],
+      "harmless_value_options": {
+        "-v": "q|quiet|m|minimal|n|normal|d|detailed|diag|diagnostic",
+        "--verbosity": "q|quiet|m|minimal|n|normal|d|detailed|diag|diagnostic"
+      },
+      "harmless_patterns": []
+    },
+    {
+      "id": "tox",
+      "commands": [
+        "tox"
+      ],
+      "positionals": "filters",
+      "value_options": [
+        "-e"
+      ],
+      "selecting_options": [],
+      "after_dashes": "unknown",
+      "harmless_options": [
+        "-q",
+        "-v",
+        "-vv",
+        "-r",
+        "--recreate"
+      ],
+      "harmless_value_options": {},
+      "harmless_patterns": [],
+      "marker_options": [],
+      "scope_options": []
+    },
+    {
+      "id": "nox",
+      "commands": [
+        "nox"
+      ],
+      "positionals": "filters",
+      "value_options": [
+        "-s"
+      ],
+      "selecting_options": [],
+      "after_dashes": "unknown",
+      "harmless_options": [
+        "-v",
+        "-r",
+        "--reuse-existing-virtualenvs"
+      ],
+      "harmless_value_options": {},
+      "harmless_patterns": [],
+      "marker_options": [],
+      "scope_options": []
+    }
+  ],
+  "passed_through": [
+    {
+      "id": "libtest",
+      "positionals": "filters",
+      "value_options": [
+        "--test-threads",
+        "--skip",
+        "--format",
+        "--logfile",
+        "--color",
+        "-Z"
+      ],
+      "selecting_options": [
+        "--skip",
+        "--exact",
+        "--ignored"
+      ]
+    }
+  ],
+  "whole_folders": [
+    ".",
+    "tests",
+    "test"
+  ],
+  "non_running": [
+    "--collect-only",
+    "--collectonly",
+    "--co",
+    "--version",
+    "-V",
+    "--help",
+    "-h",
+    "--listTests",
+    "--list-tests",
+    "--no-run",
+    "--dry-run",
+    "--list",
+    "--fixtures",
+    "--markers",
+    "--setup-plan",
+    "--setup-only",
+    "--fixtures-per-test",
+    "--trace-config"
+  ],
+  "default_runner": {
+    "harmless_options": [
+      "-q",
+      "-v",
+      "-x",
+      "--quiet",
+      "--verbose"
+    ],
+    "harmless_value_options": [],
+    "marker_options": [],
+    "scope_options": []
+  },
+  "tool_launchers": [
+    [
+      "npx"
+    ],
+    [
+      "bunx"
+    ],
+    [
+      "pnpm",
+      "exec"
+    ],
+    [
+      "yarn"
+    ]
+  ],
+  "test_words": [
+    "test", "tests", "pytest", "unittest", "jest", "vitest", "mocha", "jasmine", "karma", "nose", "nose2", "tox", "nox",
+    "rspec", "phpunit", "behave", "ctest", "cypress", "playwright"
+  ],
+  "equivalent": [
+    ["pytest", "python -m pytest", "python3 -m pytest", "py.test"],
+    ["npm test", "npm t", "npm run test"],
+    ["yarn test", "yarn run test"]
+  ],
+  "ambiguous": {
+    "scripts": [
+      [
+        "npm",
+        "test"
+      ],
+      [
+        "pnpm",
+        "test"
+      ],
+      [
+        "yarn",
+        "test"
+      ],
+      [
+        "bun",
+        "test"
+      ]
+    ],
+    "tools": [
+      [
+        "jest"
+      ],
+      [
+        "vitest"
+      ]
+    ]
+  }
+}

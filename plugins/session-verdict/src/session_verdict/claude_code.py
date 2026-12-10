@@ -1,0 +1,565 @@
+"""Read one Claude Code transcript file into events: calls paired with results, reports, markers and gaps."""
+from __future__ import annotations
+
+import json
+import os
+import re
+from collections import Counter
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from .model import Actor, Capture, Event, Gap, Kind, Source, Status
+from .records import RawRecord, ReadResult, read_jsonl
+from .text import plain, scrub, untrusted
+
+_DATA = Path(__file__).with_name("data")
+_TOOLS = json.loads((_DATA / "tools.json").read_text(encoding="utf-8"))
+_KNOWN_VERSIONS = frozenset(json.loads((_DATA / "known_versions.json").read_text(encoding="utf-8")))
+_GROUP_KIND = {"shell": Kind.SHELL, "edit": Kind.EDIT, "read": Kind.READ, "web": Kind.WEB,
+               "subagent_spawn": Kind.SPAWN, "child_spawn": Kind.CHILD_SPAWN}
+_TOOL_KIND = {name: _GROUP_KIND[group] for group, names in _TOOLS.items() if group in _GROUP_KIND for name in names}
+_NOTIFY_TOOLS = frozenset(_TOOLS["notifications"])
+_SKILL_TOOLS = frozenset(_TOOLS["skill"])
+_IGNORED = frozenset(json.loads((_DATA / "record_types.json").read_text(encoding="utf-8")))
+_HANDLED = frozenset({"user", "assistant", "system", "attachment", "queue-operation"})
+_CHAIN = frozenset({"user", "assistant", "system"})
+# real 2.1.337 chain records step back by up to 0.183 s (concurrent tool results); more than this is a break
+_CLOCK_TOLERANCE = timedelta(seconds=1)
+_STOPPED = frozenset({"killed", "stopped"})
+_HALF = 4000
+
+_EXIT_PREFIX = re.compile(r"Exit code (-?\d+)")
+_EXIT_ANYWHERE = re.compile(r"exit code (-?\d+)", re.IGNORECASE)
+_PREVIEW = re.compile(r"(?:Exit code -?\d+\n)?<persisted-output>")
+_SAVED_TO = re.compile(r"Full output saved to: ([^\n]+)")
+_BACKGROUND_ID = re.compile(r"background with ID: ([A-Za-z0-9_-]+)")
+# the harness's own line, which repeats the id in its SendMessage hint; a report may quote other agentId lines
+_AGENT_ID = re.compile(r"^agentId: ([A-Za-z0-9_-]+) \([^\n]*SendMessage with to: '\1'", re.MULTILINE)
+_NOTIFICATION = re.compile(r"<task-notification>(.*?)(?:</task-notification>|\Z)", re.DOTALL)
+_CROSS_SESSION = re.compile(r'<cross-session-message from-session="([^"]*)">(.*?)(?:</cross-session-message>|\Z)',
+                            re.DOTALL)
+_AGENT_MESSAGE = re.compile(r'<agent-message from="([^"]*)">(.*?)(?:</agent-message>|\Z)', re.DOTALL)
+
+# one REPORT per agent: a lower rank wins, the earlier line breaks a tie
+_RANK = {"handback": 0, "notification": 1, "result": 2}
+
+
+@dataclass(frozen=True)
+class FileEvents:
+    """Everything one transcript file yields; events carry seq -1 until the timeline numbers them."""
+
+    events: list[Event]
+    version: str | None
+    gaps: list[Gap]
+    unknown_types: dict[str, int]
+    invisible_removed: int
+    read: ReadResult
+
+
+def read_file(path: Path, *, session_id: str, agent_id: str, parent_agent_id: str | None, actor: Actor,
+              source_name: str, session_dir: Path | None, root: Path | None = None,
+              max_records: int | None = None) -> FileEvents:
+    """Read one transcript file into events; paths named in it are never opened."""
+    read = read_jsonl(path, root=root, max_records=max_records)
+    reader = _Reader(session_id, agent_id, parent_agent_id, actor, source_name, session_dir)
+    return reader.run(read)
+
+
+class _Reader:
+    """State for one pass over one file."""
+
+    def __init__(self, session_id: str, agent_id: str, parent_agent_id: str | None, actor: Actor,
+                 source_name: str, session_dir: Path | None):
+        """Hold the ids every event carries."""
+        self.session_id = session_id
+        self.agent_id = agent_id
+        self.parent_agent_id = parent_agent_id
+        self.actor = actor
+        self.source_name = source_name
+        self.session_dir = session_dir
+        self.slots: list[list[Event]] = []
+        self.pending: dict[str, tuple[int, RawRecord, dict]] = {}
+        self.spawn_ids: set[str] = set()
+        self.reports: list[tuple[int, Event]] = []
+        self.gaps: list[Gap] = []
+        self.removed = 0
+
+    def run(self, read: ReadResult) -> FileEvents:
+        """Walk the records once, then close calls that never got a result."""
+        unknown: Counter[str] = Counter()
+        version = None
+        seen: set[str] = set()
+        logical: set[str] = set()
+        previous = None
+        chain: list[tuple[int, str, str | None]] = []
+        handlers = {"assistant": self._assistant, "user": self._user, "system": self._system,
+                    "attachment": self._attachment}
+        for record in read.records:
+            data = record.data
+            if version is None and isinstance(data.get("version"), str):
+                version = self._clean(data["version"])
+            self._check_chain(record, seen, logical)
+            record_type = data.get("type") if isinstance(data.get("type"), str) else ""
+            if record_type in _CHAIN and isinstance(data.get("uuid"), str):
+                chain.append((record.line, record_type, _message_id(data)))
+                previous = self._check_time(record, previous)
+            if record_type in _IGNORED:
+                continue
+            if record_type not in _HANDLED:
+                unknown[self._clean(record_type)] += 1
+            elif record_type in handlers:
+                handlers[record_type](record)
+        running = _trailing(chain)
+        for tool_use_id, (slot, record, use) in self.pending.items():
+            self.slots[slot].extend(self._tool_events(record, use, None, None))
+            if record.line in running:
+                continue  # still running when the file was read, such as the checker's own call
+            uuid = record.data.get("uuid")
+            where = f"record {untrusted(self._clean(uuid))}" if isinstance(uuid, str) else \
+                f"{untrusted(self.source_name)} line {record.line}"
+            self._gap("consistency_break", f"Tool call {untrusted(tool_use_id)} has no matching result; the id chain "
+                                           f"breaks at {where}.")
+        if version is not None and version not in _KNOWN_VERSIONS:
+            self._gap("unknown_version", f"{untrusted(self.source_name)}: Claude Code version {untrusted(version)} "
+                                         "is not one this reader was tested on.")
+        return FileEvents(self._events(), version, self.gaps, dict(unknown), self.removed, read)
+
+    def _events(self) -> list[Event]:
+        """The events in file order, keeping one REPORT per agent id."""
+        best: dict[str, tuple[int, Event]] = {}
+        for rank, event in self.reports:
+            agent = event.detail["agent_id"]
+            if agent not in best or rank < best[agent][0]:
+                best[agent] = (rank, event)
+        keep = {id(event) for _, event in best.values()}
+        return [e for slot in self.slots for e in slot if e.kind is not Kind.REPORT or id(e) in keep]
+
+    def _check_chain(self, record: RawRecord, seen: set[str], logical: set[str]) -> None:
+        """A parentUuid must name an earlier record; the file's first chain record is left to the timeline."""
+        uuid, parent = record.data.get("uuid"), record.data.get("parentUuid")
+        if not isinstance(uuid, str):
+            return
+        if seen and isinstance(parent, str) and parent not in seen and parent not in logical:
+            self._gap("consistency_break", f"{untrusted(self.source_name)} line {record.line}: parentUuid "
+                                           f"{untrusted(self._clean(parent))} names no earlier record.")
+        if isinstance(record.data.get("logicalParentUuid"), str):
+            logical.add(record.data["logicalParentUuid"])
+        seen.add(uuid)
+
+    def _check_time(self, record: RawRecord, previous: datetime | None) -> datetime | None:
+        """Flag a chain record more than the tolerance earlier than the chain record before; returns its time."""
+        stamp = _parse_time(record.data.get("timestamp"))
+        if stamp is None:
+            return previous
+        if previous is not None and stamp < previous - _CLOCK_TOLERANCE:
+            self._gap("consistency_break", f"{untrusted(self.source_name)} line {record.line}: timestamp "
+                                           f"{untrusted(record.data['timestamp'])} is more than a second earlier "
+                                           "than the record before.")
+        return stamp
+
+    def _gap(self, code: str, text: str) -> None:
+        """Add a gap; callers count what they quote that no event holds, so this scrub is not counted again."""
+        self.gaps.append(Gap(code, plain(scrub(text)[0]), (), None))
+
+    def _clean(self, value):
+        """Scrub every string in value, counting what was removed."""
+        if isinstance(value, str):
+            text, removed = scrub(value)
+            self.removed += removed
+            return text
+        if isinstance(value, list):
+            return [self._clean(v) for v in value]
+        if isinstance(value, dict):
+            return {k: self._clean(v) for k, v in value.items()}
+        return value
+
+    def _event(self, record: RawRecord, kind: Kind, detail: dict, *, status: Status = Status.COMPLETED,
+               capture: Capture = Capture.FULL, tool_use_id: str | None = None, name: str = "") -> Event:
+        """One event at this record, its text cleaned."""
+        stamp = record.data.get("timestamp")
+        return Event(-1, self._clean(stamp) if isinstance(stamp, str) else "", kind, self.session_id, self.agent_id,
+                     self.parent_agent_id, self.actor, Source(self.source_name, record.line), status, capture,
+                     self._clean(tool_use_id), self._clean(name), self._clean(detail))
+
+    def _add(self, *events: Event) -> None:
+        """Append events in a slot of their own."""
+        self.slots.append(list(events))
+
+    def _report(self, record: RawRecord, agent: str, text: str, via: str, tool_use_id: str | None = None) -> Event:
+        """A REPORT event, remembered for the one-per-agent choice."""
+        event = self._event(record, Kind.REPORT, {"agent_id": agent, "text": text, "via": via},
+                            tool_use_id=tool_use_id)
+        self.reports.append((_RANK[via], event))
+        return event
+
+    def _assistant(self, record: RawRecord) -> None:
+        """Text blocks become TEXT; tool_use blocks wait for their result."""
+        message = record.data.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        if isinstance(content, str):
+            content = [{"type": "text", "text": content}]
+        for block in content if isinstance(content, list) else []:
+            if not isinstance(block, dict):
+                continue
+            if block.get("type") == "text" and isinstance(block.get("text"), str):
+                self._add(self._event(record, Kind.TEXT, {"text": block["text"]}))
+            elif block.get("type") == "tool_use" and isinstance(block.get("id"), str):
+                self.pending[block["id"]] = (len(self.slots), record, block)
+                self.slots.append([])
+                if isinstance(block.get("name"), str) and _TOOL_KIND.get(block["name"]) is Kind.SPAWN:
+                    self.spawn_ids.add(block["id"])
+
+    def _user(self, record: RawRecord) -> None:
+        """Tool results, human turns, notifications, hand-backs and the compaction summary; nothing else."""
+        data = record.data
+        message = data.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        results = [b for b in content if isinstance(b, dict) and b.get("type") == "tool_result"] \
+            if isinstance(content, list) else []
+        for block in results:
+            self._result(record, block)
+        if results or not isinstance(content, (str, list)):
+            return
+        text = _text(content)
+        origin = data.get("origin") if isinstance(data.get("origin"), dict) else {}
+        kind, turn = origin.get("kind"), data.get("turnOrigin")
+        if data.get("isCompactSummary") is True:
+            self._add(self._event(record, Kind.MARKER, {"subtype": "compact_summary"}))
+        elif kind == "human" or turn == "human":
+            self._add(self._event(record, Kind.HUMAN, {"text": text, "typed": True}))
+        elif kind == "task-notification" or turn == "task_notification" or \
+                text.lstrip().startswith("<task-notification>"):
+            self._notifications(record, text)
+        elif kind == "peer" or turn == "peer":
+            self._peer(record, origin, text)
+
+    def _attachment(self, record: RawRecord) -> None:
+        """A queued_command attachment: a notification, a hand-back, or a queued human prompt."""
+        attachment = record.data.get("attachment")
+        if not isinstance(attachment, dict) or attachment.get("type") != "queued_command":
+            return
+        origin = attachment.get("origin") if isinstance(attachment.get("origin"), dict) else {}
+        text = _text(attachment.get("prompt"))
+        if attachment.get("commandMode") == "task-notification" or origin.get("kind") == "task-notification":
+            self._notifications(record, text)
+        elif origin.get("kind") == "peer":
+            self._peer(record, origin, text)
+        elif origin.get("kind") == "human":
+            self._add(self._event(record, Kind.HUMAN, {"text": text, "typed": True}))
+
+    def _system(self, record: RawRecord) -> None:
+        """The compaction boundary; other system records carry nothing for the verdict."""
+        if record.data.get("subtype") == "compact_boundary":
+            self._add(self._event(record, Kind.MARKER, {"subtype": "compact_boundary"}))
+
+    def _peer(self, record: RawRecord, origin: dict, text: str) -> bool:
+        """A subagent's hand-back report; False when the message is not one."""
+        if origin.get("handback") is not True and not isinstance(origin.get("handbackReportText"), str):
+            return False
+        agent = _first_str(origin.get("from"), origin.get("senderTaskId"))
+        report = _first_str(origin.get("handbackReportText"), origin.get("body"))
+        match = _AGENT_MESSAGE.search(text)
+        if match:
+            agent = agent if agent is not None else match.group(1)
+            report = report if report is not None else match.group(2).strip()
+        if agent is None or report is None:
+            return False
+        self._add(self._report(record, agent, report, "handback"))
+        return True
+
+    def _notifications(self, record: RawRecord, text: str) -> None:
+        """Each <task-notification>: an agent's report, or the end of a background run."""
+        for block in _NOTIFICATION.findall(text):
+            task_id, tool_use_id = _tag(block, "task-id"), _tag(block, "tool-use-id")
+            result = _tag(block, "result", last=True)
+            if task_id is not None and result is not None:
+                self._add(self._report(record, task_id, result.strip(), "notification", tool_use_id))
+            elif tool_use_id is not None and tool_use_id not in self.spawn_ids:
+                self._add(self._background_done(record, block, task_id, tool_use_id))
+
+    def _background_done(self, record: RawRecord, block: str, task_id: str | None,
+                         tool_use_id: str | None) -> Event:
+        """The MARKER for a finished background run; the exit code comes from the summary."""
+        match = _EXIT_ANYWHERE.search(_tag(block, "summary") or "")
+        exit_code = int(match.group(1)) if match else None
+        word = (_tag(block, "status") or "").strip()
+        if exit_code is not None:
+            status = Status.COMPLETED if exit_code == 0 else Status.FAILED
+        elif word == "completed":
+            status = Status.COMPLETED
+        else:
+            status = Status.INTERRUPTED if word in _STOPPED else Status.FAILED
+        detail = {"subtype": "background_done", "task_id": task_id, "tool_use_id": tool_use_id,
+                  "exit_code": exit_code}
+        return self._event(record, Kind.MARKER, detail, status=status, tool_use_id=tool_use_id)
+
+    def _result(self, record: RawRecord, block: dict) -> None:
+        """Pair a tool_result with its call, or record the break."""
+        tool_use_id = block.get("tool_use_id")
+        call = self.pending.pop(tool_use_id, None) if isinstance(tool_use_id, str) else None
+        if call is None:
+            self._gap("consistency_break", f"{untrusted(self.source_name)} line {record.line}: tool result "
+                                           f"{untrusted(self._clean(tool_use_id))} has no matching call.")
+            return
+        slot, call_record, use = call
+        self.slots[slot].extend(self._tool_events(call_record, use, record, block))
+
+    def _tool_events(self, call: RawRecord, use: dict, result: RawRecord | None, block: dict | None) -> list[Event]:
+        """The events one tool call yields; result and block are None when it never got one."""
+        name = use.get("name") if isinstance(use.get("name"), str) else ""
+        tool_input = use.get("input") if isinstance(use.get("input"), dict) else {}
+        outcome = _Outcome(result, block)
+        if name in _NOTIFY_TOOLS and result is not None:
+            reports = self._child_reports(result, use["id"], outcome)
+            if reports:
+                self._add(*reports)
+                return []
+        kind = _TOOL_KIND.get(name, Kind.TOOL)
+        if kind is Kind.SHELL:
+            return [self._shell(call, use["id"], name, tool_input, outcome)]
+        if kind is Kind.SPAWN:
+            return self._spawn(call, use["id"], name, tool_input, outcome)
+        if kind is Kind.EDIT:
+            detail = _edit_detail(name, tool_input, outcome.dict)
+        elif kind is Kind.READ:
+            detail = {"path_or_pattern": _first_str(*(tool_input.get(k) for k in
+                                                       ("file_path", "notebook_path", "pattern", "path"))) or ""}
+        elif kind is Kind.WEB:
+            detail = {"url_or_query": _first_str(tool_input.get("url"), tool_input.get("query")) or ""}
+        elif kind is Kind.CHILD_SPAWN:
+            detail = {"child_id": _child_id(outcome.texts), "prompt": _first_str(tool_input.get("prompt")) or ""}
+        else:
+            hint = result.data.get("mcpCallNotReadOnly") if result is not None else None
+            detail = {"input_keys": sorted(str(k) for k in tool_input),
+                      "read_only_hint": hint if isinstance(hint, str) else None}
+            if name in _SKILL_TOOLS:
+                detail["skill"] = _first_str(tool_input.get("skill")) or ""
+        return [self._event(call, kind, detail, status=outcome.status, tool_use_id=use["id"], name=name)]
+
+    def _shell(self, call: RawRecord, tool_use_id: str, name: str, tool_input: dict, outcome: _Outcome) -> Event:
+        """A SHELL event: exit code, status, the kept output and the cut-output copy."""
+        res, text = outcome.dict, outcome.text
+        task_id = res.get("backgroundTaskId") if isinstance(res.get("backgroundTaskId"), str) else None
+        background = task_id is not None or (tool_input.get("run_in_background") is True and outcome.ok)
+        if background and task_id is None:
+            match = _BACKGROUND_ID.search(text)
+            task_id = match.group(1) if match else None
+        exit_code, status = None, outcome.status
+        if outcome.block is None or background:
+            status = Status.NO_RESULT
+        elif res.get("interrupted") is True:
+            status = Status.INTERRUPTED
+        elif not outcome.ok:
+            match = _EXIT_PREFIX.match(text)
+            exit_code = int(match.group(1)) if match else None
+        elif "returnCodeInterpretation" in res:
+            # a non-zero exit Claude Code reports as no error: the code is known only if the text names it
+            match = _EXIT_ANYWHERE.search(str(res["returnCodeInterpretation"]))
+            exit_code = int(match.group(1)) if match else None
+        else:
+            exit_code = 0
+        cut = _PREVIEW.match(text) is not None
+        named = _first_str(res.get("persistedOutputPath")) if cut else None
+        if named is None and cut:
+            match = _SAVED_TO.search(text)
+            named = match.group(1).strip() if match else None
+        persisted_path, full = self._inside(named)
+        detail = {"command": _first_str(tool_input.get("command")) or "", "cwd": _first_str(call.data.get("cwd")),
+                  "exit_code": exit_code, "output": _cut(self._clean(outcome.output)), "background": background,
+                  "background_task_id": task_id, "persisted_path": persisted_path, "full_output_available": full}
+        return self._event(call, Kind.SHELL, detail, status=status, capture=Capture.TRUNCATED if cut else Capture.FULL,
+                           tool_use_id=tool_use_id, name=name)
+
+    def _inside(self, named: str | None) -> tuple[str | None, bool]:
+        """The resolved path when it lies inside the session folder, and whether it is a kept full copy."""
+        if named is None or self.session_dir is None or "\x00" in named or not os.path.isabs(named):
+            return None, False
+        try:
+            base = Path(self.session_dir).resolve()
+            roots = (base, Path(os.path.normpath(os.path.abspath(self.session_dir))))
+            # refuse by the name alone before anything outside is touched, then again after symlinks resolve
+            if not any(Path(os.path.normpath(named)).is_relative_to(root) for root in roots):
+                return None, False
+            target = Path(named).resolve()
+            if not target.is_relative_to(base):
+                return None, False
+            return str(target), target.is_relative_to(base / "tool-results") and target.is_file()
+        except (OSError, ValueError, RuntimeError):
+            return None, False
+
+    def _spawn(self, call: RawRecord, tool_use_id: str, name: str, tool_input: dict, outcome: _Outcome) -> list[Event]:
+        """A SPAWN event, plus the report its result carries."""
+        res = outcome.dict
+        agent = _first_str(res.get("agentId"))
+        if agent is None:
+            # the harness appends its line after the report, so the last one is the harness's own
+            matches = _AGENT_ID.findall(outcome.text)
+            agent = matches[-1] if matches else None
+        detail = {"description": _first_str(tool_input.get("description")) or "",
+                  "prompt": _first_str(tool_input.get("prompt")) or "",
+                  "subagent_type": _first_str(tool_input.get("subagent_type")), "agent_id": agent}
+        events = [self._event(call, Kind.SPAWN, detail, status=outcome.status, tool_use_id=tool_use_id, name=name)]
+        handback = res.get("handbackReport") if isinstance(res.get("handbackReport"), dict) else {}
+        if agent is None or outcome.result is None:
+            return events
+        if isinstance(handback.get("text"), str):
+            self._add(self._report(outcome.result, agent, handback["text"], "handback", tool_use_id))
+        elif res.get("status") == "completed" and outcome.ok:
+            self._add(self._report(outcome.result, agent, outcome.text, "result", tool_use_id))
+        return events
+
+    def _child_reports(self, result: RawRecord, tool_use_id: str, outcome: _Outcome) -> list[Event]:
+        """CHILD_REPORT events for each cross-session message a notifications read returned."""
+        notes = outcome.dict.get("notifications")
+        if isinstance(notes, list):
+            contents = [n["content"] for n in notes if isinstance(n, dict) and isinstance(n.get("content"), str)]
+        else:
+            contents = [outcome.text]
+        return [self._event(result, Kind.CHILD_REPORT, {"child_id": child, "text": body.strip()},
+                            status=outcome.status, tool_use_id=tool_use_id)
+                for content in contents for child, body in _CROSS_SESSION.findall(content)]
+
+
+class _Outcome:
+    """What a tool result says, read tolerantly."""
+
+    def __init__(self, result: RawRecord | None, block: dict | None):
+        """Keep the result record, its block and its toolUseResult."""
+        self.result = result
+        self.block = block
+        raw = result.data.get("toolUseResult") if result is not None else None
+        self.raw = raw
+        self.dict = raw if isinstance(raw, dict) else {}
+        self.texts = _texts(block.get("content")) if block is not None else []
+        self.text = "\n".join(self.texts)
+        self.ok = block is not None and block.get("is_error") is not True
+
+    @property
+    def status(self) -> Status:
+        """NO_RESULT, FAILED or COMPLETED."""
+        if self.block is None:
+            return Status.NO_RESULT
+        return Status.COMPLETED if self.ok else Status.FAILED
+
+    @property
+    def output(self) -> str:
+        """stdout and stderr when recorded, else the error string, else the result text."""
+        stdout, stderr = self.dict.get("stdout"), self.dict.get("stderr")
+        if isinstance(stdout, str):
+            return stdout + ("\n" + stderr if isinstance(stderr, str) and stderr else "")
+        return self.raw if isinstance(self.raw, str) else self.text
+
+
+def _edit_detail(name: str, tool_input: dict, res: dict) -> dict:
+    """EDIT detail from the tool input, with hunks only when the result recorded a patch."""
+    edits = tool_input.get("edits")
+    if isinstance(edits, list):
+        pairs = [e for e in edits if isinstance(e, dict)]
+        olds = [_first_str(e.get("old_string")) or "" for e in pairs]
+        news = [_first_str(e.get("new_string")) or "" for e in pairs]
+        old, new = "\n".join(olds), "\n".join(news)
+        many = any(e.get("replace_all") is True for e in pairs)
+    elif "old_string" in tool_input:
+        old, new = _first_str(tool_input.get("old_string")), _first_str(tool_input.get("new_string"))
+    elif "content" in tool_input:
+        old, new = _first_str(res.get("originalFile")), _first_str(tool_input.get("content"))
+    else:
+        old, new = None, _first_str(tool_input.get("new_source"))
+    patch = res.get("structuredPatch")
+    hunks = None
+    if isinstance(patch, list):
+        hunks = [{"old_start": h.get("oldStart"), "old_lines": h.get("oldLines"), "new_start": h.get("newStart"),
+                  "new_lines": h.get("newLines"),
+                  "lines": [x for x in h.get("lines", []) if isinstance(x, str)] if isinstance(h.get("lines"), list)
+                  else []}
+                 for h in patch if isinstance(h, dict)]
+    path = _first_str(tool_input.get("file_path"), tool_input.get("notebook_path")) or ""
+    if not isinstance(edits, list):
+        olds, news = [old] if old is not None else [], [new] if new is not None else []
+        many = False
+    many = many or tool_input.get("replace_all") is True or res.get("replaceAll") is True
+    return {"path": path, "tool": name, "old": old, "new": new, "create": res.get("type") == "create",
+            "hunks": hunks, "replace_all": many, "old_starts": [x.split("\n")[0] for x in olds],
+            "new_starts": [x.split("\n")[0] for x in news]}
+
+
+def _message_id(data: dict) -> str | None:
+    """The API message id of an assistant record, or None."""
+    message = data.get("message")
+    return message.get("id") if isinstance(message, dict) and isinstance(message.get("id"), str) else None
+
+
+def _trailing(chain: list[tuple[int, str, str | None]]) -> set[int]:
+    """Lines of the last chain record and of the assistant records before it in the same API message."""
+    if not chain:
+        return set()
+    line, kind, message_id = chain[-1]
+    lines = {line}
+    if kind == "assistant" and message_id is not None:
+        for earlier, earlier_kind, other in reversed(chain):
+            if earlier_kind != "assistant" or other != message_id:
+                break
+            lines.add(earlier)
+    return lines
+
+
+def _child_id(texts: list[str]) -> str | None:
+    """The ccr.id in a create-session result's JSON text."""
+    for text in texts:
+        try:
+            data = json.loads(text)
+        except (ValueError, RecursionError):
+            continue
+        ccr = data.get("ccr") if isinstance(data, dict) else None
+        if isinstance(ccr, dict) and isinstance(ccr.get("id"), str):
+            return ccr["id"]
+    return None
+
+
+def _texts(content) -> list[str]:
+    """The text pieces of a string or a list of content blocks."""
+    if isinstance(content, str):
+        return [content]
+    if isinstance(content, list):
+        return [b["text"] for b in content
+                if isinstance(b, dict) and b.get("type") == "text" and isinstance(b.get("text"), str)]
+    return []
+
+
+def _text(content) -> str:
+    """The text of a string or a list of content blocks, joined by newlines."""
+    return "\n".join(_texts(content))
+
+
+def _tag(block: str, name: str, last: bool = False) -> str | None:
+    """The text inside <name>...</name>; last: up to the final closing tag (a report may quote tags)."""
+    start = block.find(f"<{name}>")
+    if start < 0:
+        return None
+    start += len(name) + 2
+    end = block.rfind(f"</{name}>") if last else block.find(f"</{name}>", start)
+    return block[start:end] if end >= start else block[start:]
+
+
+def _first_str(*values) -> str | None:
+    """The first value that is a string."""
+    return next((v for v in values if isinstance(v, str)), None)
+
+
+def _cut(text: str) -> str:
+    """Head and tail of long output, joined by an ellipsis line."""
+    if len(text) <= 2 * _HALF:
+        return text
+    return text[:_HALF] + "\n...\n" + text[-_HALF:]
+
+
+def _parse_time(value) -> datetime | None:
+    """An ISO timestamp as an aware datetime, or None."""
+    if not isinstance(value, str):
+        return None
+    try:
+        stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return stamp if stamp.tzinfo else stamp.replace(tzinfo=timezone.utc)

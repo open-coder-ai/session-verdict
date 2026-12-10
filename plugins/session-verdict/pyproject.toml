@@ -1,0 +1,12 @@
+[project]
+name = "session-verdict"
+version = "0.1.0"
+requires-python = ">=3.10"
+license = {text = "Apache-2.0"}
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 120

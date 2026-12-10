@@ -1,0 +1,148 @@
+"""Run alone by attribution: read pairs of Python sources as JSON on stdin and print one verdict per pair as JSON."""
+import ast
+import io
+import json
+import re
+import signal
+import sys
+import time
+import tokenize
+
+_BOM = chr(0xFEFF)
+
+
+_COOKIE = re.compile(r"^[ \t\f]*#.*?coding[:=][ \t]*[-\w.]+")
+
+
+def _norm(text: str) -> str:
+    """A comment without trailing space and with one space after its #, except the #! #: ## #' forms, kept as written."""
+    text = text.rstrip()
+    if text[1:2] in ("!", ":", "#", "'") or len(text) == 1:
+        return text
+    return "# " + text[1:].lstrip()
+
+
+def _anchors(tree: ast.AST, size: int) -> tuple[list[int], list[int], list[int], int]:
+    """Per line: the innermost statement, the innermost statement with no child statement, the next statement; then END."""
+    stmts = [n for n in ast.walk(tree) if isinstance(n, ast.stmt)]
+    inner, leaf, nxt = [-1] * (size + 2), [-1] * (size + 2), [len(stmts)] * (size + 3)
+    first = {}
+    for i, node in enumerate(stmts):
+        end = min(node.end_lineno or node.lineno, size + 1)
+        has_child = any(isinstance(c, ast.stmt) for c in ast.iter_child_nodes(node))
+        for line in range(node.lineno, end + 1):
+            inner[line] = i
+            if not has_child:
+                leaf[line] = i
+        first.setdefault(node.lineno, i)
+    for line in range(size + 1, -1, -1):
+        nxt[line] = first.get(line + 1, nxt[line + 1])
+    return inner, leaf, nxt, len(stmts)
+
+
+_SKIP = frozenset({tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT, tokenize.ENCODING,
+                   tokenize.ENDMARKER})
+_LOOSE_OPS = frozenset("(),")
+_OPEN, _CLOSE = frozenset("([{"), frozenset(")]}")
+
+
+def comments(text: str, tree: ast.AST) -> tuple[list[tuple], list[tuple]]:
+    """Each comment as (anchor, kind, text) on a statement, and as (kind, token index, block level) on the token stream."""
+    lines = text.count("\n") + 1
+    inner, leaf, nxt, _ = _anchors(tree, lines)
+    loose, strict = [], []
+    seen, depth, stack = 0, 0, [0]
+    toks = list(tokenize.generate_tokens(io.StringIO(text).readline))
+    rows: dict[int, list] = {}
+    for tok in toks:
+        if tok.type not in _SKIP:
+            rows.setdefault(tok.start[0], []).append(tok.string)
+    for tok in toks:
+        if tok.type == tokenize.INDENT:
+            stack.append(tok.end[1])
+        elif tok.type == tokenize.DEDENT:
+            if len(stack) > 1:
+                stack.pop()
+        elif tok.type != tokenize.COMMENT:
+            if tok.type not in _SKIP and not (tok.type == tokenize.OP and tok.string in _LOOSE_OPS):
+                seen += 1
+            if tok.type == tokenize.OP:
+                depth += tok.string in _OPEN
+                depth -= (tok.string in _CLOSE) and depth > 0
+        else:
+            row, own = tok.start[0], not tok.line[: tok.start[1]].strip()
+            if (row == 1 and tok.string.startswith("#!")) or (own and row <= 2 and _COOKIE.match(tok.line)):
+                loose.append(("exact", row, tok.string.rstrip()))
+                strict.append(("exact",))
+                continue
+            at = (leaf if own else inner)[row] if row <= lines + 1 else -1
+            loose.append((at if at >= 0 else nxt[min(row, lines + 1)], "own" if own else "trail", _norm(tok.string)))
+            level = (len(stack) if depth else sum(c <= tok.start[1] for c in stack)) - 1
+            strict.append(("own", seen, level) if own else ("trail", seen, 0, tuple(rows.get(row, ()))))
+    return loose, strict
+
+
+class _Late(Exception):
+    """Raised by the alarm when one pair has used its time."""
+
+
+def _parse(text: str) -> ast.AST | None:
+    """The tree of text, or None when it does not parse."""
+    try:
+        return ast.parse(text)
+    except (SyntaxError, ValueError):
+        return None
+
+
+def judge(before: str, after: str) -> str:
+    """same when one ast.dump and each comment keeps its statement and token place; skip when a comment moved only among tokens or neither side parses."""
+    if before.startswith(_BOM) != after.startswith(_BOM):
+        return "differ"
+    before, after = before.removeprefix(_BOM), after.removeprefix(_BOM)
+    try:
+        tree_b, tree_a = _parse(before), _parse(after)
+        if tree_b is None and tree_a is None:
+            return "skip"
+        if tree_b is None or tree_a is None or ast.dump(tree_b) != ast.dump(tree_a):
+            return "differ"
+        (loose_b, strict_b), (loose_a, strict_a) = comments(before, tree_b), comments(after, tree_a)
+        if loose_b != loose_a:
+            return "differ"
+        return "same" if strict_b == strict_a else "skip"
+    except (RecursionError, MemoryError, _Late):
+        return "skip"
+    except (SyntaxError, ValueError, tokenize.TokenError):
+        return "differ"
+
+
+def _alarm(_signum, _frame) -> None:
+    """Stop the pair being judged."""
+    raise _Late
+
+
+def main() -> None:
+    """Print the JSON list of judge answers for the JSON list of [before, after] pairs on stdin; argv: seconds per pair, seconds in all."""
+    pair_s, total_s = (float(x) for x in sys.argv[1:3]) if len(sys.argv) > 2 else (0.0, 0.0)
+    timed = pair_s > 0 and hasattr(signal, "setitimer")
+    if timed:
+        signal.signal(signal.SIGALRM, _alarm)
+    started, answers = time.monotonic(), []
+    for before, after in json.loads(sys.stdin.read()):
+        left = total_s - (time.monotonic() - started) if timed else 1.0
+        if left <= 0:
+            answers.append("skip")
+            continue
+        if timed:
+            signal.setitimer(signal.ITIMER_REAL, min(pair_s, left))
+        try:
+            answers.append(judge(before, after))
+        except _Late:
+            answers.append("skip")
+        finally:
+            if timed:
+                signal.setitimer(signal.ITIMER_REAL, 0)
+    print(json.dumps(answers))
+
+
+if __name__ == "__main__":
+    main()

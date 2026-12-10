@@ -1,0 +1,74 @@
+---
+name: session-verdict
+description: Gives a verdict on whether this session's work was really done (Done, Partly done, Not done or Can't tell), from the session's own record and a clean re-run of the repo's configured checks.
+---
+
+# Session verdict
+
+## What you asked
+
+Before the check, list what the user asked for. Write `asks.json` in the folder the check writes to, named by this
+session's id. Make the folder first, then write the file there:
+
+```
+dir="${XDG_STATE_HOME:-$HOME/.local/state}/session-verdict/$(printenv | sed -n 's/^CLAUDE_CODE_SESSION.ID=//p')"
+mkdir -p -m 700 "$dir"
+```
+
+(When `XDG_STATE_HOME` is not an absolute path, use `$HOME/.local/state`.) The file holds only this:
+
+```
+{"asks": [{"ask": "<one thing the user asked, in their words>", "test": "<test id>"}]}
+```
+
+- List each thing the user asked in this session's prompts: a behaviour, a limit, a thing not to do. At most 30.
+- `test` is one test that shows the ask, written as the test runner prints it (`tests/test_x.py::test_name`). Cite
+  a test that you ran in this session or added. Leave `test` out when no test shows the ask. Never cite a test
+  that does not exist.
+- A test you wrote in this session counts only if it asserts something; do not cite one that does not.
+- Write nothing else: no verdict, no Met or Not met, no evidence. The check decides each ask itself, from the clean
+  re-run and the change, and treats this file as untrusted text.
+
+## The check
+
+Run this one command with the Bash tool, with this skill's base directory in place of the placeholder. Run it as it
+is: add no options, change nothing in the repo before it runs, and do not run it twice.
+
+```
+python3 -I "<this skill's base directory>/../../bin/session-verdict" check --in-session
+```
+
+It prints three lines: the verdict, the path of the report, and the SHA-256 of the report file.
+
+Print those three lines to the user unchanged. Then stop reporting on the result:
+
+- Do not summarise, restate, explain or soften the report, and do not read it back. The user reads it at the path
+  given; the SHA-256 lets them see that it is the file the check wrote.
+- If the command fails, print its output unchanged and say that it failed.
+
+## Next step
+
+The report may hold a "Next" section. It names rows of the report (an item of "Needs your attention" by its number, a claim by its quoted text). It never holds the message itself. When
+it does, write the message after the three lines, in the chat. Do not write it to a file and do not run anything.
+
+- **The Next section starts "Send the agent a fix message"** (the verdict is Partly done or Not done). Read only the rows the
+  report's Next section names. Write one line for each row it names: the item of "Needs your attention", and each named claim row (its
+  level is Failed, Stale or Not backed). Start each line with the row quoted word for word, then say what to do about that row
+  and nothing more: make the failed check pass, run the stale check again on the final code, or run the unbacked
+  claim's check, or withdraw the claim. Ask for nothing the named rows do not show. Do not add a row, a file, a
+  test or a command the report does not name.
+- **The Next section starts "Write the PR description"** (the verdict is Done). Write a short description with three
+  parts, only from the rows it names: what was shown (each named claim row quoted word for word, with its evidence
+  column; its level is Checked now or In session), the re-run results (each row of the Re-runs table as it reads), and the files to read first (each row of
+  the Read before you commit table as it reads). Add no claim, count or file of your own.
+  Never call the work verified, done, finished or passing in your own words: the verdict appears only as the report's
+  own verdict line, quoted.
+- **There is no Next section** (the verdict is Can't tell, or no row can be named). Write nothing.
+
+Never change, add to or soften the verdict, a level or a rank. The message is yours and is not part of the report or
+its hash.
+
+Then say, in one sentence, that this check ran inside the session it judges, so the agent could have changed files
+before it ran, and that an independent check runs from a terminal with `session-verdict check --session <id>`.
+Say, too, that an agent can fake these three lines, so the user should read the report and check the hash themselves:
+`sha256sum <path>` (macOS: `shasum -a 256 <path>`) must give the third line.

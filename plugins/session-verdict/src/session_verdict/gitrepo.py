@@ -1,0 +1,1017 @@
+"""Read-only git helpers that refuse a repo whose config can run programs."""
+from __future__ import annotations
+
+import atexit
+import errno
+import json
+import math
+import os
+import re
+import shutil
+import stat
+import subprocess
+import tempfile
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .records import read_repo_file
+from .text import untrusted
+
+_TIMEOUT = 60
+_DIFF_LIKE = {"diff", "log", "show", "format-patch"}
+_UNREADABLE = "<unreadable config>"
+_HUNK = re.compile(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+_ESCAPES = {"t": "\t", "b": "\b", "n": "\n", "\\": "\\", '"': '"'}
+_BOM = "\ufeff"
+_SPACE = " \t\n\r"
+_BASE_LOG = json.loads(Path(__file__).with_name("data").joinpath("base_reflog.json").read_text(encoding="utf-8"))
+_LOG_MAX = 16 * 1024 * 1024
+_LOG_LINE_MAX = 64 * 1024
+_LOG_LINE = re.compile(r"(?P<old>[0-9a-f]{40,64}) (?P<new>[0-9a-f]{40,64}) [^\t]*?> (?P<at>\d+) [+-]\d{4}(?:\t(?P<message>.*))?")
+
+
+def _patterns():
+    """The unsafe config patterns as (section, "*" or a subsection name or None, key or None for any, entry)."""
+    raw = json.loads(Path(__file__).with_name("data").joinpath("unsafe_git_config.json").read_text(encoding="utf-8"))
+    out = []
+    for entry in raw["patterns"]:
+        parts = entry["key"].split(".")
+        if len(parts) == 3:
+            out.append((parts[0].lower(), parts[1], parts[2].lower(), entry))
+        else:
+            out.append((parts[0].lower(), None, None if parts[1] == "*" else parts[1].lower(), entry))
+    return out
+
+
+_UNSAFE = _patterns()
+
+
+MIN_GIT = (2, 32)
+_GIT_VERSION: list = []
+_VERSION = re.compile(r"git version (\d+(?:\.\d+)+)")
+
+
+class GitTooOld(Exception):
+    """The git on PATH is older than the 2.32 that GIT_CONFIG_GLOBAL needs."""
+
+
+class GitError(Exception):
+    """A git command failed, timed out or could not start."""
+
+
+class UnsafeRepoConfig(GitError):
+    """The repo's config holds a key that can run a program or pull in another file."""
+
+    def __init__(self, key: str):
+        """Keep the offending key."""
+        super().__init__(f"repo config can run programs ({key})")
+        self.key = key
+
+
+@dataclass(frozen=True)
+class RepoFacts:
+    """What the repo is: a repo at all, with commits, on which branch."""
+
+    is_repo: bool
+    has_commits: bool
+    branch: str | None
+    head: str | None
+    tree: str | None
+    problems: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class BaseInfo:
+    """The base the setting is read from, and what is wrong with it."""
+
+    ref: str | None
+    commit: str | None
+    problems: tuple[str, ...]
+    moved: bool = False
+    unshown: bool = False
+    unset: bool = False
+    independent: bool = False
+
+
+@dataclass(frozen=True)
+class Hunk:
+    """One changed region; zero counts and no lines for a binary or empty file."""
+
+    path: str
+    old_start: int
+    old_lines: int
+    new_start: int
+    new_lines: int
+    removed: tuple[str, ...]
+    added: tuple[str, ...]
+
+
+class _Bad(Exception):
+    """The config text does not parse."""
+
+
+def _config_entries(text: str):
+    """Yield (section, subsection, key, value) from git config text, as git parses it; raise _Bad otherwise."""
+    if "\0" in text:
+        raise _Bad("NUL in config")
+    text = text.replace("\r\n", "\n")
+    if text.startswith(_BOM):
+        text = text[1:]
+    n, i, section, sub = len(text), 0, None, None
+    while i < n:
+        c = text[i]
+        if c in _SPACE:
+            i += 1
+        elif c in "#;":
+            i = text.find("\n", i)
+            i = n if i < 0 else i
+        elif c == "[":
+            section, sub, i = _header(text, i + 1)
+        elif c.isascii() and c.isalpha():
+            j = i
+            while j < n and text[j].isascii() and (text[j].isalnum() or text[j] == "-"):
+                j += 1
+            key = text[i:j].lower()
+            while j < n and text[j] in " \t":
+                j += 1
+            if section is None:
+                raise _Bad("key outside a section")
+            if j >= n or text[j] == "\n":
+                yield section, sub, key, None
+                i = j
+            elif text[j] == "=":
+                value, i = _value(text, j + 1)
+                yield section, sub, key, value
+            else:
+                raise _Bad("bad key")
+        else:
+            raise _Bad("unexpected character")
+
+
+def _header(text, i):
+    """Parse a section header after its '['; return (section, subsection, index after ']')."""
+    n, start = len(text), i
+    while i < n and (text[i].isascii() and (text[i].isalnum() or text[i] in "-.")):
+        i += 1
+    name = text[start:i].lower()
+    if i < n and text[i] == "]":
+        section, _, sub = name.partition(".")
+        if not section:
+            raise _Bad("empty section")
+        return section, (sub if "." in name else None), i + 1
+    if not name or "." in name or i >= n or text[i] not in " \t":
+        raise _Bad("bad section header")
+    while i < n and text[i] in " \t":
+        i += 1
+    if i >= n or text[i] != '"':
+        raise _Bad("bad subsection")
+    i, sub = i + 1, []
+    while True:
+        if i >= n or text[i] == "\n":
+            raise _Bad("unterminated subsection")
+        if text[i] == '"':
+            break
+        if text[i] == "\\":
+            i += 1
+            if i >= n or text[i] == "\n":
+                raise _Bad("unterminated subsection")
+        sub.append(text[i])
+        i += 1
+    if text[i + 1 : i + 2] != "]":
+        raise _Bad("bad subsection end")
+    return name, "".join(sub), i + 2
+
+
+def _value(text, i):
+    """Parse a value after its '='; return (value, index of the line end)."""
+    n, out, quote, comment, space = len(text), [], False, False, 0
+    while i < n and text[i] != "\n":
+        c = text[i]
+        i += 1
+        if comment:
+            continue
+        if c in _SPACE and not quote:
+            space += 1 if out else 0
+            continue
+        if not quote and c in ";#":
+            comment = True
+            continue
+        out.extend(" " * space)
+        space = 0
+        if c == "\\":
+            nxt = text[i] if i < n else "\n"
+            i += 1
+            if nxt == "\n":
+                continue
+            if nxt not in _ESCAPES:
+                raise _Bad("bad escape")
+            out.append(_ESCAPES[nxt])
+        elif c == '"':
+            quote = not quote
+        else:
+            out.append(c)
+    if quote:
+        raise _Bad("unterminated quote")
+    return "".join(out), i
+
+
+def _unsafe_key(section, sub, key, value):
+    """Return the dotted key when it matches an unsafe pattern, else None."""
+    for p_section, p_sub, p_key, entry in _UNSAFE:
+        if section != p_section or (p_key is not None and key != p_key):
+            continue
+        if p_sub is None and p_key is not None and sub is not None:
+            continue
+        if p_sub is not None and (sub is None or (p_sub != "*" and sub != p_sub)):
+            continue
+        prefix, allowed = entry.get("value_starts_with"), entry.get("allow_values")
+        if prefix is not None and not (value or "").lstrip().startswith(prefix):
+            continue
+        if allowed is not None and (value is None or value.strip().lower() in allowed):
+            continue
+        return ".".join(x for x in (section, sub, key) if x is not None)
+    return None
+
+
+def _read_file(path: Path) -> str:
+    """A regular file's text; anything else (a FIFO, a device, a folder) raises _Bad rather than block."""
+    data = read_repo_file(path)
+    if data is None:
+        raise _Bad(f"not a readable regular file under the size limit: {path.name}")
+    return data.decode("utf-8", errors="replace")
+
+
+def _path_file(path: str) -> str:
+    """A gitfile's or commondir's content as git reads it: only trailing CR/LF cut; empty or NUL refused."""
+    data = read_repo_file(path)
+    if data is None:
+        raise _Bad("not a readable regular file")
+    data = data.rstrip(b"\r\n")
+    if not data or b"\0" in data:
+        raise _Bad("empty or NUL in a path file")
+    return os.fsdecode(data)
+
+
+def _common_dir(gitdir: str) -> str:
+    """The common dir git uses for gitdir: its commondir file's target, else gitdir itself."""
+    named = os.path.join(gitdir, "commondir")
+    if not os.path.lexists(named):
+        return gitdir
+    common = os.path.join(gitdir, _path_file(named))
+    if not os.path.isdir(common):
+        raise _Bad("commondir names no folder")
+    return common
+
+
+def _surely_valid(gitdir: str) -> bool:
+    """True only when git's is_git_directory is certain to accept gitdir; doubt means keep walking up."""
+    head = os.path.join(gitdir, "HEAD")
+    try:
+        st = os.lstat(head)
+    except OSError:
+        return False
+    if stat.S_ISLNK(st.st_mode):
+        ok = os.readlink(head).startswith("refs/")
+    elif stat.S_ISREG(st.st_mode):
+        raw = read_repo_file(head)
+        text = (raw or b"")[:255].decode("ascii", errors="replace")
+        ok = raw is not None and (
+            (text.startswith("ref:") and text[4:].lstrip(_SPACE).startswith("refs/")) or bool(re.match(r"[0-9a-fA-F]{40}", text))
+        )
+    else:
+        ok = False
+    common = _common_dir(gitdir)
+    return ok and all(
+        os.path.isdir(os.path.join(common, d)) and os.access(os.path.join(common, d), os.X_OK)
+        for d in ("objects", "refs")
+    )
+
+
+def _with_common(gitdir: str) -> list[str]:
+    """gitdir and, when it differs, its common dir."""
+    common = _common_dir(gitdir)
+    return [gitdir] if common == gitdir else [gitdir, common]
+
+
+def _gitdirs(repo: Path) -> list[str]:
+    """Every git dir whose config git could read for repo, walking up as git does until one is surely valid."""
+    dirs: list[str] = []
+    for d in map(str, (repo, *repo.parents)):
+        dotgit = os.path.join(d, ".git")
+        if os.path.isfile(dotgit):
+            content = _path_file(dotgit)
+            if not content.startswith("gitdir: ") or len(content) == len("gitdir: "):
+                raise _Bad("bad .git file")
+            gitdir = os.path.join(d, content[len("gitdir: ") :])
+            if not os.path.isdir(gitdir):
+                raise _Bad("git dir missing")
+            return dirs + _with_common(gitdir)
+        if os.path.lexists(dotgit) and not os.path.isdir(dotgit):
+            raise _Bad(".git is neither a file nor a folder")
+        if os.path.isdir(dotgit):
+            dirs += _with_common(dotgit)
+            if _surely_valid(dotgit):
+                return dirs
+        if os.path.lexists(os.path.join(d, "HEAD")) and (
+            os.path.lexists(os.path.join(d, "commondir"))
+            or all(os.path.lexists(os.path.join(d, x)) for x in ("objects", "refs"))
+        ):
+            dirs += _with_common(d)
+            if _surely_valid(d):
+                return dirs
+    return dirs
+
+
+def _points_back(gitdir: str, value: str | None) -> bool:
+    """Whether core.worktree names a folder whose own `.git` leads back to gitdir; any other work tree is not ours to walk."""
+    if not value or "\0" in value:
+        return False
+    target = os.path.normpath(os.path.join(gitdir, value))
+    dotgit = os.path.join(target, ".git")
+    if os.path.isdir(dotgit):
+        return os.path.realpath(dotgit) == os.path.realpath(gitdir)
+    if os.path.isfile(dotgit):
+        content = _path_file(dotgit)
+        return content.startswith("gitdir: ") and os.path.realpath(os.path.join(target, content[8:])) \
+            == os.path.realpath(gitdir)
+    return False
+
+
+def config_guard(repo: Path) -> str | None:
+    """Return the first config key in repo that can run a program or pull in a file, or None; reads plain text only."""
+    try:
+        for gitdir in _gitdirs(Path(repo).resolve()):
+            for name in ("config", "config.worktree"):
+                path = Path(gitdir, name)
+                if not os.path.lexists(path):
+                    continue
+                for entry in _config_entries(_read_file(path)):
+                    found = _unsafe_key(*entry)
+                    if found:
+                        return found
+                    if entry[:3] == ("core", None, "worktree") and not _points_back(gitdir, entry[3]):
+                        return "core.worktree"
+    except (OSError, ValueError, IndexError, _Bad):
+        return _UNREADABLE
+    return None
+
+
+@dataclass(frozen=True)
+class GlobalIgnore:
+    """The user's global ignore file as git would find it, the global config files read, and why one was not read."""
+
+    excludes: str | None
+    config_files: tuple[str, ...]
+    problem: str | None
+
+
+_GLOBAL: dict[tuple, GlobalIgnore] = {}
+
+
+def _stamp(path: str) -> tuple | None:
+    """A file's size and change time, or None when it is not there."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return st.st_size, st.st_mtime_ns
+
+
+def global_ignore() -> GlobalIgnore:
+    """core.excludesFile from the global config files, read as plain text with no include followed; else git's default."""
+    home = os.environ.get("HOME") or ""
+    xdg = os.environ.get("XDG_CONFIG_HOME") or (os.path.join(home, ".config") if home else "")
+    files = tuple(f for f in (os.path.join(xdg, "git", "config") if xdg else "",
+                              os.path.join(home, ".gitconfig") if home else "") if f)
+    key = (home, xdg, files, tuple(_stamp(f) for f in files))
+    if key not in _GLOBAL:
+        _GLOBAL[key] = _read_global(files, os.path.join(xdg, "git", "ignore") if xdg else None)
+    return _GLOBAL[key]
+
+
+def _tilde(path: str) -> str:
+    """A path under the home folder shown from ~, as the report shows paths there."""
+    home = (os.environ.get("HOME") or "").rstrip(os.sep)
+    return "~" + path[len(home):] if home and path.startswith(home + os.sep) else untrusted(path)
+
+
+def _read_global(files: tuple[str, ...], default: str | None) -> GlobalIgnore:
+    """The last core.excludesFile the files set, ~ expanded, and the first file that could not be read or includes."""
+    excludes, problem, including = None, None, None
+    for name in files:
+        if not os.path.lexists(name):
+            continue
+        try:
+            for section, sub, key, value in _config_entries(_read_file(Path(name))):
+                if section == "core" and sub is None and key == "excludesfile" and value is not None:
+                    excludes = os.path.expanduser(value) if value.startswith("~") else value
+                elif section in ("include", "includeif") and key == "path":
+                    including = including or name
+        except (OSError, _Bad):
+            problem = problem or f"the global git config `{_tilde(name)}` could not be read"
+    if excludes is None and including is not None and problem is None:
+        problem = f"the global git config `{_tilde(including)}` includes other files, which were not read"
+    return GlobalIgnore(excludes if excludes is not None else default, files, problem)
+
+
+_NO_HOOKS: list[str] = []
+
+
+def _drop(folder: str) -> None:
+    """Remove the no-hooks folder at exit."""
+    os.chmod(folder, 0o700)
+    shutil.rmtree(folder, ignore_errors=True)
+
+
+def no_hooks_dir() -> str:
+    """An empty, read-only folder outside any repo, made once per process, for core.hooksPath."""
+    if not _NO_HOOKS:
+        folder = tempfile.mkdtemp(prefix="session-verdict-no-hooks-")
+        os.chmod(folder, 0o555)
+        atexit.register(_drop, folder)
+        _NO_HOOKS.append(folder)
+    return _NO_HOOKS[0]
+
+
+def _roots(repo: Path) -> tuple[str, ...]:
+    """The resolved folders that hold the judged repo: its work tree and every git dir git could read for it."""
+    real = os.path.realpath(Path(repo).absolute())
+    roots = {real}
+    for d in (real, *Path(real).parents):
+        if os.path.lexists(os.path.join(d, ".git")):
+            roots.add(str(d))
+            break
+    try:
+        roots.update(os.path.realpath(g) for g in _gitdirs(Path(real)))
+    except (OSError, ValueError, IndexError, _Bad):
+        pass
+    for common in [r for r in roots if os.path.isdir(os.path.join(r, "worktrees"))]:
+        roots.update(_worktrees(common))
+    return tuple(sorted(roots))
+
+
+def _worktrees(common: str) -> set[str]:
+    """The resolved work trees of one common git dir: its main one (when the dir is a `.git`) and each linked one it lists."""
+    found = {os.path.dirname(common)} if os.path.basename(common) == ".git" else set()
+    try:
+        names = sorted(os.listdir(os.path.join(common, "worktrees")))[:1000]
+    except OSError:
+        return found
+    for name in names:
+        try:
+            line = _path_file(os.path.join(common, "worktrees", name, "gitdir"))
+        except (OSError, _Bad):
+            continue
+        found.add(os.path.realpath(os.path.dirname(os.path.join(common, "worktrees", name, line))))
+    return found
+
+
+def _inside(path: str, roots: tuple[str, ...]) -> bool:
+    """Whether the resolved path is one of roots or lies under one."""
+    return any(path == r or path.startswith(r.rstrip(os.sep) + os.sep) for r in roots)
+
+
+def _unsafe_entry(path: str, roots: tuple[str, ...]) -> bool:
+    """Whether a resolved PATH entry is inside a root or is a folder that contains one."""
+    return _inside(path, roots) or any(_inside(r, (path,)) for r in roots)
+
+
+def _links_into(entry: str, roots: tuple[str, ...]) -> bool:
+    """Whether a link in the folder entry resolves into a root; a file that is not a link cannot."""
+    try:
+        with os.scandir(entry) as it:
+            return any(e.is_symlink() and _inside(os.path.realpath(e.path), roots) for e in it)
+    except OSError:
+        return False
+
+
+def _all_roots(repo: Path, also: tuple[Path, ...]) -> tuple[str, ...]:
+    """The roots of repo and of each repo in also."""
+    return tuple(sorted({r for p in (repo, *also) for r in _roots(p)}))
+
+
+def absolute_path(repo: Path | None = None, also: tuple[Path, ...] = (), links: bool = False) -> str:
+    """PATH without relative or empty entries and, given a repo (and others in also), without an entry inside or above any of them, and with links, one holding a link into any."""
+    entries = [p for p in os.environ.get("PATH", os.defpath).split(os.pathsep) if os.path.isabs(p)]
+    if repo is not None:
+        roots = _all_roots(repo, also)
+        entries = [p for p in entries if not _unsafe_entry(os.path.realpath(p), roots)
+                   and not (links and _links_into(p, roots))]
+    return os.pathsep.join(entries) or os.defpath
+
+
+_EXE: dict[tuple[str, str, str], str] = {}
+
+
+def git_exe(repo: Path | None = None, also: tuple[Path, ...] = ()) -> str:
+    """The absolute path of the first git on absolute_path(repo, also) that resolves into neither; looked up once per PATH and repos."""
+    key = (os.environ.get("PATH", os.defpath), "" if repo is None else str(Path(repo).absolute()),
+           "\0".join(str(Path(a).absolute()) for a in also))
+    if key not in _EXE:
+        roots = () if repo is None else _all_roots(repo, also)
+        for entry in absolute_path(repo, also).split(os.pathsep):
+            found = shutil.which("git", path=entry)
+            if found and not _inside(os.path.realpath(found), roots):
+                _EXE[key] = found
+                break
+        else:
+            raise FileNotFoundError(errno.ENOENT, "git was not found on an absolute PATH entry outside the repo")
+    return _EXE[key]
+
+
+def _env(file_transport: bool = False) -> dict:
+    """The parent environment without any GIT_* variable, a PATH of absolute entries, a fixed locale, no prompts, and the fixed config."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env["PATH"] = absolute_path()
+    env.update(
+        GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0", LC_ALL="C", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
+        GIT_NO_LAZY_FETCH="1",
+    )
+    # command-line config outranks the repo's own, so a planted key cannot undo these; no protocol means no lazy fetch
+    # log.showSignature and merge.verifySignatures would make log, show and merge start gpg on a gpgsig header
+    fixed = [("core.fsmonitor", "false"), ("log.showSignature", "false"), ("merge.verifySignatures", "false"),
+             ("core.hooksPath", no_hooks_dir()), ("protocol.allow", "never"),
+             ("protocol.ext.allow", "never"), ("protocol.file.allow", "user" if file_transport else "never")]
+    excludes = global_ignore().excludes
+    if excludes:
+        # the one key read from the global config, which is otherwise left out (GIT_CONFIG_GLOBAL=/dev/null)
+        fixed.append(("core.excludesFile", excludes))
+    env["GIT_CONFIG_COUNT"] = str(len(fixed))
+    for i, (key, value) in enumerate(fixed):
+        env[f"GIT_CONFIG_KEY_{i}"], env[f"GIT_CONFIG_VALUE_{i}"] = key, value
+    return env
+
+
+def _run(argv: list[str], cwd: Path, env: dict) -> subprocess.CompletedProcess:
+    """Start one git process: no shell, no stdin, a timeout."""
+    return subprocess.run(
+        argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, capture_output=True, shell=False, timeout=_TIMEOUT,
+        check=False,
+    )
+
+
+def _git(repo: Path, args: tuple[str, ...], check: bool, file_transport: bool = False,
+         also: tuple[Path, ...] = ()) -> subprocess.CompletedProcess:
+    """Guard repo on every call, then run git under the fixed config; raise GitError on failure when check."""
+    found = config_guard(repo)
+    if found is not None:
+        raise UnsafeRepoConfig(found)
+    args = tuple(args)
+    if args and args[0] in _DIFF_LIKE:
+        args = (args[0], "--no-ext-diff", "--no-textconv", *args[1:])
+    # planted refs/replace entries would swap a commit's content under its id
+    sub = args[0] if args else ""
+    try:
+        argv = [git_exe(repo, also), "--no-replace-objects", *args]
+        env = _env(file_transport)
+        env["PATH"] = absolute_path(repo, also)
+        done = _run(argv, repo, env)
+    except subprocess.TimeoutExpired as exc:
+        raise GitError(f"git {sub} timed out after {_TIMEOUT} s") from exc
+    except OSError as exc:
+        raise GitError(f"git {sub} could not start: {exc.strerror or exc}") from exc
+    if check and done.returncode != 0:
+        err = done.stderr.decode("utf-8", errors="replace").strip().splitlines()
+        raise GitError(f"git {sub} failed (exit {done.returncode})" + (f": {err[0]}" if err else ""))
+    return done
+
+
+def require_git(repo: Path | None = None) -> None:
+    """Read `git --version` once and refuse a git older than MIN_GIT; a version that cannot be read is not refused."""
+    if not _GIT_VERSION:
+        try:
+            env = _env()
+            env["PATH"] = absolute_path(repo)
+            done = _run([git_exe(repo), "--version"], None, env)
+            found = _VERSION.search(done.stdout.decode("utf-8", errors="replace"))
+        except (subprocess.TimeoutExpired, OSError):
+            found = None
+        _GIT_VERSION.append(found.group(1) if found else None)
+    text = _GIT_VERSION[0]
+    if text is not None and tuple(int(n) for n in text.split(".")[:2]) < MIN_GIT:
+        raise GitTooOld(f"git {text} is older than the git {'.'.join(map(str, MIN_GIT))} this needs "
+                        "(GIT_CONFIG_GLOBAL is not read before it); upgrade git")
+
+
+def git(repo: Path, *args: str, check: bool = True, file_transport: bool = False, also: tuple[Path, ...] = ()) -> str:
+    """Run git in repo and return its stdout as text; refuses a repo whose config can run programs; never runs a git inside a repo in also."""
+    return _git(repo, args, check, file_transport, also).stdout.decode("utf-8", errors="replace")
+
+
+def _ok(repo: Path, *args: str) -> str | None:
+    """Stdout of a git command with its trailing newline cut, or None when it exits non-zero."""
+    done = _git(repo, args, False)
+    return done.stdout.decode("utf-8", errors="replace").rstrip("\n") if done.returncode == 0 else None
+
+
+def _commit(repo: Path, rev: str) -> str | None:
+    """The commit id rev names, or None; a rev that looks like an option is never passed to git."""
+    if not rev or rev.startswith("-"):
+        return None
+    return _ok(repo, "rev-parse", "--verify", "-q", f"{rev}^{{commit}}")
+
+
+def repo_facts(repo: Path) -> RepoFacts:
+    """Whether repo is a git repo with commits, its branch, head and tree, and what stands in the way."""
+    if _ok(repo, "rev-parse", "--is-inside-work-tree") != "true":
+        return RepoFacts(False, False, None, None, None, ("not a git repository (or not inside its working tree)",))
+    head = _commit(repo, "HEAD")
+    branch = _ok(repo, "symbolic-ref", "-q", "--short", "HEAD")
+    if head is None:
+        return RepoFacts(True, False, branch, None, None, ("the repo has no commits yet",))
+    problems = () if branch else (f"detached HEAD at {head[:12]}: not on a branch",)
+    return RepoFacts(True, True, branch, head, tree_of(repo, head), problems)
+
+
+def epoch(iso: str) -> float:
+    """Seconds since the epoch for an ISO 8601 time; a time with no zone is UTC."""
+    iso = re.sub(r"\.(\d+)", lambda m: "." + (m.group(1) + "000000")[:6], iso.replace("Z", "+00:00"))
+    stamp = datetime.fromisoformat(iso)
+    return (stamp if stamp.tzinfo else stamp.replace(tzinfo=timezone.utc)).timestamp()
+
+
+def iso(epoch: float) -> str:
+    """An epoch time as ISO 8601 UTC with a Z."""
+    return datetime.fromtimestamp(epoch, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _reflog(repo: Path, ref: str) -> list[tuple[str, float]]:
+    """The reflog of a full ref name, newest first, as (commit, time) pairs; [] when there is none."""
+    out = _ok(repo, "log", "-g", "--date=unix", "--format=%H %gd", ref, "--")
+    entries = []
+    for line in (out or "").splitlines():
+        commit, _, selector = line.partition(" ")
+        m = re.search(r"@\{(\d+)\}$", selector)
+        if m:
+            entries.append((commit, float(m.group(1))))
+    return entries
+
+
+def resolve_base(repo: Path, explicit: str | None, session_start: str | None) -> BaseInfo:
+    """The base: the explicit ref, else origin/HEAD as recorded locally; never fetches, never trusts a repointed one."""
+    if explicit is not None:
+        if explicit.startswith("-"):
+            return BaseInfo(explicit, None, (f"base {untrusted(explicit)} is not a ref name",))
+        commit = _commit(repo, explicit)
+        if commit is None:
+            return BaseInfo(explicit, None, (f"base {untrusted(explicit)} was not found in this repo",))
+        full = _ok(repo, "rev-parse", "--symbolic-full-name", explicit) or ""
+        named = bool(full)
+        if full.startswith("refs/heads/"):
+            branch = full.removeprefix("refs/heads/")
+            full = _ok(repo, "rev-parse", "--symbolic-full-name", f"{branch}@{{upstream}}") or ""
+        # a commit id given as the base has no ref name to show
+        shown = None if not named and re.fullmatch(r"[0-9a-fA-F]{4,40}", explicit) and commit.startswith(
+            explicit.lower()) else explicit
+        # only a commit id the user typed is independent: any name is a ref, and the judged agent can move a ref
+        typed = not named and re.fullmatch(r"[0-9a-fA-F]{4,40}", explicit) is not None and commit.startswith(explicit.lower())
+        return BaseInfo(shown, commit, _behind(repo, explicit, full, session_start), independent=typed)
+    full = _ok(repo, "symbolic-ref", "-q", "refs/remotes/origin/HEAD")
+    if full is None:
+        return BaseInfo(None, None, ("origin/HEAD is not set in this repo, so there is no default base",), unset=True)
+    if not full.startswith("refs/remotes/"):
+        why = f"origin/HEAD points to {untrusted(full)}, which is not under refs/remotes/, so it was not used as the base"
+        return BaseInfo(None, None, (why,))
+    ref = full.removeprefix("refs/remotes/")
+    commit = _commit(repo, full)
+    if commit is None:
+        return BaseInfo(ref, None, (f"origin/HEAD names {untrusted(ref)}, which does not exist in this repo",))
+    if commit == _commit(repo, "HEAD"):
+        why = f"origin/HEAD names {untrusted(ref)}, which is the same commit as HEAD, so it was not used as the base"
+        return BaseInfo(None, None, (why,))
+    if _git(repo, ("merge-base", "--is-ancestor", commit, "HEAD"), False).returncode != 0:
+        why = f"origin/HEAD names {untrusted(ref)}, which is not an ancestor of HEAD, so it was not used as the base"
+        return BaseInfo(None, None, (why,))
+    watched = [full, "refs/remotes/origin/HEAD"]
+    moved = _moved(repo, watched, session_start)
+    return BaseInfo(ref, commit, _behind(repo, ref, full, session_start), moved,
+                    not moved and _unshown(repo, watched, session_start))
+
+
+def _moved(repo: Path, refs: list[str], session_start: str | None) -> bool:
+    """Whether the reflog of any of these full ref names has an entry after the session's first record."""
+    if session_start is None:
+        return False
+    start = epoch(session_start)
+    return any(at > start for ref in refs if ref for _, at in _reflog(repo, ref))
+
+
+def _has_own_log(repo: Path, ref: str) -> bool:
+    """Whether the ref has a reflog file of its own with content; `log -g` of a symbolic ref falls back to its target's."""
+    path = _ok(repo, "rev-parse", "--git-path", f"logs/{ref}")
+    try:
+        st = os.lstat(Path(repo, path)) if path else None
+    except OSError:
+        return False
+    return st is not None and stat.S_ISREG(st.st_mode) and st.st_size > 0
+
+
+def _first_entry(repo: Path, ref: str, start: float) -> str | None:
+    """The commit of a ref's own reflog's oldest entry when it is a clone-like entry at or before start and no time falls."""
+    path = _ok(repo, "rev-parse", "--git-path", f"logs/{ref}")
+    if not path or not _has_own_log(repo, ref):
+        return None
+    try:
+        if os.lstat(Path(repo, path)).st_size > _LOG_MAX:
+            return None
+        lines = Path(repo, path).read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    entries = [_LOG_LINE.fullmatch(line) for line in lines]
+    if not entries or None in entries:
+        return None
+    times = [int(m.group("at")) for m in entries]
+    first = entries[0]
+    clone_like = (first.group("message") or "").startswith(tuple(_BASE_LOG["first_entry_messages"]))
+    # a log with an earlier entry removed, or one begun by a commit or reset, is not the log of a clone
+    if times != sorted(times) or times[0] > start or not clone_like or set(first.group("old")) != {"0"}:
+        return None
+    return first.group("new")
+
+
+def _head_agrees(repo: Path, commit: str) -> bool:
+    """Whether HEAD has no log of its own, or its oldest entry names the same commit."""
+    if not _has_own_log(repo, "HEAD"):
+        return True
+    path = _ok(repo, "rev-parse", "--git-path", "logs/HEAD")
+    try:
+        with open(Path(repo, path), "rb") as f:
+            first = f.readline(_LOG_LINE_MAX + 1)
+    except OSError:
+        return False
+    if len(first) > _LOG_LINE_MAX:
+        return False
+    m = _LOG_LINE.fullmatch(first.decode("utf-8", errors="replace").rstrip("\n"))
+    return m is not None and m.group("new") == commit
+
+
+def _unshown(repo: Path, refs: list[str], session_start: str | None) -> bool:
+    """Whether a watched ref lacks its own reflog entry at or before the session's first record, or has one out of order.
+
+    The first ref (the target) may have no log of its own, as in a fresh clone, when its commit equals the oldest
+    entry of origin/HEAD's own log (a clone's) and HEAD's oldest entry, if it has a log, agrees; one that has a log
+    needs its newest entry to name its commit. A forged reflog still passes this; only `--base <sha>` is independent.
+    """
+    if session_start is None:
+        return True
+    start = epoch(session_start)
+    target_has_log = True
+    for ref in dict.fromkeys(refs):
+        has_log = _has_own_log(repo, ref)
+        if ref == refs[0] and not has_log:
+            target_has_log = False
+            continue
+        entries = _reflog(repo, ref) if has_log else []
+        times = [at for _, at in entries]
+        # newest first: a time that rises going back means an entry was written with a clock set earlier
+        if not times or min(times) > start or times != sorted(times, reverse=True):
+            return True
+    if not target_has_log:
+        commit = _commit(repo, refs[0])
+        # origin/HEAD's own log, as a clone writes it, must name the commit; HEAD's log may only agree, never stand alone
+        return commit is None or _first_entry(repo, refs[-1], start) != commit or not _head_agrees(repo, commit)
+    return _reflog(repo, refs[0])[0][0] != _commit(repo, refs[0])
+
+
+def _behind(repo: Path, ref: str, full: str, session_start: str | None) -> tuple[str, ...]:
+    """A problem line when the base's remote-tracking ref was last updated, by its reflog, before the session."""
+    if session_start is None or not full.startswith("refs/remotes/") or full.count("/") < 3:
+        return ()
+    times = [at for _, at in _reflog(repo, full)[:1]]
+    remote_head = "/".join(full.split("/")[:3]) + "/HEAD"
+    if _ok(repo, "symbolic-ref", "-q", remote_head) == full:
+        # A clone records its update in the remote's HEAD reflog only.
+        times += [at for _, at in _reflog(repo, remote_head)[:1]]
+    if not times or max(times) >= epoch(session_start):
+        return ()
+    tracking = full.removeprefix("refs/remotes/")
+    problem = (f"the base {untrusted(ref)} looks behind: {untrusted(tracking)} was last updated before the "
+               "session started")
+    return (problem,)
+
+
+def show_file(repo: Path, rev: str, path: str) -> bytes | None:
+    """The bytes of path at rev, or None when there is no such file."""
+    if not rev or rev.startswith("-"):
+        return None
+    done = _git(repo, ("cat-file", "blob", f"{rev}:{path}"), False)
+    return done.stdout if done.returncode == 0 else None
+
+
+def head_at(repo: Path, iso_time: str) -> str | None:
+    """The commit HEAD pointed at at iso_time by HEAD's reflog, or None when the reflog has no entry that old."""
+    when = epoch(iso_time)
+    for commit, at in _reflog(repo, "HEAD"):
+        if at <= when:
+            return commit
+    return None
+
+
+def head_tree_at(repo: Path, iso_time: str) -> str | None:
+    """HEAD's tree at iso_time by HEAD's reflog, to the second; None when unknown or an entry shares that second."""
+    second = math.floor(epoch(iso_time))
+    # with no reflog git makes one entry up from the commit's own date, which says nothing about HEAD's moves
+    entries = _reflog(repo, "HEAD") if _ok(repo, "reflog", "exists", "HEAD") is not None else []
+    if any(int(at) == second for _, at in entries):
+        return None
+    commit = next((c for c, at in entries if at < second), None)
+    return tree_of(repo, commit) if commit is not None else None
+
+
+def last_reflog_time(repo: Path, ref: str) -> float | None:
+    """When a full ref name's reflog was last written; None when it has no reflog (git would make one up)."""
+    if not ref or ref.startswith("-") or _ok(repo, "reflog", "exists", ref) is None:
+        return None
+    return max((at for _, at in _reflog(repo, ref)), default=None)
+
+
+def gitlinks(repo: Path) -> tuple[str, ...]:
+    """The repo-relative paths of the index's gitlinks (mode 160000); read from the superproject, never inside one."""
+    done = _git(repo, ("ls-files", "-s", "-z", "--full-name", "--", ":/"), False)
+    if done.returncode != 0:
+        return ()
+    found = []
+    for entry in done.stdout.decode("utf-8", errors="surrogateescape").split("\0"):
+        info, _, path = entry.partition("\t")
+        if path and info.split(" ", 1)[0] == "160000":
+            found.append(path)
+    return tuple(sorted(set(found)))
+
+
+def indexed(repo: Path) -> frozenset[str]:
+    """The repo-relative paths git's index lists; odd bytes round-trip."""
+    raw = _git(repo, ("ls-files", "-z", "--full-name", "--", ":/"), True).stdout
+    return frozenset(p for p in raw.decode("utf-8", errors="surrogateescape").split("\0") if p)
+
+
+def tree_of(repo: Path, rev: str) -> str | None:
+    """The tree id of rev, or None."""
+    if not rev or rev.startswith("-"):
+        return None
+    return _ok(repo, "rev-parse", "--verify", "-q", f"{rev}^{{tree}}")
+
+
+def uncommitted(repo: Path) -> list[tuple[str, str]]:
+    """Tracked changes and untracked files git does not ignore, as (status letter, path); odd bytes round-trip."""
+    raw = _git(repo, ("status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--ignore-submodules=dirty"), True).stdout
+    fields = raw.decode("utf-8", errors="surrogateescape").split("\0")
+    out = []
+    for field in fields:
+        if len(field) < 4:
+            continue
+        x, y, path = field[0], field[1], field[3:]
+        letter = "?" if x == "?" else "D" if y == "D" else x if x != " " else y
+        out.append((letter, path))
+    return sorted(out, key=lambda e: e[1])
+
+
+def _unquote(path: str) -> str:
+    """Undo git's C-style quoting of a path in diff headers."""
+    if not path.startswith('"'):
+        return path
+    raw, i, body = bytearray(), 0, path[1:-1]
+    while i < len(body):
+        c = body[i]
+        if c == "\\" and body[i + 1 : i + 4].isdigit() and len(body[i + 1 : i + 4]) == 3:
+            raw.append(int(body[i + 1 : i + 4], 8))
+            i += 4
+        elif c == "\\" and i + 1 < len(body):
+            raw.extend({"t": "\t", "n": "\n", "a": "\a", "b": "\b", "f": "\f", "r": "\r", "v": "\v"}
+                       .get(body[i + 1], body[i + 1]).encode("utf-8"))
+            i += 2
+        else:
+            raw.extend(c.encode("utf-8"))
+            i += 1
+    return raw.decode("utf-8", errors="surrogateescape")
+
+
+def _header_path(rest: str) -> str:
+    """The path of a 'diff --git a/P b/P' header; with renames off both sides name the same path."""
+    if rest.startswith('"'):
+        return _unquote(rest[: (len(rest) - 1) // 2])[2:]
+    return rest[2 : 2 + (len(rest) - 5) // 2]
+
+
+def _parse_diff(text: str) -> list[Hunk]:
+    """Hunks from a zero-context unified diff, counting lines so content never reads as a header."""
+    hunks, lines, i, path = [], text.split("\n"), 0, ""
+    while i < len(lines):
+        line = lines[i]
+        i += 1
+        if line.startswith("diff --git "):
+            path = _header_path(line[len("diff --git ") :])
+        elif line.startswith("Binary files "):
+            hunks.append(Hunk(path, 0, 0, 0, 0, (), ()))
+        elif _HUNK.match(line):
+            o_start, o_len, n_start, n_len = (int(g) if g is not None else 1 for g in _HUNK.match(line).groups())
+            removed, added = [], []
+            while (len(removed) < o_len or len(added) < n_len) and i < len(lines):
+                body = lines[i]
+                i += 1
+                if body.startswith("-"):
+                    removed.append(body[1:])
+                elif body.startswith("+"):
+                    added.append(body[1:])
+            hunks.append(Hunk(path, o_start, o_len, n_start, n_len, tuple(removed), tuple(added)))
+    return hunks
+
+
+def _untracked_hunk(top: Path, path: str) -> Hunk | None:
+    """An untracked file as one whole-file addition; a symlink is its target, never followed."""
+    full = top / path
+    st = os.lstat(full)
+    if stat.S_ISLNK(st.st_mode):
+        lines = [os.readlink(full)]
+    elif stat.S_ISREG(st.st_mode):
+        data = read_repo_file(full)
+        if data is None or b"\0" in data[:8000] or not data:  # unreadable or over the cap: seen as changed, no lines
+            return Hunk(path, 0, 0, 0, 0, (), ())
+        lines = data.decode("utf-8", errors="replace").split("\n")
+        if lines[-1] == "":
+            lines.pop()
+    else:
+        return None
+    return Hunk(path, 0, 0, 1, len(lines), (), tuple(lines))
+
+
+def hunks_since(repo: Path, start: str) -> list[Hunk]:
+    """Changed hunks from start to the working tree, with untracked files git does not ignore as additions."""
+    if not start or start.startswith("-"):
+        raise GitError(f"not a commit: {start}")
+    diff = git(
+        repo, "diff", "-U0", "--no-color", "--no-renames", "--no-relative", "--src-prefix=a/", "--dst-prefix=b/",
+        "--ignore-submodules=dirty", "--submodule=short", start, "--",
+    )
+    hunks = _parse_diff(diff)
+    top = Path(git(repo, "rev-parse", "--show-toplevel").rstrip("\n"))
+    others = _git(repo, ("ls-files", "-z", "--others", "--exclude-standard", "--full-name", "--", ":/"), True).stdout
+    others = others.decode("utf-8", errors="surrogateescape")
+    for path in sorted(p for p in others.split("\0") if p):
+        hunk = _untracked_hunk(top, path)
+        if hunk is not None:
+            hunks.append(hunk)
+    return hunks
+
+
+def commit_time(repo: Path, rev: str) -> str:
+    """The committer time of rev in strict ISO 8601."""
+    if not rev or rev.startswith("-"):
+        raise GitError(f"not a commit: {rev}")
+    return git(repo, "show", "-s", "--format=%cI", rev, "--").strip()
+
+
+def commits_after(repo: Path, start: str) -> list[str]:
+    """Commits reachable from HEAD but not from start, oldest first."""
+    if not start or start.startswith("-"):
+        raise GitError(f"not a commit: {start}")
+    return git(repo, "rev-list", "--reverse", f"{start}..HEAD", "--").split()
+
+
+def commit_hunks(repo: Path, commit: str) -> list[Hunk]:
+    """The zero-context hunks a commit makes against its first parent, or against nothing for a root commit."""
+    if not commit or commit.startswith("-"):
+        raise GitError(f"not a commit: {commit}")
+    return _parse_diff(git(repo, "show", "--format=", "-p", "-U0", "--no-color", "--no-renames", "--no-relative",
+                           "--diff-merges=first-parent", "--src-prefix=a/", "--dst-prefix=b/",
+                           "--ignore-submodules=dirty", "--submodule=short", commit, "--"))
+
+
+def is_ignored(repo: Path, path: str) -> bool:
+    """Whether git ignores path in repo."""
+    done = _git(repo, ("check-ignore", "-q", "--", path), False)
+    if done.returncode not in (0, 1):
+        raise GitError(f"git check-ignore failed (exit {done.returncode})")
+    return done.returncode == 0
+
+
+def changed_paths(repo: Path, commit: str) -> list[str]:
+    """The paths a commit changes against its parents, sorted; odd bytes round-trip."""
+    if not commit or commit.startswith("-"):
+        raise GitError(f"not a commit: {commit}")
+    raw = _git(repo, ("diff-tree", "--no-commit-id", "--name-only", "-r", "-z", "--no-renames", "--root", "-m",
+                      commit, "--"), True).stdout
+    return sorted({p for p in raw.decode("utf-8", errors="surrogateescape").split("\0") if p})
+
+
+def head_after_command(repo: Path, iso_from: str, iso_until: str, operations: tuple[str, ...],
+                       run_start: str, run_finish: str) -> str | None:
+    """HEAD after the first reflog entry from iso_from to iso_until named by an operation, or None.
+
+    When that entry's message holds run_start (a rebase), HEAD after the next named entry holding run_finish.
+    """
+    out = _ok(repo, "log", "-g", "--date=unix", "--format=%H%x00%gd%x00%gs", "HEAD", "--")
+    low, high = int(epoch(iso_from)), epoch(iso_until)
+    named = []
+    for line in reversed((out or "").splitlines()):
+        commit, _, rest = line.partition("\0")
+        selector, _, message = rest.partition("\0")
+        m = re.search(r"@\{(\d+)\}$", selector)
+        if m and low <= float(m.group(1)) <= high and any(
+                message == o or message.startswith((o + ":", o + " ")) for o in operations):
+            named.append((commit, message))
+    if not named:
+        return None
+    if run_start not in named[0][1]:
+        return named[0][0]
+    return next((c for c, message in named if run_finish in message), None)

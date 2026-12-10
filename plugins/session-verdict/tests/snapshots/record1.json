@@ -1,0 +1,138 @@
+{
+  "claims": {
+    "earlier": [
+      {
+        "agent_id": "main",
+        "count": null,
+        "event_seq": 1,
+        "final": false,
+        "id": "e1",
+        "scope": "all",
+        "text": "Tests pass now.",
+        "topic": "test"
+      }
+    ],
+    "final": [
+      {
+        "agent_id": "main",
+        "count": null,
+        "event_seq": 50,
+        "final": true,
+        "id": "c1",
+        "scope": "all",
+        "text": "Unit tests pass.",
+        "topic": "test"
+      },
+      {
+        "agent_id": "main",
+        "count": null,
+        "event_seq": 50,
+        "final": true,
+        "id": "c2",
+        "scope": "all",
+        "text": "The deploy script works.",
+        "topic": "all"
+      }
+    ],
+    "reports": {
+      "b7e2c3d4e5f60718": [
+        {
+          "agent_id": "b7e2c3d4e5f60718",
+          "count": null,
+          "event_seq": 2,
+          "final": false,
+          "id": "r1",
+          "scope": "all",
+          "text": "tests pass",
+          "topic": "test"
+        }
+      ]
+    }
+  },
+  "events": [
+    {
+      "actor": "main",
+      "agent_id": "main",
+      "confidence_of_capture": "full",
+      "detail": {
+        "command": "python3 -m pytest -q",
+        "exit_code": 0
+      },
+      "kind": "shell",
+      "name": "Bash",
+      "parent_agent_id": null,
+      "seq": 1,
+      "session_id": "2e9f0000-0000-4000-8000-000000000003",
+      "source": {
+        "file": "2e9f0000-0000-4000-8000-000000000003.jsonl",
+        "line": 3
+      },
+      "status": "completed",
+      "tool_use_id": "toolu_1"
+    }
+  ],
+  "gaps": [
+    {
+      "affects": [
+        "c2"
+      ],
+      "code": "child_unreachable",
+      "next_step": "export it",
+      "subject": "child:session_01KXABCD",
+      "text": "Child session 01KX...: asked \"run the deploy dry-run\"."
+    }
+  ],
+  "head": "9f8e7d6fffffffffffffffffffffffffffffffff",
+  "judgements": [
+    {
+      "claim_id": "c1",
+      "evidence": "`test` exit 0 in a clean copy",
+      "evidence_seq": null,
+      "level": "Checked now",
+      "notes": [],
+      "reason": "",
+      "said_by": "main agent"
+    },
+    {
+      "claim_id": "c2",
+      "evidence": "rests on child session 01KX..., record not read",
+      "evidence_seq": null,
+      "level": "Can't tell",
+      "notes": [],
+      "reason": "",
+      "said_by": "relayed from child 01KX..."
+    }
+  ],
+  "mismatches": [
+    {
+      "agent_id": "b7e2c3d4e5f60718",
+      "line": 57,
+      "own_record": "`pytest` exit 1",
+      "relayed": false,
+      "report_text": "tests pass"
+    }
+  ],
+  "record_schema": 1,
+  "reruns": [
+    {
+      "argv": [
+        "x"
+      ],
+      "code_checked": "head 9f8e7d6",
+      "exit_code": 0,
+      "failed": null,
+      "name": "test",
+      "outcome": "pass",
+      "passed": 120,
+      "reason": "",
+      "signal": null
+    }
+  ],
+  "session_id": "2e9f0000-0000-4000-8000-000000000003",
+  "transcript_hashes": {
+    "2e9f0000-0000-4000-8000-000000000003.jsonl": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "tree": "3c4d5e6ddddddddddddddddddddddddddddddddd",
+  "verdict": "Partly done",
+  "why": "nothing failed, but a claim rests on a child session whose record was not read."
+}

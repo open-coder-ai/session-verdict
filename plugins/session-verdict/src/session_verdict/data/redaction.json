@@ -1,0 +1,593 @@
+{
+  "patterns": [
+    {
+      "name": "pem_private_key",
+      "pattern": "-----BEGIN [A-Z ]*PRIVATE KEY-----[\\s\\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|\\Z)",
+      "replacement": "[REDACTED]",
+      "sample": "-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----"
+    },
+    {
+      "name": "github_token",
+      "pattern": "gh[pousr]_[A-Za-z0-9]{36,}",
+      "replacement": "[REDACTED]",
+      "sample": "ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "split_lines": true
+    },
+    {
+      "name": "github_fine_grained",
+      "pattern": "github_pat_[A-Za-z0-9_]{22,}",
+      "replacement": "[REDACTED]",
+      "sample": "github_pat_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "split_lines": true
+    },
+    {
+      "name": "aws_access_key",
+      "pattern": "\\b(?:AKIA|ASIA)[A-Z0-9]{16}\\b",
+      "replacement": "[REDACTED]",
+      "sample": "AKIACCCCCCCCCCCCCCCC",
+      "split_lines": true
+    },
+    {
+      "name": "sk_key",
+      "pattern": "\\bsk-[A-Za-z0-9_-]{20,}",
+      "replacement": "[REDACTED]",
+      "sample": "sk-dddddddddddddddddddddddddddddddddddddddd",
+      "split_lines": true
+    },
+    {
+      "name": "slack_token",
+      "pattern": "xox[abprs]-[A-Za-z0-9-]{10,}",
+      "replacement": "[REDACTED]",
+      "sample_parts": [
+        "xox",
+        "b-123456789012-abcdefABCDEF"
+      ],
+      "split_lines": true
+    },
+    {
+      "name": "google_api_key",
+      "pattern": "AIza[0-9A-Za-z_-]{35}",
+      "replacement": "[REDACTED]",
+      "sample_parts": [
+        "AIza",
+        "SyA-9_cdefGHIJKLMNOPQRSTUVWXYZ01234"
+      ],
+      "split_lines": true
+    },
+    {
+      "name": "stripe_key",
+      "pattern": "[sr]k_(?:live|test)_[A-Za-z0-9]{10,}",
+      "replacement": "[REDACTED]",
+      "sample_parts": [
+        "sk_",
+        "live_",
+        "A1b2C3d4E5f6G7h8I9j0K1l2"
+      ],
+      "split_lines": true
+    },
+    {
+      "name": "jwt",
+      "pattern": "eyJ[A-Za-z0-9_-]{4,}\\.[A-Za-z0-9_-]{4,}\\.[A-Za-z0-9_-]*",
+      "replacement": "[REDACTED]",
+      "sample_parts": [
+        "eyJ",
+        "hbGciOiJIUzI1NiJ9",
+        ".",
+        "eyJ",
+        "zdWIiOiIxMjM0NTY3ODkwIn0",
+        ".",
+        "dBjftJeZ4CVPmB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+      ],
+      "split_lines": true
+    },
+    {
+      "name": "npm_token",
+      "pattern": "npm_[A-Za-z0-9]{36,}",
+      "replacement": "[REDACTED]",
+      "sample_parts": [
+        "npm_",
+        "aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bD1fG3hJ5"
+      ],
+      "split_lines": true
+    },
+    {
+      "name": "url_userinfo",
+      "pattern": "(://[^\\s:/@\\\"'<>]*:)[^\\s/\\\"'<>]+@",
+      "replacement": "\\1[REDACTED]@",
+      "sample": "postgres://app:s3cr3tpw@db.internal:5432/x"
+    },
+    {
+      "name": "aws_secret_key",
+      "pattern": "(?<![A-Za-z0-9/+])(?=[A-Za-z0-9/+]{40}(?![A-Za-z0-9/+]))(?=[A-Za-z0-9/+]*[A-Z])(?=[A-Za-z0-9/+]*[a-z])(?=[A-Za-z0-9/+]*[0-9])[A-Za-z0-9/+]{40}",
+      "replacement": "[REDACTED]",
+      "sample": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+    },
+    {
+      "name": "authorization_header",
+      "pattern": "(?i)(\\bAuthorization[\\\"']?\\s*[=:]\\s*[\\\"']?(?:Bearer|Basic|Token)\\s+)[^\\s\\\"']+",
+      "replacement": "\\1[REDACTED]",
+      "sample": "Authorization: Basic dXNlcjpwdw=="
+    },
+    {
+      "name": "bearer",
+      "pattern": "\\b(Bearer\\s+)(?=[A-Za-z]*[^A-Za-z\\s])[A-Za-z0-9._~+/=-]{8,}",
+      "replacement": "\\1[REDACTED]",
+      "sample": "Bearer abcdef123456.xyz"
+    },
+    {
+      "name": "assignment",
+      "pattern": "(?i)((?:passw(?:or)?d|pw|secret|token|api[_-]?key)(?=([A-Za-z0-9_-]{0,40}))\\2[\\\"']?\\s*[=:]\\s*)(?:\\\"[^\\\"]*\\\"|'[^']*'|[^\\s\\\"']+)",
+      "replacement": "\\1[REDACTED]",
+      "sample": "api_key: hunter2"
+    },
+    {
+      "name": "stripe_webhook_secret",
+      "pattern": "whsec_[A-Za-z0-9]{16,}",
+      "replacement": "[REDACTED]",
+      "sample_parts": [
+        "whs",
+        "ec_",
+        "A1b2C3d4E5f6G7h8I9j0K1l2"
+      ],
+      "split_lines": true
+    },
+    {
+      "name": "gitlab_token",
+      "pattern": "glpat-[A-Za-z0-9_-]{20,}",
+      "replacement": "[REDACTED]",
+      "sample_parts": [
+        "glp",
+        "at-",
+        "A1b2C3d4E5f6G7h8I9j0K1l2"
+      ],
+      "split_lines": true
+    },
+    {
+      "name": "slack_app_token",
+      "pattern": "xapp-[A-Za-z0-9-]{10,}",
+      "replacement": "[REDACTED]",
+      "sample_parts": [
+        "xa",
+        "pp-",
+        "1-A0123456789-1234567890123-abcdef0123456789"
+      ],
+      "split_lines": true
+    },
+    {
+      "name": "url_token_userinfo",
+      "pattern": "(://)[A-Za-z0-9_.~%-]{16,}(?=@)",
+      "replacement": "\\1[REDACTED]",
+      "sample_parts": [
+        "https://",
+        "A1b2C3d4E5f6G7h8I9j0",
+        "@github.com/x"
+      ]
+    },
+    {
+      "name": "key_value",
+      "pattern": "(?i)((?<![A-Za-z])key[\\\"']?(?:\\s*=\\s*|\\s*:\\s*(?!(?:\\d+|true|false|none|null|(?-i:[a-z]{1,12}))(?![A-Za-z0-9_./+=-]))))(?!\\[REDACTED\\])(?:\\\"[^\\\"]*\\\"|'[^']*'|[^\\s\\\"']+)",
+      "replacement": "\\1[REDACTED]",
+      "sample": "key: abcd1234efgh"
+    },
+    {
+      "name": "pass_value",
+      "pattern": "(?i)((?<![A-Za-z])pass(?:phrase)?[\\\"']?(?:\\s*=\\s*|\\s*:\\s*(?!(?:\\d+|true|false|none|null|(?-i:[a-z]{1,12}))(?![A-Za-z0-9_./+=-]))))(?!\\[REDACTED\\])(?:\\\"[^\\\"]*\\\"|'[^']*'|[^\\s\\\"']+)",
+      "replacement": "\\1[REDACTED]",
+      "sample": "DB_PASS=hunter2"
+    },
+    {
+      "name": "secret_option",
+      "pattern": "(?i)(--(?:(?:http|proxy|ftp|client|access|refresh|bearer|session|api|id|private|registry|github|gitlab|npm)-)?(?:password|passwd|pass|passphrase|secret|token|api[_-]?key|auth[_-]?token|oauth2-bearer)(?:\\s+|=))(?!-)(?:\\\"[^\\\"]*\\\"|'[^']*'|[^\\s\\\"']+)",
+      "replacement": "\\1[REDACTED]",
+      "sample": "mysql --password hunter2"
+    },
+    {
+      "name": "user_option",
+      "pattern": "(?i)((?<![^\\s;|&(`/\\\\\\\"'])(?:curl|wget|http|https|xh)(?:(?i:\\.exe))?(?=[ \\t]|\\\\\\r?\\n)(?:(?:[ \\t]|\\\\\\r?\\n)+(?!(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*'))*?(?<![^\\s;|&(`/\\\\\\\"'])(?:curl|wget|http|https|xh)(?!(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*'))))(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*')){1,2000}){0,20000}?(?:[ \\t]|\\\\\\r?\\n)+(?:-[A-Za-z]{0,8}?u|--user|--proxy-user)(?:[ \\t]|\\\\\\r?\\n)*(?:=(?:[ \\t]|\\\\\\r?\\n)*)?)(?:\\\"[^\\\"]*\\\"|'[^']*'|(?:[^\\s\\\"':\\\\]|\\\\[^\\r\\n]){0,1000}:(?:[^\\s\\\"'\\\\]|\\\\[^\\r\\n]|\\\"[^\\\"]*\\\"|'[^']*'){1,1000})",
+      "replacement": "\\1[REDACTED]",
+      "sample": "curl -u alice:hunter2",
+      "tail": "(?i)((?:(?:[ \\t]|\\\\\\r?\\n)+(?!(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*'))*?(?<![^\\s;|&(`/\\\\\\\"'])(?:curl|wget|http|https|xh)(?!(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*'))))(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*')){1,2000}){0,20000}?(?:[ \\t]|\\\\\\r?\\n)+(?:-[A-Za-z]{0,8}?u|--user|--proxy-user)(?:[ \\t]|\\\\\\r?\\n)*(?:=(?:[ \\t]|\\\\\\r?\\n)*)?)(?:\\\"[^\\\"]*\\\"|'[^']*'|(?:[^\\s\\\"':\\\\]|\\\\[^\\r\\n]){0,1000}:(?:[^\\s\\\"'\\\\]|\\\\[^\\r\\n]|\\\"[^\\\"]*\\\"|'[^']*'){1,1000})"
+    },
+    {
+      "name": "mysql_password_attached",
+      "pattern": "((?<![^\\s;|&(`/\\\\\\\"'])(?:mysql|mysqldump|mysqladmin|mysqlpump|mariadb)(?:(?i:\\.exe))?(?=[ \\t]|\\\\\\r?\\n)(?:(?:[ \\t]|\\\\\\r?\\n)+(?!(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*'))*?(?<![^\\s;|&(`/\\\\\\\"'])(?:mysql|mysqldump|mysqladmin|mysqlpump|mariadb)(?!(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*'))))(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*')){1,2000}){0,20000}?(?:[ \\t]|\\\\\\r?\\n)+-[vVsBNCEtqfaA]{0,8}?p)(?:\\\"[^\\\"]*\\\"|'[^']*'|(?=[^\\s\\\"'-])[^\\s\\\"']+)",
+      "replacement": "\\1[REDACTED]",
+      "sample": "mysql -h db -phunter2",
+      "tail": "((?:(?:[ \\t]|\\\\\\r?\\n)+(?!(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*'))*?(?<![^\\s;|&(`/\\\\\\\"'])(?:mysql|mysqldump|mysqladmin|mysqlpump|mariadb)(?!(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*'))))(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*')){1,2000}){0,20000}?(?:[ \\t]|\\\\\\r?\\n)+-[vVsBNCEtqfaA]{0,8}?p)(?:\\\"[^\\\"]*\\\"|'[^']*'|(?=[^\\s\\\"'-])[^\\s\\\"']+)"
+    },
+    {
+      "name": "sshpass_password",
+      "pattern": "((?<![^\\s;|&(`/\\\\\\\"'])(?:sshpass)(?:(?i:\\.exe))?(?=[ \\t]|\\\\\\r?\\n)(?:(?:[ \\t]|\\\\\\r?\\n)+(?!(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*'))*?(?<![^\\s;|&(`/\\\\\\\"'])(?:sshpass)(?!(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*'))))(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*')){1,2000}){0,20000}?(?:[ \\t]|\\\\\\r?\\n)+-[A-Za-z]{0,8}?p(?:[ \\t]|\\\\\\r?\\n)*)(?:\\\"[^\\\"]*\\\"|'[^']*'|[^\\s\\\"']+)",
+      "replacement": "\\1[REDACTED]",
+      "sample": "sshpass -p hunter2",
+      "tail": "((?:(?:[ \\t]|\\\\\\r?\\n)+(?!(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*'))*?(?<![^\\s;|&(`/\\\\\\\"'])(?:sshpass)(?!(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*'))))(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*')){1,2000}){0,20000}?(?:[ \\t]|\\\\\\r?\\n)+-[A-Za-z]{0,8}?p(?:[ \\t]|\\\\\\r?\\n)*)(?:\\\"[^\\\"]*\\\"|'[^']*'|[^\\s\\\"']+)"
+    },
+    {
+      "name": "sshpass_env",
+      "pattern": "(?i)(\\bSSHPASS[\\\"']?\\s*=\\s*)(?:\\\"[^\\\"]*\\\"|'[^']*'|[^\\s\\\"']+)",
+      "replacement": "\\1[REDACTED]",
+      "sample": "SSHPASS=hunter2"
+    },
+    {
+      "name": "login_password",
+      "pattern": "((?<![^\\s;|&(`/\\\\\\\"'])(?:docker|podman|nerdctl)(?:(?:[ \\t]|\\\\\\r?\\n)+-[^\\s;|&\\\\]+(?:(?:[ \\t]|\\\\\\r?\\n)+(?!-|(?:docker|podman|nerdctl|login)(?![^\\s;|&\\\\]))[^\\s;|&\\\\]+)?)*?(?:[ \\t]|\\\\\\r?\\n)+login(?=[ \\t]|\\\\\\r?\\n)(?:(?:[ \\t]|\\\\\\r?\\n)+(?!(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*'))*?(?<![^\\s;|&(`/\\\\\\\"'])(?:docker|podman|nerdctl)(?!(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*')))(?=(?:(?:[ \\t]|\\\\\\r?\\n)+[^\\s;|&\\\\]+){0,6}?(?:[ \\t]|\\\\\\r?\\n)+login(?![\\w-])))(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*')){1,2000}){0,20000}?(?:[ \\t]|\\\\\\r?\\n)+(?:-[A-Za-z]{0,8}?p|--password)(?:(?:[ \\t]|\\\\\\r?\\n)+|=))(?:\\\"[^\\\"]*\\\"|'[^']*'|[^\\s\\\"']+)",
+      "replacement": "\\1[REDACTED]",
+      "sample": "docker login -u me -p hunter2",
+      "tail": "((?:(?:[ \\t]|\\\\\\r?\\n)+(?!(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*'))*?(?<![^\\s;|&(`/\\\\\\\"'])(?:docker|podman|nerdctl)(?!(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*')))(?=(?:(?:[ \\t]|\\\\\\r?\\n)+[^\\s;|&\\\\]+){0,6}?(?:[ \\t]|\\\\\\r?\\n)+login(?![\\w-])))(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*')){1,2000}){0,20000}?(?:[ \\t]|\\\\\\r?\\n)+(?:-[A-Za-z]{0,8}?p|--password)(?:(?:[ \\t]|\\\\\\r?\\n)+|=))(?:\\\"[^\\\"]*\\\"|'[^']*'|[^\\s\\\"']+)"
+    },
+    {
+      "name": "curl_cookie_option",
+      "pattern": "(?i)((?<![^\\s;|&(`/\\\\\\\"'])(?:curl|wget|http|https|xh)(?:(?i:\\.exe))?(?=[ \\t]|\\\\\\r?\\n)(?:(?:[ \\t]|\\\\\\r?\\n)+(?!(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*'))*?(?<![^\\s;|&(`/\\\\\\\"'])(?:curl|wget|http|https|xh)(?!(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*'))))(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*')){1,2000}){0,20000}?(?:[ \\t]|\\\\\\r?\\n)+(?:-[A-Za-z]{0,8}?b|--cookie)(?:[ \\t]|\\\\\\r?\\n)*(?:=(?:[ \\t]|\\\\\\r?\\n)*)?)(?:\\\"[^\\\"]*\\\"|'[^']*'|[^\\s\\\"'=]+=[^\\s\\\"']+)",
+      "replacement": "\\1[REDACTED]",
+      "sample": "curl -b sid=abc123",
+      "tail": "(?i)((?:(?:[ \\t]|\\\\\\r?\\n)+(?!(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*'))*?(?<![^\\s;|&(`/\\\\\\\"'])(?:curl|wget|http|https|xh)(?!(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*'))))(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*')){1,2000}){0,20000}?(?:[ \\t]|\\\\\\r?\\n)+(?:-[A-Za-z]{0,8}?b|--cookie)(?:[ \\t]|\\\\\\r?\\n)*(?:=(?:[ \\t]|\\\\\\r?\\n)*)?)(?:\\\"[^\\\"]*\\\"|'[^']*'|[^\\s\\\"'=]+=[^\\s\\\"']+)"
+    },
+    {
+      "name": "httpie_auth",
+      "pattern": "((?<![^\\s;|&(`/\\\\\\\"'])(?:http|https|xh)(?:(?i:\\.exe))?(?=[ \\t]|\\\\\\r?\\n)(?:(?:[ \\t]|\\\\\\r?\\n)+(?!(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*'))*?(?<![^\\s;|&(`/\\\\\\\"'])(?:http|https|xh)(?!(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*'))))(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*')){1,2000}){0,20000}?(?:[ \\t]|\\\\\\r?\\n)+(?:-[A-Za-z]{0,8}?a|--auth(?![\\w-]))(?:[ \\t]|\\\\\\r?\\n)*(?:=(?:[ \\t]|\\\\\\r?\\n)*)?)(?!-)(?:[^\\s\\\"']|\\\"[^\\\"]*\\\"|'[^']*')+",
+      "replacement": "\\1[REDACTED]",
+      "sample": "http -a alice:hunter2",
+      "tail": "((?:(?:[ \\t]|\\\\\\r?\\n)+(?!(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*'))*?(?<![^\\s;|&(`/\\\\\\\"'])(?:http|https|xh)(?!(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*'))))(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*')){1,2000}){0,20000}?(?:[ \\t]|\\\\\\r?\\n)+(?:-[A-Za-z]{0,8}?a|--auth(?![\\w-]))(?:[ \\t]|\\\\\\r?\\n)*(?:=(?:[ \\t]|\\\\\\r?\\n)*)?)(?!-)(?:[^\\s\\\"']|\\\"[^\\\"]*\\\"|'[^']*')+"
+    },
+    {
+      "name": "redis_password",
+      "pattern": "((?<![^\\s;|&(`/\\\\\\\"'])(?:redis-cli|valkey-cli)(?:(?i:\\.exe))?(?=[ \\t]|\\\\\\r?\\n)(?:(?:[ \\t]|\\\\\\r?\\n)+(?!(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*'))*?(?<![^\\s;|&(`/\\\\\\\"'])(?:redis-cli|valkey-cli)(?!(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*'))))(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*')){1,2000}){0,20000}?(?:[ \\t]|\\\\\\r?\\n)+(?:-a|--pass)(?:[ \\t]|\\\\\\r?\\n)*(?:=(?:[ \\t]|\\\\\\r?\\n)*)?)(?!-)(?:\\\"[^\\\"]*\\\"|'[^']*'|[^\\s\\\"']+)",
+      "replacement": "\\1[REDACTED]",
+      "sample": "redis-cli -a hunter2",
+      "tail": "((?:(?:[ \\t]|\\\\\\r?\\n)+(?!(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*'))*?(?<![^\\s;|&(`/\\\\\\\"'])(?:redis-cli|valkey-cli)(?!(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*'))))(?:\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^\\s;|&\\\\\"']|\\\\(?!\\r?\\n)[\\s\\S]|\"(?!(?:[^\"\\\\]|\\\\[\\s\\S])*\")|'(?![^']*')){1,2000}){0,20000}?(?:[ \\t]|\\\\\\r?\\n)+(?:-a|--pass)(?:[ \\t]|\\\\\\r?\\n)*(?:=(?:[ \\t]|\\\\\\r?\\n)*)?)(?!-)(?:\\\"[^\\\"]*\\\"|'[^']*'|[^\\s\\\"']+)"
+    },
+    {
+      "name": "cookie_header",
+      "pattern": "(?i)(\\b(?:Set-)?Cookie[\\\"']?[ \\t]*:[ \\t]*)[^\\r\\n\\\"']+",
+      "replacement": "\\1[REDACTED]",
+      "sample": "Cookie: session=abc123; theme=dark"
+    },
+    {
+      "name": "cookie_option",
+      "pattern": "(?i)(--cookie(?:[ \\t]+|=))(?:\\\"[^\\\"]*\\\"|'[^']*'|[^\\s\\\"']+)",
+      "replacement": "\\1[REDACTED]",
+      "sample": "curl --cookie sid=abc123"
+    },
+    {
+      "name": "azure_key",
+      "pattern": "(?i)((?:AccountKey|SharedAccessKey|SharedAccessSignature|PrimaryKey|SecondaryKey)[\\\"']?\\s*=\\s*)[^\\s;\\\"']+",
+      "replacement": "\\1[REDACTED]",
+      "sample_parts": [
+        "AccountKey=",
+        "Qm9vS2V5MTIzNDU2Nzg5L2FiY2RlZkdISUpLTE1OT1BRUlNUVVZXWFlaMDEyMzQ1Njc4OSs4NzY1NDMyMTBhYmNkZWZnaGlqa2xtbg",
+        "=="
+      ]
+    },
+    {
+      "name": "azure_sas_signature",
+      "pattern": "(?i)((?<![A-Za-z0-9_])sig=)[^\\s&\\\"']{16,}",
+      "replacement": "\\1[REDACTED]",
+      "sample_parts": [
+        "https://x.blob.core.windows.net/c?sv=2020-08-04&sp=r&",
+        "sig=",
+        "Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MCUyQmFiYw%3D"
+      ]
+    },
+    {
+      "name": "sendgrid_key",
+      "pattern": "\\bSG\\.[A-Za-z0-9_-]{22}\\.[A-Za-z0-9_-]{43}",
+      "replacement": "[REDACTED]",
+      "sample_parts": [
+        "SG",
+        ".",
+        "abcdefghij0123456789AB",
+        ".",
+        "Zy9xWv8uTs7rQp6oNm5lKj4iHg3fEd2cBa1ZYXWVUTS"
+      ],
+      "split_lines": true
+    },
+    {
+      "name": "twilio_sid",
+      "pattern": "\\b(?:SK|AC)[0-9a-f]{32}\\b",
+      "replacement": "[REDACTED]",
+      "sample_parts": [
+        "S",
+        "K",
+        "0123456789abcdef0123456789abcdef"
+      ],
+      "split_lines": true
+    },
+    {
+      "name": "uuid_after_label",
+      "pattern": "(?i)(\\b(?:api[_ -]?key|auth[_ -]?token|token|secret|key|password)[\\\"']?(?:[ \\t]{0,8}[=:][ \\t]{0,8}|[ \\t]{1,8}))[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\b",
+      "replacement": "\\1[REDACTED]",
+      "sample_parts": [
+        "heroku auth token ",
+        "8a4b1c2d-3e4f-4a5b-9c6d-",
+        "7e8f9a0b1c2d"
+      ]
+    },
+    {
+      "name": "npm_auth",
+      "pattern": "(?i)((?<![A-Za-z0-9])_(?:auth(?:token)?|password)[\\\"']?\\s*[=:]\\s*)(?:\\\"[^\\\"]*\\\"|'[^']*'|[^\\s\\\"']+)",
+      "replacement": "\\1[REDACTED]",
+      "sample_parts": [
+        "//registry.example.com/:_auth=",
+        "dXNlcjpwYXNzd29yZDEyMzQ1Ng",
+        "=="
+      ]
+    },
+    {
+      "name": "digitalocean_token",
+      "pattern": "\\bdo[opr]_v1_[0-9a-f]{64}",
+      "replacement": "[REDACTED]",
+      "sample_parts": [
+        "dop",
+        "_v1_",
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      ],
+      "split_lines": true
+    },
+    {
+      "name": "pypi_token",
+      "pattern": "\\bpypi-AgE[A-Za-z0-9_-]{50,}",
+      "replacement": "[REDACTED]",
+      "sample_parts": [
+        "pypi",
+        "-",
+        "AgEIcHlwaS5vcmcCJGFiY2RlZjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjAx"
+      ],
+      "split_lines": true
+    },
+    {
+      "name": "mailgun_key",
+      "pattern": "\\bkey-[0-9a-f]{32}\\b",
+      "replacement": "[REDACTED]",
+      "sample_parts": [
+        "key",
+        "-",
+        "0123456789abcdef0123456789abcdef"
+      ],
+      "split_lines": true
+    },
+    {
+      "name": "shopify_token",
+      "pattern": "\\bshp(?:at|ca|pa|ss)_[0-9a-fA-F]{32}\\b",
+      "replacement": "[REDACTED]",
+      "sample_parts": [
+        "shp",
+        "at_",
+        "0123456789abcdef0123456789abcdef"
+      ],
+      "split_lines": true
+    },
+    {
+      "name": "telegram_bot_token",
+      "pattern": "(?<![0-9])[0-9]{8,10}:[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])",
+      "replacement": "[REDACTED]",
+      "sample_parts": [
+        "123456789",
+        ":",
+        "AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsawX"
+      ],
+      "split_lines": true
+    },
+    {
+      "name": "base64_key_body",
+      "pattern": "(?<![A-Za-z0-9/+_.-])(?=[A-Za-z0-9/+]*[A-Z])(?=[A-Za-z0-9/+]*[a-z])(?=[A-Za-z0-9/+]*[/+]|[A-Za-z0-9/+]*={1,2}(?![A-Za-z0-9=])|[A-Za-z0-9]*[0-9][A-Za-z]+[0-9][A-Za-z]+[0-9])(?![A-Za-z0-9+]*(?:/[A-Za-z0-9+]*){4})(?![A-Za-z0-9/+]*[a-z]{10})[A-Za-z0-9/+]{40,}={0,2}(?![A-Za-z0-9/+_-])",
+      "replacement": "[REDACTED]",
+      "binary_only": true,
+      "sample_parts": [
+        "kJ8f2Qx1Zp0RtYw3uV7nBcD4eGhMiSa6",
+        "LoXy9Tz5AbCd"
+      ]
+    },
+    {
+      "name": "huggingface_token",
+      "pattern": "\\bhf_[A-Za-z0-9]{34,}",
+      "replacement": "[REDACTED]",
+      "sample_parts": [
+        "hf",
+        "_",
+        "CXEfBNFVZvxcZAsTumFEvVKy1ccgc28iiR"
+      ],
+      "split_lines": true
+    },
+    {
+      "name": "databricks_token",
+      "pattern": "\\bdapi[0-9a-f]{32}(?:-[0-9]+)?(?![A-Za-z0-9])",
+      "replacement": "[REDACTED]",
+      "sample_parts": [
+        "dap",
+        "i",
+        "a5111860af4e5d5fcce41284de3913f7",
+        "-2"
+      ],
+      "split_lines": true
+    },
+    {
+      "name": "discord_webhook",
+      "pattern": "https://(?:ptb\\.|canary\\.)?discord(?:app)?\\.com/api/webhooks/[0-9]+/[A-Za-z0-9_-]+",
+      "replacement": "[REDACTED]",
+      "sample_parts": [
+        "https://discord.com/api/web",
+        "hooks/",
+        "112233445566778899",
+        "/",
+        "7-Dq3X37gwcvTy98GuTjZbdBObgjI_t9lUYo1oiM7RfMfckKQo_AwZ_-cDSRjFKKUvS9"
+      ]
+    },
+    {
+      "name": "discord_bot_token",
+      "pattern": "\\b[MNO][A-Za-z0-9_-]{23,25}\\.[A-Za-z0-9_-]{6}\\.[A-Za-z0-9_-]{27,38}(?![A-Za-z0-9_-])",
+      "replacement": "[REDACTED]",
+      "sample_parts": [
+        "M",
+        "6bq2nXn9yUUbWPZFxzG9t5L",
+        ".",
+        "tn5wd5",
+        ".",
+        "HMOCSoN2G3rzIY4eW85BH5N64va"
+      ],
+      "split_lines": true
+    },
+    {
+      "name": "square_token",
+      "pattern": "\\bsq0(?:atp|csp)-[A-Za-z0-9_-]{22,43}",
+      "replacement": "[REDACTED]",
+      "sample_parts": [
+        "sq0",
+        "atp-",
+        "vpP0oHnrkixmfymNQwe3kK"
+      ],
+      "split_lines": true
+    },
+    {
+      "name": "notion_token",
+      "pattern": "\\b(?:secret_[A-Za-z0-9]{43}|ntn_[A-Za-z0-9]{40,50})(?![A-Za-z0-9])",
+      "replacement": "[REDACTED]",
+      "sample_parts": [
+        "sec",
+        "ret_",
+        "6KQDELmDxA02mgR111uFH8Sqyuln7Hg7Tw4TDvgROgP"
+      ],
+      "split_lines": true
+    },
+    {
+      "name": "atlassian_token",
+      "pattern": "\\bATATT[A-Za-z0-9_=-]{20,}",
+      "replacement": "[REDACTED]",
+      "sample_parts": [
+        "ATA",
+        "TT",
+        "Fou6N0K=Vnd8F2FgkR9JDW-6xKSsgKs--uHalpjOA7YZQI3wbPmp9_z_PYCd"
+      ],
+      "split_lines": true
+    },
+    {
+      "name": "docker_pat",
+      "pattern": "\\bdckr_pat_[A-Za-z0-9_-]{20,}",
+      "replacement": "[REDACTED]",
+      "sample_parts": [
+        "dckr",
+        "_pat_",
+        "RNzbuOJMAghtfPKvckiRsRSf3Fw"
+      ],
+      "split_lines": true
+    },
+    {
+      "name": "vault_token",
+      "pattern": "\\bhv[sbr]\\.[A-Za-z0-9_-]{20,}",
+      "replacement": "[REDACTED]",
+      "sample_parts": [
+        "hv",
+        "s.",
+        "NA3MdUa5_y7p0f9vvl_ED2EE"
+      ],
+      "split_lines": true
+    },
+    {
+      "name": "vault_legacy_token",
+      "pattern": "(?i)(\\b(?:vault[_-]?token|token)[\\\"']?(?:[ \\t]{0,8}[=:][ \\t]{0,8}|[ \\t]{1,8}))s\\.[A-Za-z0-9]{20,}",
+      "replacement": "\\1[REDACTED]",
+      "sample_parts": [
+        "VAULT_TOKEN ",
+        "s.",
+        "AoJbgZQBaVGTa0BIQEFnNrEn"
+      ]
+    },
+    {
+      "name": "terraform_token",
+      "pattern": "\\b[A-Za-z0-9]{14}\\.atlasv1\\.[A-Za-z0-9_=-]{60,}",
+      "replacement": "[REDACTED]",
+      "sample_parts": [
+        "qZ3zNn2KkDWh7L",
+        ".atlas",
+        "v1.",
+        "63-y_adxRBsN-Th8QJd4FFehLK7koCSz-WIt5kylcujjuybecdgBmyg8Uy3LfjF5"
+      ],
+      "split_lines": true
+    },
+    {
+      "name": "age_secret_key",
+      "pattern": "AGE-SECRET-KEY-1[0-9A-Z]{58}",
+      "replacement": "[REDACTED]",
+      "sample_parts": [
+        "AGE-SECRET",
+        "-KEY-1",
+        "M13F8J2INQALG2FN2W4HO5S0EUBTV33PETQNXLCKNC48MT1AXFC3EUSZX8"
+      ],
+      "split_lines": true
+    },
+    {
+      "name": "fcm_server_key",
+      "pattern": "\\bAAAA[A-Za-z0-9_-]{7}:APA91b[A-Za-z0-9_-]{100,}",
+      "replacement": "[REDACTED]",
+      "sample_parts": [
+        "AAAA",
+        "XZqeFor",
+        ":AP",
+        "A91b",
+        "bd8jEO-b3tFZbig4EOFjjL6CO0nP4CyAgD2g9YWBm5Ts4485nCTDGXRthTqfr4L7_ePYi3uY0zPFybbXsodf8qh-Uc9AkTT7aKUC6Wj_bxiPVAv7Gz-vqThQ"
+      ],
+      "split_lines": true
+    },
+    {
+      "name": "newrelic_key",
+      "pattern": "\\bNRAK-[A-Z0-9]{27}(?![A-Za-z0-9])",
+      "replacement": "[REDACTED]",
+      "sample_parts": [
+        "NR",
+        "AK-",
+        "L8E2ZQFPK5S19P1VIRXEE9UPXPV"
+      ],
+      "split_lines": true
+    },
+    {
+      "name": "mapbox_token",
+      "pattern": "\\b[sp]k\\.eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}",
+      "replacement": "[REDACTED]",
+      "sample_parts": [
+        "s",
+        "k.",
+        "eyJ",
+        "wP-gJQS7JDuYz31gudoiZrTHVRuGL9iTmfW5-R2c",
+        ".",
+        "zaQG7kvWG7Xb-xXsKCPrrU"
+      ],
+      "split_lines": true
+    },
+    {
+      "name": "slack_webhook_url",
+      "pattern": "https://hooks\\.slack\\.com/(?:services|workflows|triggers)/[A-Za-z0-9/_-]+",
+      "replacement": "[REDACTED]",
+      "sample_parts": [
+        "https://hooks.slack.com/",
+        "services/",
+        "T0123ABCD",
+        "/",
+        "B0456EFGH",
+        "/",
+        "hLCWAnMhSAXAgubgwFTt2M51"
+      ]
+    }
+  ],
+  "base64": {
+    "min_chars": 16,
+    "max_chars": 16384
+  },
+  "overlong": {
+    "names": ["curl", "wget", "http", "https", "xh", "mysql", "mysqldump", "mysqladmin", "mysqlpump", "mariadb", "sshpass", "docker", "podman", "nerdctl", "redis-cli", "valkey-cli"],
+    "command": "(?<![^\\s;|&(`/\\\\\\\"'])(?:__NAMES__)(?:(?i:\\.exe))?(?=[ \\t]|\\\\\\r?\\n)",
+    "split": "(?<![^\\s;|&(`/\\\\\\\"'])(?:__SPLIT__)(?:(?i:\\.exe))?(?=[ \\t]|\\\\\\r?\\n)",
+    "position": "(?:\\n|[;|&({`]|\\$\\()[ \\t]*(?:[$#>+][ \\t]+)?(?:(?:\\S+[ \\t]+)?(?:\\w+=\\S*[ \\t]+)+)?(?:(?:sudo(?:[ \\t]+-\\S+)*|env(?:[ \\t]+(?:-\\S+|\\w+=\\S*))*|time|nohup|exec|command|xargs(?:[ \\t]+-\\S+)*|timeout(?:[ \\t]+-\\S+)*[ \\t]+\\d+\\w*)[ \\t]+)*$",
+    "look_back": 300,
+    "marks": "\u000b\u000c\u001c\u001d\u001e\u001f",
+    "mark_width": 4,
+    "segment": "(?:\\\\[\\s\\S]|\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|[^;|&\\n\\\\\"'])*",
+    "word": "(?:\\\\[\\s\\S]|[^\\s\\\\])+",
+    "max_word": 1000,
+    "max_words": 20000,
+    "marker": " [REDACTED: command too long to scan]",
+    "max_segment": 262144,
+    "max_commands": 20000,
+    "unit": "\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"|'[^']*'|\\\\\\r?\\n|\\\\[\\s\\S]|\\$'|`|[^\"'\\\\`$]+|\\$",
+    "line": "(?:[^\\n\\\\]|\\\\(?:\\r?\\n|[\\s\\S]))*",
+    "unparsed": " [REDACTED: quoting not parsed]"
+  }
+}

@@ -1,0 +1,615 @@
+"""Command line: the check pipeline and its outputs, the session list, and the in-session wrapper's three lines."""
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import hashlib
+import json
+import os
+import stat
+import sys
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from . import __version__
+from . import asks as asks_mod
+from .attribution import Attribution, attribute
+from .claims import Claims, collect, in_session_cutoff
+from .export import MAX_ARTIFACT_BYTES, bounded_record, run_info_json
+from .findings import (
+    branch_moved,
+    changed_after_session,
+    cwd_differs,
+    global_ignore_gaps,
+    repo_view,
+    submodule_work,
+    unparsed_shell_gaps,
+    wrapper_gaps,
+)
+from .gitrepo import (
+    BaseInfo,
+    GitError,
+    GitTooOld,
+    RepoFacts,
+    UnsafeRepoConfig,
+    config_guard,
+    git,
+    gitlinks,
+    global_ignore,
+    hunks_since,
+    iso,
+    repo_facts,
+    require_git,
+    resolve_base,
+)
+from .html_report import render_html
+from .judge import Judged, judge
+from .lineage import build_timeline
+from .locate import LocateError, config_dir, find_session_or_file, list_candidates, valid_session_id
+from .model import Actor, Gap, RerunResult, Timeline, Verdict
+from .records import read_repo_file
+from .report import Outcome, RunFacts, render
+from .rerun import CopyInfo, rerun_all
+from .risk import ReadFirst, read_first
+from .setting import Setting, load_setting, suggest
+from .text import escape, inline, quote, short_id, untrusted
+from .verdict import (
+    Decision,
+    branch_moved_gap,
+    config_gap,
+    decide,
+    git_failed_gap,
+    lookup_failed_gap,
+    submodule_gap,
+)
+
+_FILES = ("report.md", "report.html", "record.json", "run-info.json")
+# the state folder and the report's session id when no session was read
+NO_SESSION = "no-session"
+NO_SESSION_WHY = "without the agent's session I can't check what you asked"
+_NO_SESSION_SEEN = "No session was given, and none was found for this repo."
+_NO_SESSION_NEXT = ("run it inside the agent's session, or pass `--session` with a session id or a transcript file "
+                    "path")
+
+
+class UsageError(Exception):
+    """The command line asks for something that cannot be done; the message says why."""
+
+
+@dataclass(frozen=True)
+class CheckResult:
+    """What a check wrote: the verdict, the report and record paths, and the SHA-256 of the report file."""
+
+    verdict: Verdict
+    report_path: Path
+    record_path: Path
+    sha256: str
+
+
+@dataclass
+class _Side:
+    """What the repo gave: its facts, top folder, base, setting, re-runs, and the unsafe config that stopped git."""
+
+    facts: RepoFacts
+    top: Path
+    base: BaseInfo
+    setting: Setting | None = None
+    setting_gap: Gap | None = None
+    reruns: tuple[RerunResult, ...] = ()
+    copy: CopyInfo | None = None
+    unsafe: UnsafeRepoConfig | None = None
+    top_known: bool = False
+    failed: GitError | None = None
+    base_chosen: str = "origin/HEAD"
+
+
+class _Clock:
+    """The run's own clock, for run-info.json only."""
+
+    def __init__(self):
+        """Note when the run started."""
+        self.started = iso(time.time())
+        self.last = time.monotonic()
+        self.durations: dict[str, float] = {}
+
+    def lap(self, stage: str) -> None:
+        """Record the seconds since the last lap under stage."""
+        now = time.monotonic()
+        self.durations[stage] = round(now - self.last, 3)
+        self.last = now
+
+
+def check(*, session_id: str | None, repo: Path, base: str | None, children: dict[str, Path], out_dir: Path | None,
+          config: Path, in_session: bool) -> CheckResult:
+    """Judge one session's work in repo and write report.md, record.json and run-info.json outside the repo."""
+    clock = _Clock()
+    repo = Path(repo).absolute()
+    require_git(repo)
+    if not repo.is_dir():
+        raise UsageError(f"the repo is not a folder: {repo}")
+    session_file, file_note, folder = None, None, NO_SESSION
+    if session_id is not None:
+        session_file = find_session_or_file(Path(config), session_id,
+                                            tuple({str(_repo_root(repo)), os.path.realpath(repo), str(repo)}))
+        folder = session_file.stem
+        if session_id.endswith(".jsonl"):
+            # a file named by path gets a folder of its own, so it cannot overwrite a located session's report
+            where = hashlib.sha256(os.fsencode(os.path.realpath(session_file))).hexdigest()[:8]
+            folder = f"file-{session_file.stem}-{where}"
+            file_note = str(session_file)
+    # with no session the checks are still re-run and the changed files listed, but nothing more is judged
+    session_id = NO_SESSION if session_file is None else session_file.stem
+    target = _out_dir(out_dir, folder)
+    root_fd = None
+    if out_dir is None:
+        root_fd = _open_state_root(target.parent.parent, repo)
+    try:
+        return _check_in(root_fd, target, session_id, repo, base, children, session_file, in_session, clock, file_note)
+    finally:
+        if root_fd is not None:
+            os.close(root_fd)
+
+
+def _check_in(root_fd, target, session_id, repo, base, children, session_file, in_session, clock,
+              file_note=None) -> CheckResult:
+    """The check proper; root_fd is the state root opened once, or None for an explicit --out."""
+    if root_fd is not None:
+        _vet_state(target.parent.parent, target.parts[-2:])
+    out = _refuse_inside(target, repo)
+    timeline = build_timeline(session_file, children) if session_file is not None else _empty_timeline()
+    cutoff = in_session_cutoff(timeline) if in_session and session_file is not None else None
+    if cutoff is not None:
+        # the checker's own calls and everything after them are left out of the judgement
+        timeline = dataclasses.replace(timeline, events=[e for e in timeline.events if e.seq < cutoff])
+    claims = collect(timeline, cutoff)
+    clock.lap("read")
+    side = _repo_side(repo, base, timeline)
+    clock.lap("repo_and_reruns")
+    view = repo_view(side.top, side.unsafe or side.failed, side.facts.has_commits)
+    judged = judge(timeline, claims, side.setting, side.reruns, view)
+    # with no session no change has an agent record to be compared with, so none is attributed
+    attribution = _attribution(side, timeline, judged) if session_file is not None else Attribution((), (), None, ())
+    # only a top folder git named is compared: the folder given may be a subfolder of it
+    differs = side.top_known and cwd_differs(timeline.cwd, side.top)
+    extra = _extra_gaps(side, timeline, judged, differs, attribution)
+    clock.lap("judge")
+    outcome = _outcome(side, timeline, claims, judged, attribution, extra, differs, session_id, in_session, out)
+    if session_file is not None:
+        outcome = dataclasses.replace(outcome, asks=_asks(side, out))
+    if session_file is None:
+        outcome = dataclasses.replace(outcome, decision=without_session(
+            outcome.decision, _NO_SESSION_SEEN, outcome.read_first.unlisted if outcome.read_first else None))
+    elif file_note is not None:
+        outcome = dataclasses.replace(outcome, facts=dataclasses.replace(outcome.facts, read_from=file_note))
+    text, kept, total = bounded_record(outcome, timeline, claims, MAX_ARTIFACT_BYTES)
+    if kept is not None:
+        cut = json.loads(text)["truncated"]
+        gaps = f", {cut['gaps_kept']} of {cut['gaps_total']} gaps" if "gaps_total" in cut else ""
+        note = f" (truncated to {kept} of {total} events{gaps}: over the {MAX_ARTIFACT_BYTES}-byte limit)"
+        outcome = dataclasses.replace(outcome, facts=dataclasses.replace(outcome.facts, record_note=note))
+    report = render(outcome).encode("utf-8", "backslashreplace")
+    page = render_html(outcome).encode("utf-8", "backslashreplace")
+    record = text.encode("utf-8", "backslashreplace")
+    clock.lap("render")
+    # the state folders are opened from the state root's descriptor, link by link, so a swap after the vet cannot
+    # redirect them
+    folder = _open_out(out) if root_fd is None else _open_state(root_fd, target.parent.parent, target.parts[-2:])
+    try:
+        _write(folder, "report.md", report)
+        _write(folder, "report.html", page)
+        _write(folder, "record.json", record)
+        clock.lap("write")
+        _write(folder, "run-info.json", run_info_json(clock.durations, clock.started).encode("utf-8"))
+    finally:
+        os.close(folder)
+    return CheckResult(outcome.decision.verdict, out / "report.md", out / "record.json",
+                       hashlib.sha256(report).hexdigest())
+
+
+def _asks(side: _Side, out: Path) -> asks_mod.Asks:
+    """The agent's asks.json (read as untrusted text) checked against the re-run and the change."""
+    raw = read_repo_file(out / asks_mod.FILE, asks_mod.max_file_bytes())
+    hunks = None
+    if side.facts.is_repo and side.facts.has_commits and side.unsafe is None and side.failed is None:
+        try:
+            hunks = hunks_since(side.top, side.base.commit or "HEAD")
+        except (GitError, UnsafeRepoConfig):
+            hunks = None
+    return asks_mod.check(raw, side.reruns, side.top, hunks, side.base.commit or "HEAD")
+
+
+def _empty_timeline() -> Timeline:
+    """The timeline of no session: no events, no agents, no cwd."""
+    return Timeline(NO_SESSION, None, None, [], {}, [], {}, None, 0)
+
+
+def without_session(decision: Decision, missing: str, why_not: str | None = None) -> Decision:
+    """The decision when no session was read: at most Can't tell, with what was not seen said first.
+
+    What the agent was asked and what it said are unknown, so Done and Partly done are refused. A configured re-run
+    that fails is still Not done: that needs no session. why_not says why the changed files could not be listed.
+    """
+    seen = [f"{missing} Affects: every claim. Next: {_NO_SESSION_NEXT}."]
+    if why_not is not None:
+        seen.append(f"The changed files could not be listed: {inline(why_not)}. Affects: every claim.")
+    lines = (*seen, *decision.could_not_see)
+    if decision.verdict is Verdict.NOT_DONE:
+        return dataclasses.replace(decision, could_not_see=lines)
+    return Decision(Verdict.CANT_TELL, NO_SESSION_WHY, decision.attention, lines, decision.gaps)
+
+
+def _out_dir(explicit: Path | None, session_id: str) -> Path:
+    """--out, else $XDG_STATE_HOME (when absolute), else ~/.local/state; under session-verdict/<session-id>/."""
+    if explicit is not None:
+        return Path(explicit).absolute()
+    state = os.environ.get("XDG_STATE_HOME")
+    root = Path(state) if state and os.path.isabs(state) else Path.home() / ".local" / "state"
+    return root / "session-verdict" / session_id
+
+
+def _repo_root(repo: Path) -> Path:
+    """The nearest folder at or above repo that holds a .git entry, found without running git; else repo."""
+    real = Path(os.path.realpath(repo))
+    return next((d for d in (real, *real.parents) if os.path.lexists(d / ".git")), real)
+
+
+def _refuse_inside(out: Path, repo: Path) -> Path:
+    """The output folder resolved; refused inside the repo, where its files would show up as unattributed changes."""
+    root = str(_repo_root(repo))
+    # realpath alone: links are followed before any `..` is applied, as the file system will when writing
+    where = os.path.realpath(out)
+    if where == root or where.startswith(root.rstrip(os.sep) + os.sep):
+        raise UsageError(f"the output folder {out} is inside the repo {root}; its files would show up as changes "
+                         "with no agent record. Pass an --out outside the repo.")
+    return Path(where)
+
+
+def _repo_side(repo: Path, base: str | None, timeline: Timeline) -> _Side:
+    """Read the repo, its base and setting, and re-run the setting; an unsafe config stops every later git call."""
+    side = _Side(RepoFacts(True, False, None, None, None, ()), repo, BaseInfo(base, None, ()),
+                 base_chosen="origin/HEAD" if base is None else "--base")
+    try:
+        side.facts = repo_facts(repo)
+        if not side.facts.is_repo:
+            return side
+        side.top = Path(git(repo, "rev-parse", "--show-toplevel").rstrip("\n"))
+        side.top_known = True
+        side.base = resolve_base(side.top, base, timeline.first_timestamp)
+        if base is not None and side.base.commit is not None and not side.base.independent:
+            side.base_chosen = "--base-ref"
+        side.setting, side.setting_gap = load_setting(side.top, side.base)
+        if side.setting is not None:
+            side.reruns, side.copy = rerun_all(side.top, side.setting)
+            # a re-run executes the change's own code, which could have written to the repo's config meanwhile
+            key = config_guard(side.top)
+            if key is not None:
+                raise UnsafeRepoConfig(key)
+    except UnsafeRepoConfig as exc:
+        side.unsafe = exc
+    except GitError as exc:
+        side.failed = exc
+    return side
+
+
+def _attribution(side: _Side, timeline: Timeline, judged: Judged) -> Attribution:
+    """Changes no agent record explains; none are looked for without commits or once git is stopped."""
+    if side.unsafe is not None or side.failed is not None or not side.facts.has_commits:
+        return Attribution((), (), None, ())
+    try:
+        return attribute(side.top, timeline, judged.last_check_time, base=side.base.commit)
+    except UnsafeRepoConfig as exc:
+        side.unsafe = exc
+    except GitError as exc:
+        gap = lookup_failed_gap("attribution_failed",
+                                f"Changes with no agent record were not looked for: {untrusted(exc)}.")
+        return Attribution((), (), None, (gap,))
+    return Attribution((), (), None, ())
+
+
+def _extra_gaps(side: _Side, timeline: Timeline, judged: Judged, differs: bool,
+                attribution: Attribution) -> tuple[Gap, ...]:
+    """The unsafe config, submodule work, a moved branch, wrappers not in the record, and global ignore files."""
+    gaps = []
+    if side.unsafe is None and side.failed is None and side.facts.is_repo:
+        try:
+            worked = submodule_work(timeline, side.top, gitlinks(side.top))
+            gaps += [submodule_gap(worked)] if worked else []
+            # design 5.2: a differing cwd also says whether the branch moved after the session ended
+            if differs and side.facts.branch and branch_moved(side.top, side.facts.branch, timeline):
+                gaps.append(branch_moved_gap(side.facts.branch))
+            gaps += changed_after_session(side.top, timeline, attribution)
+        except UnsafeRepoConfig as exc:
+            side.unsafe = exc
+        except GitError as exc:
+            side.failed = exc
+    if side.unsafe is not None:
+        gaps.insert(0, config_gap(side.unsafe))
+    elif side.failed is not None:
+        gaps.insert(0, git_failed_gap(side.failed))
+    gaps += wrapper_gaps(timeline, judged.judgements, side.top)
+    gaps += unparsed_shell_gaps(timeline)
+    gaps += global_ignore_gaps(timeline, global_ignore())
+    return tuple(gaps)
+
+
+def _record_display(record: Path, session_id: str) -> str:
+    """The record path as the report shows it: the session folder shortened, the home folder as ~."""
+    shown = record
+    if record.parent.name == session_id:
+        shown = record.parent.with_name(short_id("session", session_id)) / record.name
+    home = str(Path.home())
+    text = str(shown)
+    if home not in ("", os.sep) and text.startswith(home.rstrip(os.sep) + os.sep):
+        text = "~" + os.sep + text[len(home.rstrip(os.sep)) + 1:]
+    return text
+
+
+def _outcome(side: _Side, timeline: Timeline, claims: Claims, judged: Judged, attribution: Attribution,
+             extra: tuple[Gap, ...], differs: bool, session_id: str, in_session: bool, out: Path) -> Outcome:
+    """Decide the verdict and gather everything the report and the record show."""
+    no_setting = side.setting_gap is not None and side.setting_gap.code == "no_setting"
+    decision = decide(judged=judged, attribution=attribution, reruns=side.reruns, copy=side.copy, timeline=timeline,
+                      base=side.base, setting=side.setting, setting_gap=side.setting_gap,
+                      suggestion=suggest(timeline.events) if no_setting else None, facts=side.facts,
+                      cwd_differs=differs, final_claims=len(claims.final),
+                      extra_gaps=extra, base_chosen=side.base_chosen)
+    facts = RunFacts(session_id, side.facts.branch, side.facts.head, side.facts.tree, side.base.ref,
+                     side.base.commit, "in-session" if in_session else "independently",
+                     _record_display(out / "record.json", session_id), side.base_chosen)
+    subagents = sum(1 for a in timeline.agents.values() if a.actor is Actor.SUBAGENT)
+    first = read_first(side.top, side.base.commit, side.facts.has_commits) if side.facts.is_repo and \
+        side.unsafe is None and side.failed is None else ReadFirst((), unlisted="git was not run on the repo")
+    return Outcome(decision, judged.judgements, side.reruns, judged.mismatches, subagents, len(claims.earlier), facts,
+                   first)
+
+
+def _vet_state(root: Path, parts: tuple[str, ...]) -> None:
+    """Refuse a state folder below root that exists as a link or belongs to someone else; nothing is made."""
+    here = Path(os.path.realpath(root))
+    for part in parts:
+        here = here / part
+        try:
+            info = os.lstat(here)
+        except FileNotFoundError:
+            return
+        _vet(info, here)
+
+
+def _vet(info: os.stat_result, path: Path) -> None:
+    """Refuse a folder that is a link or is owned by another user."""
+    if stat.S_ISLNK(info.st_mode):
+        raise UsageError(f"the state folder {path} is a symlink; nothing was written")
+    if hasattr(os, "getuid") and info.st_uid != os.getuid():
+        raise UsageError(f"the state folder {path} is not owned by you; nothing was written")
+
+
+def _open_state_root(state_home: Path, repo: Path) -> int:
+    """Open the state root once and return its descriptor; every later open is relative to it.
+
+    A link is fine in an ancestor of the root (~/.local), refused at the root itself; the resolved root must not lie
+    inside the judged repo and must be owned by the user, writable by not others, and by a group only when it is the
+    user's own.
+    """
+    name = state_home.name
+    if not name:
+        raise UsageError(f"the state folder {state_home} is not a usable folder; nothing was written")
+    where = Path(os.path.realpath(state_home.parent)) / name
+    _refuse_inside_repo(where, repo)
+    try:
+        if stat.S_ISLNK(os.lstat(where).st_mode):
+            raise UsageError(f"the state folder {where} is a symlink; nothing was written")
+    except FileNotFoundError:
+        where.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        fd = os.open(where, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError as exc:
+        raise UsageError(f"the state folder {where} is a symlink or cannot be opened; nothing was written") from exc
+    try:
+        _vet_root(fd, where)
+        _recheck_root(fd, where, repo)
+    except UsageError:
+        os.close(fd)
+        raise
+    return fd
+
+
+def _vet_root(fd: int, where: Path) -> None:
+    """Refuse an open root owned by someone else, writable by others, or writable by a group that is not the user's."""
+    info = os.fstat(fd)
+    if hasattr(os, "getuid") and info.st_uid != os.getuid():
+        raise UsageError(f"the state folder {where} is not owned by you; nothing was written")
+    own_group = not hasattr(os, "getgid") or info.st_gid == os.getgid()
+    if info.st_mode & 0o002 or (info.st_mode & 0o020 and not own_group):
+        raise UsageError(f"the state folder {where} can be written by others or by a group that is not yours "
+                         "(chmod go-w it); nothing was written")
+
+
+def _recheck_root(fd: int, where: Path, repo: Path) -> None:
+    """Refuse when the open descriptor is no longer the resolved path (a swap between the check and the open)."""
+    proc = f"/proc/self/fd/{fd}"
+    if os.path.exists(proc):
+        opened = os.path.realpath(proc)
+        if opened != str(where):
+            raise UsageError(f"the state folder {where} changed while it was opened (now {opened}); "
+                             "nothing was written")
+        _refuse_inside_repo(Path(opened), repo)
+        return
+    try:
+        now = os.stat(where)
+    except OSError as exc:
+        raise UsageError(f"the state folder {where} changed while it was opened; nothing was written") from exc
+    mine = os.fstat(fd)
+    if (now.st_dev, now.st_ino) != (mine.st_dev, mine.st_ino):
+        raise UsageError(f"the state folder {where} changed while it was opened; nothing was written")
+
+
+def _refuse_inside_repo(where: Path, repo: Path) -> None:
+    """Refuse a resolved state root inside the judged repo or the folder it was given as."""
+    for root in {str(_repo_root(repo)), os.path.realpath(repo)}:
+        if str(where) == root or str(where).startswith(root.rstrip(os.sep) + os.sep):
+            raise UsageError(f"the state folder {where} is inside the repo {root}; nothing was written. "
+                             "Point XDG_STATE_HOME outside the repo.")
+
+
+def _read_report(path: Path) -> str:
+    """The report just written, read back within the byte cap; a one-line note when it cannot be read."""
+    data = read_repo_file(path)
+    return "(the report could not be read back; open it at the path below)\n" if data is None \
+        else data.decode("utf-8", "replace")
+
+
+def _open_out(out: Path) -> int:
+    """A directory descriptor for an explicit --out folder, made 0700 if new, never through a final link."""
+    out.mkdir(parents=True, exist_ok=True, mode=0o700)
+    return os.open(out, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+
+
+def _open_state(root_fd: int, shown: Path, parts: tuple[str, ...]) -> int:
+    """The session's state folder, below the open root: made 0700 one folder at a time, never through a link."""
+    fd, here = os.dup(root_fd), shown
+    for part in parts:
+        here = here / part
+        try:
+            os.mkdir(part, 0o700, dir_fd=fd)
+        except FileExistsError:
+            pass
+        try:
+            nxt = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+        except OSError as exc:
+            os.close(fd)
+            raise UsageError(f"the state folder {here} is a symlink or cannot be opened; nothing was written") from exc
+        os.close(fd)
+        fd = nxt
+        try:
+            _vet(os.fstat(fd), here)
+        except UsageError:
+            os.close(fd)
+            raise
+    return fd
+
+
+def _write(folder: int, name: str, data: bytes) -> None:
+    """Replace name in the folder with data; a link or file already there is removed first, never followed."""
+    try:
+        os.unlink(name, dir_fd=folder)
+    except FileNotFoundError:
+        pass
+    fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=folder)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+
+
+def _terminal(text: str) -> str:
+    """Untrusted text for a terminal: every control character shown as \\xNN, never sent raw."""
+    return inline(text)
+
+
+def _list(config: Path, repo: Path) -> None:
+    """Print the sessions whose records name repo as their cwd, oldest first."""
+    found = list_candidates(config, repo)
+    if not found:
+        print(f"No sessions found for {_terminal(str(repo))} under {_terminal(str(config / 'projects'))}.")
+        return
+    print(f"Sessions for {_terminal(str(repo))}, oldest first:")
+    for c in found:
+        prompt = _terminal(quote(escape(untrusted(c.first_prompt))))
+        print(f"{c.session_id}  {_terminal(untrusted(c.first_timestamp)) or '-'}  {prompt}")
+
+
+def _children(values: list[str]) -> dict[str, Path]:
+    """The --child ID=FILE mappings, each id once, each file an existing regular file."""
+    children: dict[str, Path] = {}
+    for value in values:
+        child, sep, file = value.partition("=")
+        if not sep or not child or not file:
+            raise UsageError(f"--child takes ID=FILE, not {value!r}")
+        if not valid_session_id(child):
+            raise UsageError(f"not a valid child id: {child!r}")
+        if child in children:
+            raise UsageError(f"--child {child} is given more than once")
+        if not Path(file).is_file():
+            raise UsageError(f"--child {child}: not a file: {file}")
+        children[child] = Path(file)
+    return children
+
+
+def _parser() -> argparse.ArgumentParser:
+    """The command line's grammar."""
+    parser = argparse.ArgumentParser(prog="session-verdict", description="Judge whether a session's work was done.")
+    parser.add_argument("--version", action="version", version=f"session-verdict {__version__}")
+    commands = parser.add_subparsers(dest="command")
+    run = commands.add_parser("check", help="check one session's work and write its report")
+    run.add_argument("--session", metavar="ID", help="the session to check: a session id, or the path of a transcript file named <id>.jsonl; "
+                                          "without it, the candidates are listed")
+    run.add_argument("--repo", metavar="DIR", help="the repo to check (default: the current folder)")
+    run.add_argument("--base", metavar="SHA",
+                     help="a commit id taken before the session: the only base the setting is read from and re-run on "
+                          "(a ref name or the default origin/HEAD is never read)")
+    run.add_argument("--child", metavar="ID=FILE", action="append", default=[],
+                     help="an exported child-session transcript and the child id it belongs to")
+    run.add_argument("--out", metavar="DIR", help="where the outputs go; never inside the repo")
+    run.add_argument("--config-dir", metavar="DIR", help="the Claude Code config folder (default: ~/.claude)")
+    run.add_argument("--in-session", action="store_true",
+                     help="check the running session from inside it and print only three lines")
+    show = commands.add_parser("list", help="list the sessions recorded for a repo")
+    show.add_argument("--repo", metavar="DIR", help="the repo (default: the current folder)")
+    show.add_argument("--config-dir", metavar="DIR", help="the Claude Code config folder (default: ~/.claude)")
+    return parser
+
+
+def _run_check(args: argparse.Namespace) -> int:
+    """The check command: resolve the session and the repo, check, and print the result."""
+    config = config_dir(args.config_dir)
+    session_id = args.session
+    if args.in_session:
+        if args.session is not None or args.repo is not None:
+            raise UsageError("--in-session checks the running session in the current folder; it takes no "
+                             "--session or --repo")
+        session_id = os.environ.get("CLAUDE_CODE_SESSION_ID")
+        if not session_id:
+            raise UsageError("--in-session needs CLAUDE_CODE_SESSION_ID, which Claude Code sets in a session")
+    children = _children(args.child)
+    repo = Path(args.repo) if args.repo is not None else Path.cwd()
+    if not repo.is_dir():
+        raise UsageError(f"the repo is not a folder: {repo}")
+    if session_id is None and list_candidates(config, repo.absolute()):
+        _list(config, repo.absolute())
+        print("No session was checked: pass one with --session <id>.")
+        return 2
+    result = check(session_id=session_id, repo=repo, base=args.base, children=children,
+                   out_dir=Path(args.out) if args.out is not None else None, config=config,
+                   in_session=args.in_session)
+    if args.in_session:
+        print(f"Session verdict: {result.verdict.value}")
+    else:
+        print(_read_report(result.report_path), end="")
+    print(f"Report: {result.report_path}")
+    print(f"SHA-256: {result.sha256}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run the command line; 0 when a verdict was written, 1 when git failed before one was, 2 for usage errors."""
+    parser = _parser()
+    try:
+        args = parser.parse_args(sys.argv[1:] if argv is None else argv)
+    except SystemExit as exc:
+        return exc.code if isinstance(exc.code, int) else 2
+    try:
+        if args.command == "check":
+            return _run_check(args)
+        if args.command == "list":
+            repo = Path(args.repo) if args.repo is not None else Path.cwd()
+            if not repo.is_dir():
+                raise UsageError(f"the repo is not a folder: {repo}")
+            _list(config_dir(args.config_dir), repo.absolute())
+            return 0
+    except (UsageError, LocateError, GitTooOld) as exc:
+        print(f"session-verdict: {exc}", file=sys.stderr)
+        return 2
+    except GitError as exc:
+        print(f"session-verdict: git failed: {_terminal(str(exc))}", file=sys.stderr)
+        return 1
+    parser.print_usage(sys.stderr)
+    return 2

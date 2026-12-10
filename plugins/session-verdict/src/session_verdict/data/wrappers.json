@@ -1,0 +1,21 @@
+{
+  "make_program": "make",
+  "make_redirect_options": [
+    "-C",
+    "-f",
+    "--directory",
+    "--file",
+    "--makefile"
+  ],
+  "npm_program": "npm",
+  "npm_script_verbs": [
+    "run",
+    "run-script"
+  ],
+  "npm_direct_scripts": [
+    "test"
+  ],
+  "recipe_prefix_chars": "@- \t",
+  "max_file_bytes": 1048576,
+  "max_split_chars": 4096
+}

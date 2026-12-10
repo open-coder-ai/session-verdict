@@ -1,0 +1,33 @@
+{
+  "allowed": {
+    "CI": "1|0|true|false",
+    "FORCE_COLOR": "[0-3]|true|false",
+    "NO_COLOR": "[\\w.-]{1,32}",
+    "TERM": "[\\w.-]{1,32}",
+    "LANG": "[\\w.@-]{1,32}",
+    "LC_ALL": "[\\w.@-]{1,32}",
+    "TZ": "[\\w/+:.-]{1,40}",
+    "PYTHONPATH": "(?:(?:\\$PWD|\\.)/)?(?:\\.|src|lib)|\\$PWD",
+    "PYTHONDONTWRITEBYTECODE": "1|0",
+    "PYTHONUNBUFFERED": "1|0",
+    "NODE_ENV": "test|development|production|ci",
+    "NODE_OPTIONS": "--max-old-space-size=\\d+",
+    "RUST_BACKTRACE": "0|1|full|short",
+    "CARGO_TERM_COLOR": "always|never|auto",
+    "DEBUG": "[\\w:.,*-]{1,64}"
+  },
+  "setters": [
+    "export",
+    "local"
+  ],
+  "may_set": [
+    "source",
+    ".",
+    "eval",
+    "declare",
+    "typeset",
+    "readonly"
+  ],
+  "unsafe_value": "\\$\\(|`|\\$\\{|<\\(",
+  "expansion_assign": "\\$\\{[A-Za-z_][A-Za-z0-9_]*:?="
+}

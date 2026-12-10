@@ -1,0 +1,83 @@
+{
+  "program": "make",
+  "kept": [
+    "-s",
+    "--silent",
+    "--quiet",
+    "-k",
+    "--keep-going",
+    "-w",
+    "--print-directory",
+    "--no-print-directory",
+    "-B",
+    "--always-make"
+  ],
+  "aliases": {
+    "pytest-3": "pytest",
+    "pytest3": "pytest"
+  },
+  "subcommand_aliases": {
+    "npm": {"tst": "test"},
+    "yarn": {"t": "test"}
+  },
+  "inert": {
+    "npx": [
+      "--yes",
+      "-y"
+    ],
+    "mvn": [
+      "-B",
+      "--batch-mode",
+      "-q",
+      "--quiet",
+      "-e",
+      "--errors",
+      "-X",
+      "--debug",
+      "-o",
+      "--offline",
+      "-ntp",
+      "--no-transfer-progress",
+      "-V",
+      "--show-version"
+    ],
+    "gradle": [
+      "--no-daemon",
+      "--daemon",
+      "--offline",
+      "-q",
+      "--quiet",
+      "--console=plain",
+      "--console=auto",
+      "--console=rich",
+      "--console=verbose"
+    ],
+    "gradlew": [
+      "--no-daemon",
+      "--daemon",
+      "--offline",
+      "-q",
+      "--quiet",
+      "--console=plain",
+      "--console=auto",
+      "--console=rich",
+      "--console=verbose"
+    ],
+    "mvnw": [
+      "-B",
+      "--batch-mode",
+      "-q",
+      "--quiet",
+      "-e",
+      "--errors",
+      "-X",
+      "--debug",
+      "-o",
+      "--offline",
+      "-ntp",
+      "--no-transfer-progress",
+      "-V",
+      "--show-version"
+    ]
+  }
+}

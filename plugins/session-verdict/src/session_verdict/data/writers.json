@@ -1,0 +1,418 @@
+{
+  "writers": [
+    {
+      "command": "ruff format",
+      "kind": "formatter",
+      "unless": [
+        "--check",
+        "--diff"
+      ],
+      "paths": [
+        "**/*.py",
+        "**/*.pyi",
+        "**/*.ipynb"
+      ]
+    },
+    {
+      "command": "ruff check",
+      "kind": "formatter",
+      "needs": [
+        "--fix",
+        "--fix-only"
+      ],
+      "paths": [
+        "**/*.py",
+        "**/*.pyi",
+        "**/*.ipynb"
+      ]
+    },
+    {
+      "command": "black",
+      "kind": "formatter",
+      "unless": [
+        "--check",
+        "--diff"
+      ],
+      "paths": [
+        "**/*.py",
+        "**/*.pyi",
+        "**/*.ipynb"
+      ]
+    },
+    {
+      "command": "python -m black",
+      "kind": "formatter",
+      "unless": [
+        "--check",
+        "--diff"
+      ],
+      "paths": [
+        "**/*.py",
+        "**/*.pyi",
+        "**/*.ipynb"
+      ]
+    },
+    {
+      "command": "python3 -m black",
+      "kind": "formatter",
+      "unless": [
+        "--check",
+        "--diff"
+      ],
+      "paths": [
+        "**/*.py",
+        "**/*.pyi",
+        "**/*.ipynb"
+      ]
+    },
+    {
+      "command": "isort",
+      "kind": "formatter",
+      "unless": [
+        "--check",
+        "--check-only",
+        "-c",
+        "--diff"
+      ],
+      "paths": [
+        "**/*.py",
+        "**/*.pyi"
+      ]
+    },
+    {
+      "command": "prettier",
+      "kind": "formatter",
+      "needs": [
+        "--write",
+        "-w"
+      ],
+      "paths": [
+        "**/*.js",
+        "**/*.jsx",
+        "**/*.mjs",
+        "**/*.cjs",
+        "**/*.ts",
+        "**/*.tsx",
+        "**/*.mts",
+        "**/*.cts",
+        "**/*.vue",
+        "**/*.json",
+        "**/*.css",
+        "**/*.scss",
+        "**/*.less",
+        "**/*.html",
+        "**/*.md",
+        "**/*.mdx",
+        "**/*.yaml",
+        "**/*.yml",
+        "**/*.graphql"
+      ]
+    },
+    {
+      "command": "npx prettier",
+      "kind": "formatter",
+      "needs": [
+        "--write",
+        "-w"
+      ],
+      "paths": [
+        "**/*.js",
+        "**/*.jsx",
+        "**/*.mjs",
+        "**/*.cjs",
+        "**/*.ts",
+        "**/*.tsx",
+        "**/*.mts",
+        "**/*.cts",
+        "**/*.vue",
+        "**/*.json",
+        "**/*.css",
+        "**/*.scss",
+        "**/*.less",
+        "**/*.html",
+        "**/*.md",
+        "**/*.mdx",
+        "**/*.yaml",
+        "**/*.yml",
+        "**/*.graphql"
+      ]
+    },
+    {
+      "command": "gofmt",
+      "kind": "formatter",
+      "needs": [
+        "-w"
+      ],
+      "paths": [
+        "**/*.go"
+      ]
+    },
+    {
+      "command": "go fmt",
+      "kind": "formatter",
+      "paths": [
+        "**/*.go"
+      ]
+    },
+    {
+      "command": "rustfmt",
+      "kind": "formatter",
+      "unless": [
+        "--check"
+      ],
+      "paths": [
+        "**/*.rs"
+      ]
+    },
+    {
+      "command": "cargo fmt",
+      "kind": "formatter",
+      "unless": [
+        "--check"
+      ],
+      "paths": [
+        "**/*.rs"
+      ]
+    },
+    {
+      "command": "eslint",
+      "kind": "formatter",
+      "needs": [
+        "--fix"
+      ],
+      "paths": [
+        "**/*.js",
+        "**/*.jsx",
+        "**/*.mjs",
+        "**/*.cjs",
+        "**/*.ts",
+        "**/*.tsx",
+        "**/*.mts",
+        "**/*.cts",
+        "**/*.vue"
+      ]
+    },
+    {
+      "command": "npx eslint",
+      "kind": "formatter",
+      "needs": [
+        "--fix"
+      ],
+      "paths": [
+        "**/*.js",
+        "**/*.jsx",
+        "**/*.mjs",
+        "**/*.cjs",
+        "**/*.ts",
+        "**/*.tsx",
+        "**/*.mts",
+        "**/*.cts",
+        "**/*.vue"
+      ]
+    },
+    {
+      "command": "npm install",
+      "kind": "installer",
+      "paths": [
+        "package.json",
+        "package-lock.json",
+        "npm-shrinkwrap.json",
+        "node_modules/"
+      ]
+    },
+    {
+      "command": "npm i",
+      "kind": "installer",
+      "paths": [
+        "package.json",
+        "package-lock.json",
+        "npm-shrinkwrap.json",
+        "node_modules/"
+      ]
+    },
+    {
+      "command": "npm ci",
+      "kind": "installer",
+      "paths": [
+        "node_modules/"
+      ]
+    },
+    {
+      "command": "pnpm install",
+      "kind": "installer",
+      "paths": [
+        "package.json",
+        "pnpm-lock.yaml",
+        "node_modules/"
+      ]
+    },
+    {
+      "command": "pnpm i",
+      "kind": "installer",
+      "paths": [
+        "package.json",
+        "pnpm-lock.yaml",
+        "node_modules/"
+      ]
+    },
+    {
+      "command": "yarn",
+      "kind": "installer",
+      "alone": true,
+      "paths": [
+        "package.json",
+        "yarn.lock",
+        ".pnp.cjs",
+        ".pnp.loader.mjs",
+        ".yarn/",
+        "node_modules/"
+      ]
+    },
+    {
+      "command": "yarn install",
+      "kind": "installer",
+      "paths": [
+        "package.json",
+        "yarn.lock",
+        ".pnp.cjs",
+        ".pnp.loader.mjs",
+        ".yarn/",
+        "node_modules/"
+      ]
+    },
+    {
+      "command": "bun install",
+      "kind": "installer",
+      "paths": [
+        "package.json",
+        "bun.lock",
+        "bun.lockb",
+        "node_modules/"
+      ]
+    },
+    {
+      "command": "pip install",
+      "kind": "installer",
+      "paths": [
+        "requirements.txt",
+        "requirements-*.txt",
+        "pyproject.toml",
+        "**/*.egg-info/",
+        "build/"
+      ]
+    },
+    {
+      "command": "pip3 install",
+      "kind": "installer",
+      "paths": [
+        "requirements.txt",
+        "requirements-*.txt",
+        "pyproject.toml",
+        "**/*.egg-info/",
+        "build/"
+      ]
+    },
+    {
+      "command": "python -m pip install",
+      "kind": "installer",
+      "paths": [
+        "requirements.txt",
+        "requirements-*.txt",
+        "pyproject.toml",
+        "**/*.egg-info/",
+        "build/"
+      ]
+    },
+    {
+      "command": "python3 -m pip install",
+      "kind": "installer",
+      "paths": [
+        "requirements.txt",
+        "requirements-*.txt",
+        "pyproject.toml",
+        "**/*.egg-info/",
+        "build/"
+      ]
+    },
+    {
+      "command": "uv sync",
+      "kind": "installer",
+      "paths": [
+        "uv.lock",
+        ".venv/"
+      ]
+    },
+    {
+      "command": "uv lock",
+      "kind": "installer",
+      "paths": [
+        "uv.lock"
+      ]
+    },
+    {
+      "command": "poetry lock",
+      "kind": "installer",
+      "paths": [
+        "poetry.lock"
+      ]
+    },
+    {
+      "command": "poetry install",
+      "kind": "installer",
+      "paths": [
+        "poetry.lock",
+        "**/*.egg-info/"
+      ]
+    },
+    {
+      "command": "go mod tidy",
+      "kind": "installer",
+      "paths": [
+        "go.mod",
+        "go.sum"
+      ]
+    },
+    {
+      "command": "cargo update",
+      "kind": "installer",
+      "paths": [
+        "Cargo.lock"
+      ]
+    },
+    {
+      "command": "cargo build",
+      "kind": "installer",
+      "paths": [
+        "Cargo.lock",
+        "target/"
+      ]
+    },
+    {
+      "command": "go generate",
+      "kind": "installer",
+      "paths": [
+        "**/*_string.go",
+        "**/*_gen.go",
+        "**/*_generated.go",
+        "**/zz_generated*.go",
+        "**/mock_*.go",
+        "**/*_mock.go",
+        "**/*.pb.go"
+      ]
+    },
+    {
+      "command": "protoc",
+      "kind": "installer",
+      "paths": [
+        "**/*.pb.go",
+        "**/*_pb2.py",
+        "**/*_pb2.pyi",
+        "**/*_pb2_grpc.py",
+        "**/*.pb.cc",
+        "**/*.pb.h",
+        "**/*_pb.js",
+        "**/*_pb.d.ts"
+      ]
+    }
+  ]
+}

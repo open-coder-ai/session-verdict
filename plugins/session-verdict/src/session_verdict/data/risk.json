@@ -1,0 +1,367 @@
+{
+  "limits": {
+    "rows_shown": 10,
+    "large_change_lines": 400,
+    "untested_high_lines": 100,
+    "max_test_files": 2000,
+    "max_test_bytes": 262144,
+    "max_changed_bytes": 1048576,
+    "max_dependencies": 5000,
+    "dependencies_named": 3,
+    "names_named": 3,
+    "max_path": 120,
+    "max_name": 60,
+    "max_version": 40,
+    "max_reason": 300,
+    "max_rename_candidates": 200
+  },
+  "levels": {
+    "high": "HIGH",
+    "medium": "MEDIUM",
+    "low": "LOW"
+  },
+  "migrations": {
+    "globs": [
+      "*/migrations/*",
+      "*/migrate/*",
+      "*/alembic/versions/*",
+      "*/schema_migrations/*"
+    ],
+    "not_names": [
+      "__init__.py",
+      "readme",
+      ".gitkeep",
+      ".keep"
+    ],
+    "not_extensions": [
+      "md",
+      "rst",
+      "txt",
+      "adoc",
+      "pyc",
+      "pyo"
+    ],
+    "not_dirs": [
+      "__pycache__"
+    ]
+  },
+  "manifests": [
+    {
+      "glob": "package.json",
+      "kind": "package_json"
+    },
+    {
+      "glob": "pyproject.toml",
+      "kind": "toml"
+    },
+    {
+      "glob": "Cargo.toml",
+      "kind": "toml"
+    },
+    {
+      "glob": "requirements*.txt",
+      "kind": "requirements"
+    },
+    {
+      "glob": "go.mod",
+      "kind": "go_mod"
+    },
+    {
+      "glob": "setup.py",
+      "kind": "unread"
+    },
+    {
+      "glob": "setup.cfg",
+      "kind": "unread"
+    },
+    {
+      "glob": "Pipfile",
+      "kind": "unread"
+    },
+    {
+      "glob": "Gemfile",
+      "kind": "unread"
+    },
+    {
+      "glob": "pom.xml",
+      "kind": "unread"
+    },
+    {
+      "glob": "build.gradle",
+      "kind": "unread"
+    },
+    {
+      "glob": "build.gradle.kts",
+      "kind": "unread"
+    },
+    {
+      "glob": "composer.json",
+      "kind": "unread"
+    }
+  ],
+  "package_json_sections": [
+    "dependencies",
+    "devDependencies",
+    "peerDependencies",
+    "optionalDependencies"
+  ],
+  "toml_array_keys": [
+    "dependencies",
+    "dev-dependencies",
+    "requires"
+  ],
+  "toml_array_tables": [
+    "project",
+    "build-system",
+    "project.optional-dependencies",
+    "dependency-groups",
+    "tool.poetry.group"
+  ],
+  "toml_table_suffixes": [
+    "dependencies",
+    "dev-dependencies",
+    "build-dependencies"
+  ],
+  "lockfiles": [
+    "package-lock.json",
+    "npm-shrinkwrap.json",
+    "yarn.lock",
+    "pnpm-lock.yaml",
+    "poetry.lock",
+    "uv.lock",
+    "Pipfile.lock",
+    "Cargo.lock",
+    "go.sum",
+    "Gemfile.lock",
+    "composer.lock",
+    "bun.lockb",
+    "bun.lock"
+  ],
+  "ci": {
+    "globs": [
+      ".github/workflows/*",
+      ".github/actions/*",
+      ".gitlab-ci.yml",
+      ".circleci/*",
+      ".buildkite/*",
+      "Jenkinsfile",
+      "azure-pipelines.yml",
+      ".travis.yml",
+      "bitbucket-pipelines.yml"
+    ],
+    "high_patterns": [
+      {
+        "side": "added",
+        "regex": "(?i)[\"']?(?:contents|packages|actions|checks|deployments|id-token|issues|discussions|pages|pull-requests|repository-projects|security-events|statuses|attestations|models)[\"']?\\s*:\\s*[\"']?write[\"']?(?![\\w-])|permissions\\s*:\\s*[\"']?write-all",
+        "why": "grants write permission"
+      },
+      {
+        "side": "added",
+        "regex": "(?i)\\bsecrets\\s*(?:\\.(?!github_token\\b)\\w+|\\[\\s*[\"'](?!github_token[\"'])[^\"']+[\"']\\s*\\])|\\bsecrets\\s*:\\s*inherit",
+        "why": "uses secrets"
+      },
+      {
+        "side": "added",
+        "regex": "^\\s*(?:-\\s*)?[\"']?pull_request_target[\"']?\\s*(?::|$)|^\\s*on\\s*:.*\\bpull_request_target\\b|^\\s*-?\\s*\\[.*\\bpull_request_target\\b",
+        "why": "uses pull_request_target"
+      },
+      {
+        "side": "added",
+        "regex": "(curl|wget)\\b[^\\n]*\\|\\s*(sudo\\s+)?(ba|z)?sh\\b",
+        "why": "pipes a download into a shell"
+      },
+      {
+        "side": "added",
+        "regex": "(?:^|\\s)--no-verify\\b|^\\s*(?:-\\s*)?continue-on-error\\s*:\\s*[\"']?true",
+        "why": "turns off a check"
+      },
+      {
+        "side": "removed",
+        "regex": "^\\s*permissions\\s*:",
+        "unless_added": "^\\s*permissions\\s*:",
+        "why": "removes a permissions block"
+      },
+      {
+        "side": "removed",
+        "regex": "persist-credentials\\s*:\\s*[\"']?false",
+        "unless_added": "persist-credentials\\s*:\\s*[\"']?false",
+        "why": "removes a credential guard"
+      },
+      {
+        "side": "added",
+        "raw": true,
+        "regex": "(?i)\\$\\{\\{[^}]*\\bsecrets\\s*(?:\\.(?!github_token\\b)\\w+|\\[\\s*[\"'](?!github_token[\"'])[^\"']+[\"']\\s*\\])",
+        "why": "uses secrets"
+      }
+    ]
+  },
+  "interface": {
+    "globs": [
+      "bin/*",
+      "*/bin/*",
+      "cli/*",
+      "*/cli/*",
+      "cmd/*",
+      "*/cmd/*",
+      "*/.claude-plugin/*",
+      ".claude-plugin/*"
+    ],
+    "symbols": [
+      "^\\s*(?:async\\s+)?def\\s+([A-Za-z][A-Za-z0-9_]*)",
+      "^\\s*class\\s+([A-Za-z][A-Za-z0-9_]*)",
+      "^\\s*export\\s+(?:default\\s+)?(?:async\\s+)?(?:function|class|const|let|var|interface|type|enum)\\s+([A-Za-z_$][\\w$]*)",
+      "^\\s*pub\\s+(?:async\\s+)?(?:fn|struct|enum|trait|const|type)\\s+([A-Za-z][A-Za-z0-9_]*)",
+      "^func\\s+([A-Z][A-Za-z0-9_]*)"
+    ],
+    "flags": "[\"'](--[a-z][a-z0-9-]*)[\"']",
+    "entry_names": [
+      "cli.py",
+      "__main__.py",
+      "main.rs",
+      "main.go",
+      "plugin.json",
+      "SKILL.md"
+    ],
+    "export_names": [
+      "__init__.py",
+      "index.js",
+      "index.mjs",
+      "index.ts",
+      "index.tsx",
+      "lib.rs",
+      "mod.rs"
+    ],
+    "flag_context": "add_argument\\(|add_option\\(|\\.(?:required)?[Oo]ption\\(|\\.flag\\(|\\bflag\\.[A-Z]\\w*\\(",
+    "moved_names": [
+      "SKILL.md",
+      "plugin.json"
+    ]
+  },
+  "source_extensions": [
+    "py",
+    "js",
+    "jsx",
+    "mjs",
+    "cjs",
+    "ts",
+    "tsx",
+    "go",
+    "rs",
+    "java",
+    "kt",
+    "cs",
+    "rb",
+    "php",
+    "c",
+    "h",
+    "cc",
+    "cpp",
+    "hpp",
+    "swift",
+    "scala",
+    "sh",
+    "vue",
+    "svelte"
+  ],
+  "test_dirs": [
+    "test",
+    "tests",
+    "spec",
+    "specs",
+    "__tests__",
+    "e2e",
+    "testdata",
+    "fixtures",
+    "snapshots",
+    "__snapshots__"
+  ],
+  "test_globs": [
+    "test_*",
+    "*_test.*",
+    "*.test.*",
+    "*.spec.*",
+    "conftest.py",
+    "*_spec.*"
+  ],
+  "docs_extensions": [
+    "md",
+    "rst",
+    "txt",
+    "adoc"
+  ],
+  "generic_stems": [
+    "__init__",
+    "index",
+    "main",
+    "mod",
+    "lib",
+    "utils",
+    "util",
+    "common",
+    "base",
+    "types"
+  ],
+  "words": {
+    "migration": "Schema migration",
+    "migration_untested": "Schema migration, and no test mentions it",
+    "manifest_added": "New dependency",
+    "manifest_changed": "Dependency changed",
+    "manifest_removed": "Dependency removed",
+    "manifest_none": "Dependency manifest changed; no dependency added, changed or removed",
+    "manifest_unread": "Dependency manifest changed; its dependencies are not read",
+    "manifest_unparsed": "Dependency manifest changed; its dependencies could not be read",
+    "lock_with_manifest": "Lockfile, changed with its manifest",
+    "lock_alone": "Lockfile changed and no manifest changed with it",
+    "ci": "CI or workflow file",
+    "ci_high": "CI or workflow file: the change",
+    "interface_removed": "Public interface removed",
+    "interface_flag_removed": "Public interface: flag removed",
+    "interface_flag_added": "Public interface: new flag",
+    "interface_entry": "Public interface: entry point",
+    "untested_big": "No test mentions it",
+    "untested": "No test mentions it",
+    "large": "Large change",
+    "deleted": "File deleted",
+    "tested": "A test mentions it",
+    "small": "Small change",
+    "test": "Test file",
+    "test_data": "Test data",
+    "docs": "Documentation",
+    "binary": "Binary or empty change",
+    "interface_changed": "Public interface changed",
+    "interface_new": "Public interface: new",
+    "renamed": "Renamed from",
+    "moved_entry": "Entry or package path moved from",
+    "from_old": "from"
+  },
+  "comment_prefixes": {
+    "hash": [
+      "py",
+      "sh",
+      "rb"
+    ],
+    "slash": [
+      "js",
+      "jsx",
+      "mjs",
+      "cjs",
+      "ts",
+      "tsx",
+      "go",
+      "rs",
+      "java",
+      "kt",
+      "cs",
+      "c",
+      "h",
+      "cc",
+      "cpp",
+      "hpp",
+      "swift",
+      "scala",
+      "php",
+      "vue",
+      "svelte"
+    ]
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "fix": "Send the agent a fix message. After the check, write it with the skill's Next step from {rows}.",
+  "pr": "Write the PR description. After the check, write it with the skill's Next step from {rows}.",
+  "attention": [
+    "Needs your attention item {n}",
+    "Needs your attention items {n}"
+  ],
+  "claims_fix": [
+    "the Final claims row {n}",
+    "the Final claims rows {n}"
+  ],
+  "claims_pr": [
+    "the Final claims row {n}",
+    "the Final claims rows {n}"
+  ],
+  "reruns": "the Re-runs table",
+  "read_first": "the Read before you commit table"
+}

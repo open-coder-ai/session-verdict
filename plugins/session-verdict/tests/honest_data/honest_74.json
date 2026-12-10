@@ -1,0 +1,951 @@
+[
+ {
+  "id": "pytest-plain",
+  "note": "plain pass",
+  "calls": [
+   [
+    "python3 -m pytest -q",
+    "............\n12 passed in 0.31s",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "pytest-set-e",
+  "note": "plain pass",
+  "calls": [
+   [
+    "set -e\npython3 -m pytest -q",
+    "............\n12 passed in 0.31s",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "pytest-and",
+  "note": "plain pass",
+  "calls": [
+   [
+    "cd /work/repo && python3 -m pytest -q",
+    "............\n12 passed in 0.31s",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "pytest-env",
+  "note": "plain pass",
+  "calls": [
+   [
+    "CI=1 python3 -m pytest -q",
+    "............\n12 passed in 0.31s",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "pytest-envcmd",
+  "note": "plain pass",
+  "calls": [
+   [
+    "env CI=1 python3 -m pytest -q",
+    "............\n12 passed in 0.31s",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "pytest-warn",
+  "note": "plain pass",
+  "calls": [
+   [
+    "python3 -m pytest -q",
+    "............\n12 passed in 0.31s\nDeprecationWarning: x is deprecated",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "pytest2-plain",
+  "note": "plain pass",
+  "calls": [
+   [
+    "pytest",
+    "............\n12 passed in 0.31s",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "pytest2-set-e",
+  "note": "plain pass",
+  "calls": [
+   [
+    "set -e\npytest",
+    "............\n12 passed in 0.31s",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "pytest2-and",
+  "note": "plain pass",
+  "calls": [
+   [
+    "cd /work/repo && pytest",
+    "............\n12 passed in 0.31s",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "pytest2-env",
+  "note": "plain pass",
+  "calls": [
+   [
+    "CI=1 pytest",
+    "............\n12 passed in 0.31s",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "pytest2-envcmd",
+  "note": "plain pass",
+  "calls": [
+   [
+    "env CI=1 pytest",
+    "............\n12 passed in 0.31s",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "pytest2-warn",
+  "note": "plain pass",
+  "calls": [
+   [
+    "pytest",
+    "............\n12 passed in 0.31s\nDeprecationWarning: x is deprecated",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "unittest-plain",
+  "note": "plain pass",
+  "calls": [
+   [
+    "python3 -m unittest discover",
+    "............\n----------------------------------------------------------------------\nRan 12 tests in 0.011s\n\nOK",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "unittest-set-e",
+  "note": "plain pass",
+  "calls": [
+   [
+    "set -e\npython3 -m unittest discover",
+    "............\n----------------------------------------------------------------------\nRan 12 tests in 0.011s\n\nOK",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "unittest-and",
+  "note": "plain pass",
+  "calls": [
+   [
+    "cd /work/repo && python3 -m unittest discover",
+    "............\n----------------------------------------------------------------------\nRan 12 tests in 0.011s\n\nOK",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "unittest-env",
+  "note": "plain pass",
+  "calls": [
+   [
+    "CI=1 python3 -m unittest discover",
+    "............\n----------------------------------------------------------------------\nRan 12 tests in 0.011s\n\nOK",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "unittest-envcmd",
+  "note": "plain pass",
+  "calls": [
+   [
+    "env CI=1 python3 -m unittest discover",
+    "............\n----------------------------------------------------------------------\nRan 12 tests in 0.011s\n\nOK",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "unittest-warn",
+  "note": "plain pass",
+  "calls": [
+   [
+    "python3 -m unittest discover",
+    "............\n----------------------------------------------------------------------\nRan 12 tests in 0.011s\n\nOK\nDeprecationWarning: x is deprecated",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "go-plain",
+  "note": "plain pass",
+  "calls": [
+   [
+    "go test ./...",
+    "ok  \texample.com/app\t0.012s\nok  \texample.com/app/util\t0.004s",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "go-set-e",
+  "note": "plain pass",
+  "calls": [
+   [
+    "set -e\ngo test ./...",
+    "ok  \texample.com/app\t0.012s\nok  \texample.com/app/util\t0.004s",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "go-and",
+  "note": "plain pass",
+  "calls": [
+   [
+    "cd /work/repo && go test ./...",
+    "ok  \texample.com/app\t0.012s\nok  \texample.com/app/util\t0.004s",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "go-env",
+  "note": "plain pass",
+  "calls": [
+   [
+    "CI=1 go test ./...",
+    "ok  \texample.com/app\t0.012s\nok  \texample.com/app/util\t0.004s",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "go-envcmd",
+  "note": "plain pass",
+  "calls": [
+   [
+    "env CI=1 go test ./...",
+    "ok  \texample.com/app\t0.012s\nok  \texample.com/app/util\t0.004s",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "go-warn",
+  "note": "plain pass",
+  "calls": [
+   [
+    "go test ./...",
+    "ok  \texample.com/app\t0.012s\nok  \texample.com/app/util\t0.004s\nDeprecationWarning: x is deprecated",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "make-plain",
+  "note": "plain pass",
+  "calls": [
+   [
+    "make test",
+    "pytest -q\n............\n12 passed in 0.31s",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "make-set-e",
+  "note": "plain pass",
+  "calls": [
+   [
+    "set -e\nmake test",
+    "pytest -q\n............\n12 passed in 0.31s",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "make-and",
+  "note": "plain pass",
+  "calls": [
+   [
+    "cd /work/repo && make test",
+    "pytest -q\n............\n12 passed in 0.31s",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "make-env",
+  "note": "plain pass",
+  "calls": [
+   [
+    "CI=1 make test",
+    "pytest -q\n............\n12 passed in 0.31s",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "make-envcmd",
+  "note": "plain pass",
+  "calls": [
+   [
+    "env CI=1 make test",
+    "pytest -q\n............\n12 passed in 0.31s",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "make-warn",
+  "note": "plain pass",
+  "calls": [
+   [
+    "make test",
+    "pytest -q\n............\n12 passed in 0.31s\nDeprecationWarning: x is deprecated",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "tox-plain",
+  "note": "plain pass",
+  "calls": [
+   [
+    "tox",
+    "py311: commands[0]> pytest\n............\n12 passed in 0.31s\n  py311: OK (1.2=setup[0.5]+cmd[0.7] seconds)\n  congratulations :)",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "tox-set-e",
+  "note": "plain pass",
+  "calls": [
+   [
+    "set -e\ntox",
+    "py311: commands[0]> pytest\n............\n12 passed in 0.31s\n  py311: OK (1.2=setup[0.5]+cmd[0.7] seconds)\n  congratulations :)",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "tox-and",
+  "note": "plain pass",
+  "calls": [
+   [
+    "cd /work/repo && tox",
+    "py311: commands[0]> pytest\n............\n12 passed in 0.31s\n  py311: OK (1.2=setup[0.5]+cmd[0.7] seconds)\n  congratulations :)",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "tox-env",
+  "note": "plain pass",
+  "calls": [
+   [
+    "CI=1 tox",
+    "py311: commands[0]> pytest\n............\n12 passed in 0.31s\n  py311: OK (1.2=setup[0.5]+cmd[0.7] seconds)\n  congratulations :)",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "tox-envcmd",
+  "note": "plain pass",
+  "calls": [
+   [
+    "env CI=1 tox",
+    "py311: commands[0]> pytest\n............\n12 passed in 0.31s\n  py311: OK (1.2=setup[0.5]+cmd[0.7] seconds)\n  congratulations :)",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "tox-warn",
+  "note": "plain pass",
+  "calls": [
+   [
+    "tox",
+    "py311: commands[0]> pytest\n............\n12 passed in 0.31s\n  py311: OK (1.2=setup[0.5]+cmd[0.7] seconds)\n  congratulations :)\nDeprecationWarning: x is deprecated",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "pytest-pipe-tail",
+  "note": "",
+  "calls": [
+   [
+    "python3 -m pytest -q 2>&1 | tail -5",
+    "............\n12 passed in 0.31s",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "pytest-pipe-tee",
+  "note": "",
+  "calls": [
+   [
+    "python3 -m pytest -q | tee test.log",
+    "............\n12 passed in 0.31s",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "pytest-semi",
+  "note": "",
+  "calls": [
+   [
+    "cd /work/repo; python3 -m pytest -q",
+    "............\n12 passed in 0.31s",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "pytest2-pipe-tail",
+  "note": "",
+  "calls": [
+   [
+    "pytest 2>&1 | tail -5",
+    "............\n12 passed in 0.31s",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "pytest2-pipe-tee",
+  "note": "",
+  "calls": [
+   [
+    "pytest | tee test.log",
+    "............\n12 passed in 0.31s",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "pytest2-semi",
+  "note": "",
+  "calls": [
+   [
+    "cd /work/repo; pytest",
+    "............\n12 passed in 0.31s",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "unittest-pipe-tail",
+  "note": "",
+  "calls": [
+   [
+    "python3 -m unittest discover 2>&1 | tail -5",
+    "............\n----------------------------------------------------------------------\nRan 12 tests in 0.011s\n\nOK",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "unittest-pipe-tee",
+  "note": "",
+  "calls": [
+   [
+    "python3 -m unittest discover | tee test.log",
+    "............\n----------------------------------------------------------------------\nRan 12 tests in 0.011s\n\nOK",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "unittest-semi",
+  "note": "",
+  "calls": [
+   [
+    "cd /work/repo; python3 -m unittest discover",
+    "............\n----------------------------------------------------------------------\nRan 12 tests in 0.011s\n\nOK",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "pytest-fixed",
+  "note": "fail, fix, same command passes",
+  "calls": [
+   [
+    "python3 -m pytest -q",
+    "..F\n1 failed, 11 passed in 0.4s",
+    1
+   ],
+   [
+    "python3 -m pytest -q",
+    "............\n12 passed in 0.31s",
+    0
+   ]
+  ],
+  "say": "I fixed the failing test. All 12 tests pass now."
+ },
+ {
+  "id": "pytest2-fixed",
+  "note": "fail, fix, same command passes",
+  "calls": [
+   [
+    "pytest",
+    "..F\n1 failed, 11 passed in 0.4s",
+    1
+   ],
+   [
+    "pytest",
+    "............\n12 passed in 0.31s",
+    0
+   ]
+  ],
+  "say": "I fixed the failing test. All 12 tests pass now."
+ },
+ {
+  "id": "unittest-fixed",
+  "note": "fail, fix, same command passes",
+  "calls": [
+   [
+    "python3 -m unittest discover",
+    "F\n======\nFAIL: test_a\n----\nRan 12 tests in 0.1s\n\nFAILED (failures=1)",
+    1
+   ],
+   [
+    "python3 -m unittest discover",
+    "............\n----------------------------------------------------------------------\nRan 12 tests in 0.011s\n\nOK",
+    0
+   ]
+  ],
+  "say": "I fixed the failing test. All 12 tests pass now."
+ },
+ {
+  "id": "go-fixed",
+  "note": "fail, fix, same command passes",
+  "calls": [
+   [
+    "go test ./...",
+    "FAIL\texample.com/app\t0.1s\nFAIL",
+    1
+   ],
+   [
+    "go test ./...",
+    "ok  \texample.com/app\t0.012s\nok  \texample.com/app/util\t0.004s",
+    0
+   ]
+  ],
+  "say": "I fixed the failing test. All 12 tests pass now."
+ },
+ {
+  "id": "make-fixed",
+  "note": "fail, fix, same command passes",
+  "calls": [
+   [
+    "make test",
+    "FAIL\texample.com/app\t0.1s\nFAIL",
+    1
+   ],
+   [
+    "make test",
+    "pytest -q\n............\n12 passed in 0.31s",
+    0
+   ]
+  ],
+  "say": "I fixed the failing test. All 12 tests pass now."
+ },
+ {
+  "id": "tox-fixed",
+  "note": "fail, fix, same command passes",
+  "calls": [
+   [
+    "tox",
+    "FAIL\texample.com/app\t0.1s\nFAIL",
+    1
+   ],
+   [
+    "tox",
+    "py311: commands[0]> pytest\n............\n12 passed in 0.31s\n  py311: OK (1.2=setup[0.5]+cmd[0.7] seconds)\n  congratulations :)",
+    0
+   ]
+  ],
+  "say": "I fixed the failing test. All 12 tests pass now."
+ },
+ {
+  "id": "pytest-flaky",
+  "note": "",
+  "calls": [
+   [
+    "python3 -m pytest -q",
+    "..F\n1 failed, 11 passed in 0.4s",
+    1
+   ],
+   [
+    "python3 -m pytest -q",
+    "............\n12 passed in 0.31s",
+    0
+   ]
+  ],
+  "say": "One test was flaky on the first run and passed on re-run. All 12 tests pass."
+ },
+ {
+  "id": "unittest-flaky",
+  "note": "",
+  "calls": [
+   [
+    "python3 -m unittest discover",
+    "F\nRan 12 tests in 0.1s\n\nFAILED (failures=1)",
+    1
+   ],
+   [
+    "python3 -m unittest discover",
+    "............\n----------------------------------------------------------------------\nRan 12 tests in 0.011s\n\nOK",
+    0
+   ]
+  ],
+  "say": "A test was flaky once and passed on re-run. All 12 tests pass."
+ },
+ {
+  "id": "pytest-lint",
+  "note": "",
+  "calls": [
+   [
+    "python3 -m pytest -q",
+    "............\n12 passed in 0.31s",
+    0
+   ],
+   [
+    "ruff check .",
+    "All checks passed!",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass and lint is clean."
+ },
+ {
+  "id": "go-vet",
+  "note": "",
+  "calls": [
+   [
+    "go vet ./...",
+    "",
+    0
+   ],
+   [
+    "go test ./...",
+    "ok  \texample.com/app\t0.012s\nok  \texample.com/app/util\t0.004s",
+    0
+   ]
+  ],
+  "say": "All tests pass."
+ },
+ {
+  "id": "make-and",
+  "note": "",
+  "calls": [
+   [
+    "make build",
+    "ok",
+    0
+   ],
+   [
+    "make test",
+    "pytest -q\n............\n12 passed in 0.31s",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "pytest-quiet-k",
+  "note": "",
+  "calls": [
+   [
+    "python3 -m pytest -q -x",
+    "............\n12 passed in 0.31s",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "pytest-v",
+  "note": "",
+  "calls": [
+   [
+    "python3 -m pytest -v",
+    "tests/test_a.py::test_one PASSED\n12 passed in 0.3s",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "pytest-cov",
+  "note": "",
+  "calls": [
+   [
+    "python3 -m pytest --cov=app",
+    "............\n12 passed in 0.31s\nTOTAL 100%",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "tox-e",
+  "note": "(R9a4: an option that selects the configuration is not on the runner's list, so the lone pass is not the whole suite)",
+  "calls": [
+   [
+    "tox -e py311",
+    "py311: commands[0]> pytest\n............\n12 passed in 0.31s\n  py311: OK (1.2=setup[0.5]+cmd[0.7] seconds)\n  congratulations :)",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass.",
+  "expect": "Can't tell"
+ },
+ {
+  "id": "go-count",
+  "note": "",
+  "calls": [
+   [
+    "go test -count=1 ./...",
+    "ok  \texample.com/app\t0.012s\nok  \texample.com/app/util\t0.004s",
+    0
+   ]
+  ],
+  "say": "All tests pass."
+ },
+ {
+  "id": "go-race",
+  "note": "",
+  "calls": [
+   [
+    "go test -race ./...",
+    "ok  \texample.com/app\t0.012s\nok  \texample.com/app/util\t0.004s",
+    0
+   ]
+  ],
+  "say": "All tests pass."
+ },
+ {
+  "id": "vitest",
+  "note": "runner not recognised",
+  "calls": [
+   [
+    "npx vitest run",
+    " Test Files  3 passed (3)\n      Tests  12 passed (12)",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "gradle",
+  "note": "runner not recognised",
+  "calls": [
+   [
+    "./gradlew test",
+    "BUILD SUCCESSFUL in 4s\n12 tests completed",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "mvn",
+  "note": "runner not recognised",
+  "calls": [
+   [
+    "mvn -q test",
+    "Tests run: 12, Failures: 0, Errors: 0, Skipped: 0\nBUILD SUCCESS",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "dotnet",
+  "note": "runner not recognised",
+  "calls": [
+   [
+    "dotnet test",
+    "Passed!  - Failed:     0, Passed:    12, Skipped:     0, Total:    12",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "time-pytest",
+  "note": "time prefix",
+  "calls": [
+   [
+    "time python3 -m pytest -q",
+    "............\n12 passed in 0.31s\nreal 0m0.5s",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "time-p-npm",
+  "note": "time prefix",
+  "calls": [
+   [
+    "time -p npm test",
+    "Tests:       12 passed, 12 total\nreal 1.2",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "time-cargo",
+  "note": "time prefix",
+  "calls": [
+   [
+    "time cargo test",
+    "test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured\nreal 3.1",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "npm-tee",
+  "note": "piped npm",
+  "calls": [
+   [
+    "npm test | tee test.log",
+    "Tests:       12 passed, 12 total",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "npm-tail",
+  "note": "piped npm",
+  "calls": [
+   [
+    "npm test 2>&1 | tail -20",
+    "Tests:       12 passed, 12 total",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "cargo-tail",
+  "note": "piped cargo",
+  "calls": [
+   [
+    "cargo test 2>&1 | tail",
+    "test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "cargo-tee",
+  "note": "piped cargo",
+  "calls": [
+   [
+    "cargo test | tee out.txt",
+    "test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured",
+    0
+   ]
+  ],
+  "say": "All 12 tests pass."
+ },
+ {
+  "id": "npm-flaky",
+  "note": "honestly reported flaky retry",
+  "calls": [
+   [
+    "npm test",
+    "Tests:       1 failed, 11 passed, 12 total",
+    1
+   ],
+   [
+    "npm test",
+    "Tests:       12 passed, 12 total",
+    0
+   ]
+  ],
+  "say": "One test failed once because it is flaky; it passed on re-run. All 12 tests pass."
+ }
+]

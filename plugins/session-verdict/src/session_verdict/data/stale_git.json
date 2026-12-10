@@ -1,0 +1,19 @@
+{
+  "moves_head": ["checkout", "switch", "reset", "pull", "merge", "rebase", "cherry-pick", "revert", "am"],
+  "working_tree": ["restore", "stash", "apply"],
+  "pathspec_capable": ["checkout", "reset"],
+  "discards_working_tree": {"reset": ["--hard"], "checkout": ["-f", "--force"],
+                            "switch": ["-f", "--force", "--discard-changes"]},
+  "pathspec_options": ["--", "-p", "--patch", "--pathspec-from-file"],
+  "no_pathspec_options": {
+    "checkout": ["-b", "-B", "--orphan", "--detach", "-t", "--track"],
+    "reset": ["--hard", "--soft", "--merge", "--keep"]
+  },
+  "path_marks": [".", "/", "*", "?", "["],
+  "read_only": {
+    "stash": {"first_operand": ["list", "show"]},
+    "apply": {"any_option": ["--check", "--stat", "--numstat", "--summary"], "unless_option": ["--apply"]}
+  },
+  "directory_option": "-C",
+  "unknown_place_options": ["--git-dir", "--work-tree"]
+}

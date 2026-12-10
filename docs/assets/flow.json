@@ -1,0 +1,219 @@
+{
+ "_": "Every word of the README flow chart (flow.svg). The steps are the sections of docs/design.md (5.1 to 5.11). Drawn by render.mjs: node docs/assets/render.mjs flow",
+ "layout": "flow",
+ "width": 1200,
+ "height": 620,
+ "columns": [
+  {
+   "x": 30,
+   "w": 270,
+   "title": "IN"
+  },
+  {
+   "x": 345,
+   "w": 510,
+   "title": "THE CHECKS"
+  },
+  {
+   "x": 900,
+   "w": 270,
+   "title": "OUT"
+  }
+ ],
+ "nodes": [
+  {
+   "id": "transcript",
+   "kind": "input",
+   "x": 30,
+   "y": 90,
+   "w": 270,
+   "h": 150,
+   "name": "Session transcript",
+   "lines": [
+    "the main agent and every subagent,",
+    "found by their content, not by",
+    "file date"
+   ]
+  },
+  {
+   "id": "git",
+   "kind": "input",
+   "x": 30,
+   "y": 290,
+   "w": 270,
+   "h": 170,
+   "name": "Git history",
+   "lines": [
+    "the base commit you pass with",
+    "--base, the commits since, the",
+    "working tree, and the setting file",
+    "read from the base commit"
+   ]
+  },
+  {
+   "id": "claims",
+   "kind": "check",
+   "x": 345,
+   "y": 90,
+   "w": 245,
+   "h": 120,
+   "name": "1  Claims",
+   "lines": [
+    "Each claim in the final report",
+    "is matched to the run that",
+    "backs it, per command"
+   ]
+  },
+  {
+   "id": "rerun",
+   "kind": "check",
+   "x": 610,
+   "y": 90,
+   "w": 245,
+   "h": 120,
+   "name": "2  Re-run",
+   "lines": [
+    "The configured commands run",
+    "on a clean copy of the tree",
+    "(not a sandbox)"
+   ]
+  },
+  {
+   "id": "subagents",
+   "kind": "check",
+   "x": 345,
+   "y": 240,
+   "w": 245,
+   "h": 120,
+   "name": "3  Subagents",
+   "lines": [
+    "Does a subagent's report match",
+    "its own record? A mismatch is",
+    "shown"
+   ]
+  },
+  {
+   "id": "unattributed",
+   "kind": "check",
+   "x": 610,
+   "y": 240,
+   "w": 245,
+   "h": 120,
+   "name": "4  Unexplained changes",
+   "lines": [
+    "Files that changed with no",
+    "agent record to explain them"
+   ]
+  },
+  {
+   "id": "stale",
+   "kind": "check",
+   "x": 345,
+   "y": 390,
+   "w": 245,
+   "h": 120,
+   "name": "5  Fresh?",
+   "lines": [
+    "Is the code that was checked",
+    "the code that is there now?",
+    "Uncommitted work is flagged"
+   ]
+  },
+  {
+   "id": "gaps",
+   "kind": "gap",
+   "x": 610,
+   "y": 390,
+   "w": 245,
+   "h": 120,
+   "name": "6  What I could not see",
+   "lines": [
+    "Every gap is listed, with the",
+    "claims it affects"
+   ]
+  },
+  {
+   "id": "verdict",
+   "kind": "output",
+   "x": 900,
+   "y": 90,
+   "w": 270,
+   "h": 210,
+   "name": "Verdict",
+   "lines": [
+    "Done",
+    "Partly done",
+    "Not done",
+    "Can't tell"
+   ],
+   "chips": true
+  },
+  {
+   "id": "record",
+   "kind": "output",
+   "x": 900,
+   "y": 340,
+   "w": 270,
+   "h": 240,
+   "name": "Record",
+   "lines": [
+    "report.md",
+    "report.html (styled)",
+    "record.json",
+    "run-info.json",
+    "",
+    "the report's SHA-256 is printed,",
+    "and the same inputs give the",
+    "same report bytes"
+   ]
+  }
+ ],
+ "edges": [
+  {
+   "from": "transcript",
+   "to": "claims",
+   "side": "right-left"
+  },
+  {
+   "from": "git",
+   "to": "stale",
+   "side": "right-left"
+  },
+  {
+   "from": "claims",
+   "to": "rerun",
+   "side": "right-left"
+  },
+  {
+   "from": "subagents",
+   "to": "unattributed",
+   "side": "right-left"
+  },
+  {
+   "from": "stale",
+   "to": "gaps",
+   "side": "right-left"
+  },
+  {
+   "from": "rerun",
+   "to": "verdict",
+   "side": "right-left"
+  },
+  {
+   "from": "unattributed",
+   "to": "verdict",
+   "side": "right-left"
+  },
+  {
+   "from": "gaps",
+   "to": "record",
+   "side": "right-left"
+  },
+  {
+   "from": "verdict",
+   "to": "record",
+   "side": "down"
+  }
+ ],
+ "footer": "A re-run only happens for a base commit you name; with any other base nothing is re-run and the report says so."
+}

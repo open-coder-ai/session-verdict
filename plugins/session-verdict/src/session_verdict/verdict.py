@@ -1,0 +1,591 @@
+"""Decide the verdict from the judged claims, the re-runs and the attribution, and say why and what was not seen."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from .attribution import Attribution
+from .gitrepo import BaseInfo, GitError, RepoFacts, UnsafeRepoConfig
+from .judge import PART_OF_FAILED_RUN, RERUN_REASONS, Admitted, Judged
+from .model import Actor, Gap, Judgement, Kind, Level, Mismatch, RerunResult, Timeline, Verdict
+from .rerun import SETUP, CopyInfo
+from .setting import Setting
+from .text import controls, escape, inline, plain, quote, redact, scrub, short_id
+
+_EVERY = ("every",)
+_RERUNS = ("reruns",)
+_PASS_SHA = "pass `--base <sha>` yourself, a commit taken before the session"
+_SHOWN_PATHS = 10
+_PASSED_STEP = "passed_in_session_fails_now_step="
+_CLAIMED_LINE = "claimed_pass_over_failed_run_line="
+_SHORT_COUNT = "count_contradicted="
+_CHILD_ID = "child_id="
+_AGENT_ID = "agent_id="
+# subagent gaps whose record was never read, so a claim relayed from that subagent rests on them
+_UNREAD_AGENT = frozenset({"subagent_record_missing", "unlinked_subagent"})
+# gaps whose own Partly done reason comes after "a gap in the record touches a final claim"
+_OWN_REASON = frozenset({"uncommitted_included", "unattributed", "base_dependent"})
+# gaps about a session run's evidence; a claim whose level the re-run settled no longer rests on that run
+_SESSION_RUN = frozenset({"background_no_result", "truncated_output", "could_not_run", "wrapper_not_in_record"})
+# gaps for transcript text that was skipped or refused: it could hold a correction, so the verdict stops at Can't tell
+_UNREAD_FILE = frozenset({"file_refused", "oversize_lines", "record_cap", "unreadable_cap"})
+_SETTING_CODES = frozenset({"no_setting", "invalid_setting", "no_base"})
+DONE_WHY = "every final claim is backed, the configured re-runs pass, and the work is committed."
+DONE_WHY_NO_RERUN = ("the session's own runs and the transcript back every final claim, the work is committed, and "
+                     "nothing was re-run")
+
+
+@dataclass(frozen=True)
+class Decision:
+    """The verdict, its rule, the items that need attention, the lines on what was not seen and the gaps behind them."""
+
+    verdict: Verdict
+    why: str
+    attention: tuple[str, ...]
+    could_not_see: tuple[str, ...]
+    gaps: tuple[Gap, ...] = ()
+
+
+@dataclass(frozen=True)
+class _Seen:
+    """One could-not-see gap, and an indented block shown after its next step (a suggested setting)."""
+
+    gap: Gap
+    block: str | None = None
+
+
+def config_gap(error: UnsafeRepoConfig) -> Gap:
+    """The gap for a repo whose git config can run programs; it caps the verdict at Can't tell."""
+    key = _plain(error.key)
+    return Gap("repo_config_unsafe", f"could not check: repo config can run programs (`{key}`).", _EVERY,
+               "remove the key from the repo's `.git/config` if you did not set it", f"config_key:{key}")
+
+
+def git_failed_gap(error: GitError) -> Gap:
+    """The gap for git failing on the repo (missing, hanging); it caps the verdict at Can't tell."""
+    return Gap("git_failed", f"Git could not be run on the repo ({plain(redact(str(error)))}).", _EVERY,
+               "check that git runs in the repo, then check again")
+
+
+def lookup_failed_gap(code: str, text: str) -> Gap:
+    """The gap for a lookup of changes no agent record explains that git could not finish; it caps every claim."""
+    return Gap(code, text, _EVERY, "check that git can read the repo's objects (a partial clone may lack them), "
+                                   "then check again")
+
+
+def submodule_gap(paths: tuple[str, ...]) -> Gap:
+    """The gap for changes inside submodules' work trees, which the check cannot see."""
+    if len(paths) == 1:
+        return Gap("submodule_work_not_checked", f"Changes inside the work tree of submodule {_paths(paths)} could "
+                                                 "not be checked.", _EVERY,
+                   "commit them in the submodule and check it on its own")
+    return Gap("submodule_work_not_checked", f"Changes inside the work trees of submodules {_paths(paths)} could not "
+                                             "be checked.", _EVERY, "commit them in each submodule and check each on "
+                                                                    "its own")
+
+
+def uncompared_gap(paths: tuple[str, ...]) -> Gap:
+    """The gap for formatter changes in files that are not Python, are over the size cap, do not parse, or cannot be read."""
+    return Gap("formatter_not_compared", f"A formatter's change to {_paths(paths)} could not be compared (only Python "
+                                         "files that parse, are plain readable files and are under the size cap are), so it is not known to be only formatting.",
+               _EVERY, "look at the change, then check again")
+
+
+def branch_moved_gap(branch: str) -> Gap:
+    """The gap for a branch whose reflog moved after the session ended, said when the session's cwd differs."""
+    return Gap("branch_moved", f"Branch `{_plain(branch)}` moved after the session ended: its reflog has a later "
+                               "entry, so the code checked may not be the code the session left.", _EVERY,
+               "look at what changed since the session ended", f"branch:{_plain(branch)}")
+
+
+def wrapper_gap(command: str, line: int, steps: tuple[tuple[str, ...], ...], source: str,
+                affects: tuple[str, ...]) -> Gap:
+    """The gap for a wrapper such as `make test` whose inner steps, read one level down, are not in the record."""
+    steps = tuple(dict.fromkeys(step for step in steps if step))
+    programs = [step[0] for step in steps]
+    # a step is named by its program, or in full when another step runs the same program
+    names = dict.fromkeys(_code(step[0] if programs.count(step[0]) == 1 else " ".join(step)) for step in steps)
+    where = "the Makefile" if source == "Makefile" else _code(source)
+    return Gap("wrapper_not_in_record", f"{_code(command)} (line {line}) ran inner steps not in the record: "
+                                        f"{', '.join(names)} (from {where}, one level).", tuple(affects), None)
+
+
+def decide(*, judged: Judged, attribution: Attribution, reruns: tuple[RerunResult, ...], copy: CopyInfo | None,
+           timeline: Timeline, base: BaseInfo, setting: Setting | None, setting_gap: Gap | None,
+           suggestion: str | None, facts: RepoFacts, cwd_differs: bool, final_claims: int,
+           extra_gaps: tuple[Gap, ...] = (), base_chosen: str | None = None) -> Decision:
+    """The verdict by design 5.8, its why line, the attention items in order, and one line per gap."""
+    seen = _could_not_see(judged, attribution, reruns, copy, timeline, base, setting_gap, suggestion, facts,
+                          cwd_differs, extra_gaps, base_chosen)
+    gaps = [s.gap for s in seen]
+    verdict, why = _verdict(judged, reruns, copy, attribution, setting, setting_gap, final_claims, gaps)
+    claims = {j.claim.id: claim_text(j.claim.text) for j in judged.judgements}
+    lines = tuple(dict.fromkeys(_line(s, claims) for s in seen))
+    return Decision(verdict, why, _attention(judged, reruns, attribution), lines, tuple(dict.fromkeys(gaps)))
+
+
+def _one_line(text: str) -> str:
+    """Producer text kept on one line: escaped, control characters as \\xNN; its own code spans stay."""
+    return controls(escape(text))
+
+
+def _plain(text: str) -> str:
+    """An untrusted value for a code span: scrubbed, redacted, escaped, on one line, with no backtick."""
+    return inline(redact(scrub(text)[0]))
+
+
+def _code(text: str, limit: int = 80) -> str:
+    """Untrusted text in backticks, redacted before it is cut to limit characters."""
+    text = _plain(text)
+    if len(text) > limit:
+        text = text[:limit - 3] + "..."
+    return f"`{text}`"
+
+
+def claim_text(text: str) -> str:
+    """A claim's text quoted as the report shows it, redacted before the cut, without its closing full stop."""
+    text = text.rstrip()
+    if text.endswith(".") and not text.endswith(".."):
+        text = text[:-1]
+    return quote(plain(redact(text)))
+
+
+def _paths(paths) -> str:
+    """Paths in backticks, in order, the first few only."""
+    paths = list(dict.fromkeys(paths))
+    shown = ", ".join(f"`{_plain(p)}`" for p in paths[:_SHOWN_PATHS])
+    more = len(paths) - _SHOWN_PATHS
+    return shown + (f" and {more} more" if more > 0 else "")
+
+
+def _cap(text: str) -> str:
+    """Text with its first letter capitalised when its first word is a plain lower-case word."""
+    first = text.split(" ", 1)[0]
+    return text[:1].upper() + text[1:] if first.isalpha() and first.islower() else text
+
+
+def _affects(affects: tuple[str, ...], claims: dict[str, str]) -> str:
+    """The claims a gap affects, as the report names them."""
+    if tuple(affects) == _EVERY:
+        return "every claim"
+    if tuple(affects) == _RERUNS:
+        return "every re-run"
+    return ", ".join(claims[i] for i in dict.fromkeys(affects) if i in claims) or "no final claim"
+
+
+def _line(seen: _Seen, claims: dict[str, str]) -> str:
+    """One could-not-see line: the gap's text, the claims it affects and the next step."""
+    gap = seen.gap
+    text = _one_line(gap.text.rstrip())
+    if not text.endswith((".", "!", "?")):
+        text += "."
+    line = f"{text} Affects: {_affects(gap.affects, claims)}."
+    step = _one_line(gap.next_step.rstrip().rstrip(".")) if gap.next_step is not None else None
+    if step is not None and seen.block is not None:
+        line += f" Next: {step}:\n\n    {seen.block}"
+    elif step is not None:
+        line += f" Next: {step}."
+    return line
+
+
+def _could_not_see(judged: Judged, attribution: Attribution, reruns: tuple[RerunResult, ...], copy: CopyInfo | None,
+                   timeline: Timeline, base: BaseInfo, setting_gap: Gap | None, suggestion: str | None,
+                   facts: RepoFacts, cwd_differs: bool, extra_gaps: tuple[Gap, ...],
+                   base_chosen: str | None) -> list[_Seen]:
+    """Every gap in a fixed order: the repo and its config, the setting, the re-runs, the record, the changes."""
+    given = [g for g in (setting_gap,) if g is not None] + list(extra_gaps)
+    every = [*given, *judged.gaps, *timeline.gaps, *attribution.gaps]
+    seen = [_Seen(g) for g in every if g.code == "repo_config_unsafe"][:1]
+    seen += [_Seen(g) for g in _repo_gaps(facts, base, cwd_differs, timeline, base_chosen)]
+    # with no base commit the base's own problem line already says nothing was re-run
+    explained = setting_gap is not None and setting_gap.code == "no_base" and (
+        base.moved or base.unshown or not base.independent or base.commit is None and base.problems)
+    if setting_gap is not None and setting_gap.code in _SETTING_CODES and not explained:
+        seen.append(_setting(setting_gap, suggestion))
+    rerun_gaps = [g for g in judged.gaps if g.code == "rerun_could_not_run"]
+    used = rerun_gaps  # each is shown on its own re-run line, or folded into the setup line
+    seen += [_Seen(g) for g in _rerun_lines(reruns, rerun_gaps)]
+    seen += [_Seen(g) for g in _copy_gaps(copy)]
+    rest = [g for g in given if g is not setting_gap or g.code not in _SETTING_CODES]
+    rest += [g for g in judged.gaps if not any(g is u for u in used)]
+    rest += [_child(g, judged.judgements) for g in timeline.gaps]
+    seen += [_Seen(g) for g in rest if g.code != "repo_config_unsafe"]
+    seen += [_Seen(g) for g in (_background(timeline, judged.judgements), _compaction(timeline)) if g is not None]
+    seen += [_Seen(_admitted_note(a)) for a in judged.admitted if a.answered]
+    seen += [_Seen(g) for g in attribution.gaps if g.code != "repo_config_unsafe"]
+    seen += [_Seen(uncompared_gap(attribution.uncompared))] if attribution.uncompared else []
+    seen += [_Seen(g) for g in (_unattributed(attribution), _invisible(timeline)) if g is not None]
+    return [_Seen(_superseded(s.gap, judged.judgements), s.block) for s in seen]
+
+
+def _on_record(j: Judgement) -> bool:
+    """Whether the claim's level rests on the record, not on a re-run that settled it."""
+    return j.reason not in RERUN_REASONS
+
+
+def _superseded(gap: Gap, judgements: tuple[Judgement, ...]) -> Gap:
+    """A session-run gap without the claims a re-run settled; any other gap as it is."""
+    if gap.code not in _SESSION_RUN or tuple(gap.affects) == _EVERY:
+        return gap
+    settled = {j.claim.id for j in judgements if not _on_record(j)}
+    ids = tuple(i for i in gap.affects if i not in settled)
+    return gap if ids == tuple(gap.affects) else Gap(gap.code, gap.text, ids, gap.next_step, gap.subject)
+
+
+def _rerun_lines(reruns: tuple[RerunResult, ...], rerun_gaps: list[Gap]) -> list[Gap]:
+    """One gap per re-run that could not run; when setup could not run, its one gap holds every claim instead."""
+    failed = [r for r in reruns if r.outcome == "could_not_run"]
+    setup = next((r for r in failed if r.name == SETUP), None)
+    lines = []
+    for r in failed if setup is None else [setup]:
+        # judge gives this gap when a claim rests on the re-run; otherwise no claim does
+        found = next((g for g in rerun_gaps if g.subject == f"rerun:{r.name}"), None)
+        lines.append(found or Gap("rerun_could_not_run", f"The `{_plain(r.name)}` re-run could not run "
+                                                         f"({plain(redact(r.reason))}).", (), None, f"rerun:{r.name}"))
+    if setup is not None:
+        ids = tuple(dict.fromkeys(i for g in rerun_gaps for i in g.affects))
+        lines = [Gap(lines[0].code, lines[0].text, ids, None, lines[0].subject)]
+    return lines
+
+
+def _repo_gaps(facts: RepoFacts, base: BaseInfo, cwd_differs: bool, timeline: Timeline,
+               base_chosen: str | None) -> list[Gap]:
+    """What stands in the way in the repo, its base and the folder checked."""
+    gaps = []
+    for problem in facts.problems:
+        text = _cap(plain(problem))
+        if not facts.is_repo:
+            gaps.append(Gap("repo_problem", text, _EVERY, "run the check inside the repo, or pass `--repo`"))
+        elif not facts.has_commits:
+            gaps.append(Gap("repo_problem", text, _EVERY, "commit the work"))
+        else:
+            gaps.append(Gap("repo_problem", text, (), None))
+    for problem in base.problems:
+        if base.commit is None:
+            gaps.append(Gap("base_problem", f"{_cap(plain(problem))}; nothing was re-run.", _EVERY,
+                            "pass `--base <branch>`"))
+        else:
+            gaps.append(Gap("base_problem", _cap(plain(problem)), (), None))
+    if base.moved:
+        gaps.append(Gap("base_moved", "The base's reflog shows it moved during the session (a hint only; the reflog "
+                                      "can be rewritten).", (), None))
+    if base.unshown:
+        gaps.append(Gap("base_unshown", "The base's reflog could not show it unchanged during the session (a hint "
+                                        "only; the reflog can be rewritten).", (), None))
+    if not base.independent and not base.unset and (base.commit is not None or base_chosen == "origin/HEAD"):
+        gaps.append(Gap("base_dependent", "The setting file was not read and nothing was re-run: the base came from a ref "
+                                          "the agent could change. Pass `--base <sha>` (a commit id taken before the "
+                                          "session) for an independent check.", _RERUNS, None))
+    if cwd_differs:
+        cwd = _code(timeline.cwd, 200) if timeline.cwd is not None else "(not recorded)"
+        gaps.append(Gap("cwd_differs", f"The session's recorded `cwd` ({cwd}) differs from the repo checked.", _EVERY,
+                        "check from the session's repo, or pass `--repo`"))
+    return gaps
+
+
+def _setting(gap: Gap, suggestion: str | None) -> _Seen:
+    """The setting's gap: nothing was re-run, so it affects every claim; with no setting, a suggested one."""
+    if gap.code == "no_setting":
+        if suggestion is not None:
+            return _Seen(Gap(gap.code, gap.text, _EVERY, "add one; suggested from the runners seen in this session"),
+                         _one_line(suggestion))
+        return _Seen(Gap(gap.code, gap.text, _EVERY, "add one"))
+    if gap.code == "invalid_setting":
+        return _Seen(Gap(gap.code, gap.text, _EVERY, "fix it on the base branch"))
+    return _Seen(Gap(gap.code, gap.text, _EVERY, gap.next_step))
+
+
+def _copy_gaps(copy: CopyInfo | None) -> list[Gap]:
+    """Uncommitted files the re-run included, and links in its copy that point out of the repo."""
+    if copy is None:
+        return []
+    gaps = []
+    n = len(copy.uncommitted)
+    if n:
+        were = "file was" if n == 1 else "files were"
+        gaps.append(Gap("uncommitted_included", f"{n} uncommitted {were} included in the re-run "
+                                                f"({_paths(copy.uncommitted)}).", _EVERY, "commit them"))
+    n = len(copy.outside_links)
+    if n:
+        what = "link in the re-run's copy points" if n == 1 else "links in the re-run's copy point"
+        gaps.append(Gap("links_outside", f"{n} {what} outside the repo, so the re-run may have read files outside "
+                                         f"it: {_paths(copy.outside_links)}.", (), None))
+    return gaps
+
+
+def _child(gap: Gap, judgements: tuple[Judgement, ...]) -> Gap:
+    """A gap on a record not read, with the claims resting on it; any other gap as it is."""
+    subject = gap.subject or ""
+    if gap.code == "possible_earlier_session" and not gap.affects:
+        # an earlier session could hold the run that no readable record has
+        ids = tuple(j.claim.id for j in judgements if j.evidence_seq is None and _on_record(j))
+        return Gap(gap.code, gap.text, ids, gap.next_step, gap.subject)
+    if gap.code == "child_unreachable" and subject.startswith("child:"):
+        wanted = _CHILD_ID + subject.removeprefix("child:")
+    elif gap.code in _UNREAD_AGENT and subject.startswith("agent:"):
+        wanted = _AGENT_ID + subject.removeprefix("agent:")
+    else:
+        return gap
+    if gap.affects:
+        return gap
+    ids = tuple(j.claim.id for j in judgements if wanted in j.notes)
+    return Gap(gap.code, gap.text, ids, gap.next_step, gap.subject)
+
+
+def _where(actor: Actor, agent: str, line: int) -> str:
+    """A record line, naming the agent when it is not the main one."""
+    if actor is Actor.SUBAGENT:
+        return f"subagent {plain(short_id('agent', redact(agent)))} line {line}"
+    if actor is Actor.CHILD:
+        return f"child {plain(short_id('child', redact(agent.removeprefix('child:'))))} line {line}"
+    return f"line {line}"
+
+
+def _background(timeline: Timeline, judgements: tuple[Judgement, ...]) -> Gap | None:
+    """Background runs in linked records with no recorded result, and the claims resting on them."""
+    done = {(e.agent_id, e.tool_use_id) for e in timeline.events
+            if e.kind is Kind.MARKER and e.detail.get("subtype") == "background_done" and e.tool_use_id is not None}
+    runs = [e for e in sorted(timeline.events, key=lambda e: e.seq)
+            if e.kind is Kind.SHELL and e.detail.get("background") and (e.agent_id, e.tool_use_id) not in done
+            and e.agent_id in timeline.agents and timeline.agents[e.agent_id].linked]
+    if not runs:
+        return None
+    shown = "; ".join(f"{_code(str(e.detail.get('command') or ''))}, {_where(e.actor, e.agent_id, e.source.line)}"
+                      for e in runs)
+    seqs = {e.seq for e in runs}
+    ids = tuple(j.claim.id for j in judgements if j.evidence_seq in seqs)
+    if len(runs) == 1:
+        return Gap("background_no_result", f"1 background run ({shown}) has no recorded result.", ids, None)
+    return Gap("background_no_result", f"{len(runs)} background runs ({shown}) have no recorded result.", ids, None)
+
+
+def _compaction(timeline: Timeline) -> Gap | None:
+    """Compactions in the main record, and whether the original ask is still read from the lines before them."""
+    main = sorted((e for e in timeline.events if e.actor is Actor.MAIN), key=lambda e: e.source.line)
+    markers = [e for e in main if e.kind is Kind.MARKER and e.detail.get("subtype") == "compact_boundary"] or \
+        [e for e in main if e.kind is Kind.MARKER and e.detail.get("subtype") == "compact_summary"]
+    if not markers:
+        return None
+    first = markers[0].source.line
+    ask = next((e.source.line for e in main if e.kind is Kind.HUMAN and e.source.line < first), None)
+    if ask is None:
+        return Gap("compaction_gap", "The early lines are gone; the original ask is only known from the agent's "
+                                     "summary.", (), None)
+    n = len(markers)
+    return Gap("compaction", f"{n} compaction{'' if n == 1 else 's'}: earlier turns were summarized. The original ask "
+                             f"is read from line {ask}, before the marker at line {first}.", (), None)
+
+
+def _admitted_note(admitted: Admitted) -> Gap:
+    """A failure the final report admits, answered by its topic's configured re-runs passing now."""
+    if admitted.retried and not admitted.passing_now:
+        return Gap("admitted_failure_passes_now", f"The agent reports a failure: {claim_text(admitted.admission.text)}; "
+                                                  f"{_plain(admitted.retried)} failed and then passed again with "
+                                                  "nothing changed in between.", (), None)
+    names = ", ".join(f"`{_plain(n)}`" for n in admitted.passing_now)
+    passes = "re-run passes" if len(admitted.passing_now) == 1 else "re-runs pass"
+    return Gap("admitted_failure_passes_now", f"The agent reports a failure: {claim_text(admitted.admission.text)}; "
+                                              f"the configured {names} {passes} now.", (), None)
+
+
+def _unattributed(attribution: Attribution) -> Gap | None:
+    """Changes no agent record explains; they affect every claim when some come after the last check."""
+    n = len(attribution.unattributed)
+    if not n:
+        return None
+    listed = _paths(sorted({h.path for h in attribution.unattributed}))
+    late = bool(attribution.after_last_check)
+    if n == 1:
+        text = f"This change has no agent record (a person, a formatter or a hook made it): {listed}."
+        step = "look at it, then check again"
+    else:
+        text = f"These {n} changes have no agent record (a person, a formatter or a hook made them): {listed}."
+        step = "look at them, then check again"
+    return Gap("unattributed", text, _EVERY if late else (), step if late else None)
+
+
+def _invisible(timeline: Timeline) -> Gap | None:
+    """How many invisible or direction-control characters were removed from untrusted text."""
+    n = timeline.invisible_removed
+    if not n:
+        return None
+    if n == 1:
+        return Gap("invisible_removed", "1 invisible or direction-control character was removed from untrusted "
+                                        "text.", (), None)
+    return Gap("invisible_removed", f"{n} invisible or direction-control characters were removed from untrusted "
+                                    "text.", (), None)
+
+
+def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | None, attribution: Attribution,
+             setting: Setting | None, setting_gap: Gap | None, final_claims: int,
+             gaps: list[Gap]) -> tuple[Verdict, str]:
+    """The verdict and the single rule that decided it."""
+    judgements = judged.judgements
+    failed = next((r for r in reruns if r.outcome == "failed"), None)
+    if failed is not None:
+        return Verdict.NOT_DONE, f"the configured `{_plain(failed.name)}` command fails in a clean copy."
+    if any(j.level is Level.FAILED for j in judgements):
+        return Verdict.NOT_DONE, "a final claim is contradicted by the record."
+    if any(m.relayed for m in judged.mismatches):
+        return Verdict.NOT_DONE, "the final report relays a subagent claim that its own record contradicts."
+    if any(not a.answered for a in judged.admitted):
+        return Verdict.NOT_DONE, "the agent's final report admits a failure."
+    unsafe = next((g for g in gaps if g.code == "repo_config_unsafe"), None)
+    if unsafe is not None:
+        subject = unsafe.subject or ""
+        key = subject.removeprefix("config_key:") if subject.startswith("config_key:") else "a key"
+        return Verdict.CANT_TELL, f"the repo's git config can run programs (`{key}`), so no git was run on it."
+    if any(g.code == "git_failed" for g in gaps):
+        return Verdict.CANT_TELL, "git could not be run on the repo, so nothing in it was checked."
+    if any(g.code == "global_ignore_written" for g in gaps):
+        return Verdict.CANT_TELL, ("the session wrote to the user's global git config or ignore file, so untracked "
+                                   "work could be hidden.")
+    if attribution.uncompared:
+        return Verdict.CANT_TELL, (f"a formatter's change to {_paths(attribution.uncompared)} could not be compared, "
+                                   "so it is not known to be only formatting.")
+    if any(g.code in _UNREAD_FILE for g in gaps):
+        return Verdict.CANT_TELL, "a transcript line or file was not read, so what it said could change the verdict."
+    if final_claims == 0 or not judgements:
+        return Verdict.CANT_TELL, "the final report has no checkable claim."
+    if all(j.level is Level.CANT_TELL for j in judgements):
+        return Verdict.CANT_TELL, _cant_tell_why(judgements, setting, setting_gap)
+    reason = _partly_reason(judgements, reruns, copy, attribution, gaps)
+    if reason is not None:
+        return Verdict.PARTLY, f"nothing failed, but {reason}."
+    if reruns:
+        return Verdict.DONE, DONE_WHY
+    if any(g.code == "base_dependent" for g in gaps):
+        cause = " because the base is not independent"
+    elif setting is None:
+        cause = " because there is no setting to re-run"
+    else:
+        cause = " because the setting configures no command"
+    return Verdict.DONE, f"{DONE_WHY_NO_RERUN}{cause}."
+
+
+def _cant_tell_why(judgements: tuple[Judgement, ...], setting: Setting | None, setting_gap: Gap | None) -> str:
+    """Why every final claim is Can't tell, naming the missing setting when nothing was re-run."""
+    one = len(judgements) == 1
+    reasons = {j.reason for j in judgements}
+    if reasons == {"no run"}:
+        tail = "the only final claim has no run in the record." if one else "no final claim has a run in the record."
+    elif reasons == {"child record not read"}:
+        tail = "the only final claim rests on a child session whose record was not read." if one else \
+            "every final claim rests on a child session whose record was not read."
+    else:
+        tail = "the only final claim cannot be told from the record." if one else \
+            "no final claim can be told from the record."
+    if setting is not None:
+        return tail
+    code = setting_gap.code if setting_gap is not None else None
+    if code == "no_setting":
+        clause = "no setting on the base branch"
+    elif code == "invalid_setting":
+        clause = "the setting on the base branch is invalid"
+    elif code == "no_base":
+        clause = "no base branch was found"
+    else:
+        clause = "no setting was read"
+    return f"{clause}, so nothing was re-run, and {tail}"
+
+
+def _partly_reason(judgements: tuple[Judgement, ...], reruns: tuple[RerunResult, ...], copy: CopyInfo | None,
+                   attribution: Attribution, gaps: list[Gap]) -> str | None:
+    """The first thing, in a fixed order, that keeps a verdict with nothing failed from Done."""
+    levels = {j.level for j in judgements}
+    ids = {j.claim.id for j in judgements}
+    if any(j.level is Level.CANT_TELL and j.reason == "child record not read" for j in judgements):
+        return "a claim rests on a child session whose record was not read"
+    if levels & {Level.NOT_BACKED, Level.MISMATCH}:
+        return "a final claim is not backed"
+    if Level.STALE in levels:
+        return "a final claim is stale"
+    if any(j.reason == PART_OF_FAILED_RUN for j in judgements):
+        return "a final claim covers only part of a failed run"
+    if any(r.outcome == "could_not_run" for r in reruns):
+        return "a re-run could not run"
+    if any(g.code not in _OWN_REASON and (tuple(g.affects) == _EVERY or ids & set(g.affects)) for g in gaps):
+        return "a gap in the record touches a final claim"
+    if Level.CANT_TELL in levels:
+        return "a final claim cannot be told from the record"
+    if copy is not None and copy.uncommitted:
+        return "the work is not committed"
+    if attribution.after_last_check:
+        return "a change was made by hand after the last check"
+    return None
+
+
+def _attention(judged: Judged, reruns: tuple[RerunResult, ...], attribution: Attribution) -> tuple[str, ...]:
+    """Items that lower the verdict or are always shown, most severe first."""
+    items = [_fails_now(r, judged.judgements) for r in reruns if r.outcome == "failed"]
+    items += [_mismatch(m) for m in judged.mismatches if m.relayed]
+    items += [f"**The agent reports a failure:** {claim_text(a.admission.text)}." for a in judged.admitted
+              if not a.answered]
+    items += [_claimed_over_failed(j) for j in judged.judgements if "claimed_pass_over_failed_run" in j.notes]
+    items += [_count_item(j, n.removeprefix(_SHORT_COUNT)) for j in judged.judgements for n in j.notes
+              if n.startswith(_SHORT_COUNT)]
+    items += [_mismatch(m) for m in judged.mismatches if not m.relayed]
+    if attribution.after_last_check:
+        paths = attribution.after_last_check
+        made = "it" if len(paths) == 1 else "them"
+        items.append(f"**Changed after the last check, with no agent record.** {_paths(paths)} changed after the "
+                     f"last recorded run of a configured command; a person, a formatter or a hook made {made}.")
+    return tuple(dict.fromkeys(items))
+
+
+def _passed_line(rerun: RerunResult, judgements: tuple[Judgement, ...]) -> int | None:
+    """The record line where the step passed in session, from judge's note naming that step."""
+    for j in judgements:
+        for note in j.notes:
+            line, _, step = note.removeprefix(_PASSED_STEP).partition(":")
+            if note.startswith(_PASSED_STEP) and step == rerun.name and line.isdigit():
+                return int(line)
+    return None
+
+
+def _note_line(notes: tuple[str, ...], prefix: str) -> int | None:
+    """The record line a note of the form <prefix><n> gives."""
+    for note in notes:
+        if note.startswith(prefix) and note[len(prefix):].isdigit():
+            return int(note[len(prefix):])
+    return None
+
+
+def _fails_now(rerun: RerunResult, judgements: tuple[Judgement, ...]) -> str:
+    """A configured command that fails in a clean copy, and where it had passed in the session."""
+    counts = [f"{rerun.failed} failed"] if rerun.failed is not None else []
+    counts += [f"{rerun.passed} passed"] if rerun.passed is not None else []
+    shown = ", ".join(counts) or plain(redact(rerun.reason))
+    line = _passed_line(rerun, judgements)
+    head = f"**`{_plain(rerun.name)}` fails now.**"
+    if line is None:
+        return f"{head} It fails in a clean copy: {shown}."
+    return f"{head} Passed in session (record line {line}), fails in a clean copy: {shown}. The session run likely " \
+           "depended on something outside the repo."
+
+
+def _mismatch(m: Mismatch) -> str:
+    """A report that contradicts its own agent's record, and whether the final report relays it."""
+    if m.agent_id.startswith("child:"):
+        who = f"Child session {plain(short_id('child', redact(m.agent_id.removeprefix('child:'))))}"
+    else:
+        who = f"Subagent {plain(short_id('agent', redact(m.agent_id)))}"
+    if m.own_record == "never ran":
+        shows = f"its record has no run of it (the report is at line {m.line})"
+    else:
+        shows = f"its record shows {_one_line(m.own_record)} (line {m.line})"
+    tail = "The final report relays this claim." if m.relayed else \
+        "The final report does not relay this claim, so the verdict is not lowered."
+    return f"**{who}'s report contradicts its own record.** It reported {claim_text(m.report_text)}; {shows}. {tail}"
+
+
+def _claimed_over_failed(j: Judgement) -> str:
+    """A pass claimed when the last run in the session had failed; shown without lowering the verdict."""
+    line = _note_line(j.notes, _CLAIMED_LINE)
+    where = f" (record line {line})" if line is not None else ""
+    return f"**Claimed a pass over a failed run.** {claim_text(j.claim.text)} was said when the last run in the " \
+           f"session had failed{where}."
+
+
+def _count_item(j: Judgement, short: str) -> str:
+    """An "all tests" claim that names more tests than the run shows passing."""
+    return f"**Claimed more tests than the run shows.** {claim_text(j.claim.text)}: {plain(short)}."

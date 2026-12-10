@@ -1,0 +1,6 @@
+{
+  "max_command_chars": 262144,
+  "max_segments": 50000,
+  "max_wrapper_depth": 32,
+  "max_cwd_chars": 4096
+}

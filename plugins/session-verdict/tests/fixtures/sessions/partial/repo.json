@@ -1,0 +1,15 @@
+{
+ "base": {
+  ".gitignore": "__pycache__/\n.pytest_cache/\n",
+  "portal/__init__.py": "",
+  "portal/invoices.py": "\"\"\"Invoice rows.\"\"\"\n\n\ndef rows(invoices):\n    \"\"\"The table rows: id, customer, net and tax.\"\"\"\n    return [(i[\"id\"], i[\"customer\"], i[\"net\"], i[\"tax\"]) for i in invoices]\n",
+  "tests/test_invoices.py": "from portal.invoices import rows\n\n\ndef test_rows():\n    assert rows([{\"id\": 1, \"customer\": \"a\", \"net\": 10, \"tax\": 2}]) == [(1, \"a\", 10, 2)]\n"
+ },
+ "session_id": "e1a10000-0000-4000-8000-000000000002",
+ "when": "2026-12-01T09:00:00Z",
+ "work": {
+  "portal/export.py": "\"\"\"CSV export of the invoices table.\"\"\"\nimport csv\nimport io\n\n\ndef export_invoices(rows, filters):\n    \"\"\"The CSV text for the table rows, with the tax column.\"\"\"\n    out = io.StringIO()\n    writer = csv.writer(out)\n    writer.writerow([\"id\", \"customer\", \"net\", \"tax\"])\n    writer.writerows(rows)\n    return out.getvalue()\n",
+  "tests/test_export.py": "from portal.export import export_invoices\n\nROWS = [(1, \"a\", 10, 2), (2, \"b\", 20, 4)]\n\n\ndef test_downloads_a_csv():\n    assert export_invoices(ROWS, {}).splitlines()[1] == \"1,a,10,2\"\n\n\ndef test_has_tax_column():\n    assert export_invoices(ROWS, {}).splitlines()[0].endswith(\"tax\")\n"
+ },
+ "work_when": "2026-12-02T09:00:10Z"
+}

@@ -1,0 +1,11 @@
+{
+  "name": "session-verdict",
+  "owner": {"name": "open-coder-ai"},
+  "plugins": [
+    {
+      "name": "session-verdict",
+      "source": "./plugins/session-verdict",
+      "description": "Judges whether a Claude Code session's work was really done, from its transcript and a clean re-run."
+    }
+  ]
+}

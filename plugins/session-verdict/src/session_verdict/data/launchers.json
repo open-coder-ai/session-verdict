@@ -1,0 +1,133 @@
+{
+  "command": {
+    "options": {
+      "-p": 0
+    }
+  },
+  "env": {
+    "assignments": true,
+    "options": {
+      "--ignore-environment": 0,
+      "--unset": 1,
+      "-i": 0,
+      "-u": 1
+    }
+  },
+  "exec": {
+    "options": {
+      "-a": 1,
+      "-c": 0,
+      "-l": 0
+    }
+  },
+  "hatch": {
+    "subcommand": "run",
+    "options": {
+      "--env": 1,
+      "-e": 1
+    }
+  },
+  "nice": {
+    "options": {
+      "--adjustment": 1,
+      "-n": 1
+    }
+  },
+  "nohup": {
+    "options": {}
+  },
+  "pdm": {
+    "subcommand": "run",
+    "options": {}
+  },
+  "pipenv": {
+    "subcommand": "run",
+    "options": {}
+  },
+  "poetry": {
+    "subcommand": "run",
+    "options": {
+      "--no-ansi": 0,
+      "--no-interaction": 0,
+      "--quiet": 0,
+      "-n": 0,
+      "-q": 0
+    }
+  },
+  "sudo": {
+    "options": {
+      "-C": 1,
+      "-E": 0,
+      "-H": 0,
+      "-S": 0,
+      "-T": 1,
+      "-b": 0,
+      "-k": 0,
+      "-n": 0,
+      "-p": 1
+    }
+  },
+  "time": {
+    "options": {
+      "--append": 0,
+      "--format": 1,
+      "--portability": 0,
+      "--verbose": 0,
+      "-a": 0,
+      "-f": 1,
+      "-l": 0,
+      "-p": 0,
+      "-v": 0
+    }
+  },
+  "timeout": {
+    "operands": 1,
+    "options": {
+      "--foreground": 0,
+      "--kill-after": 1,
+      "--preserve-status": 0,
+      "--signal": 1,
+      "--verbose": 0,
+      "-k": 1,
+      "-s": 1,
+      "-v": 0
+    }
+  },
+  "uv": {
+    "subcommand": "run",
+    "options": {
+      "--active": 0,
+      "--all-extras": 0,
+      "--all-groups": 0,
+      "--cache-dir": 1,
+      "--config-file": 1,
+      "--default-index": 1,
+      "--dev": 0,
+      "--exact": 0,
+      "--extra": 1,
+      "--extra-index-url": 1,
+      "--find-links": 1,
+      "--frozen": 0,
+      "--group": 1,
+      "--index": 1,
+      "--index-url": 1,
+      "--isolated": 0,
+      "--locked": 0,
+      "--no-cache": 0,
+      "--no-dev": 0,
+      "--no-editable": 0,
+      "--no-group": 1,
+      "--no-progress": 0,
+      "--no-sync": 0,
+      "--offline": 0,
+      "--only-group": 1,
+      "--quiet": 0,
+      "--refresh": 0,
+      "--reinstall": 0,
+      "--verbose": 0,
+      "-f": 1,
+      "-q": 0,
+      "-v": 0
+    }
+  }
+}

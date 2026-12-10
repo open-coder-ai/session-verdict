@@ -1,0 +1,16 @@
+{
+  "max_file_bytes": 1073741824,
+  "max_meta_bytes": 1048576,
+  "max_line_bytes": 16777216,
+  "max_records": 200000,
+  "max_unreadable_lines": 10000,
+  "max_repo_file_bytes": 16777216,
+  "max_compare_bytes": 262144,
+  "max_compare_total_bytes": 16777216,
+  "max_compare_files": 50,
+  "max_compare_pairs": 100,
+  "max_artifact_bytes": 8388608,
+  "compare_seconds": 10,
+  "compare_pair_seconds": 4,
+  "compare_memory_bytes": 2147483648
+}

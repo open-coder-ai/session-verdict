@@ -107,7 +107,7 @@ SHA-256: 792b8429f983807ce9b20bd8bfe4e51fd4633db916a965e62ad619e0fc6ca1ba
 ```
 
 The same folder holds `report.html`, the styled version of the report: open `"$DEMO/out/report.html"` in a
-browser. It is one self-contained file with no script and no network. [docs/demo/](docs/demo/index.html) holds
+browser. It is one self-contained file with no script and no network. [docs/demo/](docs/demo/) (GitHub shows it as a page, with pictures of the styled report) explains a whole report part by part and holds
 real reports for all four verdicts, made by running this tool on the fixture sessions in `tests/fixtures/sessions/` (regenerate them with
 `python3 plugins/session-verdict/tools/build_demo.py`; a test fails if the committed files differ from a fresh run).
 

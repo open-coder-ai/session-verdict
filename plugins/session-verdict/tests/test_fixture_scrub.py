@@ -96,6 +96,8 @@ def test_each_rule_line_is_in_its_file():
 def test_no_raw_format_characters():
     found = []
     for name in listed():
+        if name.endswith(".png"):  # the demo screenshots are binary, not text
+            continue
         text = (REPO / name).read_bytes().decode("utf-8", errors="replace")
         for number, line in enumerate(text.splitlines(), 1):
             found += [f"{name}:{number}: U+{ord(c):04X}" for c in line if unicodedata.category(c) == "Cf"]

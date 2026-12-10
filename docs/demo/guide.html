@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>session-verdict: what you will see</title>
+<style>
+:root{
+  --bg:#f1f5fe; --surface:#ffffff; --ink:#1d1b33; --muted:#5b6280; --accent:#4b3b9c;
+  --line:#dbe2f5;
+  --good-bg:#dff1e6; --good-ink:#1b5c36; --rec-bg:#e6e3fb; --rec-ink:#3a2d7d; --warn-bg:#fbecd2; --warn-ink:#5c3600; --bad-bg:#f8dedb; --bad-ink:#8c241d;
+  --shadow:0 10px 30px rgba(75,59,156,.10);
+  --t-bg:#17162c; --t-panel:#211f3d; --t-line:#34325a; --t-ink:#e6e9f8; --t-dim:#9aa1c4;
+  --t-good:#8fdcae; --t-blue:#b9b0ff; --t-amber:#f3c77d; --t-red:#f5a39b;
+  --sans:"Outfit",system-ui,-apple-system,"Segoe UI",sans-serif; --mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){:root{
+  --bg:#13122a; --surface:#1d1b37; --ink:#eceefb; --muted:#a9afca; --accent:#ada2f4;
+  --line:#33315a;
+  --good-bg:#163a27; --good-ink:#b3e5c6; --rec-bg:#2d2a61; --rec-ink:#d3ccff; --warn-bg:#46320f; --warn-ink:#f6d9a6; --bad-bg:#4a1e1b; --bad-ink:#f5c1bc;
+  --shadow:0 10px 30px rgba(0,0,0,.35); --t-bg:#0e0d20; --t-panel:#1a1834; color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.5}
+h1,h2,h3,p,ol,ul{margin:0}
+.label{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.wrap{max-width:1180px;margin:0 auto;padding:16px 16px 48px;display:flex;flex-direction:column;gap:16px}
+.word{font-size:20px;font-weight:700}
+.word span{font-weight:400;color:var(--muted)}
+.cols{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
+.main{flex:999 1 640px;min-width:0;display:flex;flex-direction:column;gap:12px}
+.rail{flex:1 1 280px;min-width:0;display:flex;flex-direction:column;gap:12px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.panel p{font-size:13px;color:var(--muted)}
+.key{display:flex;flex-direction:column;gap:10px}
+.key div{display:flex;flex-direction:column;gap:4px}
+.badge{display:inline-flex;align-items:center;height:26px;padding:0 9px;border-radius:7px;font-size:12px;font-weight:600;white-space:nowrap;align-self:flex-start}
+.k-now{background:var(--good-bg);color:var(--good-ink)}
+.k-session{background:var(--rec-bg);color:var(--rec-ink);box-shadow:inset 0 0 0 1px currentColor}
+.k-stale{background:var(--warn-bg);color:var(--warn-ink)}
+.k-failed{background:var(--bad-bg);color:var(--bad-ink)}
+.k-none{color:var(--muted);border:1px dashed currentColor}
+.term{background:var(--t-bg);color:var(--t-ink);border-radius:16px;box-shadow:var(--shadow);overflow:hidden;font-family:var(--mono);font-size:13.5px;line-height:1.6}
+.tbar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 16px;border-bottom:1px solid var(--t-line);color:var(--t-dim);font-size:12px}
+.tbody{padding:16px 18px 18px;display:flex;flex-direction:column;gap:10px}
+.dim{color:var(--t-dim)}
+.vbox{border:1px solid var(--t-line);border-radius:12px;background:var(--t-panel);padding:14px 16px;display:flex;flex-direction:column;gap:14px}
+.verdict{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px}
+.vtag{display:inline-flex;align-items:center;height:30px;padding:0 12px;border-radius:8px;font-weight:600;font-size:13px;letter-spacing:.04em;text-transform:uppercase}
+.v-done{background:var(--t-good);color:#0e2b1a}
+.v-not{background:var(--t-red);color:#3b0d09}
+.v-part{background:var(--t-amber);color:#3a2400}
+.v-unknown{background:#c9cde3;color:#1d1b33}
+.vline{font-family:var(--sans);font-size:16px;font-weight:600;color:#fff;overflow-wrap:anywhere;min-width:0}
+.tsec{display:flex;flex-direction:column;gap:4px}
+.th{font-size:11px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--t-dim)}
+.trow{display:grid;grid-template-columns:124px minmax(0,1fr);gap:2px 12px;align-items:baseline}
+.trow .what{overflow-wrap:anywhere}
+.trow .ev{grid-column:2;color:var(--t-dim);font-size:12.5px;overflow-wrap:anywhere}
+.tg{display:inline-flex;align-items:center;justify-content:center;height:22px;padding:0 7px;border-radius:5px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;justify-self:start}
+.g-now{background:#1f4a33;color:var(--t-good)}
+.g-session{color:var(--t-blue);box-shadow:inset 0 0 0 1px var(--t-blue)}
+.g-stale,.g-med{background:#4a3712;color:var(--t-amber)}
+.g-failed,.g-high{background:#4f1f1c;color:var(--t-red)}
+.g-none,.g-low{color:var(--t-dim);box-shadow:inset 0 0 0 1px var(--t-dim)}
+.tsec ol,.tsec ul{padding-left:22px;display:flex;flex-direction:column;gap:6px;overflow-wrap:anywhere}
+.tsec p{overflow-wrap:anywhere}
+.tsec strong{font-weight:600}
+code{font-family:var(--mono)}
+pre{margin:6px 0 0;padding:10px 12px;background:var(--t-bg);border-radius:8px;font-size:12.5px;white-space:pre-wrap;overflow-wrap:anywhere}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;vertical-align:baseline;padding:3px 12px 3px 0;overflow-wrap:anywhere}
+th{font-size:11px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--t-dim)}
+.foot{border-top:1px solid var(--t-line);padding-top:10px;display:flex;flex-direction:column;gap:2px;color:var(--t-dim);font-size:12.5px;overflow-wrap:anywhere}
+@media (max-width:560px){.trow{grid-template-columns:minmax(0,1fr)}.trow .ev{grid-column:1}.tbody{padding:14px 12px}table,thead,tbody,tr,th,td{display:block}thead{display:none}td{padding:0}tr{padding:4px 0}}
+.gwrap{max-width:1180px;margin:0 auto;padding:16px 16px 48px;display:flex;flex-direction:column;gap:16px}
+.gwrap h1{font-size:26px;font-weight:700}
+.gwrap h2.gh{font-size:19px;font-weight:700}
+.gwrap p.lead{color:var(--muted);max-width:70ch}
+.fixnote{background:var(--warn-bg);color:var(--warn-ink);border-radius:12px;padding:10px 14px;font-size:14px}
+.grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:0 16px;align-items:stretch}
+.gl{background:var(--t-panel);color:var(--t-ink);font-family:var(--mono);font-size:13.5px;line-height:1.6;padding:10px 16px;min-width:0;display:flex;flex-direction:column;gap:10px;justify-content:flex-start;border-left:1px solid var(--t-line);border-right:1px solid var(--t-line)}
+.gl.first{border-radius:12px 12px 0 0;border-top:1px solid var(--t-line)}
+.gl.last{border-radius:0 0 12px 12px;border-bottom:1px solid var(--t-line)}
+.gl.plain{background:transparent;color:var(--ink);border:0;font-family:var(--sans);font-size:15px;padding:0}
+.gl .th{margin-bottom:2px}
+.gr{padding:8px 0 8px 4px;min-width:0}
+.co{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;height:100%}
+.co h3{font-size:15px;display:flex;gap:8px;align-items:center}
+.co p{font-size:13.5px}
+.co .n{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:24px;border-radius:12px;background:var(--accent);color:var(--surface);font-size:12px;font-weight:700}
+.co b{font-weight:600;color:var(--accent)}
+.co .src{font-size:12px;color:var(--muted)}
+.co code,.panel code,.how code{background:var(--rec-bg);color:var(--rec-ink);border-radius:4px;padding:0 4px;font-size:12.5px}
+.unseen{display:flex;flex-direction:column;gap:12px}
+.how{display:flex;flex-direction:column;gap:10px}
+.how .panel{gap:6px}
+.how h3{font-size:15px}
+.how p{color:var(--ink);font-size:14px}
+@media (max-width:760px){.grid{grid-template-columns:minmax(0,1fr)}.gl.first,.gl.last{border-radius:0}.gr{padding:6px 0}}
+</style>
+</head>
+<body>
+<div class="gwrap">
+<header><div class="word">session-verdict <span>what you will see</span></div></header>
+<h1>What a report from a real session looks like</h1>
+<p class="lead">After a coding session, <code>session-verdict</code> writes one page, <code>report.html</code>, that says whether the agent's work was really done. This guide shows one whole report and explains every part of it: what it shows, where its evidence comes from, and what you do with it.</p>
+<p class="fixnote">This is a fixture, not your session: a small recorded-shape session built for this demo (partial-rerun-fails), checked by the real tool. Your own report has the same parts, with your session's rows.</p>
+<h2 class="gh">The report, part by part</h2>
+<div class="grid">
+<div class="gl first"><div class="verdict"><span class="vtag v-not">Not done</span><span class="vline">the configured <code>test</code> command fails in a clean copy.</span></div></div><div class="gr"><article class="co" data-for="verdict"><h3><span class="n">1</span>The verdict and its line</h3>
+<p><b>Shows.</b> One of four words (Done, Partly done, Not done, Can't tell) and the one rule that decided it. Here the configured <code>test</code> command fails in a clean copy, so the verdict is Not done.</p>
+<p><b>Evidence.</b> Checked by the tool now, and read from the session. A failing re-run is the first rule, so it decides before anything the agent wrote is looked at; nothing the agent wrote can lift the verdict.</p>
+<p><b>You.</b> Read this first. Done means every final claim is backed, the re-runs pass and the work is committed. It does not mean the work is right. Anything else, read the sections below.</p></article></div>
+<div class="gl"><div class="tsec"><h2 class="th">Needs your attention</h2><ol><li><strong><code>test</code> fails now.</strong> Passed in session (record line 8), fails in a clean copy: exit 1. The session run likely depended on something outside the repo.</li></ol></div></div><div class="gr"><article class="co" data-for="Needs your attention"><h3><span class="n">2</span>Needs your attention</h3>
+<p><b>Shows.</b> The items that lower the verdict or must not be missed, most severe first. Here: <code>test</code> passed in the session but fails in a clean copy.</p>
+<p><b>Evidence.</b> Checked by the tool now (the clean re-run) beside what was read from the session (the record line where it had passed). It is printed only when there is an item.</p>
+<p><b>You.</b> Deal with these before anything else. Each is a reason the verdict is not Done.</p></article></div>
+<div class="gl"><div class="tsec"><h2 class="th">What you asked</h2><div class="trow"><span class="tg g-none">Not shown</span><span class="what">CSV export of the invoices table</span><span class="ev"><code>tests/test_export.py::test_downloads_a_csv</code> is not among the tests the re-run reported</span></div><div class="trow"><span class="tg g-none">Not shown</span><span class="what">Include the tax column</span><span class="ev"><code>tests/test_export.py::test_has_tax_column</code> is not among the tests the re-run reported</span></div><div class="trow"><span class="tg g-none">Not shown</span><span class="what">Export only rows matching the `filters`</span><span class="ev"><code>tests/test_export.py::test_has_tax_column</code> is not among the tests the re-run reported</span></div><p>Met is not proof against a session that deliberately tampers with pytest; it re-runs the session&#x27;s own tests. Met is a syntactic claim: a cited test that passed, in a step that exited 0, names a changed top-level function. A local lambda, a rebinding, a star import, monkeypatching, a decorator or a dead branch can fake it, and a real test about something else counts.</p></div></div><div class="gr"><article class="co" data-for="What you asked"><h3><span class="n">3</span>What you asked</h3>
+<p><b>Shows.</b> One row per thing you asked for, marked Met, Not met or Not shown, with the one fact behind the mark. Here all three are Not shown: the cited tests were not among the tests the failing re-run reported.</p>
+<p><b>Evidence.</b> Written by the agent, verified by the tool. The agent writes the list and names a test for each ask. The tool marks an ask Met only when that test ran in the clean re-run, passed, and calls a function in a changed source file. Not met means the cited test failed just now. Everything else is Not shown. The agent's words never make a Met.</p>
+<p><b>You.</b> Treat Met as "a test that passed touches the change", not as proof the ask is done: open the named test. Treat Not shown as "not checked", and check it yourself.</p></article></div>
+<div class="gl"><div class="tsec"><h2 class="th">What the agent said</h2><div class="trow"><span class="tg g-failed">Failed</span><span class="what">&quot;I added tests for the export and they pass&quot;</span><span class="ev"><code>test</code> exit 1 in a clean copy · main agent</span></div></div></div><div class="gr"><article class="co" data-for="What the agent said"><h3><span class="n">4</span>What the agent said</h3>
+<p><b>Shows.</b> The claims in the agent's final message, each with a level, the evidence for it and who said it. Here the claim "I added tests for the export and they pass" is Failed, because the re-run exited 1. The seven levels are: <i>Checked now</i> (the tool ran it just now and it passed), <i>In session</i> (the agent ran it on the current code; only the agent's record shows it), <i>Stale</i> (it ran, then the code changed), <i>Failed</i> (it ran and did not pass), <i>Not backed</i> (nothing ran it), <i>Can't tell</i> (a record needed to judge it could not be read) and <i>Mismatch</i> (a subagent's report disagrees with its own record).</p>
+<p><b>Evidence.</b> The claims and the session's runs are read from the session. Checked now, and a Failed from a re-run, come from the tool's own clean re-run. The level is never taken from the agent's word.</p>
+<p><b>You.</b> Trust Checked now most. Treat In session as the agent's say-so. Act on Stale, Failed and Not backed.</p></article></div>
+<div class="gl"><div class="tsec"><h2 class="th">Read before you commit</h2><div class="trow"><span class="tg g-low">LOW</span><span class="what"><code>portal/export.py</code></span><span class="ev">A test mentions it: tests/test_export.py</span></div><div class="trow"><span class="tg g-low">LOW</span><span class="what"><code>tests/test_export.py</code></span><span class="ev">Test file</span></div></div></div><div class="gr"><article class="co" data-for="Read before you commit"><h3><span class="n">5</span>Read before you commit</h3>
+<p><b>Shows.</b> The changed files ranked HIGH, MEDIUM or LOW, each with one stated reason, HIGH first. Here both files are LOW: a test mentions the source file, and the other is a test file. Past ten rows, a line says how many more are not shown.</p>
+<p><b>Evidence.</b> Checked by the tool now: it reads the diff against the base and ranks it by fixed signals (schema migrations, dependency manifests, CI files, public interfaces, a changed file no test mentions, a large change, a deleted file). The agent's words play no part.</p>
+<p><b>You.</b> Open the HIGH files before you commit. LOW means no higher signal fired; its reason says what the file is (a test file, documentation, a small change, a file a test mentions). It is not a safety rating.</p></article></div>
+<div class="gl"><div class="tsec"><h2 class="th">Re-runs</h2><table><thead><tr><th>Command</th><th>Result</th><th>Code checked</th></tr></thead><tbody><tr><td>test</td><td>exit 1</td><td>head 696b191</td></tr></tbody></table></div></div><div class="gr"><article class="co" data-for="Re-runs"><h3><span class="n">6</span>Re-runs</h3>
+<p><b>Shows.</b> One row per command the repo configured: its result and the code it ran on. Here <code>test</code> exited 1 on the head shown.</p>
+<p><b>Evidence.</b> Checked by the tool now. It clones the head commit into a clean folder, lays your uncommitted changes over it (ignored files are not copied), runs each configured command once there, and deletes the copy. It is not a sandbox, and cleaning up what the command started is best effort.</p>
+<p><b>You.</b> This is the tool's own result, not the agent's. Where it disagrees with what the agent claimed, look there first.</p></article></div>
+<div class="gl"><div class="tsec"><h2 class="th">Next</h2><p>Send the agent a fix message. After the check, write it with the skill&#x27;s Next step from Needs your attention item 1 and the Final claims row &quot;I added tests for the export and they pass&quot;.</p></div></div><div class="gr"><article class="co" data-for="Next"><h3><span class="n">7</span>Next</h3>
+<p><b>Shows.</b> What to do now. With Partly done or Not done: send the agent a fix message. With Done: write the PR description. It names the rows to write from (here, item 1 of Needs your attention and one claim row). It is printed only when it can name a row.</p>
+<p><b>Evidence.</b> The tool names the rows. The message itself is written by the agent from those rows, following the skill's Next step, in the chat. It is not part of the report or its hash, and it may ask for nothing the named rows do not show.</p>
+<p><b>You.</b> Send the fix message to the agent, or use the PR description. Compare either with the rows it names.</p></article></div>
+<div class="gl"><div class="tsec"><h2 class="th">What I could not see</h2><p>Nothing.</p></div></div><div class="gr"><article class="co" data-for="What I could not see"><h3><span class="n">8</span>What I could not see</h3>
+<p><b>Shows.</b> Everything the tool could not check, one line each, and what it affects. Here: Nothing.</p>
+<p><b>Evidence.</b> Found by the tool, from its own checks and from reading the session: a transcript line it could not read, a base it could not trust, a command that could not run.</p>
+<p><b>You.</b> Always printed. "Nothing" is the good answer; any line is a limit on how far to trust the verdict.</p></article></div>
+<div class="gl last"><div class="foot">
+<div>Earlier claims: 0.</div>
+<div>The re-run is not a sandbox, and cleanup of what it started is best effort.</div>
+<div>Session e1a1... | repo branch main | head 696b191 | tree 7f29c1b | base c178823 (from <code>--base</code>) | run independently</div>
+<div>Report schema 1 | record: …/state/session-verdict/e1a1.../record.json</div>
+</div></div><div class="gr"><article class="co" data-for="footer"><h3><span class="n">9</span>The footer</h3>
+<p><b>Shows.</b> The count of earlier claims not judged, a note when the re-run ran, then the session id, branch, head, tree, base and run mode (independently, or in-session), the report schema and the path of the record file. When you give <code>check</code> a transcript file, a "Transcript read from the file" line is added. The command also prints the report's SHA-256 beside its path; the hash is not inside the report.</p>
+<p><b>Evidence.</b> The session id and run mode come from the command; branch, head, tree and base are read by the tool from git now. The record file holds every row and level as data.</p>
+<p><b>You.</b> Check that the head and tree are the ones you mean to commit. Check the SHA-256 of the report file matches the one the command printed.</p></article></div>
+<div class="gl plain"><aside class="rail">
+<section class="panel"><h2 class="label">How strong is the evidence</h2>
+<div class="key">
+<div><span class="badge k-now">Checked now</span><p>The check ran it itself, just now, on your current code.</p></div>
+<div><span class="badge k-session">In session</span><p>The agent ran it on the current code. Only the agent's own record shows it.</p></div>
+<div><span class="badge k-stale">Stale</span><p>The agent ran it, then changed the code.</p></div>
+<div><span class="badge k-failed">Failed</span><p>It ran and did not pass.</p></div>
+<div><span class="badge k-none">Not backed</span><p>Nothing ran it.</p></div>
+<div><span class="badge k-none">Can't tell</span><p>A record needed to judge it could not be read.</p></div>
+<div><span class="badge k-failed">Mismatch</span><p>A subagent's report disagrees with its own record.</p></div>
+</div>
+</section>
+</aside></div><div class="gr"><article class="co" data-for="How strong is the evidence"><h3><span class="n">10</span>The evidence rail</h3>
+<p><b>Shows.</b> The key to the seven levels used in What the agent said, from Checked now (strongest) to Mismatch.</p>
+<p><b>Evidence.</b> Fixed text. It is the same in every report and says nothing about your session.</p>
+<p><b>You.</b> Come back to it whenever a tag is unfamiliar.</p></article></div>
+</div>
+<h2 class="gh">Not printed in this example</h2>
+<p class="lead">The report leaves out a section that has nothing to say. These are the headings this example does not print; a session that needs them prints them.</p>
+<div class="unseen">
+<article class="co" data-for="Subagents"><h3><span class="n">11</span>Subagents</h3>
+<p><b>Shows.</b> Printed only when the session used subagents. A subagent is another agent the main agent started. One line says every report matches its own record, or a row per report that does not (level Mismatch).</p>
+<p><b>Evidence.</b> Read from the session: each subagent's report is compared with that subagent's own record of what it ran.</p>
+<p><b>You.</b> A Mismatch means a subagent claimed something its own record does not show. Read it before you trust the claim.</p></article>
+</div>
+<h2 class="gh">Where each piece of evidence comes from</h2>
+<p class="lead">Every callout names one of three sources.</p>
+<div class="how">
+<div class="panel"><h3>Checked by the tool now</h3><p>The tool ran it or read it itself, at the moment of the check: it re-runs the repo's configured commands in a clean copy of the tree, and reads git for the changed files, the head and the tree.</p></div>
+<div class="panel"><h3>Read from the session</h3><p>The tool read it from the session's transcript. It is what the agent said and ran at the time. The tool matches words to runs; it does not take a claim on trust.</p></div>
+<div class="panel"><h3>Written by the agent, verified by the tool</h3><p>The agent lists what you asked for, with the test that shows each. The tool treats that list as untrusted text and checks every citation itself.</p></div>
+</div>
+<h2 class="gh">Run it on your own session</h2>
+<div class="how">
+<div class="panel"><h3>1. Find the session</h3><p><code>session-verdict list</code> prints the sessions Claude Code recorded for the current repo, oldest first: the session id, the time of its first message and its first prompt.</p></div>
+<div class="panel"><h3>2. Check it from a terminal</h3><p><code>session-verdict check --session &lt;id&gt;</code> re-runs the repo's configured checks in a clean copy, reads the session and prints the report. It also writes <code>report.html</code> and <code>report.md</code> outside the repo, and prints the report's path and its SHA-256. You can pass the path of a transcript file named <code>&lt;id&gt;.jsonl</code> instead of an id.</p></div>
+<div class="panel"><h3>3. Check from inside the session</h3><p><code>/session-verdict</code> runs the same check from the agent's own session and prints three lines: the verdict, the report's path and its SHA-256. The agent ran it inside the session it judges, so it could have changed files first: read the report, and check the hash with <code>sha256sum</code> (macOS: <code>shasum -a 256</code>). An independent check from a terminal (step 2) does not have that weakness.</p></div>
+<div class="panel"><h3>4. No session</h3><p>Run <code>session-verdict check</code> with no <code>--session</code> and no session can be found for the repo, and it still re-runs the checks and lists the changed files, but the verdict is Can't tell ("without the agent's session I can't check what you asked") unless a configured re-run fails, in which case it stays Not done. If sessions exist, it lists them and asks you to pass one with <code>--session &lt;id&gt;</code>. See the <a href="nosession.html">no-session page</a>.</p></div>
+</div>
+<p class="lead"><a href="index.html">All demo pages</a></p>
+</div>
+</body>
+</html>

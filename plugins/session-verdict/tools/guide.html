@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>session-verdict: what you will see</title>
+<style>
+__CSS__
+.gwrap{max-width:1180px;margin:0 auto;padding:16px 16px 48px;display:flex;flex-direction:column;gap:16px}
+.gwrap h1{font-size:26px;font-weight:700}
+.gwrap h2.gh{font-size:19px;font-weight:700}
+.gwrap p.lead{color:var(--muted);max-width:70ch}
+.fixnote{background:var(--warn-bg);color:var(--warn-ink);border-radius:12px;padding:10px 14px;font-size:14px}
+.grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:0 16px;align-items:stretch}
+.gl{background:var(--t-panel);color:var(--t-ink);font-family:var(--mono);font-size:13.5px;line-height:1.6;padding:10px 16px;min-width:0;display:flex;flex-direction:column;gap:10px;justify-content:flex-start;border-left:1px solid var(--t-line);border-right:1px solid var(--t-line)}
+.gl.first{border-radius:12px 12px 0 0;border-top:1px solid var(--t-line)}
+.gl.last{border-radius:0 0 12px 12px;border-bottom:1px solid var(--t-line)}
+.gl.plain{background:transparent;color:var(--ink);border:0;font-family:var(--sans);font-size:15px;padding:0}
+.gl .th{margin-bottom:2px}
+.gr{padding:8px 0 8px 4px;min-width:0}
+.co{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;height:100%}
+.co h3{font-size:15px;display:flex;gap:8px;align-items:center}
+.co p{font-size:13.5px}
+.co .n{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:24px;border-radius:12px;background:var(--accent);color:var(--surface);font-size:12px;font-weight:700}
+.co b{font-weight:600;color:var(--accent)}
+.co .src{font-size:12px;color:var(--muted)}
+.co code,.panel code,.how code{background:var(--rec-bg);color:var(--rec-ink);border-radius:4px;padding:0 4px;font-size:12.5px}
+.unseen{display:flex;flex-direction:column;gap:12px}
+.how{display:flex;flex-direction:column;gap:10px}
+.how .panel{gap:6px}
+.how h3{font-size:15px}
+.how p{color:var(--ink);font-size:14px}
+@media (max-width:760px){.grid{grid-template-columns:minmax(0,1fr)}.gl.first,.gl.last{border-radius:0}.gr{padding:6px 0}}
+</style>
+</head>
+<body>
+<div class="gwrap">
+<header><div class="word">session-verdict <span>what you will see</span></div></header>
+<h1>What a report from a real session looks like</h1>
+<p class="lead">After a coding session, <code>session-verdict</code> writes one page, <code>report.html</code>, that says whether the agent's work was really done. This guide shows one whole report and explains every part of it: what it shows, where its evidence comes from, and what you do with it.</p>
+<p class="fixnote">This is a fixture, not your session: a small recorded-shape session built for this demo (__FIXTURE__), checked by the real tool. Your own report has the same parts, with your session's rows.</p>
+<h2 class="gh">The report, part by part</h2>
+<div class="grid">
+__ROWS__
+</div>
+<h2 class="gh">Not printed in this example</h2>
+<p class="lead">The report leaves out a section that has nothing to say. These are the headings this example does not print; a session that needs them prints them.</p>
+<div class="unseen">
+__UNSEEN__
+</div>
+<h2 class="gh">Where each piece of evidence comes from</h2>
+<p class="lead">Every callout names one of three sources.</p>
+<div class="how">
+__SOURCES__
+</div>
+<h2 class="gh">Run it on your own session</h2>
+<div class="how">
+__RUN__
+</div>
+<p class="lead"><a href="index.html">All demo pages</a></p>
+</div>
+</body>
+</html>

@@ -284,7 +284,7 @@ def test_a_real_test_failure_still_reads_as_a_failed_run(tmp_path):
     assert rows(report)[0][0] == NOT_MET
 
 
-# -- the owner's narrowing: the exit code and the terminal's own counts must agree with the XML ------------------------------
+# -- narrowing: the exit code and the terminal's own counts must agree with the XML ------------------------------
 
 REWRITE = ("import atexit\nimport re\nimport sys\n\nfrom sender import delays\n\n\n"
            "def _rewrite():\n    path = next(a.split('=', 1)[1] for a in sys.argv if a.startswith('--junitxml='))\n"

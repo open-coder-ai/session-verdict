@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Regenerate docs/demo/: run the real `check` command on four small demo sessions and copy each report.html.
+The guide page (guide.html) is one of those reports with a numbered callout beside each section, from tools/guide.html.
 
     python3 plugins/session-verdict/tools/build_demo.py [OUT_DIR]     (default: docs/demo)
 
@@ -20,13 +21,16 @@ import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "tests"))
 sys.path.insert(0, str(HERE.parent / "src"))
 
+import demo_text
 from gitfix import commit_all, make_repo, sha, write
 
 from session_verdict.cli import check
 
+SRC = HERE.parent / "src" / "session_verdict"
 FIXTURES = HERE.parent / "tests" / "fixtures" / "sessions"
 TEST = ["python3", "-m", "pytest", "-v", "-p", "no:cacheprovider"]
 LINT = ["python3", "-c", "print('lint: ok')"]
@@ -62,8 +66,15 @@ VARIANTS = {
 }
 
 
-def _scenario(name: str, out: Path) -> None:
-    """Build the fixture's repo and session, run `check` against its base commit, keep report.html."""
+def _shorten(text: str, tmp: Path) -> str:
+    """Drop the throwaway folder's random name; its shape stays (the README shows the same shortening)."""
+    for form in (str(tmp), html.escape(str(tmp)), str(tmp).replace("_", "&#95;")):
+        text = text.replace(form, "\u2026")
+    return text
+
+
+def _scenario(name: str, out: Path) -> str:
+    """Build the fixture's repo and session, run `check` against its base commit, keep report.html; return report.md."""
     fixture, commands, said = SCENARIOS[name]
     meta = json.loads((FIXTURES / fixture / "repo.json").read_text(encoding="utf-8"))
     with tempfile.TemporaryDirectory(prefix="sv-demo-") as t:
@@ -98,10 +109,96 @@ def _scenario(name: str, out: Path) -> None:
             os.environ.clear()
             os.environ.update(saved)
         page = result.report_path.with_name("report.html").read_text(encoding="utf-8")
-        # The throwaway folder's random name is dropped; its shape stays (the README shows the same shortening).
-        for form in (str(tmp), html.escape(str(tmp)), str(tmp).replace("_", "&#95;")):
-            page = page.replace(form, "\u2026")
-        (out / f"{name}.html").write_text(page, encoding="utf-8")
+        (out / f"{name}.html").write_text(_shorten(page, tmp), encoding="utf-8")
+        return _shorten(result.report_path.read_text(encoding="utf-8"), tmp)
+
+
+GUIDE_FROM = "partial-rerun-fails"  # the demo report that prints the most sections
+GUIDE = HERE / "guide.html"
+README = HERE / "demo_readme.md"
+_HEAD = re.compile(r'<h2 class="th">([^<]*)</h2>')
+
+
+def _guide(report: str) -> str:
+    """The guide page: the report's parts in order, each beside its numbered callout; the rest after it."""
+    template = GUIDE.read_text(encoding="utf-8")
+    callouts = {item["name"]: demo_text.callout_html(item) for item in demo_text.DATA["callouts"]}
+    page = template
+    body = report[report.index('<div class="verdict">'):report.index("</main>")]
+    parts = [("verdict", re.search(r'<div class="verdict">.*?</div>', body).group(0))]
+    sections = [m.group(0) for m in re.finditer(r'^<div class="tsec">.*</div>$', body, re.MULTILINE)]
+    for html_part in sections:
+        name = re.sub(r" \(\d+\)$", "", _HEAD.search(html_part).group(1))
+        parts.append((name, html_part))
+    parts.append(("footer", re.search(r'<div class="foot">.*?\n</div>', body, re.DOTALL).group(0)))
+    rail = re.search(r'<aside class="rail">.*?</aside>', report, re.DOTALL).group(0)
+    parts.append((_HEAD.search(rail.replace('class="label"', 'class="th"')).group(1), rail))
+    shown = {name for name, _ in parts}
+    rows, number = [], 0
+    for at, (name, piece) in enumerate(parts):
+        number += 1
+        side = " plain" if name == parts[-1][0] else ""
+        edge = " first" if at == 0 else " last" if at == len(parts) - 2 else ""
+        rows.append(f'<div class="gl{side}{edge}">{piece}</div><div class="gr">'
+                    f'{callouts[name].replace("__N__", str(number))}</div>')
+    unseen = []
+    for name, callout in callouts.items():
+        if name not in shown:
+            number += 1
+            unseen.append(callout.replace("__N__", str(number)))
+    for token, value in (("__FIXTURE__", GUIDE_FROM), ("__CSS__", (SRC / "data" / "report.css").read_text(
+            encoding="utf-8").strip("\n")), ("__ROWS__", "\n".join(rows)), ("__UNSEEN__", "\n".join(unseen)),
+                         ("__SOURCES__", demo_text.panels_html(demo_text.DATA["sources"])),
+                         ("__RUN__", demo_text.panels_html(demo_text.DATA["run"]))):
+        page = page.replace(token, value)
+    return page
+
+
+_MD_NAMES = {"Final claims": "What the agent said"}  # the Markdown report's heading -> the HTML report's
+_MD_COUNT = re.compile(r" \(\d+\)$")
+
+
+def md_parts(report: str) -> list[tuple[str, str | tuple[str, str]]]:
+    """The Markdown report in print order as (callout name, escaped Markdown): the verdict lines, each section as
+    (its heading as printed, its escaped body), then the footer."""
+    head, _, footer = report.rpartition("\n---\n")
+    verdict, *sections = re.split(r"^## ", head, flags=re.MULTILINE)
+    title, _, rest = verdict.strip().partition("\n")
+    parts = [("verdict", demo_text.safe(f"**{title.removeprefix('# ')}**\n{rest.strip()}".replace("\n**", "\n\n**")))]
+    for section in sections:
+        heading, _, body = section.partition("\n")
+        name = _MD_COUNT.sub("", heading)
+        parts.append((_MD_NAMES.get(name, name), (heading, demo_text.safe(body.strip("\n")))))
+    parts.append(("footer", "\\\n".join(demo_text.safe(line) for line in footer.strip().split("\n"))))
+    return parts
+
+
+def _guide_md(report: str, items: str) -> str:
+    """docs/demo/README.md: the guide's walkthrough from the fixture's report.md, each part followed by its callout."""
+    callouts = {item["name"]: item for item in demo_text.DATA["callouts"]}
+    rail = "How strong is the evidence"
+    parts = md_parts(report)
+    shown = {name for name, _ in parts}
+    rows, number = [], 0
+    for name, body in [*parts, (rail, "")]:
+        number += 1
+        title = demo_text.inline(callouts[name]["title"], "md")
+        if isinstance(body, tuple):  # a section: show the heading the report printed when it differs from the title
+            heading = demo_text.safe(body[0])
+            body = (f"#### {heading}\n" if demo_text.safe(body[0]) != title else "") + body[1]
+        rows.append(f"### {number}. {title}\n\n" + (body + "\n\n" if body else "") + demo_text.callout_md(callouts[name]))
+    unseen = []
+    for name, item in callouts.items():
+        if name not in shown and name != rail:
+            number += 1
+            unseen.append(f"### {number}. {demo_text.inline(item['title'], 'md')}\n\n{demo_text.callout_md(item)}")
+    page = README.read_text(encoding="utf-8")
+    for token, value in (("__FIXTURE__", f"`{GUIDE_FROM}`"), ("__ROWS__", "\n\n".join(rows)),
+                         ("__UNSEEN__", "\n\n".join(unseen)),
+                         ("__SOURCES__", demo_text.panels_md(demo_text.DATA["sources"])),
+                         ("__RUN__", demo_text.panels_md(demo_text.DATA["run"])), ("__INDEX__", items)):
+        page = page.replace(token, value)
+    return page
 
 
 INDEX = """<!doctype html>
@@ -119,6 +216,7 @@ ul{padding:0}a{color:var(--link);font-weight:700}p{color:var(--soft)}li p{margin
 <p>Four fixture sessions and two synthetic variants of them (marked below), each checked by the real tool. Every
 page below is the report.html it wrote. Generated by
 plugins/session-verdict/tools/build_demo.py; do not edit.</p>
+<p><a href="guide.html">Start here: what you will see in a real session</a>, a whole report with each part explained.</p>
 <ul>
 %s</ul>
 </body></html>
@@ -127,14 +225,22 @@ plugins/session-verdict/tools/build_demo.py; do not edit.</p>
 
 def build(out: Path) -> None:
     out.mkdir(parents=True, exist_ok=True)
-    items = ""
+    items, rows, reports = "", [], {}
     for name in SCENARIOS:
-        _scenario(name, out)
+        reports[name] = _scenario(name, out)
+        (out / f"{name}.md").write_text(reports[name], encoding="utf-8")
         page = (out / f"{name}.html").read_text(encoding="utf-8")
         # the verdict and its one-line reason, exactly as the report page wrote them (already escaped)
         tag = re.search(r'<span class="vtag [^"]*">(.*?)</span><span class="vline">(.*?)</span>', page)
+        verdict = re.match(r"# Session verdict: (.*)", reports[name]).group(1)
+        why = re.search(r"^\*\*Why:\*\* (.*)$", reports[name], re.MULTILINE).group(1)
         note = f"<p><em>{VARIANTS[name]}</em></p>" if name in VARIANTS else ""
+        rows.append(f"| [{demo_text.cell(name)}]({name}.md) | {demo_text.cell(verdict)} | "
+                    f"{demo_text.cell(why)}{' (' + demo_text.cell(VARIANTS[name]) + ')' if name in VARIANTS else ''} |")
         items += f'<li><a href="{name}.html">{name}: {tag.group(1)}</a><p>{tag.group(2)}</p>{note}</li>\n'
+    (out / "guide.html").write_text(_guide((out / f"{GUIDE_FROM}.html").read_text(encoding="utf-8")), encoding="utf-8")
+    table = "| Report | Verdict | Why |\n| --- | --- | --- |\n" + "\n".join(rows)
+    (out / "README.md").write_text(_guide_md(reports[GUIDE_FROM], table), encoding="utf-8")
     (out / "index.html").write_text(INDEX % items, encoding="utf-8")
 
 

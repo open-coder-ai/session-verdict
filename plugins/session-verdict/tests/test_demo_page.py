@@ -142,3 +142,25 @@ def test_the_screenshots_exist():
         png = DEMO / "img" / f"guide-{theme}.png"
         assert png.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
         assert f"img/guide-{theme}.png" in (DEMO / "README.md").read_text(encoding="utf-8")
+
+
+def test_a_temp_folder_name_with_underscores_never_reaches_the_pages(tmp_path, monkeypatch):
+    """A throwaway folder named with "__" is written `_&#95;` by the report; it must still be shortened."""
+    import tempfile
+    real = tempfile.TemporaryDirectory
+    names = []
+
+    class Odd(real):
+        def __init__(self, prefix=None, **kw):
+            super().__init__(prefix=f"{prefix}a__b_c&d eé-", **kw)
+            names.append(Path(self.name).name)
+
+    monkeypatch.setattr(build_demo.tempfile, "TemporaryDirectory", Odd)
+    build_demo.build(tmp_path)
+    assert names
+    for page in tmp_path.iterdir():
+        text = page.read_text(encoding="utf-8")
+        for name in names:
+            assert name not in text and name.replace("__", "_&#95;") not in text
+        assert "&#95;&#95;" not in text and "sv-demo" not in text
+        assert not re.search(r"/(tmp|home|Users)/", text), page.name

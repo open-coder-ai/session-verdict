@@ -66,10 +66,21 @@ VARIANTS = {
 }
 
 
+def _forms(path: str) -> list[str]:
+    """Every way the report can spell a path: raw, HTML-escaped, and with a double underscore written `_&#95;`
+    (html_report._text does that last), longest first so a form never half-matches another."""
+    forms = set()
+    for base in (path, html.escape(path), html.escape(path, quote=True)):
+        forms |= {base, base.replace("__", "_&#95;"), base.replace("_", "&#95;")}
+    return sorted(forms, key=len, reverse=True)
+
+
 def _shorten(text: str, tmp: Path) -> str:
     """Drop the throwaway folder's random name; its shape stays (the README shows the same shortening)."""
-    for form in (str(tmp), html.escape(str(tmp)), str(tmp).replace("_", "&#95;")):
+    for form in _forms(str(tmp)):
         text = text.replace(form, "\u2026")
+    if tmp.name in text or html.escape(tmp.name) in text:
+        raise SystemExit(f"build_demo: a temporary path survived shortening ({tmp.name!r}); not writing it")
     return text
 
 

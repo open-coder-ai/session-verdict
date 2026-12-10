@@ -164,3 +164,24 @@ def test_a_temp_folder_name_with_underscores_never_reaches_the_pages(tmp_path, m
             assert name not in text and name.replace("__", "_&#95;") not in text
         assert "&#95;&#95;" not in text and "sv-demo" not in text
         assert not re.search(r"/(tmp|home|Users)/", text), page.name
+
+
+def test_a_temp_folder_reached_through_a_symlink_never_reaches_the_pages(tmp_path, monkeypatch):
+    """macOS reaches its temp folder through /var -> /private/var; the report may print either spelling."""
+    real = tmp_path / "zq__dir"
+    real.mkdir()
+    link = tmp_path / "svlink"
+    try:
+        link.symlink_to(real, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        import pytest
+        pytest.skip("no symlinks")
+    monkeypatch.setenv("TMPDIR", str(link))
+    monkeypatch.setattr("tempfile.tempdir", None)
+    out = tmp_path / "out"
+    out.mkdir()
+    build_demo.build(out)
+    for page in out.iterdir():
+        text = page.read_text(encoding="utf-8")
+        assert "zq" not in text and "svlink" not in text and "sv-demo" not in text, page.name
+        assert "zq&#95;&#95;dir" not in text and "zq_&#95;dir" not in text, page.name

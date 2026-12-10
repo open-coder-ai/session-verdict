@@ -77,8 +77,10 @@ def _forms(path: str) -> list[str]:
 
 def _shorten(text: str, tmp: Path) -> str:
     """Drop the throwaway folder's random name; its shape stays (the README shows the same shortening)."""
-    for form in _forms(str(tmp)):
-        text = text.replace(form, "\u2026")
+    # macOS: the temp folder is reached through a symlink (/var -> /private/var), and the tool may print either path
+    for path in sorted({str(tmp), str(tmp.resolve())}, key=len, reverse=True):
+        for form in _forms(path):
+            text = text.replace(form, "\u2026")
     if tmp.name in text or html.escape(tmp.name) in text:
         raise SystemExit(f"build_demo: a temporary path survived shortening ({tmp.name!r}); not writing it")
     return text

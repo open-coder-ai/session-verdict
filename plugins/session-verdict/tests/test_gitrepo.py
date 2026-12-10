@@ -19,6 +19,7 @@ from session_verdict.gitrepo import (
     head_tree_at,
     hunks_since,
     is_ignored,
+    normalize_commit_time,
     repo_facts,
     resolve_base,
     show_file,
@@ -448,3 +449,16 @@ def test_an_unreadable_or_including_global_config_is_a_problem_not_a_crash(tmp_p
 def test_an_including_global_config_that_names_the_file_itself_is_no_problem(tmp_path, home):
     (home / ".gitconfig").write_text("[include]\n\tpath = x\n[core]\n\texcludesFile = /g/ignore\n", encoding="utf-8")
     assert gitrepo.global_ignore().problem is None
+
+
+@pytest.mark.parametrize(
+    ("raw", "want"),
+    [
+        ("2026-12-02T09:00:00Z", "2026-12-02T09:00:00+00:00"),
+        ("2026-12-02T09:00:00+00:00", "2026-12-02T09:00:00+00:00"),
+        ("2026-12-02T09:00:00+05:30\n", "2026-12-02T09:00:00+05:30"),
+        ("2026-12-02T09:00:00-08:00", "2026-12-02T09:00:00-08:00"),
+    ],
+)
+def test_normalize_commit_time_is_one_form_for_any_git(raw, want):
+    assert normalize_commit_time(raw) == want

@@ -954,11 +954,23 @@ def hunks_since(repo: Path, start: str) -> list[Hunk]:
     return hunks
 
 
+def normalize_commit_time(raw: str) -> str:
+    """Strict ISO 8601 with a numeric offset ("+00:00" for UTC), whatever git prints.
+
+    Newer git prints "Z" for UTC under %cI; older git prints "+00:00". Python 3.10's
+    fromisoformat does not take "Z", so it is mapped to "+00:00" before parsing.
+    """
+    text = raw.strip()
+    if text.endswith(("Z", "z")):
+        text = text[:-1] + "+00:00"
+    return datetime.fromisoformat(text).isoformat()
+
+
 def commit_time(repo: Path, rev: str) -> str:
-    """The committer time of rev in strict ISO 8601."""
+    """The committer time of rev in strict ISO 8601, with a numeric offset ("+00:00" for UTC)."""
     if not rev or rev.startswith("-"):
         raise GitError(f"not a commit: {rev}")
-    return git(repo, "show", "-s", "--format=%cI", rev, "--").strip()
+    return normalize_commit_time(git(repo, "show", "-s", "--format=%cI", rev, "--"))
 
 
 def commits_after(repo: Path, start: str) -> list[str]:

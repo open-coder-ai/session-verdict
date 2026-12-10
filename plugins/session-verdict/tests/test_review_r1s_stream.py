@@ -12,6 +12,18 @@ from session_verdict import records
 from session_verdict.records import read_jsonl
 
 
+def maxrss_to_mib(value, platform=sys.platform):
+    """getrusage's ru_maxrss in MiB: it is bytes on macOS and KiB everywhere else."""
+    return value / (1024 * 1024) if platform == "darwin" else value / 1024
+
+
+def test_maxrss_is_converted_to_mib_for_both_units():
+    assert maxrss_to_mib(100 * 1024 * 1024, "darwin") == 100
+    assert maxrss_to_mib(100 * 1024, "linux") == 100
+    assert maxrss_to_mib(304 * 1024, "darwin") < 1  # the macOS reading that failed as "304"
+    assert maxrss_to_mib(100 * 1024 * 1024, "darwin") == maxrss_to_mib(100 * 1024, "linux")
+
+
 def first_line(tmp_path):
     """The first line of the last report."""
     return state(tmp_path).joinpath("report.md").read_text(encoding="utf-8").splitlines()[0]
@@ -51,11 +63,11 @@ def test_reading_many_short_non_object_lines_stays_small(tmp_path):
         from session_verdict.records import read_jsonl
         before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
         read_jsonl(sys.argv[1])
-        print((resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - before) // 1024)
+        print(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - before)
     """)
     done = subprocess.run([sys.executable, "-I", "-c", code, str(p), str(Path(records.__file__).parent.parent)],
                           capture_output=True, text=True, check=True)
-    assert int(done.stdout) < 60, done.stdout  # the peak a fork inherits from its parent is left out
+    assert maxrss_to_mib(int(done.stdout)) < 60, done.stdout  # the peak a fork inherits from its parent is left out
 
 
 def test_an_unparseable_line_cap_before_a_correction_stops_the_verdict(tmp_path, monkeypatch):

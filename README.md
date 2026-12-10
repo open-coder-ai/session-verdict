@@ -185,8 +185,10 @@ It does not:
 - re-run anything unless you pass `--base <sha>`, a commit id taken before the session;
 - catch every faked pass. A pass produced by a script or alias outside the transcript is taken at its word when no
   failing run came first (a known limit in [docs/reference.md](docs/reference.md));
-- support Windows, and it refuses to run on git older than 2.32. macOS is untested: CI lists it but has not run, and
-  the suite was run on Linux, with git 2.43.0, on Python 3.10 and 3.13.
+- support Windows, and it refuses to run on git older than 2.32. macOS does not pass the suite: on macOS CI
+  (git 2.56.1, Python 3.10 and 3.x) 7 tests failed, among them tests of non-UTF-8 file names (`OSError: Illegal byte
+  sequence`), a stream-reading size test and the demo-files test. The suite passes on Linux with git 2.43.0, on Python 3.10
+  and 3.13. On Linux CI with git 2.56.1 one test fails: `commit_time` returns `Z` where the test expects `+00:00`.
 
 On honest fail-fix-pass sessions, about 1 in 5 read Can't tell (11 of 51, measured by a reviewer). That is a cost
 the checker accepts so that it does not call something Done that it could not back.

@@ -190,3 +190,5 @@ def test_a_temp_folder_reached_through_a_symlink_never_reaches_the_pages(tmp_pat
         text = page.read_text(encoding="utf-8")
         assert "zq" not in text and "svlink" not in text and "sv-demo" not in text, page.name
         assert "zq&#95;&#95;dir" not in text and "zq_&#95;dir" not in text, page.name
+    # the checker compares paths lexically; built under the symlink, the stale claim was missed and read "Done"
+    assert "<title>Session verdict: Partly done" in (out / "corners-stale.html").read_text(encoding="utf-8")

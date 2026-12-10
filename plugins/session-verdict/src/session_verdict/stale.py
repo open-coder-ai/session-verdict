@@ -18,7 +18,7 @@ def git_effect(argv: tuple[str, ...], sub: str, cwd: str | None, root: str) -> s
     at = _subcommand_at(argv)
     place = _git_place(argv, at, cwd)
     prefix = root.rstrip(os.sep) + os.sep
-    if place is not None and place != root and not place.startswith(prefix):
+    if place is not None and place != root and not place.startswith(prefix) and not _linked_inside(place, root):
         return None
     args = argv[at + 1:]
     if _read_only(args, sub):
@@ -29,6 +29,12 @@ def git_effect(argv: tuple[str, ...], sub: str, cwd: str | None, root: str) -> s
     if _given(args, _GIT["discards_working_tree"].get(sub, ())):
         return "changes"
     return "moves_head" if sub in _MOVES_HEAD else None
+
+
+def _linked_inside(place: str, root: str) -> bool:
+    """Whether place is root or below it once links are followed on both sides (a repo reached through a link)."""
+    real, real_root = os.path.realpath(place), os.path.realpath(root)
+    return real == real_root or real.startswith(real_root.rstrip(os.sep) + os.sep)
 
 
 def _given(args: tuple[str, ...], options) -> bool:

@@ -121,7 +121,8 @@ def _candidate(path: Path, targets: set[str]) -> Candidate | None:
         cwd = data.get("cwd")
         if isinstance(cwd, str):
             first_cwd = first_cwd if first_cwd is not None else cwd
-            matched = matched or os.path.normpath(cwd) in targets
+            matched = matched or os.path.normpath(cwd) in targets or (
+                os.path.isabs(cwd) and "\x00" not in cwd and os.path.realpath(cwd) in targets)
         if session_id is None and isinstance(data.get("sessionId"), str):
             session_id = data["sessionId"]
         if first_timestamp is None and isinstance(data.get("timestamp"), str):

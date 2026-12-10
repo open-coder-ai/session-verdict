@@ -794,6 +794,7 @@ class _Judge:
         self.reruns = {r.name: r for r in reruns}
         self.repo = repo
         self.root = os.path.normpath(repo.root)
+        self.real_root = os.path.realpath(self.root)
         self.parsed: dict[int, list[SimpleCommand]] = {}
         self.defined: dict[int, tuple[str, ...]] = {}
         self.ignored: dict[str, bool] = {}
@@ -924,19 +925,27 @@ class _Judge:
     def _shown_path(self, path) -> str:
         """An edited path as the report shows it: repo-relative when inside the repo."""
         text = str(path)
-        full = os.path.normpath(text if os.path.isabs(text) else os.path.join(self.root, text))
-        prefix = self.root.rstrip(os.sep) + os.sep
-        return inline(redact(scrub(full[len(prefix):] if full.startswith(prefix) else text)[0]))
+        under = self._under(text if os.path.isabs(text) else os.path.join(self.root, text))
+        return inline(redact(scrub(under if under else text)[0]))
+
+    def _under(self, path: str) -> str | None:
+        """The repo-relative path when path lies strictly below the repo, else None: first as written (`..` folded),
+        then with links followed on both sides, so a repo reached through a link still matches. A path that cannot be
+        resolved keeps the first answer; a sibling that merely shares the repo's name as a prefix is outside."""
+        for full, root in ((os.path.normpath(path), self.root), (os.path.realpath(path), self.real_root)):
+            prefix = root.rstrip(os.sep) + os.sep
+            if full.startswith(prefix):
+                return full[len(prefix):]
+        return None
 
     def _source_path(self, path) -> bool:
         """Whether a path is positively source: a source extension, and no test, config, tool, library or odd name."""
         if not isinstance(path, str) or not path or "\x00" in path or not path.isascii() or ".." in path.split("/"):
             return False
-        full = os.path.normpath(path if os.path.isabs(path) else os.path.join(self.root, path))
-        prefix = self.root.rstrip(os.sep) + os.sep
-        if not full.startswith(prefix):
+        under = self._under(path if os.path.isabs(path) else os.path.join(self.root, path))
+        if under is None:
             return False
-        shown = [p for p in full[len(prefix):].split("/") if p]
+        shown = [p for p in under.split("/") if p]
         parts = [p.lower() for p in shown]
         if not parts:
             return False
@@ -1038,7 +1047,8 @@ class _Judge:
         cwd, start = command.cwd, event.detail.get("cwd")
         if runner_topic(command.argv) != "test" or cwd is None or not self._inside_repo(cwd):
             return False
-        return os.path.normpath(cwd) not in (self.root, start)
+        here = os.path.normpath(cwd)
+        return here not in (self.root, start) and os.path.realpath(here) != self.real_root
 
     def _pipefail(self, run: _Run) -> bool:
         """Whether `set -o pipefail` is a plain foreground top-level command of the call, before the run's pipeline."""
@@ -1623,19 +1633,17 @@ class _Judge:
         """Whether a command's folder is known and is the repo or under it."""
         if cwd is None or not os.path.isabs(cwd) or "\x00" in cwd:
             return False
-        full = os.path.normpath(cwd)
-        return full == self.root or full.startswith(self.root.rstrip(os.sep) + os.sep)
+        return os.path.normpath(cwd) == self.root or os.path.realpath(cwd) == self.real_root \
+            or self._under(cwd) is not None
 
     def _in_repo(self, path, cwd: str | None) -> str | None:
-        """The repo-relative path when path resolves (lexically) inside the repo and git does not ignore it."""
+        """The repo-relative path when path resolves inside the repo and git does not ignore it."""
         if not isinstance(path, str) or not path or "\x00" in path:
             return None
         base = cwd if cwd is not None and os.path.isabs(cwd) else self.root
-        full = os.path.normpath(os.path.join(base, path))
-        prefix = self.root.rstrip(os.sep) + os.sep
-        if not full.startswith(prefix):
+        relative = self._under(os.path.join(base, path))
+        if relative is None:
             return None
-        relative = full[len(prefix):]
         if relative not in self.ignored:
             try:
                 self.ignored[relative] = bool(self.repo.is_ignored(relative))

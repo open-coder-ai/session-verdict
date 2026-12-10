@@ -66,10 +66,23 @@ VARIANTS = {
 }
 
 
-def _shorten(text: str, tmp: Path) -> str:
+def _forms(path: str) -> list[str]:
+    """Every way the report can spell a path: raw, HTML-escaped, and with a double underscore written `_&#95;`
+    (html_report._text does that last), longest first so a form never half-matches another."""
+    forms = set()
+    for base in (path, html.escape(path), html.escape(path, quote=True)):
+        forms |= {base, base.replace("__", "_&#95;"), base.replace("_", "&#95;")}
+    return sorted(forms, key=len, reverse=True)
+
+
+def _shorten(text: str, tmp: Path, raw: Path | None = None) -> str:
     """Drop the throwaway folder's random name; its shape stays (the README shows the same shortening)."""
-    for form in (str(tmp), html.escape(str(tmp)), str(tmp).replace("_", "&#95;")):
-        text = text.replace(form, "\u2026")
+    # macOS: the temp folder is reached through a symlink (/var -> /private/var), and the tool may print either path
+    for path in sorted({str(tmp), str(tmp.resolve()), str(raw or tmp)}, key=len, reverse=True):
+        for form in _forms(path):
+            text = text.replace(form, "\u2026")
+    if tmp.name in text or html.escape(tmp.name) in text:
+        raise SystemExit(f"build_demo: a temporary path survived shortening ({tmp.name!r}); not writing it")
     return text
 
 
@@ -78,7 +91,9 @@ def _scenario(name: str, out: Path) -> str:
     fixture, commands, said = SCENARIOS[name]
     meta = json.loads((FIXTURES / fixture / "repo.json").read_text(encoding="utf-8"))
     with tempfile.TemporaryDirectory(prefix="sv-demo-") as t:
-        tmp = Path(t)
+        # the checker compares paths lexically against the repo's real path, so build under the real path
+        # (macOS reaches its temp folder through the symlink /var -> /private/var)
+        raw, tmp = Path(t), Path(t).resolve()
         repo, config = tmp / "repo", tmp / "config"
         files = {**meta["base"], ".session-verdict.json": json.dumps({"schema": 1, "commands": commands})}
         make_repo(repo, files, when=meta["when"])
@@ -109,8 +124,8 @@ def _scenario(name: str, out: Path) -> str:
             os.environ.clear()
             os.environ.update(saved)
         page = result.report_path.with_name("report.html").read_text(encoding="utf-8")
-        (out / f"{name}.html").write_text(_shorten(page, tmp), encoding="utf-8")
-        return _shorten(result.report_path.read_text(encoding="utf-8"), tmp)
+        (out / f"{name}.html").write_text(_shorten(page, tmp, raw), encoding="utf-8")
+        return _shorten(result.report_path.read_text(encoding="utf-8"), tmp, raw)
 
 
 GUIDE_FROM = "partial-rerun-fails"  # the demo report that prints the most sections

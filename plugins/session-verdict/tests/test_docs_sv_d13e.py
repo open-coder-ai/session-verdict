@@ -90,7 +90,7 @@ def test_the_wordings_the_docs_quote_are_the_ones_the_code_prints():
     src = PLUGIN / "src" / "session_verdict"
     report = (src / "report.py").read_text(encoding="utf-8")
     verdict = (src / "verdict.py").read_text(encoding="utf-8")
-    assert "recorded by the hook" in report and "not independent" in report and "run {_value(f.mode)}" in report
+    assert "recorded by the hook" in report and "not independent" in report and "run {_run(f)}" in report
     assert "No base was recorded for this session" in verdict
     for path in [ROOT / "docs" / "reference.md", ROOT / "docs" / "design.md", SKILL, ROOT / "README.md"]:
         assert "recorded by the hook, not independent" in flat(path), path

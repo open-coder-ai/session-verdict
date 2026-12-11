@@ -89,7 +89,7 @@ th{font-size:11px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;c
 <div class="verdict"><span class="vtag v-unknown">Can&#x27;t tell</span><span class="vline">without the agent&#x27;s session I can&#x27;t check what you asked</span></div>
 <div class="tsec"><h2 class="th">Read before you commit</h2><div class="trow"><span class="tg g-low">LOW</span><span class="what"><code>app/theme.py</code></span><span class="ev">A test mentions it: tests/test_dark.py</span></div><div class="trow"><span class="tg g-low">LOW</span><span class="what"><code>tests/test_dark.py</code></span><span class="ev">Test file</span></div></div>
 <div class="tsec"><h2 class="th">Re-runs</h2><table><thead><tr><th>Command</th><th>Result</th><th>Code checked</th></tr></thead><tbody><tr><td>test</td><td>exit 0, 2 passed</td><td>head f23a993</td></tr></tbody></table></div>
-<div class="tsec"><h2 class="th">What I could not see</h2><ul><li>No session was given, and none was found for this repo. Affects: every claim. Next: run it inside the agent&#x27;s session, or pass <code>--session</code> with a session id or a transcript file path.</li></ul></div>
+<div class="tsec"><h2 class="th">What I could not see</h2><ul><li>No session was given, and none was found for this repo. A session that ran in a git worktree needs <code>--repo &lt;worktree path&gt;</code> or a transcript file path, and Claude Code deletes transcripts after 30 days by default (cleanupPeriodDays). Affects: every claim. Next: run it inside the agent&#x27;s session, or pass <code>--session</code> with a session id or a transcript file path.</li></ul></div>
 <div class="foot">
 <div>Earlier claims: 0.</div>
 <div>The re-run is not a sandbox, and cleanup of what it started is best effort.</div>

@@ -377,11 +377,12 @@ class RecordRead:
     at: str | None = None
     reflog_count: int | None = None
     mtime: float | None = None
+    note: str | None = None  # the hook's `note` when the record holds no entry for this repo (a refused record)
 
 
-def _no(reason: str) -> RecordRead:
-    """A refused record, with the one reason."""
-    return RecordRead("refused", reason)
+def _no(reason: str, note: str | None = None) -> RecordRead:
+    """A refused record, with the one reason and, when the hook left one, its note."""
+    return RecordRead("refused", reason, note=note)
 
 
 def _pairs(items: list) -> dict:
@@ -517,7 +518,9 @@ def read_record(session_id: str, top: Path, repo: Path) -> RecordRead:
     entry = next((r for r in body["repos"] if r["top"] == real), None)
     if entry is None:
         seen = ", ".join(f"`{untrusted(t)[:200]}`" for t in tops[:3]) or "no repo"
-        return _no(f"no base was recorded for `{untrusted(real)[:200]}`; the hook recorded {seen}")
+        note = body.get("note")
+        return _no(f"no base was recorded for `{untrusted(real)[:200]}`; the hook recorded {seen}",
+                   untrusted(note)[:300] if isinstance(note, str) and note else None)
     head, count = entry["head"], entry.get("reflog_count")
     if not _HEX40.fullmatch(head):
         return _no("the recorded base is not a commit id")

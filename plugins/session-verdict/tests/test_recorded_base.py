@@ -74,7 +74,7 @@ def test_a_recorded_base_re_runs_and_is_labelled(tmp_path):
     put(tmp_path, body(repo, base))
     record, text = checked(tmp_path, repo)
     assert [r["name"] for r in record["reruns"]] == ["setup", "test"] and record["verdict"] == Verdict.DONE.value
-    assert re.search(rf"\| base {base[:7]} \(recorded by the hook at {AT}, not independent\) \| run independently ", text)
+    assert re.search(rf"\| base {base[:7]} \(recorded by the hook at {AT}, not independent\) \| run outside the session ", text)
     assert "late" not in text.split("| base ")[1].split(" | run ")[0]
     assert never_independent(text) and "base_not_recorded" not in codes(record)
     assert not any(c.startswith("base_") for c in codes(record))

@@ -153,6 +153,22 @@ def _candidate(path: Path, targets: set[str]) -> Candidate | None:
     return Candidate(session_id, first_cwd, first_timestamp or "", first_prompt or "", tuple(earlier[:5]))
 
 
+def earlier_session_ids(path: Path) -> tuple[str, ...]:
+    """The other valid session ids a transcript's records carry (history copied in by a resume, clear or fork).
+
+    Empty when the file's stem is not a session id, so a transcript copied under another name is not called reopened.
+    """
+    session_id = Path(path).stem
+    if not valid_session_id(session_id):
+        return ()
+    earlier: list[str] = []
+    for record in read_jsonl(path, root=Path(path).parent.parent).records:
+        other = record.data.get("sessionId")
+        if isinstance(other, str) and other != session_id and other not in earlier and valid_session_id(other):
+            earlier.append(other)
+    return tuple(earlier[:5])
+
+
 def _human_text(data: dict) -> str | None:
     """The text of a human-typed user record, or None."""
     origin = data.get("origin")

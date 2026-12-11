@@ -56,11 +56,11 @@ def test_the_two_footer_wordings_are_exact(tmp_path):
     done_session(tmp_path, work)
     assert main(["check", "--session", SID, "--repo", str(work), "--base", "origin/main"]) == 0
     assert re.search(r"\| base origin/main @ [0-9a-f]{7} \(from --base origin/main, a ref the agent could change, not "
-                     r"independent\) \| run independently ", report_of(tmp_path))
+                     r"independent\) \| run outside the session ", report_of(tmp_path))
     assert main(["check", "--session", SID, "--repo", str(work), "--base", sha(work, "origin/main")]) == 0
     assert re.search(r"\| base [0-9a-f]{7} \(from `--base`\) \| run independently ", report_of(tmp_path))
     assert main(["check", "--session", SID, "--repo", str(work)]) == 0
-    assert re.search(r"\| base origin/main @ [0-9a-f]{7} \(from origin/HEAD, not independent\) \| run independently ",
+    assert re.search(r"\| base origin/main @ [0-9a-f]{7} \(from origin/HEAD, not independent\) \| run outside the session ",
                      report_of(tmp_path))
 
 

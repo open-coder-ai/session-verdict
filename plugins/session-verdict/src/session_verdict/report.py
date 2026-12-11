@@ -131,6 +131,14 @@ def _who(agent: str) -> str:
     return plain(short_id("agent", redact(agent)))
 
 
+def _run(f: RunFacts) -> str:
+    """Where the check ran. "independently" is kept only for a typed --base commit; beside a base labelled "not
+    independent" (recorded by the hook, a ref) it would contradict the label, so it says "outside the session"."""
+    if f.mode == "independently" and not (f.base_chosen == "--base" and f.base_commit is not None):
+        return "outside the session"
+    return _value(f.mode)
+
+
 def _footer(outcome: Outcome) -> str:
     """The earlier-claims count, the facts of the run, the schema and the record path."""
     f = outcome.facts
@@ -145,7 +153,7 @@ def _footer(outcome: Outcome) -> str:
     base += _chosen(f.base_chosen, f.base_commit is None and f.base_ref is not None, f.base_ref, f.base_recorded_at,
                     f.base_late)
     facts = " | ".join((f"Session {plain(short_id('session', redact(f.session_id)))}", branch, head, tree, base,
-                        f"run {_value(f.mode)}"))
+                        f"run {_run(f)}"))
     run = "\nThe re-run is not a sandbox, and cleanup of what it started is best effort." if outcome.reruns else ""
     source = f"\nTranscript read from the file {_value(f.read_from)}." if f.read_from is not None else ""
     return f"{earlier}{run}\n{facts}{source}\nReport schema {SCHEMA} | record: {_value(f.record_path_display)}{f.record_note}"

@@ -136,14 +136,14 @@ def test_the_report_says_how_the_base_was_chosen_by_base(tmp_path):
     done_session(tmp_path, work)
     assert main(["check", "--session", SID, "--repo", str(work), "--base", "origin/main"]) == 0
     assert re.search(r"\| base origin/main @ [0-9a-f]{7} \(from --base origin/main, a ref the agent could change, not "
-                     r"independent\) \| run independently\n", report_of(tmp_path))
+                     r"independent\) \| run outside the session\n", report_of(tmp_path))
 
 
 def test_the_report_says_how_the_base_was_chosen_by_origin_head(tmp_path):
     work = with_remote(tmp_path)
     done_session(tmp_path, work)
     assert main(["check", "--session", SID, "--repo", str(work)]) == 0
-    assert re.search(r"\| base origin/main @ [0-9a-f]{7} \(from origin\/HEAD, not independent\) \| run independently\n",
+    assert re.search(r"\| base origin/main @ [0-9a-f]{7} \(from origin\/HEAD, not independent\) \| run outside the session\n",
                      report_of(tmp_path))
 
 

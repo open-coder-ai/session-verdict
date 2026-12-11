@@ -47,7 +47,14 @@ from .gitrepo import (
 from .html_report import render_html
 from .judge import Judged, judge
 from .lineage import build_timeline
-from .locate import LocateError, config_dir, find_session_or_file, list_candidates, valid_session_id
+from .locate import (
+    LocateError,
+    config_dir,
+    earlier_session_ids,
+    find_session_or_file,
+    list_candidates,
+    valid_session_id,
+)
 from .model import Actor, Gap, RerunResult, Timeline, Verdict
 from .records import read_repo_file
 from .report import Outcome, RunFacts
@@ -68,7 +75,9 @@ from .verdict import (
 # the state folder and the report's session id when no session was read
 NO_SESSION = "no-session"
 NO_SESSION_WHY = "without the agent's session I can't check what you asked"
-_NO_SESSION_SEEN = "No session was given, and none was found for this repo."
+_NO_SESSION_SEEN = ("No session was given, and none was found for this repo. A session that ran in a git worktree needs "
+                    "`--repo <worktree path>` or a transcript file path, and Claude Code deletes transcripts after 30 "
+                    "days by default (cleanupPeriodDays).")
 _NO_SESSION_NEXT = ("run it inside the agent's session, or pass `--session` with a session id or a transcript file "
                     "path")
 
@@ -178,7 +187,11 @@ def _check_in(root_fd, target, session_id, repo, base, children, session_file, i
     differs = side.top_known and cwd_differs(timeline.cwd, side.top)
     extra = _extra_gaps(side, timeline, judged, differs, attribution)
     clock.lap("judge")
-    outcome = _outcome(side, timeline, claims, judged, attribution, extra, differs, session_id, in_session, out)
+    # a transcript that carries an earlier session id holds a reopened session's copied history; only an in-session
+    # check reads it, since the earlier work it judges is then not covered by this session's base
+    earlier = earlier_session_ids(session_file) if in_session and session_file is not None else ()
+    outcome = _outcome(side, timeline, claims, judged, attribution, extra, differs, session_id, in_session, out,
+                       earlier)
     if session_file is not None:
         outcome = dataclasses.replace(outcome, asks=_asks(side, out))
     if session_file is None:
@@ -283,7 +296,8 @@ def _repo_side(repo: Path, base: str | None, timeline: Timeline, session_id: str
             from .basefile import read_record
 
             recorded = read_record(session_id, side.top, repo)
-        side.base = resolve_base(side.top, base, timeline.first_timestamp, recorded)
+        side.base = dataclasses.replace(resolve_base(side.top, base, timeline.first_timestamp, recorded),
+                                        top=str(side.top))
         if base is not None and side.base.commit is not None and not side.base.independent:
             side.base_chosen = "--base-ref"
         if side.base.recorded:
@@ -360,14 +374,15 @@ def _record_display(record: Path, session_id: str) -> str:
 
 
 def _outcome(side: _Side, timeline: Timeline, claims: Claims, judged: Judged, attribution: Attribution,
-             extra: tuple[Gap, ...], differs: bool, session_id: str, in_session: bool, out: Path) -> Outcome:
+             extra: tuple[Gap, ...], differs: bool, session_id: str, in_session: bool, out: Path,
+             earlier_ids: tuple[str, ...] = ()) -> Outcome:
     """Decide the verdict and gather everything the report and the record show."""
     no_setting = side.setting_gap is not None and side.setting_gap.code == "no_setting"
     decision = decide(judged=judged, attribution=attribution, reruns=side.reruns, copy=side.copy, timeline=timeline,
                       base=side.base, setting=side.setting, setting_gap=side.setting_gap,
                       suggestion=suggest(timeline.events) if no_setting else None, facts=side.facts,
                       cwd_differs=differs, final_claims=len(claims.final),
-                      extra_gaps=extra, base_chosen=side.base_chosen)
+                      extra_gaps=extra, base_chosen=side.base_chosen, in_session=in_session, earlier_ids=earlier_ids)
     facts = RunFacts(session_id, side.facts.branch, side.facts.head, side.facts.tree, side.base.ref,
                      side.base.commit, "in-session" if in_session else "independently",
                      _record_display(out / "record.json", session_id), side.base_chosen,

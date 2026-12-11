@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
-import errno
 import json
 import os
 import re
@@ -24,6 +23,8 @@ import tempfile
 import time
 from pathlib import Path
 from typing import BinaryIO
+
+from . import fsops
 
 SCHEMA = 1
 BASE_NAME = "base.json"
@@ -249,41 +250,8 @@ def _mine(info: os.stat_result) -> bool:
 
 
 def _create_once(folder: int, data: bytes) -> bool:
-    """Create base.json holding all of `data`, mode 0600, only if nothing is there (a link counts); True when created.
-
-    The bytes go to a temporary file in the same folder first, are flushed to disk, and are then linked into place:
-    link fails when base.json exists and never follows a link there, and a crash leaves no half-written base.json.
-    """
-    tmp = f".{BASE_NAME}.{os.getpid()}.tmp"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=folder)
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-            f.flush()
-            os.fsync(f.fileno())
-        try:
-            os.link(tmp, BASE_NAME, src_dir_fd=folder, dst_dir_fd=folder, follow_symlinks=False)
-        except FileExistsError:
-            return False
-        except OSError as exc:
-            if exc.errno not in (errno.EPERM, errno.ENOTSUP, errno.EMLINK, errno.EXDEV, errno.ENOSYS):
-                raise
-            return _create_direct(folder, data)  # a file system without hard links
-        return True
-    finally:
-        with contextlib.suppress(OSError):
-            os.unlink(tmp, dir_fd=folder)
-
-
-def _create_direct(folder: int, data: bytes) -> bool:
-    """Create base.json in place with O_EXCL; True when created, False when something is there."""
-    try:
-        fd = os.open(BASE_NAME, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=folder)
-    except FileExistsError:
-        return False
-    with os.fdopen(fd, "wb") as f:
-        f.write(data)
-    return True
+    """Create base.json holding all of `data`, mode 0600, only if nothing is there (a link counts); True when created."""
+    return fsops.create_once(folder, BASE_NAME, data)
 
 
 def _append_event(folder: int, line: bytes) -> None:
@@ -292,8 +260,7 @@ def _append_event(folder: int, line: bytes) -> None:
     The open cannot block: O_NONBLOCK makes a FIFO with no reader fail at once, and a FIFO with a reader, a device, a
     folder, a file with a second hard link or someone else's file is opened and then left alone, judged by fstat.
     """
-    fd = os.open(EVENTS_NAME, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600,
-                 dir_fd=folder)
+    fd = fsops.open_nofollow(EVENTS_NAME, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NONBLOCK, folder, 0o600)
     try:
         info = os.fstat(fd)
         if stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and _mine(info) and info.st_size + len(line) <= MAX_EVENTS:
@@ -399,7 +366,7 @@ def _step(fd: int, name: str, shown: str) -> tuple[int | None, str | None]:
     """Open the folder `name` below fd without following a link: (descriptor, None), (None, None) when it is not
     there, or (None, why) when it is a link, someone else's, or cannot be opened. Never makes anything."""
     try:
-        nxt = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+        nxt = fsops.open_dir(name, fd)
     except FileNotFoundError:
         return None, None
     except OSError:
@@ -421,7 +388,7 @@ def _open_record(session_id: str, repo: Path) -> tuple[int | None, str | None, P
     try:
         if stat.S_ISLNK(os.lstat(where).st_mode):
             return None, f"the state folder {where} is a link", target
-        fd = os.open(where, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        fd = fsops.open_dir(where)
     except FileNotFoundError:
         return None, None, target
     except OSError:
@@ -486,7 +453,7 @@ def read_record(session_id: str, top: Path, repo: Path) -> RecordRead:
         if folder is None:
             return _no(why) if why else RecordRead("absent")
         try:
-            fd = os.open(BASE_NAME, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
+            fd = fsops.open_nofollow(BASE_NAME, os.O_RDONLY | os.O_NONBLOCK, folder)
         except FileNotFoundError:
             return RecordRead("absent")
         except OSError:

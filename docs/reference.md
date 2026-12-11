@@ -1,6 +1,6 @@
 # session-verdict reference
 
-The full reference for the setting file, the two ways to run the check, and what it trusts and what it does not.
+The full reference for the setting file, the two ways to run the check (in session, and after the fact), and what it trusts and what it does not.
 The short version is in the [README](../README.md); the design is in [design.md](design.md).
 
 ## The setting file
@@ -42,26 +42,20 @@ Nothing is re-run until the repo says what to run. Put `.session-verdict.json` a
 
 ## Two ways to run it
 
-**Independent (recommended).** From a terminal, in the repo, after the session:
+### In session (the way to run it)
 
-```
-session-verdict list
-session-verdict check --session <id> [--repo DIR] [--base SHA] [--child ID=FILE ...] [--out DIR] [--config-dir DIR]
-```
-
-`list` shows the sessions recorded for the repo. `check` prints four lines: `Session verdict: <verdict>`,
-`Why: <reason>`, `Report: <path of report.html>` and `SHA-256: <hash of report.html>`. The `Why:` line is the
-decision's own reason sentence, passed through the same scrub, redaction and invisible-character handling as the
-untrusted text in the report, with control characters shown as `\xNN`. `--child` passes in the exported record of a child session the agent started, which is otherwise reported
-as not read. The launcher is `plugins/session-verdict/bin/session-verdict`.
-
-**In session.** Run `/session-verdict` in the session itself. The skill runs `check --in-session`, which prints the same
-four lines. The final report judged is the last assistant message
-before the call. The agent being judged could have changed files before the check ran, so an independent check is the
-stronger one. **The judged agent can fake these four lines:** it can print any verdict, reason, path and hash. Read
-`report.html` at the path, and check the hash yourself: `sha256sum <path to report.html>` (macOS:
-`shasum -a 256 <path to report.html>`) must give the fourth line. The skill gives the user `report.html` itself, and
-never summarises or softens it.
+Run `/session-verdict` in the session itself. The skill runs `check --in-session`, which prints the four lines
+(`Session verdict: <verdict>`, `Why: <reason>`, `Report: <path of report.html>` and `SHA-256: <hash of report.html>`).
+The final report judged is the last assistant message before the call. The base is the commit the plugin's
+SessionStart hook recorded when the session began, labelled "recorded by the hook, not independent" (see "The recorded
+base" below). The agent being judged could have changed files before the check ran, and its shell can rewrite the
+recorded base, so this run is not independent. **The judged agent can fake these four lines:** it can print any
+verdict, reason, path and hash. Read `report.html` at the path, and check the hash yourself: `sha256sum <path to
+report.html>` (macOS: `shasum -a 256 <path to report.html>`) must give the fourth line. The skill gives the user
+`report.html` itself, and never summarises or softens it, and its last paragraph says what the four lines can and
+cannot show and names the recorded base; it does not send the user to a terminal. The footer's "run independently"
+means only that the check was run outside the session (the after-the-fact way below); it says nothing about the base,
+which is labelled on its own.
 
 The in-session check judges the folder it runs in, so the skill runs it from the top of the repo the session
 changed (`cd "$(git -C <that repo> rev-parse --show-toplevel)" && ...`). When the repo checked holds none of the
@@ -72,6 +66,25 @@ each `git commit` ran in); the agent's words are not. A session with no recorded
 a research session, is not affected, and nothing is switched to the other repo. Writes made through the shell
 (`sed -i`, redirects) are not counted: a session whose only writes in the checked repo went through the shell, and
 that edited another repo with Edit or Write, can read as a mismatch.
+
+### After the fact (audit of another session)
+
+From a terminal, in the repo, after the session:
+
+```
+session-verdict list
+session-verdict check --session <id> [--repo DIR] [--base SHA] [--child ID=FILE ...] [--out DIR] [--config-dir DIR]
+```
+
+`list` shows the sessions recorded for the repo. `check` prints the same four lines. The `Why:` line is the
+decision's own reason sentence, passed through the same scrub, redaction and invisible-character handling as the
+untrusted text in the report, with control characters shown as `\xNN`. `--child` passes in the exported record of a child session the agent started, which is otherwise reported
+as not read. The launcher is `plugins/session-verdict/bin/session-verdict`.
+
+`--session`, `--repo`, `--base`, `--child`, `--out`, `--config-dir` and `list` are for this way, and `--help` marks them
+"for auditing another session". Without `--base` the check uses the base the hook recorded for that session, if there
+is one. A typed `--base <sha>` is what is stronger here: it is the only independent base, and a run from a terminal
+is not independent unless it has one.
 
 Outputs go outside the repo: `--out`, else `$XDG_STATE_HOME`, else `~/.local/state`, under
 `session-verdict/<session-id>/`: `report.html`, `record.json` and `run-info.json`. `report.html` is the report, the

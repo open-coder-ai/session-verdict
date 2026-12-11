@@ -30,8 +30,11 @@ in Claude Code:
 /plugin install session-verdict@session-verdict
 ```
 
-To run it from a terminal instead, clone the repo and run `plugins/session-verdict/bin/session-verdict` (the
-examples below call it as `session-verdict`; it is not put on your `PATH`).
+Then run `/session-verdict` in a session. The plugin's SessionStart hook records the repo's `HEAD` when the session
+begins; `/session-verdict` checks the session from inside and re-runs your configured checks from that recorded base.
+
+To audit another session after the fact, clone the repo and run `plugins/session-verdict/bin/session-verdict` from a
+terminal (the examples below call it as `session-verdict`; it is not put on your `PATH`).
 
 ## How it works
 
@@ -46,13 +49,15 @@ examples below call it as `session-verdict`; it is not put on your `PATH`).
          it, and the report's SHA-256.">
 
 Only the agent's final report is judged. Each claim in it, such as "all tests pass", is matched to a command the
-session really ran, and to a re-run of your own configured commands. The re-run only happens for a base commit you
-name with `--base <sha>`; the setting file is read from that commit and never from the change under review. The
+session really ran, and to a re-run of your own configured commands. The re-run only happens for a base commit: the one the plugin's hook recorded when the session began (labelled "recorded
+by the hook, not independent") or one you name with `--base <sha>`; the setting file is read from that commit and never
+from the change under review. The
 steps are described in [docs/design.md](docs/design.md), and every limit in [docs/reference.md](docs/reference.md).
 
 ## Quick start
 
-Run this from the root of a fresh clone. It builds a small demo repo with a synthetic session in a temporary folder
+This quick start audits a synthetic session from a terminal, so you can see a report without installing the plugin.
+Run it from the root of a fresh clone. It builds a small demo repo with a synthetic session in a temporary folder
 (using the test helpers in this repo), then checks that session:
 
 ```
@@ -108,19 +113,23 @@ source, is [docs/demo/README.md](docs/demo/README.md).
    {"schema": 1, "commands": {"test": ["python3", "-m", "pytest", "-q"]}}
    ```
 
-2. After a session, from the repo, list its sessions, then check one. `--base` takes a commit id taken before the
-   session started:
+2. Install the plugin (see Install) and run `/session-verdict` in the session. It re-runs the setting file's commands
+   from the base the hook recorded when the session began. That base is labelled "recorded by the hook, not
+   independent": the agent's shell can rewrite it.
+
+3. To audit another session after the fact, from the repo in a terminal, list its sessions, then check one. A typed
+   `--base` takes a commit id taken before the session started, and it is the only independent base:
 
    ```
    session-verdict list
    session-verdict check --session <id> --base <sha>
    ```
 
-   Without `--base <sha>` the setting file is not read and nothing is re-run (see
-   [docs/reference.md](docs/reference.md)).
+   Without `--base <sha>` the check uses the base the hook recorded for that session, if there is one; with neither,
+   the setting file is not read and nothing is re-run (see [docs/reference.md](docs/reference.md)).
 
-Inside Claude Code you can also run `/session-verdict`. [docs/reference.md](docs/reference.md) covers the setting
-file in full, how the two ways compare, and why the independent check is the stronger one.
+[docs/reference.md](docs/reference.md) covers the setting file in full, how the two ways to run it compare, and why a
+typed `--base <sha>` is the stronger base.
 
 ## What it checks, and what it does not
 
@@ -157,7 +166,8 @@ It does not:
   wrote: a prompt it left out is not listed;
 - sandbox the re-run. The re-run executes the change's own code with a minimal environment, which narrows what it
   sees but is not a sandbox;
-- re-run anything unless you pass `--base <sha>`, a commit id taken before the session;
+- re-run anything unless there is a base commit: the one the plugin's hook recorded (not independent) or a
+  `--base <sha>` you type, a commit id taken before the session (the only independent one);
 - catch every faked pass. A pass produced by a script or alias outside the transcript is taken at its word when no
   failing run came first (a known limit in [docs/reference.md](docs/reference.md));
 - support Windows, and it refuses to run on git older than 2.32. macOS is not claimed as supported: CI runs the suite on
@@ -183,11 +193,13 @@ writes its report outside the repo: under `--out`, else `$XDG_STATE_HOME`, else 
 verdict, why, the report's path and the report's SHA-256). Read `report.html` at the printed path, and check its hash
 with `sha256sum <path to report.html>` (macOS: `shasum -a 256 <path to report.html>`).
 
-**Why does it ask for `--base <sha>`?** A branch name or a ref can be forged by the judged agent. A commit id taken
-before the session cannot, so only that is trusted to supply the commands to re-run.
+**Why is a typed `--base <sha>` the only independent base?** A branch name or a ref can be forged by the judged agent,
+and so can the file the hook records, which the agent's shell can rewrite. A commit id you type, taken before the
+session, cannot be changed by the agent, so only that is independent. The recorded base supplies the commands to re-run
+in a session, and the report says "recorded by the hook, not independent".
 
-**Where are the details?** [docs/reference.md](docs/reference.md) holds the setting file, the two ways to run it and
-every named limit. [docs/design.md](docs/design.md) holds the design.
+**Where are the details?** [docs/reference.md](docs/reference.md) holds the setting file, the two ways to run it (in
+session, and after the fact) and every named limit. [docs/design.md](docs/design.md) holds the design.
 
 ## Develop
 

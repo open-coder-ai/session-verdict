@@ -1,10 +1,10 @@
-"""The recorder: what a SessionStart hook writes so a later check has a recorded base to read.
+"""The recorder and the reader of the session's recorded base: what a SessionStart hook writes, and what `check` reads.
 
 `record-base` reads the hook's JSON from stdin and writes `base.json` once into the session's state folder (the one the
 check writes its report to), or, when `base.json` is already there, appends one line to `base-events.jsonl`. It prints
 nothing, because a hook's stdout enters the model's context, and it returns 0 on every path, because a failing
-SessionStart hook is only a non-blocking error. Nothing here is read by `check` yet. The file is "recorded by the hook":
-the agent's shell can rewrite it, so it is never independent.
+SessionStart hook is only a non-blocking error. `check` reads the file back with `read_record` (further down). The file
+is "recorded by the hook": the agent's shell can rewrite it, so it is never independent; only a typed `--base <sha>` is.
 
 The whole command runs under one deadline (`base_seconds`), covering the stdin read and every git call, and it never
 opens an existing file in a way that can block (a FIFO planted at `base-events.jsonl` is skipped, not waited on).
@@ -359,7 +359,6 @@ def run(stream: BinaryIO | None = None) -> int:
 
 _TOP_KEYS = frozenset({"schema", "session_id", "source", "at", "repos", "note", "cwd", "transcript_path"})
 _REPO_KEYS = frozenset({"top", "git_common_dir", "head", "branch", "reflog_count", "dirty"})
-LATE_AFTER = 5.0  # seconds the file's mtime may trail the record's own time before it is hinted
 
 
 @dataclasses.dataclass(frozen=True)

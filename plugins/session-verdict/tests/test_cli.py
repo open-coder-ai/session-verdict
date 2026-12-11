@@ -494,7 +494,7 @@ def test_skill_wraps_the_script_and_holds_no_private_text():
     assert "verdict" in fields["description"] and "this session" in fields["description"]
     assert 'python3 -I "<this skill\'s base directory>/../../bin/session-verdict" check --in-session' in body
     assert "unchanged" in body and "summarise" in body
-    assert "`session-verdict check --session <id>`" in body
+    assert "recorded by the hook, not independent" in body and "session-verdict check --session" not in body
     # written in pieces so this file holds none of the strings it looks for
     private = re.compile(r"/(?:ho" r"me|ro" r"ot|tm" r"p|use" r"rs)/|claude\.ai/co" r"de|session_|claude-|"
                          r"\b(?:op" r"us|son" r"net|hai" r"ku)\b", re.IGNORECASE)

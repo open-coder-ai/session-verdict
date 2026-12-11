@@ -300,10 +300,9 @@ def _record_gaps(base: BaseInfo) -> list[Gap]:
     gaps = []
     if base.record_state == "absent":
         gaps.append(Gap("base_not_recorded",
-                        "No base was recorded for this session, so the setting file was not read from a recorded base "
-                        "and nothing was re-run. The plugin's SessionStart hook did not leave one (it did not run, was "
-                        "installed after the session began, failed, or the file was removed); the check cannot tell "
-                        "which.", _RERUNS, "start the session again with the plugin installed"))
+                        "No base was recorded for this session. The plugin's SessionStart hook did not leave one (it "
+                        "did not run, was installed after the session began, failed, or the file was removed); the "
+                        "check cannot tell which.", _RERUNS, "start the session again with the plugin installed"))
     elif base.record_state == "refused":
         gaps.append(Gap("base_record_refused", f"The recorded base was refused: {_one_line(plain(base.record_reason or ''))}; "
                                                "nothing was re-run from it.", _RERUNS, None))

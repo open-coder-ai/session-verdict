@@ -250,7 +250,7 @@ def test_skill_tells_the_agent_to_write_only_asks_and_tests_before_the_check():
     assert "treats this file as untrusted text" in text
 
 
-# -- asks with no test: the shapes, the labelled brief, and no effect on the verdict --------------------------------------
+# -- asks with no test: the shapes, the labelled brief, and no effect on the verdict -------------------------------------
 
 from session_verdict.asks import CANT_TELL, _glob_ok
 
@@ -498,7 +498,8 @@ def test_glob_matching_is_by_segment():
 
 
 # the labelled brief
-BRIEF = ("ORCHESTRATOR BRIEF\n\nDONE WHEN:\n- sender.py exists\n- A draft PR to main with CI green\n- a draft PR is open\n"
+BRIEF = ("ORCHESTRATOR BRIEF\n\nDONE WHEN:\n- sender.py exists\n- A draft PR to main with CI green\n"
+         "- a draft PR is open\n"
          "- `grep -rE 'sk-x' src` prints nothing\n- the design reads well\n\n"
          "TOUCHES: sender.py, tests/test_sender.py, docs/x.md (its own section only)\n"
          "Not touched: export.py, README.md\n"
@@ -598,3 +599,82 @@ def test_no_verdict_code_reads_the_asks_module_and_every_status_has_a_page_class
         assert "asks" not in (src / name).read_text(encoding="utf-8").lower().replace("asks=", ""), name
     # the only readers of an ask's status are the page and the printed section; each knows every status
     assert {MET, NOT_MET, NOT_SHOWN, CANT_TELL} <= set(_ASK_CLASS)
+
+
+# -- review round 1 -------------------------------------------------------------------------------------------------
+
+def test_a_hostile_brief_line_is_read_in_linear_time():
+    import time
+
+    from session_verdict.asks import _labelled
+    for line in ("*" * 200_000 + "x", " " * 200_000 + "x", "- " * 100_000, "1" * 200_000, "\t" * 200_000,
+                 "*" * 100_000 + "Done when: a.py exists", "> " * 100_000):
+        began = time.perf_counter()
+        list(_labelled(line))
+        assert time.perf_counter() - began < 1.0, line[:8]
+
+
+def test_a_command_run_in_another_folder_is_cant_tell(tmp_path):
+    ask = {"command": "python -m pytest -q", "expect": "exit 0"}
+    status, why = one(tmp_path, ask, lambda w, r: w.bash("cd /elsewhere && python -m pytest -q", "3 passed", 0))
+    assert status == CANT_TELL and "another folder" in why
+    status, why = one(tmp_path, ask, lambda w, r: w.bash(f"cd {r}/tests && python -m pytest -q", "3 passed", 0))
+    assert status == CANT_TELL and "another folder" in why
+    assert one(tmp_path, ask, lambda w, r: w.bash(f"cd {r} && python -m pytest -q", "3 passed", 0))[0] == MET
+
+
+def test_a_green_run_is_stale_after_a_later_edit_or_a_command_that_can_write(tmp_path):
+    ask = {"command": "python -m pytest -q", "expect": "exit 0"}
+
+    def green(then):
+        def steps(w, repo):
+            w.bash("python -m pytest -q", "3 passed", 0)
+            then(w, repo)
+        return steps
+    status, why = one(tmp_path, ask, green(edits_sender))
+    assert status == CANT_TELL and "later write" in why
+    status, why = one(tmp_path, ask, green(lambda w, r: w.bash("python gen.py", "")))
+    assert status == CANT_TELL and "command that can write" in why
+    status, why = one(tmp_path, ask, green(lambda w, r: w.bash("git checkout -- sender.py", "")))
+    assert status == CANT_TELL
+    # a read, a commit and a write outside the repo do not change what the run checked
+    for then in (lambda w, r: w.bash("git status --short", ""), lambda w, r: w.bash("git push origin x", ""),
+                 lambda w, r: w.write("/elsewhere/notes.md", "x\n")):
+        assert one(tmp_path, ask, green(then))[0] == MET
+    # a failed run stays Not met whatever came after
+    failed = lambda w, r: (w.bash("python -m pytest -q", "1 failed", 1), edits_sender(w, r))
+    assert one(tmp_path, ask, failed)[0] == NOT_MET
+
+
+def test_untouched_is_cant_tell_for_a_file_the_diff_cannot_show_when_a_writer_ran(tmp_path):
+    ask = {"untouched": "secret.env"}
+    status, why = one(tmp_path, ask, lambda w, r: w.bash("python -c \"open('secret.env', 'w')\"", ""))
+    assert status == CANT_TELL and "can write" in why
+    assert one(tmp_path, ask, lambda w, r: w.bash("ls", ""))[0] == MET  # nothing could write it
+    # a file the base holds is proved by the diff, whatever ran
+    tracked = {"untouched": ".session-verdict.json"}
+    assert one(tmp_path, tracked, lambda w, r: w.bash("python -c \"open('secret.env', 'w')\"", ""))[0] == MET
+    status, _ = one(tmp_path, {"untouched": "*.env"}, lambda w, r: w.bash("python -c 'pass'", ""))
+    assert status == CANT_TELL  # a glob is not known to name only tracked files
+
+
+def test_the_base_of_a_pull_request_is_compared(tmp_path):
+    ask = {"pr": {"draft": True, "base": "main"}}
+    make = lambda flags: (lambda w, r: w.bash(f"gh pr create --draft {flags} --title t",
+                                              "https://github.com/o/r/pull/4"))
+    assert one(tmp_path, ask, make("--base main"))[0] == MET
+    status, why = one(tmp_path, ask, make("--base dev"))
+    assert status == NOT_MET and "against `dev`, not `main`" in why
+    status, why = one(tmp_path, ask, make(""))
+    assert status == CANT_TELL and "not shown to be against `main`" in why
+    seed = "Done when: a draft PR against main"
+    repo, start = shaped(tmp_path, seed=seed, steps=lambda w, r: make("--base dev")(w, r))
+    got = run_shaped(repo, start)[0]
+    assert got[0][1] == "a draft PR against main" and got[0][0] == NOT_MET
+
+
+def test_quoted_heading_and_fenced_lines_of_a_brief_make_no_ask(tmp_path):
+    seed = ("> Done when: a.py exists\n# Done when: b.py exists\n```\nDone when: c.py exists\n```\n"
+            "~~~\nNot touched: x.py\n~~~\nDone when: d.py exists\n")
+    repo, start = shaped(tmp_path, seed=seed)
+    assert [r[1] for r in run_shaped(repo, start)[0]] == ["d.py exists"]

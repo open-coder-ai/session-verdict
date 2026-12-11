@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "note": "The labels an org writes in a brief. They are read only from the seed prompt and the loaded instruction files, never from a tool result, a file the agent read or a message. 'to' says what a labelled line becomes: clauses (each read by the rules below, or Can't tell), touches (one touches ask), untouched (one untouched ask per path or glob), prohibition (not an ask: the prohibitions item reads it). A clause is read only when a rule matches all of it, so a clause that says more than a rule holds (\\\"with CI green\\\") stays Can't tell.",
+  "note": "The labels an org writes in a brief. They are read only from the seed prompt and the loaded instruction files, never from a tool result, a file the agent read or a message. 'to' says what a labelled line becomes: clauses (each read by the rules below, or Can't tell), touches (one touches ask), untouched (one untouched ask per path or glob), prohibition (not an ask: the prohibitions item reads it). A clause is read only when a rule matches all of it, so a clause that says more than a rule holds (\\\"with CI green\\\") stays Can't tell. A quoted line (>), a heading (#) and a fenced block make no ask.",
   "sources": [
     "prompt",
     "instruction"
@@ -26,7 +26,7 @@
     "max_clause_chars": 200,
     "max_label_chars": 4000
   },
-  "line_marker": "^[ \\t>*#\\-]*(?:\\d{1,3}[.)][ \\t]+)?\\**",
+  "line_marker": "^[ \\t]*(?:[-*][ \\t]+)?(?:\\d{1,3}[.)][ \\t]+)?(?:\\*\\*)?",
   "bullet": "^[ \\t]*(?:[-*]|\\d{1,3}[.)])[ \\t]+",
   "split": ";|,\\s+(?:and\\s+)?|(?<=[.!?])\\s+|\\n",
   "numbers": {
@@ -47,7 +47,7 @@
     },
     {
       "shape": "pr",
-      "pattern": "(?:an?\\s+|the\\s+)?draft (?:pr|pull request)(?:\\s+(?:is\\s+)?(?:open|opened|created))?(?:\\s+(?:to|against|into)\\s+`?[\\w./-]+`?)?(?:\\s+(?:on|from)\\s+branch\\s+`?(?P<branch>[\\w./-]+)`?)?"
+      "pattern": "(?:an?\\s+|the\\s+)?draft (?:pr|pull request)(?:\\s+(?:is\\s+)?(?:open|opened|created))?(?:\\s+(?:to|against|into)\\s+`?(?P<base>[\\w./-]+)`?)?(?:\\s+(?:on|from)\\s+branch\\s+`?(?P<branch>[\\w./-]+)`?)?"
     },
     {
       "shape": "file",
@@ -65,5 +65,6 @@
       "shape": "spawned",
       "pattern": "(?:start|spawn)s?\\s+(?P<spawned>\\d{1,3}|one|an?)\\s+(?:worker|session|subagent)s?"
     }
-  ]
+  ],
+  "fence": "^[ \\t]*(?:```|~~~)"
 }

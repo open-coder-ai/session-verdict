@@ -86,7 +86,14 @@
     "unread_clause": "no rule reads this clause",
     "sent_unsure": "the message call at line {line} has no result on the record",
     "cmd_quiet": "ran at line {line} and exited non-zero without an error; the code is not on the record",
-    "cmd_quiet_exit": "ran at line {line} and exited non-zero (the code is not on the record)"
+    "cmd_quiet_exit": "ran at line {line} and exited non-zero (the code is not on the record)",
+    "cmd_elsewhere": "the same line ran at line {line} in another folder than the repo that was checked",
+    "cmd_stale": "a later {what} (line {line}) may have changed what the run checked",
+    "stale_edit": "write",
+    "stale_cmd": "command that can write",
+    "pr_other_base": "the pull request was opened against {got}, not {base}",
+    "pr_base": "the pull request is not shown to be against {base}",
+    "un_may_write": "the file is not in the base commit (or the pattern is a glob), and a command that can write ran at line {line}"
   },
   "no_match_heads": [
     "grep",
@@ -96,5 +103,26 @@
     "ag",
     "git grep"
   ],
-  "exit_prefix": "^(?:Error: )?Exit code [0-9]+\\n?"
+  "exit_prefix": "^(?:Error: )?Exit code [0-9]+\\n?",
+  "tree_changers": [
+    "checkout",
+    "restore",
+    "reset",
+    "stash",
+    "apply",
+    "merge",
+    "rebase",
+    "pull",
+    "cherry-pick",
+    "revert",
+    "am",
+    "clean",
+    "switch"
+  ],
+  "inline_interpreters": [
+    "python",
+    "node",
+    "ruby",
+    "perl"
+  ]
 }

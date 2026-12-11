@@ -19,13 +19,14 @@ import re
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from .actions import Fact, Ledger, _is_path, _same
+from .actions import Fact, Ledger, _is_path, _runs_script, _same
 from .gitrepo import GitError, Hunk, UnsafeRepoConfig, show_file
 from .model import Event, Kind, RerunResult, Status
 from .records import read_repo_file
 from .rerun import NEEDS_PLUGIN
 from .risk import is_test
 from .shell import parse as parse_shell
+from .shell import unwrapped
 from .text import inline, plain, untrusted
 
 FILE = "asks.json"
@@ -363,11 +364,17 @@ _LABEL_LINE = re.compile(
     r")\**[ \t]*(.*)$", re.IGNORECASE)
 _BULLET = re.compile(_BRIEF["bullet"])
 _SPLIT = re.compile(_BRIEF["split"])
-_CLAUSES = [(rule["shape"], re.compile(rule["pattern"], re.IGNORECASE), rule.get("expect")) for rule in _BRIEF["clauses"]]
+_FENCE = re.compile(_BRIEF["fence"])
+_TREE_CHANGERS = frozenset(_DATA["tree_changers"])
+_INLINE = frozenset(_DATA["inline_interpreters"])
+_CLAUSES = [(rule["shape"], re.compile(rule["pattern"], re.IGNORECASE), rule.get("expect"))
+            for rule in _BRIEF["clauses"]]
 _SOURCES = frozenset(_BRIEF["sources"])
 _SPAN = re.compile(r"`[^`\n]*`")
 _HEAD_REF = re.compile(r'"head"\s*:\s*\{[^{}]*?"ref"\s*:\s*"([^"]{1,200})"')
 _HEAD_FLAG = re.compile(r"(?:--head[ =]|-f head=|--raw-field head=)['\"]?([^\s'\"]{1,200})")
+_BASE_REF = re.compile(r'"base"\s*:\s*\{[^{}]*?"ref"\s*:\s*"([^"]{1,200})"')
+_BASE_FLAG = re.compile(r"(?:--base[ =]|-B[ =]?|-f base=|--raw-field base=)['\"]?([^\s'\"]{1,200})")
 
 
 @dataclass(frozen=True)
@@ -380,6 +387,7 @@ class _Ctx:
     events: list[Event] | None
     ledger: Ledger | None
     keys: dict
+    base: str = "HEAD"
 
 
 def _word(value, limit: int) -> str | None:
@@ -403,10 +411,11 @@ def _shape_of(item: dict) -> tuple[str, object] | None:
         return kind, ({"command": text.strip(), "expect": expect} if text and expect in ("empty", "exit 0") else None)
     if kind == "pr":
         branch = value.get("branch") if isinstance(value, dict) else None
+        base = value.get("base") if isinstance(value, dict) else None
         draft = value.get("draft") if isinstance(value, dict) else None
-        good = isinstance(value, dict) and (draft is None or isinstance(draft, bool)) and (
-            branch is None or _word(branch, big) is not None)
-        return kind, {"draft": draft, "branch": branch} if good else None
+        good = isinstance(value, dict) and (draft is None or isinstance(draft, bool)) and all(
+            x is None or _word(x, big) is not None for x in (branch, base))
+        return kind, {"draft": draft, "branch": branch, "base": base} if good else None
     if kind == "sent":
         target = _word(value.get("to"), big) if isinstance(value, dict) else None
         most = value.get("max_words") if isinstance(value, dict) else None
@@ -477,6 +486,32 @@ def _writes(ctx: _Ctx) -> list[Fact]:
     return [f for f in ctx.ledger.facts if f.kind in ("write", "delete")] if ctx.ledger else []
 
 
+def _inline_code(head: str, args: tuple[str, ...]) -> bool:
+    """Whether an interpreter is given its code on the command line (`python -c "..."`), which can write anything."""
+    return re.sub(r"[\d.]+$", "", head) in _INLINE and any(a in ("-c", "-e") or a.startswith(("-c", "-e")) and
+                                                           len(a) > 2 and not a.startswith("--") for a in args)
+
+
+def _writer_lines(ctx: _Ctx) -> list[tuple[int, int]]:
+    """(seq, line) of each shell line that can write a file the ledger does not list: a redirect or known writer, a
+    script, a command that changes the tree (git checkout, reset, ...), or text that could not be read. Made once."""
+    if "writers" not in ctx.keys:
+        found = []
+        for e in ctx.events or ():
+            if e.kind is not Kind.SHELL:
+                continue
+            for u in unwrapped(e.detail.get("command") or "", e.detail.get("cwd")):
+                c = u.command
+                head = os.path.basename(c.argv[0]) if c.argv else ""
+                tree = head == "git" and any(w in _TREE_CHANGERS for w in c.argv[1:3])
+                if u.unreadable or u.dynamic or c.unparsed or c.writes or c.unresolved_writes or c.home_writes or \
+                        tree or _runs_script(head, c.argv[1:]) or _inline_code(head, c.argv[1:]):
+                    found.append((e.seq, e.source.line))
+                    break
+        ctx.keys["writers"] = found
+    return ctx.keys["writers"]
+
+
 def _hunk_paths(ctx: _Ctx) -> list[str]:
     """The paths of the changes since the base, once each."""
     return list(dict.fromkeys(h.path for h in ctx.hunks or []))
@@ -526,6 +561,16 @@ def _ask_untouched(ask: str, pattern: str, ctx: _Ctx) -> AskRow:
     changed = next((p for p in _hunk_paths(ctx) if match(p)), None)
     if changed is not None:
         return _row(NOT_MET, ask, f"{_code(pattern)} {_W['un_hunk'].format(path=changed)}")
+    # the diff since the base shows any change to a file the base holds; a file it does not hold (untracked, ignored) or
+    # a glob is proved untouched only when nothing that can write ran
+    rel = _rel(pattern, ctx.roots)
+    try:
+        tracked = rel is not None and not re.search(r"[*?\[]", rel) and show_file(ctx.top, ctx.base, rel) is not None
+    except (GitError, UnsafeRepoConfig):
+        tracked = False
+    writers = [] if tracked else _writer_lines(ctx)
+    if writers:
+        return _row(CANT_TELL, ask, f"{_code(pattern)}: {_W['un_may_write'].format(line=writers[0][1])}")
     return _row(MET, ask, f"{_code(pattern)}: {_W['un_met']}")
 
 
@@ -552,31 +597,62 @@ def _ask_touches(ask: str, globs: list[str], ctx: _Ctx) -> AskRow:
 
 
 def _line_key(command: str, cwd: str | None):
-    """A command line as the argv of its commands and how each links on, `cd` dropped; None when it is not readable."""
+    """(the argv of each command of the line and how it links on, `cd` dropped; the folder it ran in or None when that
+    cannot be known) of a command line; None when the line is not readable."""
     cmds = parse_shell(command, cwd or "")
     if not cmds or any(c.unparsed or not c.argv or c.background for c in cmds):
         return None
+    where = cwd
+    for c in cmds:
+        if c.argv[0] == "cd":
+            target = c.argv[1] if len(c.argv) == 2 else None
+            ok = target is not None and where is not None and not any(ch in target for ch in "$`~*?") and target != "-"
+            where = os.path.normpath(os.path.join(where, target)) if ok else None
     key = tuple((c.argv, c.connector) for c in cmds if c.argv[0] != "cd")
-    return key or None
+    return (key, where) if key else None
+
+
+def _stale(ctx: _Ctx, seq: int) -> tuple[str, int] | None:
+    """(what, line) of the first thing after seq that may have changed a file in this repo: a write the ledger lists
+    (one known to be outside the repo is not counted), or a shell line that can write; None when there is none."""
+    for f in _writes(ctx):
+        path = f.args.get("path")
+        if f.seq > seq and f.ok is not False and (path is None or _rel(path, ctx.roots) is not None):
+            return _W["stale_edit"], f.line
+    for later, line in _writer_lines(ctx):
+        if later > seq:
+            return _W["stale_cmd"], line
+    return None
 
 
 def _ask_command(ask: str, spec: dict, ctx: _Ctx) -> AskRow:
-    """A command was run and printed nothing or exited 0: the last run of the same line decides."""
-    want = _line_key(spec["command"], None)
-    if want is None:
+    """A command was run and printed nothing or exited 0: the last run of the same line decides, when it ran in this
+    repo's folder and nothing that can write came after it."""
+    wanted = _line_key(spec["command"], None)
+    if wanted is None:
         return _row(CANT_TELL, ask, _W["bad_shape"].format(shape="command"))
+    want = wanted[0]
     shown = _code(spec["command"])
-    runs = []
+    here = set(ctx.roots)
+    first = next((e.detail.get("cwd") for e in ctx.events or () if e.kind is Kind.SHELL and e.detail.get("cwd")), None)
+    if first:
+        here.add(os.path.normpath(first))
+    runs, elsewhere = [], []
     for e in ctx.events or ():
-        if e.kind is Kind.SHELL and e.seq not in ctx.keys:
+        if e.kind is not Kind.SHELL:
+            continue
+        if e.seq not in ctx.keys:
             ctx.keys[e.seq] = _line_key(e.detail.get("command") or "", e.detail.get("cwd"))
-        if e.kind is Kind.SHELL and ctx.keys.get(e.seq) == want:
-            runs.append(e)
-    # a run counts when it came back: a code, or no error flag with no code (Claude Code reports a grep that found nothing
+        got = ctx.keys.get(e.seq)
+        if got is not None and got[0] == want:
+            (runs if got[1] is not None and os.path.normpath(got[1]) in here else elsewhere).append(e)
+    # a run came back when it has a code, or no error flag and no code (Claude Code reports a grep that found nothing
     # that way: the exit was not zero and no code is given)
     settled = [e for e in runs if not e.detail.get("background") and (
         (e.status is Status.COMPLETED) or (e.status is Status.FAILED and e.detail.get("exit_code") is not None))]
     if not settled:
+        if elsewhere:
+            return _row(CANT_TELL, ask, f"{shown}: {_W['cmd_elsewhere'].format(line=elsewhere[-1].source.line)}")
         word = _W["cmd_unsure"].format(line=runs[-1].source.line) if runs else _W["cmd_none"]
         return _row(CANT_TELL, ask, f"{shown}: {word}")
     last = settled[-1]
@@ -585,18 +661,38 @@ def _ask_command(ask: str, spec: dict, ctx: _Ctx) -> AskRow:
     quiet = code is None  # not zero, and not flagged as an error
     no_match = any(want[-1][0][:len(h)] == h for h in _NO_MATCH_HEADS)
     if spec["expect"] == "exit 0":
-        if code == 0:
-            return _row(MET, ask, f"{shown} {_W['cmd_met_exit'].format(line=line)}")
-        word = _W["cmd_quiet_exit"].format(line=line) if quiet else _W["cmd_not_exit"].format(line=line, code=code)
-        return _row(NOT_MET, ask, f"{shown} {word}")
-    clean = code in _LIMITS["empty_exits"] or (no_match and (quiet or code == _LIMITS["no_match_exit"]))
-    if clean and not text:
-        return _row(MET, ask, f"{shown} {_W['cmd_met_empty'].format(line=line)}")
-    if clean:
-        return _row(NOT_MET, ask, f"{shown} {_W['cmd_not_output'].format(line=line, n=len(text))}")
-    if quiet:
-        return _row(CANT_TELL, ask, f"{shown}: {_W['cmd_quiet'].format(line=line)}")
-    return _row(NOT_MET, ask, f"{shown} {_W['cmd_not_exit'].format(line=line, code=code)}")
+        verdict = MET if code == 0 else NOT_MET
+        word = _W["cmd_met_exit"].format(line=line) if code == 0 else \
+            _W["cmd_quiet_exit"].format(line=line) if quiet else _W["cmd_not_exit"].format(line=line, code=code)
+    else:
+        clean = code in _LIMITS["empty_exits"] or (no_match and (quiet or code == _LIMITS["no_match_exit"]))
+        if clean and not text:
+            verdict, word = MET, _W["cmd_met_empty"].format(line=line)
+        elif clean:
+            verdict, word = NOT_MET, _W["cmd_not_output"].format(line=line, n=len(text))
+        elif quiet:
+            return _row(CANT_TELL, ask, f"{shown}: {_W['cmd_quiet'].format(line=line)}")
+        else:
+            verdict, word = NOT_MET, _W["cmd_not_exit"].format(line=line, code=code)
+    later = _stale(ctx, last.seq) if verdict == MET else None
+    if later is not None:  # a green run is stale once something that can write came after it
+        return _row(CANT_TELL, ask, f"{shown}: {_W['cmd_stale'].format(what=later[0], line=later[1])}")
+    return _row(verdict, ask, f"{shown} {word}")
+
+
+def _base_of(event: Event | None) -> str | None:
+    """The branch a pull request was opened against, as the call or its result names it; None when neither does."""
+    if event is None:
+        return None
+    given = event.detail.get("input")
+    if isinstance(given, dict) and isinstance(given.get("base"), str):
+        return given["base"]
+    for text in (event.detail.get("output"), event.detail.get("result_text")):
+        found = _BASE_REF.search(text) if isinstance(text, str) else None
+        if found:
+            return found.group(1)
+    found = _BASE_FLAG.search(event.detail.get("command") or "")
+    return found.group(1) if found else None
 
 
 def _branch_of(event: Event | None) -> str | None:
@@ -615,7 +711,8 @@ def _branch_of(event: Event | None) -> str | None:
 
 
 def _ask_pr(ask: str, spec: dict, ctx: _Ctx) -> AskRow:
-    """A pull request is open: the opening call and its result say draft and branch; whether it is still open is not seen."""
+    """A pull request is open: the opening call and its result say draft, branch and base; whether it is still open
+    is not seen."""
     opened = [f for f in ctx.ledger.facts if f.kind == "pr_open"]
     if not opened:
         return _row(CANT_TELL, ask, _W["pr_none"])
@@ -635,6 +732,15 @@ def _ask_pr(ask: str, spec: dict, ctx: _Ctx) -> AskRow:
             if unseen:
                 return _row(CANT_TELL, ask, _W["pr_branch"].format(branch=_code(branch)))
             return _row(NOT_MET, ask, _W["pr_other_branch"].format(got=_code(known[-1][1]), branch=_code(branch)))
+        done = right
+    base = spec["base"]
+    if base is not None:
+        known = [(f, _base_of(by_seq.get(f.seq))) for f in done]
+        right = [f for f, b in known if b == base]
+        if not right:
+            if any(b is None for _, b in known):
+                return _row(CANT_TELL, ask, _W["pr_base"].format(base=_code(base)))
+            return _row(NOT_MET, ask, _W["pr_other_base"].format(got=_code(known[-1][1]), base=_code(base)))
         done = right
     want = spec["draft"]
     same = done if want is None else [f for f in done if f.args.get("draft") is want]
@@ -739,7 +845,7 @@ def _clause_item(clause: str, label: str) -> _Item:
         if shape == "command":
             item = {"command": g["command"], "expect": expect}
         elif shape == "pr":
-            item = {"pr": {"draft": True, "branch": g.get("branch")}}
+            item = {"pr": {"draft": True, "branch": g.get("branch"), "base": g.get("base")}}
         elif shape == "file":
             item = {"file": g["path"]}
         elif shape == "sent":
@@ -755,15 +861,18 @@ def _labelled(text: str):
     """(label as written, what it becomes, its value) for each labelled line, with the bullets that follow it."""
     lines = text.split("\n")
     i = 0
+    fenced = False
     while i < len(lines):
-        m = _LABEL_LINE.match(lines[i])
+        if _FENCE.match(lines[i]):
+            fenced = not fenced
+        m = None if fenced else _LABEL_LINE.match(lines[i])
         i += 1
         if m is None:
             continue
         label = m.group(1)
         value = [m.group(2)]
         while i < len(lines) and len(value) <= _BRIEF_LIMITS["max_lines_per_label"] and _BULLET.match(lines[i]) and \
-                _LABEL_LINE.match(lines[i]) is None:
+                _LABEL_LINE.match(lines[i]) is None and not _FENCE.match(lines[i]):
             value.append(lines[i])
             i += 1
         yield label, _LABEL_TO[label.lower()], "\n".join(value)
@@ -841,7 +950,7 @@ def check(raw: bytes | None, reruns: tuple[RerunResult, ...], top: Path, hunks: 
     cap = _BRIEF_LIMITS["max_asks"]
     extra = [i for i in brief if not (i.ask in seen or seen.add(i.ask))]
     notes += [_W["cut"].format(n=cap)] * (len(extra) > cap) + brief_notes
-    ctx = _Ctx(top, tuple(dict.fromkeys((str(top), os.path.realpath(top)))), hunks, events, ledger, {})
+    ctx = _Ctx(top, tuple(dict.fromkeys((str(top), os.path.realpath(top)))), hunks, events, ledger, {}, base)
     every = [*listed, *extra[:cap]]
     rows = tuple(_judge_shape(i, ctx) if i.shape is not None else _judge(i.ask, i.test, tests, top, changed)
                  for i in every)

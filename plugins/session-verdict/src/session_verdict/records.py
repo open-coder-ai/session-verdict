@@ -9,6 +9,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import fsops
+
 _BOM = "\ufeff"
 _LIMITS = json.loads(Path(__file__).with_name("data").joinpath("limits.json").read_text(encoding="utf-8"))
 MAX_FILE_BYTES = _LIMITS["max_file_bytes"]
@@ -75,7 +77,7 @@ def open_regular(path, root, cap: int):
 
 def _opener(path, flags):
     """Open without waiting on a FIFO (the type is checked on the open file) and never through a final link."""
-    return os.open(path, flags | os.O_NONBLOCK | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0))
+    return fsops.open_regular(path, flags)
 
 
 def read_small(path, root, cap: int) -> bytes:
@@ -93,7 +95,7 @@ def read_repo_file(path, cap: int | None = None) -> bytes | None:
     try:
         if not stat.S_ISREG(os.lstat(path).st_mode):
             return None
-        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0))
+        fd = fsops.open_regular(path, os.O_RDONLY)
     except OSError:
         return None
     try:

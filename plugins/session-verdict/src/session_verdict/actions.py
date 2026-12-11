@@ -34,6 +34,8 @@ _INTERPRETERS = frozenset({"python", "python3", "node", "ruby", "perl", "bash", 
 # `gh api` options that take a value, so the endpoint is the first operand after them
 _GH_VALUE = frozenset({"-X", "--method", "-H", "--header", "-f", "--raw-field", "-F", "--field", "-q", "--jq", "-t",
                        "--template", "--input", "--hostname", "--cache", "-p", "--preview"})
+_FAILURE = frozenset(_PHRASES["failure_words"])
+_UNITS = frozenset(_PHRASES["units"])
 _STOP = _REJECT["negation"] | _REJECT["condition"] | _REJECT["modal"] | _REJECT["question"]
 _VERBS = {verb: kind for kind, spec in _PHRASES["claims"].items() for verb in spec["verbs"]}
 _PR_NOUNS = [tuple(n.split()) for n in _PHRASES["pr_nouns"]]
@@ -183,6 +185,16 @@ def _long(args: tuple[str, ...], name: str, shortest: int) -> bool:
                for a in args)
 
 
+def _short(args: tuple[str, ...], letter: str) -> bool:
+    """Whether a bundled short option holds the letter (`-uf` holds `f`); a word after `--` is not an option."""
+    for a in args:
+        if a == "--":
+            return False
+        if a.startswith("-") and not a.startswith("--") and letter in a[1:]:
+            return True
+    return False
+
+
 def _git_facts(sub: str, rest: tuple[str, ...], ok: bool | None, base: dict) -> list[Fact]:
     """The facts of one git command, by its subcommand and flags."""
     def make(kind: str, **args) -> Fact:
@@ -191,11 +203,10 @@ def _git_facts(sub: str, rest: tuple[str, ...], ok: bool | None, base: dict) -> 
     flags = {a for a in rest if a.startswith("-")}
     ops = _operands(rest)
     if sub == "push":
-        dry = _long(rest, "--dry-run", 4) or any(a.startswith("-") and not a.startswith("--") and "n" in a[1:]
-                                                  for a in rest)
-        force = bool(flags & {"-f"}) or _long(rest, "--force", 5) or _long(rest, "--force-with-lease", 5) or any(
+        dry = _long(rest, "--dry-run", 4) or _short(rest, "n")
+        force = _short(rest, "f") or _long(rest, "--force", 5) or _long(rest, "--force-with-lease", 5) or any(
             o.startswith("+") for o in ops[1:])
-        delete = _long(rest, "--delete", 4) or any(o.startswith(":") for o in ops[1:])
+        delete = _long(rest, "--delete", 4) or _short(rest, "d") or any(o.startswith(":") for o in ops[1:])
         return [make("push", dry=dry, force=force, delete=delete, remote=ops[0] if ops else None, refs=tuple(ops[1:]))]
     if sub == "commit":
         return [make("commit", dry=_long(rest, "--dry-run", 4), amend=_long(rest, "--amend", 4),
@@ -447,7 +458,7 @@ def _pr_at(low: list[str], start: int) -> tuple[int, int] | None:
 
 def _drafts(sentence: str) -> list[tuple[str, dict]]:
     """(kind, args) of each strict action claim in one sentence; none when it is not in the strict form."""
-    if "?" in sentence or not sentence or len(sentence) > _PHRASES["max_sentence_chars"]:
+    if "?" in sentence or not sentence:
         return []
     low = [w.lower() for w in _words(sentence)]
     measured = _MEASURED.match(" ".join(low[1:] if low and low[0] in _PHRASES["subjects"] else low))
@@ -459,6 +470,8 @@ def _drafts(sentence: str) -> list[tuple[str, dict]]:
     i = 1 if low[0] in _PHRASES["subjects"] else 0
     if i >= len(low) or low[i] not in _VERBS:
         return []
+    if any(w in _FAILURE for w in low[i + 1 :]):
+        return []  # a sentence that reports a failure is not a claim that it worked
     out: list[tuple[str, dict]] = []
     for kind, spec in _PHRASES["claims"].items():
         if low[i] not in spec["verbs"] or spec["object"] == "number":
@@ -482,6 +495,8 @@ def _drafts(sentence: str) -> list[tuple[str, dict]]:
             m = _NUMBER.match(nxt)
             if m is None and (nxt[:1] == "#" or nxt[:1].isdigit()):
                 continue  # a number that is not a plain one (too long, not ASCII): the claim is not read
+            if m is not None and at[0] + 1 < len(low) and low[at[0] + 1] in _UNITS:
+                continue  # "PR 12 weeks ago": a count of time, not a pull request number
             number = m.group(1) if m else (_PR_URL_OR_HASH.search(sentence) or [None, None])[1]
             out.append((kind, {"number": int(number) if number else None}))
         elif shape == "path":
@@ -510,22 +525,25 @@ def _drafts(sentence: str) -> list[tuple[str, dict]]:
 def sentences(text: str):
     """The sentences of a text, list marks and tags dropped, one at a time."""
     for line in text.split("\n"):
-        line = _LIST_MARKER.sub("", line, count=1)
-        while (stripped := _LABEL_MARKS.sub("", line, count=1)) != line:
-            line = stripped
+        line = _LABEL_MARKS.sub("", _LIST_MARKER.sub("", line, count=1), count=1)
         for part in _SENTENCE_END.split(line):
             sentence = " ".join(part.split())
             if sentence:
                 yield sentence
 
 
-def extract(events: list[Event]) -> list[tuple[Event, str, str, dict]]:
-    """(event, sentence, kind, args) of each strict claim in the text of the events."""
-    found = []
+def extract(events: list[Event]) -> tuple[list[tuple[Event, str, str, dict]], int]:
+    """((event, sentence, kind, args) of each strict claim in the text of the events, how many sentences were over the
+    length cap and so not read)."""
+    found: list[tuple[Event, str, str, dict]] = []
+    skipped = 0
     for e in events:
         for sentence in sentences(e.detail.get("text") or ""):
+            if len(sentence) > _PHRASES["max_sentence_chars"]:
+                skipped += 1
+                continue
             found += [(e, sentence, kind, args) for kind, args in _drafts(sentence)]
-    return found
+    return found, skipped
 
 
 # ------------------------------------------------------------------------------------------------------- the matching
@@ -700,13 +718,20 @@ def _ledger(events: list[Event], final: list[Event], earlier: list[Event], repor
     text and every agent report (those are relayed, and judged against that agent's own record)."""
     facts, scripts, unread = build_facts(events)
     claims: list[ActionClaim] = []
+    too_long = 0
     groups = ((final, "final report", False), (earlier, "an earlier message", False), (reports, "an agent's report", True))
     for texts, source, relayed in groups:
-        for e, sentence, kind, args in extract(texts):
+        found, skipped = extract(texts)
+        too_long += skipped
+        for e, sentence, kind, args in found:
             who = f"child:{e.detail.get('child_id')}" if e.kind is Kind.CHILD_REPORT else \
                 str(e.detail.get("agent_id")) if e.kind is Kind.REPORT else e.agent_id
             claims.append(ActionClaim(f"a{len(claims) + 1}", kind, sentence, args, e.seq, e.source.line, who, source,
                                       relayed))
+    if too_long:
+        many = too_long != 1
+        unread.append(f"{too_long} sentence{'s' if many else ''} over {_PHRASES['max_sentence_chars']} characters "
+                      f"{'were' if many else 'was'} not read")
     if len(claims) > _PHRASES["max_claims"]:
         unread.append(f"only the first {_PHRASES['max_claims']} action claims were read; "
                       f"{len(claims) - _PHRASES['max_claims']} more were not")

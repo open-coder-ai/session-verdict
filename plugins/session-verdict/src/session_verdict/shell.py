@@ -816,7 +816,7 @@ def unwrapped(command: str, cwd: str | None) -> list[Unwrapped]:
     cmds, why = _read(command, cwd)
     if why is not None:
         return [Unwrapped(SimpleCommand((), cwd, (), 1, 0, 1, unparsed=True), unreadable=why)]
-    _open(cmds, (), False, out, 0, True, True)
+    _open(cmds, (), False, out, 0, True, True, "pipefail" in command)
     return out
 
 
@@ -826,13 +826,14 @@ def _last_stage(c: SimpleCommand) -> bool:
 
 
 def _open(cmds: list[SimpleCommand], via: tuple[str, ...], stdin: bool, out: list[Unwrapped], depth: int,
-          settled: bool, final: bool) -> None:
+          settled: bool, final: bool, pipefail: bool = False) -> None:
     """Append each command, then what the wrapper commands among them hold.
 
     A command's success shows in the exit when it is a last stage, nothing before it is an `||` that may have skipped
     it, and every link from it to the end is `&&` (or a pipe). Its failure shows only when it is certain to have run
     (every link before it is `;` or a pipe) and is the last command. A `;`, `||`, `&`, group or earlier pipe stage
-    hides the rest: `true || git push` never ran the push, and `false && git push` never ran it either.
+    hides the rest: `true || git push` never ran the push, and `false && git push` never ran it either. Where the
+    text names `pipefail`, a piped command's exit is the first failing stage's, so none of its stages speaks for itself.
     """
     n = len(cmds)
     # linear: whether links from k to the end are all `&&` or pipes (and nothing is backgrounded), and what precedes k
@@ -844,6 +845,8 @@ def _open(cmds: list[SimpleCommand], via: tuple[str, ...], stdin: bool, out: lis
     for k, c in enumerate(cmds):
         mine = settled and skipped and _last_stage(c) and tail_ok[k]
         ends = final and certain and k == n - 1 and _last_stage(c) and c.connector is None
+        if pipefail and c.pipeline_length > 1:
+            mine = ends = False  # with pipefail the exit is the first failing stage's: which one is not shown
         skipped = skipped and c.connector != "||"
         certain = certain and c.connector in (";", "|")
         if len(out) >= _LIMITS["max_segments"]:
@@ -873,7 +876,7 @@ def _open(cmds: list[SimpleCommand], via: tuple[str, ...], stdin: bool, out: lis
                         why = "too many wrappers"
                     else:
                         out.append(Unwrapped(c, via, dyn, stdin_args=stdin, settled=mine, final=ends))
-                        _open([sub], (*via, "xargs"), True, out, depth + 1, mine, ends)
+                        _open([sub], (*via, "xargs"), True, out, depth + 1, mine, ends, pipefail)
                         continue
         if inner and depth >= _LIMITS["max_wrapper_depth"]:
             inner, why = [], "too many wrappers"
@@ -883,7 +886,7 @@ def _open(cmds: list[SimpleCommand], via: tuple[str, ...], stdin: bool, out: lis
             if why_not is not None:
                 out[-1] = replace(out[-1], unreadable=why_not)
                 continue
-            _open(found, (*via, label), stdin, out, depth + 1, mine, ends)
+            _open(found, (*via, label), stdin, out, depth + 1, mine, ends, pipefail)
 
 
 def git_words(argv: tuple[str, ...]) -> tuple[str, tuple[str, ...]] | None:

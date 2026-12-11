@@ -193,7 +193,8 @@ subagent started. They come from shell commands, `gh api` and `gh pr`, edits, re
 calls. A shell command counts as worked (exit 0) only when the line's exit shows it: it is the last stage of its pipeline,
 no `||` before it may have skipped it, and every link from it to the end is `&&` or a pipe. It counts as failed only
 when it is certain to have run (every link before it is `;` or a pipe) and is the last command, so the line's non-zero
-exit is its own. In every other shape the fact is "ran, result unknown", which gives Can't tell, never In session and
+exit is its own. Where the text names `pipefail`, no piped command is settled either way, since the exit is the first
+failing stage's. In every other shape the fact is "ran, result unknown", which gives Can't tell, never In session and
 never Failed: `git push; echo done`, `git push | tee log`, `true || git push`, `false && git push` and
 `git diff --quiet || git commit -am x` are all such shapes. A pull request is not opened or merged by `gh pr create
 --dry-run` or `--web`, or by `gh pr merge --auto`, so those make no fact. A text that only names a command (a string, a comment, a here-document,
@@ -210,15 +211,16 @@ file or on text from standard input is counted, and its effects are not read.
 tags and an optional "I" or "We", with a past-tense verb from the list, takes an object the rules can resolve (a path with a
 known extension or a trailing slash, a pull request, a target such as `@parent` or "worker", or a number with its noun such as
 "6289 passed"), and holds no negation, condition, modal or question word before the object. A sentence that starts in lower
-case (a sentence that starts with a number, such as "12 passed.", is the one exception), uses the verb as an adjective ("Pushed branches are listed"), tells a reading order ("Read X first") or has no object
-gives no claim. A claim that something was *not* done is not read. An extracted claim that nothing matches never lowers
-anything. At most 200 claims are read, from sentences of at most 2,000 characters; the report says how many were not. A number is read
+case (a sentence that starts with a number, such as "12 passed.", is the one exception), uses the verb as an adjective ("Pushed branches are listed"), tells a reading order ("Read X first") has no object, or reports a failure
+("Pushed it, but it failed") gives no claim; nor does "Opened PR 12 weeks ago", where a number is followed by a unit of time. A claim that something was *not* done is not read. An extracted claim that nothing matches never lowers
+anything. At most 200 claims are read, from sentences of at most 2,000 characters; the report says how many claims were not read, and
+how many longer sentences were skipped. A number is read
 only as at most nine ASCII digits. If the ledger cannot be built, the section says that no action claim was checked.
 
 **Levels.** A row is In session, Failed or Can't tell:
 
 - **In session:** a matching fact that worked, earlier than the report, by the same agent. A path matches when the claimed
-  path is the end of the fact's path, whole names only; an absolute path must be equal. A dry-run push (`-n`,
+  path is the end of the fact's path, whole names only; an absolute path must be equal. A dry-run push (`-n`, also bundled as in `-un`,
   `--dry-run` or an abbreviation git accepts, such as `--dry`) is no push, and a push that deletes a branch (`--delete`,
   `origin :x`) is no push of the branch. "Pushed" and "Committed" are read only in the senses the data lists ("Pushed
   it", "Pushed to origin", "Committed the change"), so "Pushed back on the plan" is no claim. A claim

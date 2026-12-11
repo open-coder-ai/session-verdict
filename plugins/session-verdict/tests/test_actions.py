@@ -292,7 +292,7 @@ def claims_in(*sentences):
     """(kind, args) of each claim the text yields."""
     out = []
     for body in sentences:
-        out += [(k, a) for _, _, k, a in actions.extract([text(1, body)])]
+        out += [(k, a) for _, _, k, a in actions.extract([text(1, body)])[0]]
     return out
 
 
@@ -882,3 +882,88 @@ def test_a_ledger_that_could_not_be_built_says_so_in_the_report(monkeypatch):
     assert failed.failed
     page = render_html(replace(EXAMPLES[2], ledger=failed))
     assert "Actions claimed (0)" in page and "could not be built, so no action claim was checked" in page
+
+
+# ------------------------------------------------------------------------------------------ review round 2 (SV-B2)
+
+
+def test_a_flood_of_label_marks_is_read_in_linear_time():
+    """`[x] ` repeated 400,000 times before a claim took 33 s when each mark was cut off one pass at a time."""
+    import time
+    body = "[x] " * 400_000 + "Read a.py"
+    start = time.perf_counter()
+    result = ledger(text(9, body))
+    assert time.perf_counter() - start < 1
+    assert [r.claim.kind for r in result.rows] == ["read"] and result.unread == ()
+
+
+@pytest.mark.parametrize("command,code", [
+    ("set -o pipefail; false | git push", 1),
+    ("set -eo pipefail; false | git push origin x", 1),
+    ("bash -o pipefail -c 'false | git push'", 1),
+    ("bash -o pipefail -c 'git push | tee log'", 1),
+])
+def test_a_piped_command_under_pipefail_is_ran_result_unknown(command, code):
+    """With pipefail named anywhere on the line the exit is the first failing stage's, so no stage is Failed or worked."""
+    found = [f for f in facts_of(sh(1, command, code)) if f.kind == "push"]
+    assert [f.ok for f in found] == [None]
+    assert one(sh(1, command, code), claim_text="Pushed the branch.").level is Level.CANT_TELL
+
+
+def test_without_pipefail_the_last_stage_speaks_for_the_line():
+    """The plain rule is kept: `x | git push` shows the push's own exit."""
+    assert [f.ok for f in facts_of(sh(1, "false | git push", 1)) if f.kind == "push"] == [False]
+    assert [f.ok for f in facts_of(sh(1, "echo | git push", 0)) if f.kind == "push"] == [True]
+    assert [f.ok for f in facts_of(sh(1, "set -o pipefail; git push", 1)) if f.kind == "push"] == [False]
+
+
+@pytest.mark.parametrize("command,force", [
+    ("git push -uf origin x", True), ("git push -fu origin x", True), ("git push -f origin x", True),
+    ("git push -u origin x", False), ("git push origin x -- -f", False), ("git push -vuf origin x", True),
+])
+def test_bundled_short_flags_are_read(command, force):
+    """`-uf` holds `-f`; a word after `--` is no option."""
+    assert facts_of(sh(1, command))[0].args["force"] is force
+
+
+def test_bundled_short_delete_and_dry_run_are_read():
+    """`-d` deletes a remote branch and `-un` is a dry run."""
+    assert facts_of(sh(1, "git push -d origin x"))[0].args["delete"] is True
+    assert facts_of(sh(1, "git push -un origin x"))[0].args["dry"] is True
+    assert one(sh(1, "git push -un origin x"), claim_text="Pushed the branch.").level is Level.CANT_TELL
+
+
+@pytest.mark.parametrize("sentence", [
+    "Pushed it, but it failed.",
+    "Pushed it to origin but it was rejected.",
+    "Committed the change but hit an error.",
+    "Wrote docs/a.md but the write was refused.",
+    "Opened a PR but access was denied.",
+    "Merged PR #5, which failed.",
+])
+def test_a_sentence_that_reports_a_failure_is_no_claim(sentence):
+    """A failure word after the verb keeps the sentence from being a claim that it worked."""
+    assert claims_in(sentence) == []
+
+
+@pytest.mark.parametrize("sentence", [
+    "Opened PR 12 weeks ago.", "Opened PR 3 times.", "Merged PR 2 days ago.", "Opened PR 40 minutes ago.",
+])
+def test_a_number_followed_by_a_unit_is_not_a_pull_request_number(sentence):
+    """"12 weeks" is a length of time: the sentence makes no claim and binds no PR number."""
+    assert claims_in(sentence) == []
+
+
+def test_a_pull_request_number_still_binds_when_a_word_follows():
+    """A word that is not a unit does not stop the binding."""
+    assert claims_in("Opened PR 12 for review.") == [("pr_open", {"number": 12})]
+    assert claims_in("Opened PR #12 today.") == [("pr_open", {"number": 12})]
+
+
+def test_over_long_sentences_are_counted_not_read():
+    """A sentence over the cap is skipped and counted, so the section's note is true."""
+    long_one = "Wrote " + " ".join(f"f{n}.py" for n in range(600)) + "."
+    result = ledger(text(9, long_one + " Pushed it. " + long_one))
+    assert [r.claim.kind for r in result.rows] == ["push"]
+    assert result.unread == ("2 sentences over 2000 characters were not read",)
+    assert ledger(text(9, long_one)).unread == ("1 sentence over 2000 characters was not read",)

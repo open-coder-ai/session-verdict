@@ -1,6 +1,6 @@
 {
   "list_marker": "^\\s*(?:[-*+\u2022]|\\d+[.)])\\s+",
-  "label_marks": "^(?:\\[[a-z]\\]|\\*\\*|__)\\s*",
+  "label_marks": "^(?:(?:\\[[a-z]\\]|\\*\\*|__)\\s*)+",
   "subjects": [
     "i",
     "we"
@@ -288,5 +288,37 @@
     "main",
     "master",
     "github"
+  ],
+  "failure_words": [
+    "failed",
+    "fails",
+    "failing",
+    "failure",
+    "rejected",
+    "error",
+    "errors",
+    "refused",
+    "denied",
+    "unsuccessful",
+    "aborted"
+  ],
+  "units": [
+    "second",
+    "seconds",
+    "minute",
+    "minutes",
+    "hour",
+    "hours",
+    "day",
+    "days",
+    "week",
+    "weeks",
+    "month",
+    "months",
+    "year",
+    "years",
+    "time",
+    "times",
+    "ms"
   ]
 }

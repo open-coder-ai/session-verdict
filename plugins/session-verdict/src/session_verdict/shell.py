@@ -829,13 +829,23 @@ def _open(cmds: list[SimpleCommand], via: tuple[str, ...], stdin: bool, out: lis
           settled: bool, final: bool) -> None:
     """Append each command, then what the wrapper commands among them hold.
 
-    A command's success shows in the exit when it is a last stage and every link from it to the end is `&&` (or a
-    pipe); its failure shows only when it is also the last command. A `;`, `||`, `&`, group or earlier pipe stage hides it.
+    A command's success shows in the exit when it is a last stage, nothing before it is an `||` that may have skipped
+    it, and every link from it to the end is `&&` (or a pipe). Its failure shows only when it is certain to have run
+    (every link before it is `;` or a pipe) and is the last command. A `;`, `||`, `&`, group or earlier pipe stage
+    hides the rest: `true || git push` never ran the push, and `false && git push` never ran it either.
     """
+    n = len(cmds)
+    # linear: whether links from k to the end are all `&&` or pipes (and nothing is backgrounded), and what precedes k
+    tail_ok = [False] * (n + 1)
+    tail_ok[max(n - 1, 0)] = bool(n) and cmds[-1].connector is None and not cmds[-1].background
+    for k in range(n - 2, -1, -1):
+        tail_ok[k] = tail_ok[k + 1] and cmds[k].connector in ("&&", "|") and not cmds[k].background
+    skipped = certain = True  # no `||` so far; every link so far is `;` or a pipe
     for k, c in enumerate(cmds):
-        mine = settled and _last_stage(c) and all(x.connector in ("&&", "|") and not x.background for x in cmds[k:-1]) \
-            and cmds[-1].connector is None and not cmds[-1].background
-        ends = final and k == len(cmds) - 1 and _last_stage(c) and c.connector is None
+        mine = settled and skipped and _last_stage(c) and tail_ok[k]
+        ends = final and certain and k == n - 1 and _last_stage(c) and c.connector is None
+        skipped = skipped and c.connector != "||"
+        certain = certain and c.connector in (";", "|")
         if len(out) >= _LIMITS["max_segments"]:
             out.append(Unwrapped(c, via, unreadable="too many commands", stdin_args=stdin))
             return

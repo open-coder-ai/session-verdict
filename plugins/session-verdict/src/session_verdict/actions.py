@@ -21,18 +21,20 @@ _LIST_MARKER = re.compile(_PHRASES["list_marker"])
 _LABEL_MARKS = re.compile(_PHRASES["label_marks"], re.IGNORECASE)
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 _EXTENSIONS = frozenset(_PHRASES["path_extensions"])
-_NUMBER = re.compile(r"^\(?#?(\d+)\)?$")
-_PR_URL_OR_HASH = re.compile(r"(?:#|/pull/)(\d+)")
-_MEASURED = re.compile(r"^(?:(?P<verb>[a-z]+)\s+)?(?P<n>\d[\d,]*)\s+(?:(?P<noun>" + "|".join(
+_NUMBER = re.compile(r"^\(?#?([0-9]{1,9})\)?$")
+_PR_URL_OR_HASH = re.compile(r"(?:#|/pull/)([0-9]{1,9})(?![0-9])")
+_MEASURED = re.compile(r"^(?:(?P<verb>[a-z]+)\s+)?(?P<n>[0-9][0-9,]{0,15})\s+(?:(?P<noun>" + "|".join(
     map(re.escape, _PHRASES["measure_nouns"])) + r")\b)", re.IGNORECASE)
-_WC_LINE = re.compile(r"^\s*(\d+)\s+(\S.*?)\s*$")
-_SED_RANGE = re.compile(r"^(\d+)(?:,(\d+))?p$")
-_HEAD_COUNT = re.compile(r"^-(\d+)$")
+_WC_LINE = re.compile(r"^\s*([0-9]{1,9})\s+(\S.*?)\s*$")
+_SED_RANGE = re.compile(r"^([0-9]{1,9})(?:,([0-9]{1,9}))?p$")
+_HEAD_COUNT = re.compile(r"^-([0-9]{1,9})$")
+_COUNT = re.compile(r"[0-9]{1,9}")
 _CUT = "[... "  # the shell output's cut marker begins like this
 _INTERPRETERS = frozenset({"python", "python3", "node", "ruby", "perl", "bash", "sh", "zsh", "dash", "ksh"})
 # `gh api` options that take a value, so the endpoint is the first operand after them
 _GH_VALUE = frozenset({"-X", "--method", "-H", "--header", "-f", "--raw-field", "-F", "--field", "-q", "--jq", "-t",
                        "--template", "--input", "--hostname", "--cache", "-p", "--preview"})
+_STOP = _REJECT["negation"] | _REJECT["condition"] | _REJECT["modal"] | _REJECT["question"]
 _VERBS = {verb: kind for kind, spec in _PHRASES["claims"].items() for verb in spec["verbs"]}
 _PR_NOUNS = [tuple(n.split()) for n in _PHRASES["pr_nouns"]]
 _FILLER = frozenset({"a", "an", "the", "new", "draft", "my", "our", "this", "that", "one", "(draft)"})
@@ -89,6 +91,7 @@ class Ledger:
     rows: tuple[ActionRow, ...]
     script_runs: int
     unread: tuple[str, ...]
+    failed: bool = False
 
     def counts(self) -> tuple[int, int, int]:
         """(matched, failed, can't tell) over the rows."""
@@ -158,10 +161,11 @@ def _gh_endpoint(args: tuple[str, ...]) -> tuple[str | None, str]:
 
 def _json_field(text: str, name: str):
     """The first value of "name" in JSON-looking text (a number, True or False), else None."""
-    found = re.search(r'"' + re.escape(name) + r'"\s*:\s*(true|false|\d+)', text or "")
+    found = re.search(r'"' + re.escape(name) + r'"\s*:\s*(true|false|[0-9]{1,9})(?![0-9])', text or "")
     if found is None:
         return None
-    return {"true": True, "false": False}.get(found.group(1), None if not found.group(1).isdigit() else int(found.group(1)))
+    word = found.group(1)
+    return {"true": True, "false": False}.get(word) if word in ("true", "false") else int(word)
 
 
 def _pr_number(text: str) -> int | None:
@@ -169,8 +173,14 @@ def _pr_number(text: str) -> int | None:
     number = _json_field(text, "number")
     if isinstance(number, int) and not isinstance(number, bool):
         return number
-    found = re.findall(r"/pull/(\d+)", text or "")
+    found = re.findall(r"/pull/([0-9]{1,9})(?![0-9])", text or "")
     return int(found[-1]) if found else None
+
+
+def _long(args: tuple[str, ...], name: str, shortest: int) -> bool:
+    """Whether args hold the long option `name`, or an abbreviation of it git accepts (`--dry` for `--dry-run`)."""
+    return any(a.startswith("--") and len(a.split("=")[0]) >= shortest and name.startswith(a.split("=")[0])
+               for a in args)
 
 
 def _git_facts(sub: str, rest: tuple[str, ...], ok: bool | None, base: dict) -> list[Fact]:
@@ -181,14 +191,15 @@ def _git_facts(sub: str, rest: tuple[str, ...], ok: bool | None, base: dict) -> 
     flags = {a for a in rest if a.startswith("-")}
     ops = _operands(rest)
     if sub == "push":
-        dry = bool(flags & {"-n", "--dry-run"}) or any(a.startswith("-") and not a.startswith("--") and "n" in a[1:]
-                                                       for a in rest)
-        force = bool(flags & {"-f", "--force"}) or any(a.startswith("--force-with-lease") for a in rest) or any(
+        dry = _long(rest, "--dry-run", 4) or any(a.startswith("-") and not a.startswith("--") and "n" in a[1:]
+                                                  for a in rest)
+        force = bool(flags & {"-f"}) or _long(rest, "--force", 5) or _long(rest, "--force-with-lease", 5) or any(
             o.startswith("+") for o in ops[1:])
-        delete = "--delete" in flags or any(o.startswith(":") for o in ops[1:])
+        delete = _long(rest, "--delete", 4) or any(o.startswith(":") for o in ops[1:])
         return [make("push", dry=dry, force=force, delete=delete, remote=ops[0] if ops else None, refs=tuple(ops[1:]))]
     if sub == "commit":
-        return [make("commit", dry="--dry-run" in flags, amend="--amend" in flags, allow_empty="--allow-empty" in flags)]
+        return [make("commit", dry=_long(rest, "--dry-run", 4), amend=_long(rest, "--amend", 4),
+                     allow_empty=_long(rest, "--allow-empty", 4))]
     if sub == "tag" and ops and not flags & {"-l", "--list"}:
         return [make("tag", name=ops[0], delete=bool(flags & {"-d", "--delete"}))]
     if sub == "merge" and "--abort" not in flags:
@@ -214,18 +225,22 @@ def _gh_facts(args: tuple[str, ...], u: Unwrapped, event: Event, ok: bool | None
         path = (endpoint or "").strip("/")
         if method == "POST" and re.fullmatch(r"repos/[^/]+/[^/]+/pulls", path):
             return [make("pr_open", number=_pr_number(text) if ok else None, draft=_json_field(text, "draft"))]
-        merge = re.fullmatch(r"repos/[^/]+/[^/]+/pulls/(\d+)/merge", path)
+        merge = re.fullmatch(r"repos/[^/]+/[^/]+/pulls/([0-9]{1,9})/merge", path)
         if method == "PUT" and merge:
             return [make("pr_merge", number=int(merge.group(1)), merged=_json_field(text, "merged"))]
         if method == "DELETE" and re.search(r"/git/refs/(?:heads|tags)/", path):
             return [make("branch_delete", names=(path.split("/git/refs/", 1)[1],))]
         return []
+    # `--dry-run` and `--web` open nothing, `--auto` only asks for a merge later: none of them is the action
+    if args[:2] in (("pr", "create"), ("pr", "merge")) and any(a in ("--dry-run", "--web", "-w", "--auto", "--help")
+                                                              for a in args[2:]):
+        return []
     if args[:2] == ("pr", "create"):
         return [make("pr_open", number=_pr_number(text) if ok else None, draft="--draft" in args or "-d" in args)]
     if args[:2] == ("pr", "merge"):
         ops = _operands(args[2:])
-        number = int(ops[0].lstrip("#")) if ops and ops[0].lstrip("#").isdigit() else None
-        return [make("pr_merge", number=number, merged=True if ok else None)]
+        return [make("pr_merge", number=int(m.group(0)) if ops and (m := _COUNT.fullmatch(ops[0].lstrip("#"))) else None,
+                     merged=True if ok else None)]
     return []
 
 
@@ -259,14 +274,14 @@ def _read_facts(head: str, args: tuple[str, ...], u: Unwrapped, event: Event, ok
     elif head == "head":
         count, i = 10, 0
         for i, a in enumerate(args):
-            if a in ("-n", "--lines") and i + 1 < len(args) and args[i + 1].isdigit():
+            if a in ("-n", "--lines") and i + 1 < len(args) and _COUNT.fullmatch(args[i + 1]):
                 count = int(args[i + 1])
             elif (m := _HEAD_COUNT.match(a)):
                 count = int(m.group(1))
-            elif a.startswith("-n") and a[2:].isdigit():
+            elif a.startswith("-n") and _COUNT.fullmatch(a[2:]):
                 count = int(a[2:])
         for w in ops:
-            if w.isdigit() and ("-n" in args or "--lines" in args) and w == str(count):
+            if _COUNT.fullmatch(w) and ("-n" in args or "--lines" in args) and w == str(count):
                 continue
             if (p := _path(w, cwd)) is not None:
                 facts.append(Fact("read", True, args={"path": p, "start": 1, "end": count, "whole": False}, **base))
@@ -325,7 +340,7 @@ def _mcp_facts(event: Event) -> list[Fact]:
                      if draft is None else str(draft).lower() == "true")]
     if tool == "merge_pull_request":
         number = given.get("pullNumber") if given else None
-        number = int(number) if isinstance(number, str) and number.isdigit() else _pr_number(text)
+        number = int(number) if isinstance(number, str) and _COUNT.fullmatch(number) else _pr_number(text)
         return [make("pr_merge", number=number, merged=True if ok else None)]
     if tool == "push_files":
         return [make("push", dry=False, force=False, delete=False, remote=None, refs=())]
@@ -399,19 +414,24 @@ def _is_path(token: str) -> bool:
 
 
 def _paths_in(sentence: str, start: int) -> list[tuple[int, str]]:
-    """(word index, path) of each file or folder named after the word at index start."""
-    out = []
+    """(word index, path) of the first few files or folders named after the word at index start; one pass."""
+    out: list[tuple[int, str]] = []
+    seen: set[str] = set()
     for i, raw in enumerate(sentence.split()):
+        if i <= start:
+            continue
         token = raw.lstrip("`*_,;:()[]\"'!").rstrip("`*_,;:()[]\"'!.")
-        if i > start and _is_path(token) and token not in {p for _, p in out}:
+        if token not in seen and _is_path(token):
+            seen.add(token)
             out.append((i, token))
+            if len(out) == _PHRASES["max_per_sentence"]:
+                break
     return out
 
 
 def _clean(low: list[str]) -> bool:
     """Whether none of the words is a negation, condition, modal or question word."""
-    return not any(w in _REJECT["negation"] | _REJECT["condition"] | _REJECT["modal"] | _REJECT["question"]
-                   or w.endswith("n't") for w in low)
+    return not any(w in _STOP or w.endswith("n't") for w in low)
 
 
 def _pr_at(low: list[str], start: int) -> tuple[int, int] | None:
@@ -427,7 +447,7 @@ def _pr_at(low: list[str], start: int) -> tuple[int, int] | None:
 
 def _drafts(sentence: str) -> list[tuple[str, dict]]:
     """(kind, args) of each strict action claim in one sentence; none when it is not in the strict form."""
-    if "?" in sentence or not sentence:
+    if "?" in sentence or not sentence or len(sentence) > _PHRASES["max_sentence_chars"]:
         return []
     low = [w.lower() for w in _words(sentence)]
     measured = _MEASURED.match(" ".join(low[1:] if low and low[0] in _PHRASES["subjects"] else low))
@@ -446,7 +466,11 @@ def _drafts(sentence: str) -> list[tuple[str, dict]]:
         shape = spec["object"]
         if shape == "none":
             span = low[i + 1 : i + 1 + _PHRASES["none_window"]]
-            if _clean(span) and not any(w in _REJECT["adjective"] for w in low[i + 1 : i + 1 + _PHRASES["adjective_window"]]):
+            nxt = low[i + 1] if i + 1 < len(low) else ""
+            goes_on = nxt in spec["next"] or (kind == "push" and nxt == "to" and i + 2 < len(low) and (
+                low[i + 2] in _PHRASES["push_to"] or "/" in low[i + 2]))
+            if (not nxt or goes_on) and _clean(span) and not any(
+                    w in _REJECT["adjective"] for w in low[i + 1 : i + 1 + _PHRASES["adjective_window"]]):
                 out.append((kind, {}))
         elif shape == "pr":
             at = _pr_at(low, i + 1)
@@ -455,7 +479,9 @@ def _drafts(sentence: str) -> list[tuple[str, dict]]:
             if any(w in _REJECT["adjective"] for w in low[at[0] : at[0] + _PHRASES["adjective_window"]]):
                 continue
             nxt = low[at[0]] if at[0] < len(low) else ""
-            m = _NUMBER.match(nxt) or None
+            m = _NUMBER.match(nxt)
+            if m is None and (nxt[:1] == "#" or nxt[:1].isdigit()):
+                continue  # a number that is not a plain one (too long, not ASCII): the claim is not read
             number = m.group(1) if m else (_PR_URL_OR_HASH.search(sentence) or [None, None])[1]
             out.append((kind, {"number": int(number) if number else None}))
         elif shape == "path":
@@ -565,22 +591,40 @@ def _coverage(claim: ActionClaim, reads: list[Fact], sizes: list[Fact]) -> Actio
                                                  "another way of reading is not seen")
 
 
-def _measured(claim: ActionClaim, events: list[Event]) -> ActionRow:
-    """Whether an earlier output holds the number and its noun in one line (a number alone is a coincidence)."""
-    number, noun = claim.args["number"], claim.args["noun"]
-    pattern = re.compile(r"(?<![\d.,])" + re.escape(number) + r"(?!\w|[.,]\d)")
-    for e in reversed(events):
-        if e.seq >= claim.event_seq or e.agent_id != claim.agent_id:
-            continue
-        text = e.detail.get("output") if e.kind is Kind.SHELL else e.detail.get("result_text") if e.kind is Kind.TOOL \
+_NOUNS = "|".join(map(re.escape, _PHRASES["measure_nouns"]))
+_COUNTED = (re.compile(r"(?<![0-9.])([0-9]{1,16})\s+(" + _NOUNS + r")\b"),
+            re.compile(r"(?<![0-9.])([0-9]{1,16})\s+tests?\s+(" + _NOUNS + r")\b"))
+
+
+def output_index(events: list[Event]) -> dict[tuple[str, str], list[tuple[int, str, int]]]:
+    """(number, noun) -> (seq, agent, line) of each output where the number is directly followed by its noun (or by
+    `tests` and the noun), made in one pass; each output is read from its two ends only, up to the cap."""
+    index: dict[tuple[str, str], list[tuple[int, str, int]]] = {}
+    half = _PHRASES["max_output_chars"] // 2
+    for e in events:
+        raw = e.detail.get("output") if e.kind is Kind.SHELL else e.detail.get("result_text") if e.kind is Kind.TOOL \
             else None
-        for line in (text or "").replace(",", "").split("\n"):
-            if pattern.search(line) and re.search(r"\b" + re.escape(noun) + r"\b", line.lower()):
-                return ActionRow(claim, Level.IN_SESSION, f"{number} {noun} in the output at line {e.source.line}", "")
-    return ActionRow(claim, Level.CANT_TELL, "", f"no earlier output holds {number} and \"{noun}\" in one line")
+        if not isinstance(raw, str) or not raw:
+            continue
+        body = raw if len(raw) <= 2 * half else raw[:half] + "\n" + raw[-half:]
+        low = re.sub(r"(?<=[0-9]),(?=[0-9])", "", body.lower())
+        for pattern in _COUNTED:
+            for m in pattern.finditer(low):
+                index.setdefault((m.group(1), m.group(2)), []).append((e.seq, e.agent_id, e.source.line))
+    return index
 
 
-def match(claim: ActionClaim, facts: list[Fact], events: list[Event], scripts: int) -> ActionRow:
+def _measured(claim: ActionClaim, index: dict) -> ActionRow:
+    """Whether an earlier output holds the number directly followed by its own noun (a number that merely shares a
+    line with the noun, as in "12 failed, 3 passed", is not the claim)."""
+    number, noun = claim.args["number"], claim.args["noun"]
+    for seq, agent, line in reversed(index.get((number, noun), ())):
+        if seq < claim.event_seq and agent == claim.agent_id:
+            return ActionRow(claim, Level.IN_SESSION, f"{number} {noun} in the output at line {line}", "")
+    return ActionRow(claim, Level.CANT_TELL, "", f"no earlier output holds {number} directly followed by \"{noun}\"")
+
+
+def match(claim: ActionClaim, facts: list[Fact], index: dict, scripts: int) -> ActionRow:
     """The row for one claim, by the matching rules of the design (section 4.3) and the levels of section 4.4."""
     if claim.agent_id.startswith("child:"):
         return ActionRow(claim, Level.CANT_TELL, "", "the child session's own record was not read")
@@ -598,7 +642,7 @@ def match(claim: ActionClaim, facts: list[Fact], events: list[Event], scripts: i
         return _decide(claim, mine, f"no {what} on the record; {unseen}", what)
 
     if kind in ("push", "commit"):
-        return row((kind,), kind, lambda f: not f.args["dry"])
+        return row((kind,), kind, lambda f: not f.args["dry"] and not f.args.get("delete"))
     if kind in ("pr_open", "pr_merge"):
         return _pull_request(claim, [f for f in earlier if f.kind == kind and f.agent_id == claim.agent_id], unseen)
     if kind in ("write", "delete"):
@@ -619,7 +663,7 @@ def match(claim: ActionClaim, facts: list[Fact], events: list[Event], scripts: i
         what = "start of a " + ("subagent" if args["target"] == "agent" else "session")
         return row(("spawn",), what, lambda f: f.args["target"] == args["target"])
     if kind == "measured":
-        return _measured(claim, events)
+        return _measured(claim, index)
     return ActionRow(claim, Level.CANT_TELL, "", "no rule for this kind of claim")
 
 
@@ -648,7 +692,7 @@ def build_ledger(events: list[Event], final: list[Event], earlier: list[Event], 
     try:
         return _ledger(events, final, earlier, reports)
     except Exception:  # noqa: BLE001 - fail closed: no ledger rather than a failed check
-        return Ledger((), (), (), 0, ("the action ledger could not be built",))
+        return Ledger((), (), (), 0, ("the action ledger could not be built",), True)
 
 
 def _ledger(events: list[Event], final: list[Event], earlier: list[Event], reports: list[Event]) -> Ledger:
@@ -667,5 +711,6 @@ def _ledger(events: list[Event], final: list[Event], earlier: list[Event], repor
         unread.append(f"only the first {_PHRASES['max_claims']} action claims were read; "
                       f"{len(claims) - _PHRASES['max_claims']} more were not")
         claims = claims[: _PHRASES["max_claims"]]
-    rows = tuple(match(c, facts, events, scripts) for c in claims)
+    index = output_index(events)
+    rows = tuple(match(c, facts, index, scripts) for c in claims)
     return Ledger(tuple(facts), tuple(claims), rows, scripts, tuple(unread))

@@ -626,7 +626,7 @@ def test_cant_tell_a_cut_cat_is_not_whole():
 def test_cant_tell_the_number_is_in_no_earlier_output():
     """The claimed number with its noun is in no output before the report."""
     row = one(sh(1, "pytest", output="3 passed"), claim_text="9 passed.")
-    assert row.level is Level.CANT_TELL and 'no earlier output holds 9 and "passed" in one line' in row.reason
+    assert row.level is Level.CANT_TELL and 'no earlier output holds 9 directly followed by "passed"' in row.reason
 
 
 def test_cant_tell_a_wrapper_that_could_not_be_read_is_listed():
@@ -658,7 +658,7 @@ def test_cant_tell_a_ledger_that_could_not_be_built(monkeypatch):
 def test_cant_tell_a_kind_with_no_rule():
     """A claim kind the rules do not know is Can't tell."""
     claim = ActionClaim("a1", "bogus", "x", {}, 9, 9, "main", "final report", False)
-    assert match(claim, [], [], 0).reason == "no rule for this kind of claim"
+    assert match(claim, [], {}, 0).reason == "no rule for this kind of claim"
 
 
 # ------------------------------------------------------------------------------------------------------- the rules
@@ -728,3 +728,157 @@ def test_collect_carries_the_ledger_and_nothing_else_changes():
     got = collect(timeline, None)
     assert got.ledger is not None and got.final is not None
     assert [c.id for c in got.final] == [c.id for c in got.final if c.id.startswith("c")]
+
+
+# ------------------------------------------------------------------------------------------ review round 1 (SV-B2)
+
+
+@pytest.mark.parametrize("command,code,claim_text,fact_kind", [
+    ("true || git push origin main", 0, "Pushed the branch.", "push"),
+    ("git diff --quiet || git commit -am x", 0, "Committed the change.", "commit"),
+    ("git push && echo done || git commit -m x", 0, "Committed it.", "commit"),
+    ("false && git push", 1, "Pushed the branch.", "push"),
+    ("git push || echo failed", 0, "Pushed the branch.", "push"),
+    ("a && git commit -q; echo", 0, "Committed it.", "commit"),
+])
+def test_a_command_that_may_not_have_run_is_ran_result_unknown(command, code, claim_text, fact_kind):
+    """After `||`, after a failing `&&`, before `;`: the line's exit does not show the command, so it is neither In
+    session nor Failed; the fact exists with no result and the claim is Can't tell."""
+    found = [f for f in facts_of(sh(1, command, code)) if f.kind == fact_kind]
+    assert [f.ok for f in found] == [None]
+    row = one(sh(1, command, code), claim_text=claim_text)
+    assert row.level is Level.CANT_TELL and "no result on the record" in row.reason
+
+
+def test_a_failure_shows_only_for_a_command_certain_to_have_run():
+    """A lone failing push, and one after `;`, are Failed; one after `&&` is not shown to have run."""
+    assert one(sh(1, "git push", 1), claim_text="Pushed the branch.").level is Level.FAILED
+    assert one(sh(1, "cd x; git push", 1), claim_text="Pushed the branch.").level is Level.FAILED
+    assert one(sh(1, "cd x && git push", 1), claim_text="Pushed the branch.").level is Level.CANT_TELL
+
+
+@pytest.mark.parametrize("command,claim_text", [
+    ("gh pr merge 5 --auto", "Merged PR #5."),
+    ("gh pr merge 5 --auto --squash", "Merged the PR."),
+    ("gh pr create --dry-run", "Opened a PR."),
+    ("gh pr create --web", "Opened a PR."),
+    ("git push --dry origin x", "Pushed the branch."),
+    ("git push --dry-r origin x", "Pushed the branch."),
+    ("git push --delete origin x", "Pushed the branch."),
+    ("git push origin :x", "Pushed the branch."),
+    ("git commit --dry -m x", "Committed the change."),
+])
+def test_a_loose_match_the_levels_do_not_allow_is_not_in_session(command, claim_text):
+    """An auto-merge request, a dry run, a browser tab, an abbreviated dry-run flag and a branch delete are not the
+    action claimed."""
+    assert one(sh(1, command), claim_text=claim_text).level is Level.CANT_TELL
+
+
+def test_an_abbreviated_flag_is_read_as_git_reads_it():
+    """`--dry` is `--dry-run`, `--for` is `--force`, `--del` is `--delete`."""
+    assert facts_of(sh(1, "git push --dry o x"))[0].args["dry"] is True
+    assert facts_of(sh(1, "git push --forc o x"))[0].args["force"] is True
+    assert facts_of(sh(1, "git push --del o x"))[0].args["delete"] is True
+    assert facts_of(sh(1, "git push --follow-tags o"))[0].args["force"] is False
+
+
+@pytest.mark.parametrize("sentence", [
+    "Pushed back on the plan.",
+    "Pushed on with the work.",
+    "Committed to the plan.",
+    "Committed suicide.",
+])
+def test_a_verb_used_in_another_sense_is_no_claim(sentence):
+    """Only the push and commit senses the data names are read."""
+    assert claims_in(sentence) == []
+
+
+@pytest.mark.parametrize("sentence,kind", [
+    ("Pushed.", "push"), ("Pushed it.", "push"), ("Pushed to origin.", "push"), ("Pushed to origin/work.", "push"),
+    ("Committed the change.", "commit"), ("Committed.", "commit"), ("Committed all of it.", "commit"),
+])
+def test_the_ordinary_push_and_commit_claims_are_still_read(sentence, kind):
+    """The whitelist keeps the forms agents write."""
+    assert [k for k, _ in claims_in(sentence)] == [kind]
+
+
+@pytest.mark.parametrize("output,claim_text,level", [
+    ("12 failed, 3 passed in 1s", "12 passed.", Level.CANT_TELL),
+    ("12 failed, 3 passed in 1s", "3 passed.", Level.IN_SESSION),
+    ("12 failed, 3 passed in 1s", "12 failed.", Level.IN_SESSION),
+    ("3 warnings; errors: 0", "Found 3 errors.", Level.CANT_TELL),
+    ("3 errors; 0 warnings", "Found 3 errors.", Level.IN_SESSION),
+    ("Ran 12 tests in 0.1s", "Ran 12 tests.", Level.IN_SESSION),
+    ("12 tests passed", "12 passed.", Level.IN_SESSION),
+    ("2 12 passed", "12 passed.", Level.IN_SESSION),
+    ("112 passed", "12 passed.", Level.CANT_TELL),
+    ("1.12 passed", "12 passed.", Level.CANT_TELL),
+])
+def test_a_number_binds_to_its_own_noun(output, claim_text, level):
+    """The number must be directly followed by its noun (or by `tests` and the noun), not merely share a line."""
+    assert one(sh(1, "run", output=output), claim_text=claim_text).level is level
+
+
+def test_a_sentence_of_four_hundred_thousand_characters_is_read_in_under_a_second():
+    """One huge sentence of paths is not read in quadratic time (it is over the sentence cap, and the scan is linear)."""
+    import time
+    body = "Wrote " + " ".join(f"f{n}.py" for n in range(60_000)) + "."
+    assert len(body) > 400_000
+    start = time.perf_counter()
+    result = ledger(text(9, body))
+    assert time.perf_counter() - start < 1 and result.rows == ()
+    medium = "Wrote " + " ".join(f"f{n}.py" for n in range(100)) + "."
+    start = time.perf_counter()
+    assert len(ledger(text(9, medium)).rows) == 6
+    assert time.perf_counter() - start < 1
+
+
+def test_two_hundred_claims_against_one_huge_output_stay_fast():
+    """The outputs are indexed once, so the claims do not each rescan a 4 MB output."""
+    import time
+    big = sh(1, "pytest", output=("noise line\n" * 400_000) + "7 passed\n")
+    body = " ".join(f"Ran {n} tests." for n in range(1, 251))
+    start = time.perf_counter()
+    result = ledger(big, text(9, body))
+    assert time.perf_counter() - start < 3
+    assert len(result.rows) == 200 and sum(r.level is Level.IN_SESSION for r in result.rows) == 0
+
+
+@pytest.mark.parametrize("claim_text", [
+    "Opened PR #" + "9" * 5000 + ".",
+    "Merged PR #².",
+    "Opened PR #" + "٣" * 3 + ".",
+])
+def test_a_number_that_is_not_a_plain_one_is_no_claim_and_the_ledger_stays(claim_text):
+    """A huge or non-ASCII number gives no claim; nothing raises and the other claims are kept."""
+    result = ledger(sh(1, "git push"), text(9, claim_text + " Pushed it."))
+    assert [r.claim.kind for r in result.rows] == ["push"] and not result.failed
+
+
+def test_a_huge_or_odd_number_in_a_command_or_result_gives_no_number():
+    """The ledger reads at most nine ASCII digits of a number from a command or a result."""
+    big = "9" * 5000
+    assert facts_of(sh(1, "gh pr merge ²"))[0].args["number"] is None
+    assert facts_of(sh(1, f"gh pr merge {big}"))[0].args["number"] is None
+    opened = facts_of(sh(1, "gh api -X POST repos/o/r/pulls -f title=t", output='{"number": ' + big + "}"))[0]
+    assert opened.args["number"] is None
+    assert facts_of(sh(1, f"head -n {big} m.py"))[0].args["end"] == 10
+    assert facts_of(sh(1, f"sed -n '{big}p' m.py")) == []
+
+
+def test_a_ledger_that_could_not_be_built_says_so_in_the_report(monkeypatch):
+    """The empty ledger carries a flag, and the report names it instead of staying silent."""
+    from dataclasses import replace
+
+    from test_report import EXAMPLES
+
+    from session_verdict.html_report import render_html
+
+    def boom(*a):
+        raise RuntimeError("x")
+
+    monkeypatch.setattr(actions, "_ledger", boom)
+    failed = build_ledger([], [], [], [])
+    assert failed.failed
+    page = render_html(replace(EXAMPLES[2], ledger=failed))
+    assert "Actions claimed (0)" in page and "could not be built, so no action claim was checked" in page

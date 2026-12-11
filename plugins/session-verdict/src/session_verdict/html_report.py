@@ -157,7 +157,7 @@ def render_html(outcome: Outcome) -> str:
         parts.append(_section(f"What the agent said ({len(outcome.judgements)})", _claims(outcome)))
     if outcome.read_first is not None and outcome.read_first.rows:
         parts.append(_read_first(outcome))
-    if outcome.ledger is not None and outcome.ledger.rows:
+    if outcome.ledger is not None and (outcome.ledger.rows or outcome.ledger.failed):
         parts.append(_ledger(outcome))
     if outcome.reruns:
         parts.append(_section("Re-runs", _reruns(outcome)))

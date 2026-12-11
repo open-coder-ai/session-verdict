@@ -109,13 +109,49 @@
       "verbs": [
         "pushed"
       ],
-      "object": "none"
+      "object": "none",
+      "next": [
+        "the",
+        "it",
+        "this",
+        "that",
+        "them",
+        "all",
+        "everything",
+        "my",
+        "our",
+        "and",
+        "changes",
+        "branch",
+        "commits",
+        "with",
+        "once",
+        "now"
+      ]
     },
     "commit": {
       "verbs": [
         "committed"
       ],
-      "object": "none"
+      "object": "none",
+      "next": [
+        "the",
+        "it",
+        "this",
+        "that",
+        "them",
+        "all",
+        "everything",
+        "my",
+        "our",
+        "and",
+        "changes",
+        "fix",
+        "work",
+        "with",
+        "once",
+        "now"
+      ]
     },
     "pr_open": {
       "verbs": [
@@ -242,5 +278,15 @@
     "skipped",
     "warnings"
   ],
-  "max_claims": 200
+  "max_claims": 200,
+  "max_sentence_chars": 2000,
+  "max_output_chars": 200000,
+  "push_to": [
+    "origin",
+    "upstream",
+    "remote",
+    "main",
+    "master",
+    "github"
+  ]
 }

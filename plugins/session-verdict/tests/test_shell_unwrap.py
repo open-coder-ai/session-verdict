@@ -186,16 +186,20 @@ def test_many_commands_are_cut_off(monkeypatch):
 @pytest.mark.parametrize("command,settled,final", [
     ("git push", True, True),
     ("git push && echo ok", True, False),
-    ("a && git push", True, True),
+    ("a && git push", True, False),
     ("git push; echo ok", False, False),
     ("git push || true", False, False),
     ("git push | tee log", False, False),
     ("echo x | git push", True, True),
     ("git push &", False, False),
     ("(git push)", False, False),
+    ("true || git push", False, False),
+    ("false && git push", True, False),
+    ("git push && echo done || git commit -m x", False, False),
 ])
 def test_what_the_exit_status_shows(command, settled, final):
-    """Exit 0 shows a command worked only when `&&` or the end of the line follows it; its failure only if it is last."""
+    """Exit 0 shows a command worked only when `&&` or the end of the line follows it and no `||` may have skipped it;
+    its failure shows only if it is last and every link before it is `;` or a pipe."""
     found = [u for u in unwrapped(command, "/w") if u.command.argv[:2] == ("git", "push")]
     assert [(u.settled, u.final) for u in found] == [(settled, final)]
 
@@ -225,3 +229,22 @@ def test_parse_is_not_changed():
 def test_git_words(argv, expected):
     """The subcommand and the words after it, global options skipped."""
     assert shell.git_words(argv) == expected
+
+
+@pytest.mark.parametrize("command,settled,final", [
+    ("git diff --quiet || git commit -am x", False, False),
+    ("git push && echo done || git commit -m x", False, False),
+    ("cd x; git commit -q", True, True),
+])
+def test_what_the_exit_status_shows_for_a_commit(command, settled, final):
+    """The same rules for any command."""
+    found = [u for u in unwrapped(command, "/w") if u.command.argv[:2] == ("git", "commit")]
+    assert [(u.settled, u.final) for u in found] == [(settled, final)]
+
+
+def test_a_long_chain_is_linear():
+    """Fifty thousand links are read in one pass, not rescanned from each command."""
+    import time
+    start = time.perf_counter()
+    unwrapped(" && ".join(["a"] * 30000), "/w")
+    assert time.perf_counter() - start < 5

@@ -124,6 +124,9 @@ def ledger_parts(ledger: Ledger) -> tuple[list[tuple[str, str, str]], list[str]]
         said = "relayed from an agent's report" if r.claim.relayed else r.claim.source
         why = r.evidence or r.reason
         rows.append((r.level.value, plain(untrusted(r.claim.text)), f"{plain(untrusted(why))} ({said})"))
+    if ledger.failed:
+        return [], [("The action ledger could not be built, so no action claim was checked. "
+                     "It does not change the verdict.")]
     matched, failed, unsure = ledger.counts()
     tail = [f"Actions: {matched} matched, {failed} failed, {unsure} can't tell. They do not change the verdict.",
             "A claim no fact backs is Can't tell, not missing: a script, another session or a person may have done it."]

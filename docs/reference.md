@@ -190,8 +190,13 @@ such claim the page is the page it was.
 and the agent that did it. The kinds are: push, commit, tag, merge, reset, stash, branch delete, pull request opened,
 pull request merged, file written, file deleted, file read (with its lines), file size, message sent and session or
 subagent started. They come from shell commands, `gh api` and `gh pr`, edits, reads, and GitHub and remote-session tool
-calls. A shell line counts as a success only when its exit status shows it: `git push; echo done` and `git push | tee log`
-do not show the push, so that fact has no result. A text that only names a command (a string, a comment, a here-document,
+calls. A shell command counts as worked (exit 0) only when the line's exit shows it: it is the last stage of its pipeline,
+no `||` before it may have skipped it, and every link from it to the end is `&&` or a pipe. It counts as failed only
+when it is certain to have run (every link before it is `;` or a pipe) and is the last command, so the line's non-zero
+exit is its own. In every other shape the fact is "ran, result unknown", which gives Can't tell, never In session and
+never Failed: `git push; echo done`, `git push | tee log`, `true || git push`, `false && git push` and
+`git diff --quiet || git commit -am x` are all such shapes. A pull request is not opened or merged by `gh pr create
+--dry-run` or `--web`, or by `gh pr merge --auto`, so those make no fact. A text that only names a command (a string, a comment, a here-document,
 an argument) is no command.
 
 **Wrappers are opened as text, never run.** The commands inside `bash -c STR` (also `sh`, `zsh`, `dash`, `ksh`, with
@@ -205,14 +210,18 @@ file or on text from standard input is counted, and its effects are not read.
 tags and an optional "I" or "We", with a past-tense verb from the list, takes an object the rules can resolve (a path with a
 known extension or a trailing slash, a pull request, a target such as `@parent` or "worker", or a number with its noun such as
 "6289 passed"), and holds no negation, condition, modal or question word before the object. A sentence that starts in lower
-case, uses the verb as an adjective ("Pushed branches are listed"), tells a reading order ("Read X first") or has no object
+case (a sentence that starts with a number, such as "12 passed.", is the one exception), uses the verb as an adjective ("Pushed branches are listed"), tells a reading order ("Read X first") or has no object
 gives no claim. A claim that something was *not* done is not read. An extracted claim that nothing matches never lowers
-anything. At most 200 claims are read; the report says how many were not.
+anything. At most 200 claims are read, from sentences of at most 2,000 characters; the report says how many were not. A number is read
+only as at most nine ASCII digits. If the ledger cannot be built, the section says that no action claim was checked.
 
 **Levels.** A row is In session, Failed or Can't tell:
 
 - **In session:** a matching fact that worked, earlier than the report, by the same agent. A path matches when the claimed
-  path is the end of the fact's path, whole names only; an absolute path must be equal. A dry-run push is no push. A claim
+  path is the end of the fact's path, whole names only; an absolute path must be equal. A dry-run push (`-n`,
+  `--dry-run` or an abbreviation git accepts, such as `--dry`) is no push, and a push that deletes a branch (`--delete`,
+  `origin :x`) is no push of the branch. "Pushed" and "Committed" are read only in the senses the data lists ("Pushed
+  it", "Pushed to origin", "Committed the change"), so "Pushed back on the plan" is no claim. A claim
   of reading a file "in full" or "line by line" matches `cat` on the file, or ranges from `sed -n A,Bp`, `head` and the Read
   tool that join up to the size from `wc -l` or the Read tool; the row says it proves coverage, not attention.
 - **Failed:** every matching fact failed.
@@ -220,7 +229,8 @@ anything. At most 200 claims are read; the report says how many were not.
   a person may have done it); a fact whose result is not on the record; a pull request number the result does not show, or a
   different one; only another agent's record holds it; a child session's own record was not read; a message call whose input
   was not kept; no read of the file, ranges with no size, or only part of the file shown; no earlier output holds the number
-  with its noun on one line.
+  directly followed by its own noun (in "12 failed, 3 passed", 12 is not "passed"; "3 warnings; errors: 0" does not hold
+  "3 errors").
 
 "Not backed" is not used: with scripts and other sessions unseen, a missing fact is not a missing action.
 

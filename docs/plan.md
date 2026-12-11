@@ -1,5 +1,8 @@
 # session-verdict phase 1 Implementation Plan
 
+> **Status: historical.** This is the phase 1 plan. Its checkboxes and file list were not maintained as the work
+> landed, so an unticked box does not mean a step is missing. Where this plan and the code disagree, the code is right.
+
 > Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build the phase 1 `session-verdict` plugin: a transcript reader for a Claude Code session and its subagents, a

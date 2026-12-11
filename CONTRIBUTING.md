@@ -12,8 +12,8 @@ python3 -m ruff check .
 python3 -m pytest -q
 ```
 
-Both commands must pass before you open a pull request. Lines stay within 120 characters (`ruff` enforces it for
-code).
+Both commands must pass before you open a pull request. Lines stay within 120 characters (`line-length = 120` in
+`pyproject.toml`; `ruff check` does not enforce it, because no rules are selected and so E501 is off).
 
 ## Pull requests
 

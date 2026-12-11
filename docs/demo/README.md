@@ -177,15 +177,15 @@ The agent lists what you asked for, with the test that shows each. The tool trea
 
 **2. Check it from a terminal**
 
-`session-verdict check --session <id>` re-runs the repo's configured checks in a clean copy, reads the session and prints the report. It also writes `report.html` and `report.md` outside the repo, and prints the report's path and its SHA-256. You can pass the path of a transcript file named `<id>.jsonl` instead of an id.
+`session-verdict check --session <id> --base <sha>` reads the session and prints the report; `<sha>` is a commit id taken before the session, and with it the repo's configured checks are re-run in a clean copy. Without `--base <sha>` nothing is re-run, and the report says so. It also writes `report.html` and `report.md` outside the repo, and prints the report's path and its SHA-256. You can pass the path of a transcript file named `<id>.jsonl` instead of an id.
 
 **3. Check from inside the session**
 
-`/session-verdict` runs the same check from the agent's own session and prints three lines: the verdict, the report's path and its SHA-256. The agent ran it inside the session it judges, so it could have changed files first: read the report, and check the hash with `sha256sum` (macOS: `shasum -a 256`). An independent check from a terminal (step 2) does not have that weakness.
+`/session-verdict` runs the same check from the agent's own session and prints three lines: the verdict, the report's path and its SHA-256. The agent ran it inside the session it judges, so it could have changed files first: read the report, and check the hash with `sha256sum` (macOS: `shasum -a 256`). An independent check from a terminal (step 2, with `--base <sha>`) does not have that weakness.
 
 **4. No session**
 
-Run `session-verdict check` with no `--session` and no session can be found for the repo, and it still re-runs the checks and lists the changed files, but the verdict is Can't tell ("without the agent's session I can't check what you asked") unless a configured re-run fails, in which case it stays Not done. If sessions exist, it lists them and asks you to pass one with `--session <id>`. See the [no-session page](nosession.md).
+Run `session-verdict check` with no `--session` and no session can be found for the repo, and it still lists the changed files, but the verdict is Can't tell ("without the agent's session I can't check what you asked"). With `--base <sha>` it also re-runs the configured checks, and a failing re-run makes the verdict Not done; without `--base <sha>` nothing is re-run. If sessions exist, it lists them and asks you to pass one with `--session <id>`. See the [no-session page](nosession.md).
 
 ## All demo reports
 

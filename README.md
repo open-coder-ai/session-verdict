@@ -128,6 +128,18 @@ source, is [docs/demo/README.md](docs/demo/README.md).
    Without `--base <sha>` the check uses the base the hook recorded for that session, if there is one; with neither,
    the setting file is not read and nothing is re-run (see [docs/reference.md](docs/reference.md)).
 
+### Checking an earlier session
+
+- **Do:** open a new session in the same repo and name the session to check: `/session-verdict` with its id or its
+  transcript path. `list` shows the ids. The skill runs `check --session <id or path>` from that session's repo, and
+  writes no `asks.json` for the new session. "The previous session" with no id makes it run `list` and ask which one.
+- **Don't:** reopen the session and check it inside itself. A reopened session can come back under a new id, so its
+  earlier work cannot be re-checked there, and the check says so instead of guessing.
+- **In the cloud, check before you leave.** A cloud session's transcript and recorded base live in a container that
+  goes away, so check with `/session-verdict` in the same session before leaving it. A later session cannot find them.
+- The hook records a base only for a session that started with the plugin installed, inside the repo. For an older
+  session, pass `--base <sha>`.
+
 [docs/reference.md](docs/reference.md) covers the setting file in full, how the two ways to run it compare, and why a
 typed `--base <sha>` is the stronger base.
 

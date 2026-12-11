@@ -52,6 +52,33 @@ the result:
   is the file the check wrote.
 - If the command fails, print its output unchanged and say that it failed.
 
+## Checking an earlier session
+
+This section applies only when the user names another session: a session id, or the path of a transcript file
+(`<id>.jsonl`). `/session-verdict` with no argument is not this case: it checks the running session, as above.
+
+- **The user names an id or a transcript path.** Skip "What you asked": write no `asks.json` for the running session,
+  and do not make its folder. Run this one command from the top of the repo that session worked in, with the id or path
+  as the user gave it, and no other option unless the user typed one (for example `--base <sha>`). Never use
+  `--in-session` for it:
+
+  ```
+  cd "$(git -C <the repo that session worked in> rev-parse --show-toplevel)" && python3 -I "<this skill's base directory>/../../bin/session-verdict" check --session <id or path>
+  ```
+
+  Print the four lines and give the user `report.html`, as under "The check". If the command fails, print its output
+  unchanged and say that it failed.
+- **The user says "the previous session" or "the last session" with no id.** Do not guess which one. Run `list` from the
+  top of the repo, show the candidates it prints, and ask the user which one to check. Run `check --session` only after
+  the user names one.
+
+  ```
+  cd "$(git -C <the repo> rev-parse --show-toplevel)" && python3 -I "<this skill's base directory>/../../bin/session-verdict" list
+  ```
+
+- A reopened cloud session comes back under a new id, and the old session's record may be gone. If the check says it
+  cannot find the session or its base, print that and stop; do not pick another session.
+
 ## Next step
 
 The report may hold a "Next" section. It names rows of the report (an item of "Needs your attention" by its number, a claim by its quoted text). It never holds the message itself. When

@@ -123,6 +123,20 @@ see" line reads "No session was given, and none was found for this repo." follow
 session that ran in a git worktree needs `--repo <worktree path>` or a transcript file path, and Claude Code deletes
 transcripts after 30 days by default (`cleanupPeriodDays`).
 
+#### Checking an earlier session
+
+- **Do:** open a new session in the same repo and name the session to check. The skill runs
+  `check --session <id or path>` from that session's repo and writes no `asks.json` for the running session. With
+  "the previous session" and no id it runs `list`, shows the candidates and asks which one. `/session-verdict` with
+  no argument still checks the running session. `list` shows the ids.
+- **Don't:** reopen the session and check it inside itself. A reopened session can come back under a new id, with the
+  old history copied in, so the check cannot re-check its earlier work and says so (see "A reopened session is never
+  Done").
+- **Cloud sessions:** the transcript and the recorded base live in a container that does not survive a change of
+  container. Check with `/session-verdict` in the same session before leaving it.
+- The hook records a base only for a session that started with the plugin installed, inside the repo. For an older
+  session, pass `--base <sha>`.
+
 `--session`, `--repo`, `--base`, `--child`, `--out`, `--config-dir` and `list` are for this way, and `--help` marks them
 "for auditing another session". Without `--base` the check uses the base the hook recorded for that session, if there
 is one. A typed `--base <sha>` is what is stronger here: it is the only independent base, and a run from a terminal

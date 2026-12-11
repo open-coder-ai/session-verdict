@@ -8,6 +8,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from .actions import Ledger, build_ledger
 from .model import RECORD_ONLY, Actor, Claim, Event, Kind, Timeline
 from .shell import parse
 
@@ -84,6 +85,7 @@ class Claims:
     earlier: list[Claim]
     reports: dict[str, list[Claim]]
     final_text: str
+    ledger: Ledger | None = None  # the action ledger; it has no effect on a verdict
 
 
 @dataclass(frozen=True)
@@ -384,7 +386,8 @@ def collect(timeline: Timeline, cutoff: int | None) -> Claims:
     for event in report_events:
         agent = _reporter(event)
         reports.setdefault(agent, []).extend(make([event], False, lambda _e, a=agent: a))
-    return Claims(final, earlier, reports, "\n".join(e.detail.get("text") or "" for e in final_events))
+    ledger = build_ledger(kept, final_events, earlier_events, report_events)
+    return Claims(final, earlier, reports, "\n".join(e.detail.get("text") or "" for e in final_events), ledger)
 
 
 def _reporter(event: Event) -> str:

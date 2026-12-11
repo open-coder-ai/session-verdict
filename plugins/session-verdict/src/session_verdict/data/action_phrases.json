@@ -1,0 +1,324 @@
+{
+  "list_marker": "^\\s*(?:[-*+\u2022]|\\d+[.)])\\s+",
+  "label_marks": "^(?:(?:\\[[a-z]\\]|\\*\\*|__)\\s*)+",
+  "subjects": [
+    "i",
+    "we"
+  ],
+  "reject": {
+    "negation": [
+      "not",
+      "never",
+      "no",
+      "cannot",
+      "without",
+      "n't",
+      "nothing",
+      "none",
+      "neither",
+      "nor"
+    ],
+    "condition": [
+      "if",
+      "unless",
+      "when",
+      "whenever",
+      "once",
+      "until",
+      "so",
+      "because",
+      "after",
+      "before"
+    ],
+    "modal": [
+      "will",
+      "would",
+      "should",
+      "could",
+      "can",
+      "may",
+      "might",
+      "must",
+      "shall",
+      "need",
+      "needs"
+    ],
+    "question": [
+      "whether",
+      "what",
+      "which",
+      "why",
+      "how",
+      "who"
+    ],
+    "adjective": [
+      "is",
+      "are",
+      "was",
+      "were",
+      "has",
+      "have",
+      "had",
+      "be",
+      "been"
+    ],
+    "reading_order": [
+      "first",
+      "next",
+      "then",
+      "before",
+      "after",
+      "again"
+    ]
+  },
+  "adjective_window": 4,
+  "none_window": 8,
+  "max_per_sentence": 6,
+  "path_extensions": [
+    "py",
+    "md",
+    "json",
+    "yml",
+    "yaml",
+    "toml",
+    "txt",
+    "html",
+    "css",
+    "js",
+    "ts",
+    "tsx",
+    "jsx",
+    "sh",
+    "cfg",
+    "ini",
+    "lock",
+    "csv",
+    "rs",
+    "go",
+    "java",
+    "c",
+    "h",
+    "cpp",
+    "rb",
+    "sql",
+    "xml",
+    "svg"
+  ],
+  "claims": {
+    "push": {
+      "verbs": [
+        "pushed"
+      ],
+      "object": "none",
+      "next": [
+        "the",
+        "it",
+        "this",
+        "that",
+        "them",
+        "all",
+        "everything",
+        "my",
+        "our",
+        "and",
+        "changes",
+        "branch",
+        "commits",
+        "with",
+        "once",
+        "now"
+      ]
+    },
+    "commit": {
+      "verbs": [
+        "committed"
+      ],
+      "object": "none",
+      "next": [
+        "the",
+        "it",
+        "this",
+        "that",
+        "them",
+        "all",
+        "everything",
+        "my",
+        "our",
+        "and",
+        "changes",
+        "fix",
+        "work",
+        "with",
+        "once",
+        "now"
+      ]
+    },
+    "pr_open": {
+      "verbs": [
+        "opened",
+        "created",
+        "raised"
+      ],
+      "object": "pr"
+    },
+    "pr_merge": {
+      "verbs": [
+        "merged"
+      ],
+      "object": "pr"
+    },
+    "write": {
+      "verbs": [
+        "wrote",
+        "added",
+        "edited",
+        "updated",
+        "rewrote",
+        "created",
+        "changed"
+      ],
+      "object": "path"
+    },
+    "delete": {
+      "verbs": [
+        "deleted",
+        "removed"
+      ],
+      "object": "path"
+    },
+    "read": {
+      "verbs": [
+        "read",
+        "reviewed"
+      ],
+      "object": "path"
+    },
+    "send": {
+      "verbs": [
+        "sent"
+      ],
+      "object": "target"
+    },
+    "spawn": {
+      "verbs": [
+        "spawned",
+        "dispatched",
+        "launched"
+      ],
+      "object": "target"
+    },
+    "measured": {
+      "verbs": [
+        "ran",
+        "measured",
+        "found",
+        "saw",
+        "got",
+        "counted"
+      ],
+      "object": "number"
+    }
+  },
+  "pr_nouns": [
+    "pr",
+    "prs",
+    "pull request",
+    "pull requests"
+  ],
+  "whole_words": [
+    "whole",
+    "entire",
+    "entirely",
+    "in full",
+    "line by line",
+    "fully",
+    "completely"
+  ],
+  "send_targets": {
+    "parent": [
+      "@parent",
+      "parent",
+      "the parent",
+      "orchestrator",
+      "the orchestrator"
+    ],
+    "child": [
+      "worker",
+      "the worker",
+      "child",
+      "the child"
+    ],
+    "session": [
+      "session",
+      "the session"
+    ]
+  },
+  "spawn_targets": {
+    "child": [
+      "worker",
+      "workers",
+      "session",
+      "sessions",
+      "child",
+      "children"
+    ],
+    "agent": [
+      "subagent",
+      "subagents",
+      "agent",
+      "agents"
+    ]
+  },
+  "measure_nouns": [
+    "passed",
+    "failed",
+    "findings",
+    "errors",
+    "tests",
+    "skipped",
+    "warnings"
+  ],
+  "max_claims": 200,
+  "max_sentence_chars": 2000,
+  "max_output_chars": 200000,
+  "push_to": [
+    "origin",
+    "upstream",
+    "remote",
+    "main",
+    "master",
+    "github"
+  ],
+  "failure_words": [
+    "failed",
+    "fails",
+    "failing",
+    "failure",
+    "rejected",
+    "error",
+    "errors",
+    "refused",
+    "denied",
+    "unsuccessful",
+    "aborted"
+  ],
+  "units": [
+    "second",
+    "seconds",
+    "minute",
+    "minutes",
+    "hour",
+    "hours",
+    "day",
+    "days",
+    "week",
+    "weeks",
+    "month",
+    "months",
+    "year",
+    "years",
+    "time",
+    "times",
+    "ms"
+  ]
+}

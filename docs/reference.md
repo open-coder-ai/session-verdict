@@ -179,6 +179,66 @@ The report's "What you asked" section has one row per ask with a status and the 
 
 The agent's words never make a Met. Met is a syntactic claim, not proof; the report prints the limits.
 
+## The action ledger
+
+The ledger lists what a session did, as typed facts built from its record, and checks the agent's own claims of an action
+against them. **It has no effect on the verdict, the Why line or any other printed line.** It only adds a section to
+`report.html`, "Actions claimed (N)", and only when the agent made at least one claim in the strict form below. With no
+such claim the page is the page it was.
+
+**Facts.** Each fact has a kind, a success (it worked, it failed, or its result is not on the record), the line it is on
+and the agent that did it. The kinds are: push, commit, tag, merge, reset, stash, branch delete, pull request opened,
+pull request merged, file written, file deleted, file read (with its lines), file size, message sent and session or
+subagent started. They come from shell commands, `gh api` and `gh pr`, edits, reads, and GitHub and remote-session tool
+calls. A shell command counts as worked (exit 0) only when the line's exit shows it: it is the last stage of its pipeline,
+no `||` before it may have skipped it, and every link from it to the end is `&&` or a pipe. It counts as failed only
+when it is certain to have run (every link before it is `;` or a pipe) and is the last command, so the line's non-zero
+exit is its own. Where the text names `pipefail`, no piped command is settled either way, since the exit is the first
+failing stage's. In every other shape the fact is "ran, result unknown", which gives Can't tell, never In session and
+never Failed: `git push; echo done`, `git push | tee log`, `true || git push`, `false && git push` and
+`git diff --quiet || git commit -am x` are all such shapes. A pull request is not opened or merged by `gh pr create
+--dry-run` or `--web`, or by `gh pr merge --auto`, so those make no fact. A text that only names a command (a string, a comment, a here-document,
+an argument) is no command.
+
+**Wrappers are opened as text, never run.** The commands inside `bash -c STR` (also `sh`, `zsh`, `dash`, `ksh`, with
+flags such as `-lc` or `-o pipefail`), `eval ARGS` and `xargs CMD` are read by the same parser as the line, to any depth up
+to the parser's limit. Where the text cannot be read (an open quote, an `xargs` option the table does not know, too many
+wrappers or commands) the wrapper stays alone, no fact is made from it and the report lists it under "Not read". A command
+whose program is a variable or a substitution is not read as if it were known. A shell line that runs an interpreter on a
+file or on text from standard input is counted, and its effects are not read.
+
+**Claims.** A claim is read only in the strict form of `data/action_phrases.json`: a sentence that starts, after list marks,
+tags and an optional "I" or "We", with a past-tense verb from the list, takes an object the rules can resolve (a path with a
+known extension or a trailing slash, a pull request, a target such as `@parent` or "worker", or a number with its noun such as
+"6289 passed"), and holds no negation, condition, modal or question word before the object. A sentence that starts in lower
+case (a sentence that starts with a number, such as "12 passed.", is the one exception), uses the verb as an adjective ("Pushed branches are listed"), tells a reading order ("Read X first") has no object, or reports a failure
+("Pushed it, but it failed") gives no claim; nor does "Opened PR 12 weeks ago", where a number is followed by a unit of time. A claim that something was *not* done is not read. An extracted claim that nothing matches never lowers
+anything. At most 200 claims are read, from sentences of at most 2,000 characters; the report says how many claims were not read, and
+how many longer sentences were skipped. A number is read
+only as at most nine ASCII digits. If the ledger cannot be built, the section says that no action claim was checked.
+
+**Levels.** A row is In session, Failed or Can't tell:
+
+- **In session:** a matching fact that worked, earlier than the report, by the same agent. A path matches when the claimed
+  path is the end of the fact's path, whole names only; an absolute path must be equal. A dry-run push (`-n`, also bundled as in `-un`,
+  `--dry-run` or an abbreviation git accepts, such as `--dry`) is no push, and a push that deletes a branch (`--delete`,
+  `origin :x`) is no push of the branch. "Pushed" and "Committed" are read only in the senses the data lists ("Pushed
+  it", "Pushed to origin", "Committed the change"), so "Pushed back on the plan" is no claim. A claim
+  of reading a file "in full" or "line by line" matches `cat` on the file, or ranges from `sed -n A,Bp`, `head` and the Read
+  tool that join up to the size from `wc -l` or the Read tool; the row says it proves coverage, not attention.
+- **Failed:** every matching fact failed.
+- **Can't tell:** with the reason printed: no matching fact (not judged as missing: a script, an alias, another session or
+  a person may have done it); a fact whose result is not on the record; a pull request number the result does not show, or a
+  different one; only another agent's record holds it; a child session's own record was not read; a message call whose input
+  was not kept; no read of the file, ranges with no size, or only part of the file shown; no earlier output holds the number
+  directly followed by its own noun (in "12 failed, 3 passed", 12 is not "passed"; "3 warnings; errors: 0" does not hold
+  "3 errors").
+
+"Not backed" is not used: with scripts and other sessions unseen, a missing fact is not a missing action.
+
+A claim in a subagent's report is judged against that subagent's own record and shown as relayed. A claim in a child
+session's report is Can't tell, because its record is not read.
+
 ## The recorded base (`base.json`)
 
 The plugin's `SessionStart` hook is meant to run `session-verdict record-base`. The command reads the hook's JSON from

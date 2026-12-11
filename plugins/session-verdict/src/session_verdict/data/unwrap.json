@@ -1,0 +1,10 @@
+{
+  "shell_value_options": ["-o", "+o", "--rcfile", "--init-file"],
+  "xargs_value_options": ["-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s"],
+  "xargs_attached_options": ["-e", "-i", "-l"],
+  "xargs_flags": ["-0", "-o", "-p", "-r", "-t", "-x"],
+  "xargs_long_value": ["--arg-file", "--delimiter", "--eof", "--max-args", "--max-chars", "--max-lines",
+                       "--max-procs", "--process-slot-var", "--replace"],
+  "xargs_long_flags": ["--exit", "--interactive", "--no-run-if-empty", "--null", "--open-tty", "--show-limits",
+                       "--verbose", "--version", "--help"]
+}

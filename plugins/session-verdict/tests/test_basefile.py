@@ -602,22 +602,18 @@ def test_main_is_silent_and_returns_zero_when_basefile_cannot_be_imported(tmp_pa
 
 # a record over the cap still gets a file
 
-def nested_emoji_repo(tmp_path) -> Path:
-    """A repo about 2,400 bytes deep whose path is made of 4-byte characters, so its escaped form is long."""
-    path = tmp_path
-    for i in range(10):
-        path = path / (chr(0x1F600 + i) * 60)
-    make_repo(path, {"app.py": "x = 1\n"}, when=WHEN)
-    return path
-
-
 def test_a_record_over_the_cap_is_still_written_with_a_note_and_the_head(tmp_path):
-    repo = nested_emoji_repo(tmp_path)
-    payload = {**hook_input("startup", repo), "transcript_path": "/" + chr(0x1F600) * (basefile.MAX_CHARS - 1)}
-    silent(spawn(tmp_path, payload))
+    root = plugin_copy(tmp_path)  # a copy whose cap is low, so a long transcript path takes it over (any OS path limit)
+    path = root / "src" / "session_verdict" / "data" / "limits.json"
+    limits = json.loads(path.read_text())
+    limits["max_base_file_bytes"] = 3000
+    path.write_text(json.dumps(limits))
+    repo = make(tmp_path)
+    payload = {**hook_input("startup", repo), "transcript_path": "/" + chr(0x1F600) * 300}  # 3,600 escaped bytes
+    silent(spawn(tmp_path, payload, bin_path=root / "bin" / "session-verdict"))
     data = (state_dir(tmp_path) / "base.json").read_bytes()
     body = json.loads(data)
-    assert len(data) <= basefile.MAX_FILE
+    assert len(data) <= 3000
     assert body["transcript_path"] is None and body["note"] == f"{basefile.NOTE_CUT}: transcript_path"
     assert body["repos"][0]["head"] == sha(repo) and body["cwd"] == str(repo)
 

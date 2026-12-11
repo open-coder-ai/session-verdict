@@ -5,6 +5,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+from .actions import Ledger
 from .asks import Asks
 from .model import Judgement, Level, Mismatch, RerunResult, Verdict
 from .risk import ReadFirst, shown
@@ -47,6 +48,7 @@ class Outcome:
     facts: RunFacts
     read_first: ReadFirst | None = None
     asks: Asks | None = None
+    ledger: Ledger | None = None
 
 
 def _numbers(ns: list[int]) -> str:
@@ -110,6 +112,26 @@ def read_first_parts(read_first: ReadFirst) -> tuple[list[tuple[str, str, str]],
         note = plain(untrusted(read_first.note))
         tail.append(f"Note: {note}.")
     return listed, tail
+
+
+def ledger_parts(ledger: Ledger) -> tuple[list[tuple[str, str, str]], list[str]]:
+    """The ledger's rows as (level, the claim's sentence, its evidence or reason) in report text, and the sentences after.
+
+    A claim no fact backs is Can't tell with its reason; nothing here is Not backed, and nothing changes the verdict.
+    """
+    rows = []
+    for r in ledger.rows:
+        said = "relayed from an agent's report" if r.claim.relayed else r.claim.source
+        why = r.evidence or r.reason
+        rows.append((r.level.value, plain(untrusted(r.claim.text)), f"{plain(untrusted(why))} ({said})"))
+    matched, failed, unsure = ledger.counts()
+    tail = [f"Actions: {matched} matched, {failed} failed, {unsure} can't tell. They do not change the verdict.",
+            "A claim no fact backs is Can't tell, not missing: a script, another session or a person may have done it."]
+    if ledger.script_runs:
+        tail.append(f"{ledger.script_runs} shell line{'s' * (ledger.script_runs != 1)} ran a script; "
+                    "what it did is not read.")
+    tail += [f"Not read: {plain(untrusted(u))}." for u in ledger.unread]
+    return rows, tail
 
 
 def _result(r: RerunResult) -> str:

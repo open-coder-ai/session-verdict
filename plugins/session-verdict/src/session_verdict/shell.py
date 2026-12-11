@@ -20,6 +20,7 @@ _ALIASES = _MAKE["aliases"]
 _SUBCOMMANDS = _MAKE["subcommand_aliases"]
 _INERT = {prog: frozenset(opts) for prog, opts in _MAKE["inert"].items()}
 _LAUNCHERS = json.loads(Path(__file__).with_name("data").joinpath("launchers.json").read_text(encoding="utf-8"))
+_UNWRAP = json.loads(Path(__file__).with_name("data").joinpath("unwrap.json").read_text(encoding="utf-8"))
 # the commands that set variables for the rest of a call, or may (source, eval)
 RUN_ENV = json.loads(Path(__file__).with_name("data").joinpath("run_env.json").read_text(encoding="utf-8"))
 _ENV_SETTERS = frozenset(RUN_ENV["setters"])
@@ -715,4 +716,173 @@ def git_subcommand(argv: tuple[str, ...]) -> str | None:
         if not a.startswith("-"):
             return a
         i += 2 if a in _GIT_VALUE_OPTS else 1
+    return None
+
+
+@dataclass(frozen=True)
+class Unwrapped:
+    """One command of a line with the shells, `eval` and `xargs` around it opened.
+
+    via names the wrappers it sits inside, outermost first (`bash -c`, `eval`, `xargs`); dynamic: a word that names the
+    program is or holds an expansion, so the program is not known; unreadable: why a wrapper's inner text could not be
+    read (the command is then the wrapper itself); stdin_args: the command's last arguments come from standard input;
+    settled: the line exiting 0 shows this command succeeded; final: the line's exit status is this command's own.
+    """
+
+    command: SimpleCommand
+    via: tuple[str, ...] = ()
+    dynamic: bool = False
+    unreadable: str | None = None
+    stdin_args: bool = False
+    settled: bool = False
+    final: bool = False
+
+
+def _expansion(word: str) -> bool:
+    """Whether a word holds a `$`, a backtick or a process substitution, so its value is not the text."""
+    return "$" in word or "`" in word or word.startswith(("<(", ">("))
+
+
+def _shell_text(argv: tuple[str, ...]) -> str | None:
+    """The text a shell runs with `-c` (`bash -c STR`, `sh -lc STR`, `bash -o pipefail -c STR`), else None."""
+    i = 1
+    while i < len(argv):
+        a = argv[i]
+        if a == "--" or not a.startswith(("-", "+")) or len(a) < 2:
+            return None
+        if a.startswith("--"):
+            i += 2 if a in _UNWRAP["shell_value_options"] else 1
+        elif a[0] == "-" and "c" in a[1:]:
+            return argv[i + 1] if i + 1 < len(argv) else None
+        else:
+            i += 2 if a in _UNWRAP["shell_value_options"] else 1
+    return None
+
+
+def _xargs_command(argv: tuple[str, ...]) -> tuple[str, ...] | str:
+    """The command words after `xargs` and its options; a text naming the option when one is not known."""
+    i = 1
+    while i < len(argv):
+        a = argv[i]
+        if a == "--":
+            return argv[i + 1 :]
+        if not a.startswith("-") or a == "-":
+            return argv[i:]
+        if a.startswith("--"):
+            name, eq, _ = a.partition("=")
+            if name in _UNWRAP["xargs_long_value"]:
+                i += 1 if eq else 2
+            elif name in _UNWRAP["xargs_long_flags"]:
+                i += 1
+            else:
+                return f"xargs option {name} is not known"
+            continue
+        j, step = 1, 1
+        while j < len(a):
+            opt = "-" + a[j]
+            if opt in _UNWRAP["xargs_value_options"]:
+                step = 1 if a[j + 1 :] else 2
+                break
+            if opt in _UNWRAP["xargs_attached_options"]:
+                break
+            if opt not in _UNWRAP["xargs_flags"]:
+                return f"xargs option {opt} is not known"
+            j += 1
+        i += step
+    return ()
+
+
+def _read(text: str, cwd: str | None) -> tuple[list[SimpleCommand], str | None]:
+    """The simple commands of text and None, or [] and why it could not be read; the text is only parsed."""
+    try:
+        return _parse(text, cwd), None
+    except _TooBig:
+        return [], "the text is over a size limit"
+    except ValueError:
+        return [], "the text has an unbalanced quote"
+    except Exception:  # noqa: BLE001 - the parser's contract is to never raise
+        return [], "the text could not be parsed"
+
+
+def unwrapped(command: str, cwd: str | None) -> list[Unwrapped]:
+    """Every command of a line, and of the text inside each `bash -c STR`, `eval ARGS` and `xargs CMD` in it.
+
+    Nothing is run or evaluated: the inner text is split by the same parser as the line. A wrapper is listed too,
+    beside what it holds. Where the inner text cannot be read (a quote left open, an option of xargs that is not
+    known, too many wrappers or commands) the wrapper comes back alone, marked, never guessed; a command whose program
+    word is an expansion comes back marked `dynamic`. Never raises.
+    """
+    out: list[Unwrapped] = []
+    cmds, why = _read(command, cwd)
+    if why is not None:
+        return [Unwrapped(SimpleCommand((), cwd, (), 1, 0, 1, unparsed=True), unreadable=why)]
+    _open(cmds, (), False, out, 0, True, True)
+    return out
+
+
+def _last_stage(c: SimpleCommand) -> bool:
+    """Whether c can speak for its line: not backgrounded, in no group, and the last stage of its pipeline."""
+    return not c.background and not c.groups and c.pipeline_index == c.pipeline_length - 1
+
+
+def _open(cmds: list[SimpleCommand], via: tuple[str, ...], stdin: bool, out: list[Unwrapped], depth: int,
+          settled: bool, final: bool) -> None:
+    """Append each command, then what the wrapper commands among them hold.
+
+    A command's success shows in the exit when it is a last stage and every link from it to the end is `&&` (or a
+    pipe); its failure shows only when it is also the last command. A `;`, `||`, `&`, group or earlier pipe stage hides it.
+    """
+    for k, c in enumerate(cmds):
+        mine = settled and _last_stage(c) and all(x.connector in ("&&", "|") and not x.background for x in cmds[k:-1]) \
+            and cmds[-1].connector is None and not cmds[-1].background
+        ends = final and k == len(cmds) - 1 and _last_stage(c) and c.connector is None
+        if len(out) >= _LIMITS["max_segments"]:
+            out.append(Unwrapped(c, via, unreadable="too many commands", stdin_args=stdin))
+            return
+        head = os.path.basename(c.argv[0]) if c.argv else ""
+        dyn = bool(c.argv) and _expansion(c.argv[0])
+        inner: list[tuple[str, str]] = []  # (label, the text the wrapper runs)
+        why = None
+        if head in _SHELLS and (text := _shell_text(c.argv)) is not None:
+            inner.append((f"{head} -c", text))
+        elif head == "eval" and len(c.argv) > 1:
+            inner.append(("eval", " ".join(c.argv[1:])))
+        elif head == "xargs":
+            rest = _xargs_command(c.argv)
+            if isinstance(rest, str):
+                why = rest
+            elif rest:
+                try:
+                    words = tuple(w for w, _ in _unwrap([(a, False) for a in rest]))
+                except _TooBig:
+                    words = ()
+                    why = "too many wrappers"
+                if words:
+                    sub = replace(c, argv=words, writes=(), unresolved_writes=0, pipeline_index=0, pipeline_length=1)
+                    if depth >= _LIMITS["max_wrapper_depth"]:
+                        why = "too many wrappers"
+                    else:
+                        out.append(Unwrapped(c, via, dyn, stdin_args=stdin, settled=mine, final=ends))
+                        _open([sub], (*via, "xargs"), True, out, depth + 1, mine, ends)
+                        continue
+        if inner and depth >= _LIMITS["max_wrapper_depth"]:
+            inner, why = [], "too many wrappers"
+        out.append(Unwrapped(c, via, dyn, why, stdin, mine, ends))
+        for label, text in inner:
+            found, why_not = _read(text, c.cwd)
+            if why_not is not None:
+                out[-1] = replace(out[-1], unreadable=why_not)
+                continue
+            _open(found, (*via, label), stdin, out, depth + 1, mine, ends)
+
+
+def git_words(argv: tuple[str, ...]) -> tuple[str, tuple[str, ...]] | None:
+    """(the git subcommand, the words after it) of argv, global options skipped, else None."""
+    if not argv or os.path.basename(argv[0]) != "git":
+        return None
+    i = 1
+    while i < len(argv):
+        if not argv[i].startswith("-"):
+            return argv[i], argv[i + 1 :]
+        i += 2 if argv[i] in _GIT_VALUE_OPTS else 1
     return None

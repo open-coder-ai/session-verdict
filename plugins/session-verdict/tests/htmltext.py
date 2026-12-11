@@ -15,7 +15,8 @@ from pathlib import Path
 
 _ROW_COLUMNS = {"What you asked": ("Status", "Ask", "Evidence"),
                 "What the agent said": ("Level", "Claim", "Evidence", "Said by"),
-                "Read before you commit": ("Risk", "File", "Why")}
+                "Read before you commit": ("Risk", "File", "Why"),
+                "Actions claimed": ("Level", "Action", "Evidence")}
 _BLOCK = re.compile(r"<(ol|ul)>(.*?)</\1>|<table>(.*?)</table>|((?:<div class=\"trow\">.*?</div>)+)|<p>(.*?)</p>",
                     re.DOTALL)
 

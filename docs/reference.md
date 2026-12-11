@@ -739,7 +739,10 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
   `test_review_r6.py::test_redaction_of_four_megabytes_stays_near_the_floor_of_plain_text` and
   `test_review_r8f.py::test_four_megabytes_of_a_command_shape_redact_near_the_floor_of_plain_text` (named `..._in_under_two_seconds` at 582a0c9); both passed on the macOS 3.x run of
   cd1bcb3 (6001 passed, 8 skipped, 3 xfailed). Since SV-D12 both compare with a plain-text baseline timed in the same run (fastest of 3, bound 1.6 times plain text; measured ratios on Linux 0.19 to 0.37); the macOS ratio is unmeasured. The non-UTF-8 file-name tests skip on macOS because APFS refuses
-  such names (EILSEQ). Windows is not supported.
+  such names (EILSEQ). Windows is not supported yet: on Windows `bin/session-verdict` prints
+  `session-verdict: not supported on Windows yet; use WSL or a cloud session` to stderr and exits 2 for `check`, `list` and
+  every command but `record-base`, before importing any module that uses POSIX-only calls; `record-base` exits 0 and prints
+  nothing. WSL (Linux) works.
 - **How long a check takes,** measured on one session only (2,516 events, no re-run): 10.6 to 11.3 s for reading and
   judging, over three runs. The time a re-run adds is unmeasured.
 

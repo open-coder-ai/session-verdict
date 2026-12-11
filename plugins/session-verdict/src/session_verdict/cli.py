@@ -12,7 +12,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import __version__
+from . import __version__, fsops
 from . import asks as asks_mod
 from .attribution import Attribution, attribute
 from .claims import Claims, collect, in_session_cutoff
@@ -433,7 +433,7 @@ def _open_state_root(state_home: Path, repo: Path) -> int:
     except FileNotFoundError:
         where.mkdir(parents=True, exist_ok=True, mode=0o700)
     try:
-        fd = os.open(where, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        fd = fsops.open_dir(where)
     except OSError as exc:
         raise UsageError(f"the state folder {where} is a symlink or cannot be opened; nothing was written") from exc
     try:
@@ -486,7 +486,7 @@ def _refuse_inside_repo(where: Path, repo: Path) -> None:
 def _open_out(out: Path) -> int:
     """A directory descriptor for an explicit --out folder, made 0700 if new, never through a final link."""
     out.mkdir(parents=True, exist_ok=True, mode=0o700)
-    return os.open(out, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    return fsops.open_dir(out)
 
 
 def _open_state(root_fd: int, shown: Path, parts: tuple[str, ...]) -> int:
@@ -495,11 +495,11 @@ def _open_state(root_fd: int, shown: Path, parts: tuple[str, ...]) -> int:
     for part in parts:
         here = here / part
         try:
-            os.mkdir(part, 0o700, dir_fd=fd)
+            fsops.mkdir_at(part, 0o700, fd)
         except FileExistsError:
             pass
         try:
-            nxt = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            nxt = fsops.open_dir(part, fd)
         except OSError as exc:
             os.close(fd)
             raise UsageError(f"the state folder {here} is a symlink or cannot be opened; nothing was written") from exc
@@ -516,10 +516,10 @@ def _open_state(root_fd: int, shown: Path, parts: tuple[str, ...]) -> int:
 def _write(folder: int, name: str, data: bytes) -> None:
     """Replace name in the folder with data; a link or file already there is removed first, never followed."""
     try:
-        os.unlink(name, dir_fd=folder)
+        fsops.unlink_at(name, folder)
     except FileNotFoundError:
         pass
-    fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=folder)
+    fd = fsops.create_new(name, 0o600, folder)
     with os.fdopen(fd, "wb") as f:
         f.write(data)
 

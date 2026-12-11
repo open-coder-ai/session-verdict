@@ -13,6 +13,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import fsops
 from .gitrepo import GitError, UnsafeRepoConfig, absolute_path, git, repo_facts, uncommitted
 from .model import RerunResult
 from .records import read_repo_file
@@ -28,7 +29,6 @@ NEEDS_PLUGIN = "the re-run disables installed pytest plugins; this suite needs o
 _NO_PLUGIN_CODES = frozenset({2, 3, 4})
 _NO_AUTOLOAD = {"PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"}
 _NO_HOOKS = "session-verdict-no-hooks"
-_DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 _KILL_GRACE = 10
 _OVERLAY_CAP = 1 << 30
 _SWEEP_ROUNDS = 5
@@ -70,10 +70,10 @@ def _parts(rel: str) -> list[str] | None:
 
 def _source_dir(top: Path, parts: list[str]) -> int | None:
     """An fd on the source folder holding the last part, opened without following any link; None if it is gone."""
-    fd = os.open(top, _DIR_FLAGS)
+    fd = fsops.open_dir(top)
     try:
         for name in parts[:-1]:
-            nxt = os.open(name, _DIR_FLAGS, dir_fd=fd)
+            nxt = fsops.open_dir(name, fd)
             os.close(fd)
             fd = nxt
     except OSError:
@@ -84,16 +84,16 @@ def _source_dir(top: Path, parts: list[str]) -> int | None:
 
 def _dest_dir(root: Path, parts: list[str]) -> int:
     """An fd on the copy folder for the last part, replacing any link or file in the way with a real folder."""
-    fd = os.open(root, _DIR_FLAGS)
+    fd = fsops.open_dir(root)
     for name in parts[:-1]:
         try:
-            st = os.stat(name, dir_fd=fd, follow_symlinks=False)
+            st = fsops.stat_at(name, fd)
             if not stat.S_ISDIR(st.st_mode):
-                os.unlink(name, dir_fd=fd)
+                fsops.unlink_at(name, fd)
                 raise FileNotFoundError
         except FileNotFoundError:
-            os.mkdir(name, 0o755, dir_fd=fd)
-        nxt = os.open(name, _DIR_FLAGS, dir_fd=fd)
+            fsops.mkdir_at(name, 0o755, fd)
+        nxt = fsops.open_dir(name, fd)
         os.close(fd)
         fd = nxt
     return fd
@@ -102,18 +102,18 @@ def _dest_dir(root: Path, parts: list[str]) -> int:
 def _remove(fd: int, name: str, where: Path) -> None:
     """Remove name from the folder fd (a real folder is removed whole); a missing name is fine."""
     try:
-        st = os.stat(name, dir_fd=fd, follow_symlinks=False)
+        st = fsops.stat_at(name, fd)
     except FileNotFoundError:
         return
     if stat.S_ISDIR(st.st_mode):
         shutil.rmtree(where)
     else:
-        os.unlink(name, dir_fd=fd)
+        fsops.unlink_at(name, fd)
 
 
 def _open_regular(src_fd: int, name: str) -> int | None:
     """An fd on a regular source file, opened without following a link or blocking on a FIFO; None otherwise."""
-    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=src_fd)
+    fd = fsops.open_nofollow(name, os.O_RDONLY | os.O_NONBLOCK, src_fd)
     if stat.S_ISREG(os.fstat(fd).st_mode):
         return fd
     os.close(fd)
@@ -123,7 +123,7 @@ def _open_regular(src_fd: int, name: str) -> int | None:
 def _write(fd: int, name: str, dst_fd: int) -> None:
     """Copy the open source file into a new file in the copy folder, keeping its permission bits."""
     with os.fdopen(fd, "rb") as src:
-        out = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dst_fd)
+        out = fsops.create_new(name, 0o600, dst_fd)
         with os.fdopen(out, "wb") as dst:
             shutil.copyfileobj(src, dst)
             os.fchmod(dst.fileno(), stat.S_IMODE(os.fstat(src.fileno()).st_mode))
@@ -146,14 +146,14 @@ def _overlay(top: Path, copy: Path, letter: str, rel: str, room: int) -> int | N
         st = None
         if letter != "D":
             try:
-                st = None if src_fd is None else os.stat(name, dir_fd=src_fd, follow_symlinks=False)
+                st = None if src_fd is None else fsops.stat_at(name, src_fd)
             except FileNotFoundError:
                 st = None
             if st is None:
                 raise CopyError(f"{_shown(rel)} is listed as changed but cannot be opened")
         link, size = None, 0
         if st is not None and stat.S_ISLNK(st.st_mode):
-            link = os.readlink(name, dir_fd=src_fd)
+            link = fsops.readlink_at(name, src_fd)
         elif st is not None and stat.S_ISREG(st.st_mode):
             src = _open_regular(src_fd, name)
             if src is None:
@@ -167,7 +167,7 @@ def _overlay(top: Path, copy: Path, letter: str, rel: str, room: int) -> int | N
         try:
             _remove(dst_fd, name, copy.joinpath(*parts))
             if link is not None:
-                os.symlink(link, name, dir_fd=dst_fd)
+                fsops.symlink_at(link, name, dst_fd)
             elif src is not None:
                 fd, src = src, None
                 _write(fd, name, dst_fd)

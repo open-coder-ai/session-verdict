@@ -692,7 +692,8 @@ def test_other_tools_and_read_only_hint(tmp_path):
     ev = read_main(w)
     assert ev.events[1].kind is Kind.READ and ev.events[1].detail == {"path_or_pattern": "needle"}
     assert ev.events[2].detail == {"url_or_query": "python docs"}
-    assert ev.events[3].detail == {"input_keys": ["a", "b"], "read_only_hint": None}
+    assert ev.events[3].detail == {"input_keys": ["a", "b"], "read_only_hint": None, "input": {"a": "2", "b": "1"},
+                                   "input_cut": False, "result_text": "done", "result_cut": False}
     assert ev.events[4].status is Status.FAILED
 
 
@@ -868,3 +869,315 @@ def test_unanswered_call_with_no_uuid_names_its_line(tmp_path):
     ev = reread(path)
     breaks = [g.text for g in ev.gaps if g.code == "consistency_break"]
     assert f"Tool call {tid} has no matching result; the id chain breaks at {SID}.jsonl line {line}." in breaks
+
+
+# --- SV-B1: the evidence the reader keeps for later items (report-only: no verdict, gap or printed line changes) ---
+
+import time
+from pathlib import Path
+
+from session_verdict import lineage
+from session_verdict.claims import collect, in_session_cutoff
+
+LIMITS = json.loads((DATA / "limits.json").read_text(encoding="utf-8"))
+SAMPLES = {p["name"]: p["sample"] for p in json.loads((DATA / "redaction.json").read_text(encoding="utf-8"))["patterns"]
+           if p.get("sample")}
+HALF = LIMITS["max_mcp_text_half"]
+EVIDENCE = Path(__file__).parent / "fixtures" / "sessions" / "evidence" / "session.jsonl"
+EVIDENCE_SID = "e1a10000-0000-4000-8000-0000000000b1"
+
+
+def evidence_session(w):
+    """The synthetic session committed as tests/fixtures/sessions/evidence: a seeded brief, two instruction files, a
+    Read with a range and two MCP calls."""
+    w.derived_from([{"type": "unknown", "id": None, "via": "launch"}])
+    w.seed("Task: add a --json flag to the check command.\nDone when: the tests pass.\nNot touched: docs/.")
+    w.instructions([{"path": "~/.claude/CLAUDE.md", "type": "User", "content": "Always run the tests before you say done."},
+                    {"path": "/work/repo/CLAUDE.md", "type": "Project", "content": "Do not edit the docs folder."}])
+    w.read("/work/repo/src/app.py", "line one\nline two\nline three", offset=10, limit=3, start=10, shown=3, total=120)
+    w.mcp("mcp__tracker__get_item", {"item_id": 42, "fields": ["title", "state"]}, '{"title": "Add --json", "state": "open"}')
+    w.mcp("mcp__tracker__comment", {"item_id": 42, "body": "Started work."}, "comment 7 created")
+    w.say("I read the file and updated the tracker item.")
+
+
+def read_evidence(path):
+    """Read a transcript of the evidence session."""
+    return read_file(path, session_id=EVIDENCE_SID, agent_id="main", parent_agent_id=None, actor=Actor.MAIN,
+                     source_name=f"{EVIDENCE_SID}.jsonl", session_dir=None)
+
+
+def kinds(ev, kind):
+    """The events of one kind."""
+    return [e for e in ev.events if e.kind is kind]
+
+
+def test_evidence_fixture_is_what_the_builder_writes(tmp_path):
+    w = SessionWriter(tmp_path, "/work/repo", EVIDENCE_SID)
+    evidence_session(w)
+    assert w.finish().read_text(encoding="utf-8") == EVIDENCE.read_text(encoding="utf-8")
+
+
+def test_fixture_mcp_input_values_and_result_text_kept():
+    ev = read_evidence(EVIDENCE)
+    first, second = [e for e in ev.events if e.name.startswith("mcp__")]
+    assert first.detail["input"] == {"item_id": "42", "fields": '["title", "state"]'}
+    assert first.detail["result_text"] == '{"title": "Add --json", "state": "open"}'
+    assert (first.detail["input_cut"], first.detail["result_cut"]) == (False, False)
+    assert second.detail["input"] == {"item_id": "42", "body": "Started work."}
+    assert second.detail["result_text"] == "comment 7 created"
+    assert first.detail["input_keys"] == ["fields", "item_id"]
+
+
+def test_fixture_read_range_kept():
+    ev = read_evidence(EVIDENCE)
+    (read,) = kinds(ev, Kind.READ)
+    assert read.detail == {"path_or_pattern": "/work/repo/src/app.py", "offset": 10, "limit": 3, "start_line": 10,
+                           "num_lines": 3, "total_lines": 120}
+
+
+def test_fixture_seed_prompt_kept_with_its_origin():
+    ev = read_evidence(EVIDENCE)
+    (prompt,) = kinds(ev, Kind.PROMPT)
+    assert prompt.detail["text"].startswith("Task: add a --json flag") and "Not touched: docs/." in prompt.detail["text"]
+    assert prompt.detail["typed"] is False and prompt.detail["cut"] is False
+    assert prompt.detail["origin"] == {"kind": "task-notification", "prompt_source": "system",
+                                       "client_platform": "claude_code_mcp_seed", "text_not_typed": True}
+    assert kinds(ev, Kind.HUMAN) == []
+
+
+def test_fixture_instruction_files_kept_with_their_type():
+    ev = read_evidence(EVIDENCE)
+    user, project = kinds(ev, Kind.INSTRUCTION)
+    assert (user.detail["file_type"], user.detail["path"]) == ("User", "~/.claude/CLAUDE.md")
+    assert user.detail["text"] == "Always run the tests before you say done."
+    assert (project.detail["file_type"], project.detail["text"]) == ("Project", "Do not edit the docs folder.")
+
+
+def test_fixture_derived_from_kept_and_still_counted_as_unknown():
+    ev = read_evidence(EVIDENCE)
+    (derived,) = kinds(ev, Kind.DERIVED)
+    assert derived.detail == {"sessions": [{"type": "unknown", "id": None, "via": "launch"}], "cut": False}
+    assert ev.unknown_types == {"derived-from": 1}
+
+
+def test_absent_fields_are_absent_not_invented(tmp_path):
+    w = SessionWriter(tmp_path, CWD, SID)
+    w.human("go")
+    w.tool("Read", {"file_path": "/work/repo/a.py"}, "1\tx", is_error=False)
+    w.tool("Read", {"file_path": "/work/repo/b.py", "offset": "5", "limit": True}, "1\tx", is_error=False,
+           result={"type": "text", "file": {"startLine": "1", "numLines": None, "totalLines": 2.5}})
+    w.tool("mcp__x__do", {"a": 1}, [{"type": "text", "text": ""}], is_error=False)
+    w.raw({"type": "assistant", "uuid": "u-noinput", "parentUuid": w._last_uuid, "timestamp": "2026-12-02T09:30:00Z",
+           "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "t-1", "name": "mcp__x__noinput"}]}})
+    w.raw({"type": "user", "uuid": "u-noresult", "parentUuid": "u-noinput", "timestamp": "2026-12-02T09:30:01Z",
+           "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t-1", "content": []}]}})
+    ev = read_main(w)
+    plain_read, odd_read, empty, noinput = [e for e in ev.events if e.kind in (Kind.READ, Kind.TOOL)]
+    assert plain_read.detail == {"path_or_pattern": "/work/repo/a.py"}
+    assert odd_read.detail == {"path_or_pattern": "/work/repo/b.py"}
+    assert "result_text" not in empty.detail and empty.detail["input"] == {"a": "1"}
+    assert "input" not in noinput.detail and "result_text" not in noinput.detail
+    assert Kind.PROMPT not in {e.kind for e in ev.events}
+
+
+def test_call_without_a_result_keeps_its_input_only(tmp_path):
+    w = SessionWriter(tmp_path, CWD, SID)
+    w.human("go")
+    w._call("mcp__x__slow", {"q": "waiting"})
+    w.say("still going")
+    (call,) = [e for e in read_main(w).events if e.kind is Kind.TOOL]
+    assert call.detail["input"] == {"q": "waiting"} and "result_text" not in call.detail
+
+
+def test_a_secret_in_an_mcp_input_and_result_is_redacted(tmp_path):
+    secret_names = ("github_token", "aws_access_key", "sk_key", "url_userinfo")
+    w = SessionWriter(tmp_path, CWD, SID)
+    w.human("go")
+    w.mcp("mcp__x__do", {name: f"use {SAMPLES[name]} now" for name in secret_names},
+          "the answer: " + " and ".join(SAMPLES[name] for name in secret_names))
+    (call,) = [e for e in read_main(w).events if e.kind is Kind.TOOL]
+    shown = json.dumps(call.detail)
+    assert shown.count("[REDACTED]") >= 2 * len(secret_names)
+    for name in secret_names:
+        secret = SAMPLES[name].split("@")[0].rsplit(":", 1)[-1] if name == "url_userinfo" else SAMPLES[name]
+        assert secret not in shown
+    assert call.detail["input"]["github_token"] == "use [REDACTED] now"
+
+
+def test_a_secret_split_by_invisible_characters_is_still_redacted(tmp_path):
+    token = SAMPLES["github_token"]
+    hidden = token[:10] + "\u200b" + token[10:]
+    w = SessionWriter(tmp_path, CWD, SID)
+    w.human("go")
+    w.mcp("mcp__x__do", {"t": hidden}, hidden)
+    (call,) = [e for e in read_main(w).events if e.kind is Kind.TOOL]
+    assert call.detail["input"]["t"] == "[REDACTED]" and call.detail["result_text"] == "[REDACTED]"
+
+
+def test_an_over_cap_mcp_result_is_cut_with_the_shell_marker(tmp_path):
+    body = "H" * HALF + "m" * 20000 + "T" * HALF
+    w = SessionWriter(tmp_path, CWD, SID)
+    w.human("go")
+    w.bash("echo big", body)
+    w.mcp("mcp__x__do", {"big": body, "small": "ok"}, body)
+    shell, call = [e for e in read_main(w).events if e.kind in (Kind.SHELL, Kind.TOOL)]
+    assert call.detail["result_text"] == "H" * HALF + "\n...\n" + "T" * HALF
+    assert call.detail["result_text"] == shell.detail["output"]  # the same cut the shell output gets
+    assert call.detail["result_cut"] is True
+    assert call.detail["input"] == {"big": "H" * HALF + "\n...\n" + "T" * HALF, "small": "ok"} and call.detail["input_cut"]
+
+
+def test_mcp_input_is_bounded_in_keys_and_in_total(tmp_path):
+    w = SessionWriter(tmp_path, CWD, SID)
+    w.human("go")
+    w.mcp("mcp__x__many", {f"k{i}": "v" for i in range(LIMITS["max_mcp_input_keys"] + 20)}, "ok")
+    chunk = "x" * (2 * HALF)
+    w.mcp("mcp__x__heavy", {f"k{i}": chunk for i in range(20)}, "ok")
+    many, heavy = [e for e in read_main(w).events if e.kind is Kind.TOOL]
+    assert len(many.detail["input"]) == LIMITS["max_mcp_input_keys"] and many.detail["input_cut"] is True
+    assert sum(map(len, heavy.detail["input"].values())) <= LIMITS["max_mcp_input_chars"]
+    assert len(heavy.detail["input"]) < 20 and heavy.detail["input_cut"] is True
+
+
+MALFORMED = [
+    {"input": ["not", "a", "dict"]},
+    {"input": {"deep": json.loads("[" * 900 + "]" * 900)}},
+    {"input": {"n": None, "t": True, "f": 1.5, "d": {"a": {"b": [1, 2, {"c": "d"}]}}}},
+    {"input": "text"},
+    {"id": "t-m", "name": "mcp__x__bad", "input": {"a": 1}, "result": "string content"},
+    {"id": "t-m", "name": "mcp__x__bad", "input": {"a": 1}, "result": [None, 3, {"type": "image"}, {"type": "text"}]},
+    {"id": "t-m", "name": "mcp__x__bad", "input": {"a": 1}, "result": [{"type": "text", "text": 7}], "is_error": "yes"},
+    {"id": "t-m", "name": "mcp__x__bad", "input": {"a": 1}, "result": {"type": "text", "text": "dict, not a list"}},
+]
+
+
+@pytest.mark.parametrize("shape", MALFORMED)
+def test_a_malformed_mcp_block_neither_crashes_nor_invents(tmp_path, shape):
+    w = SessionWriter(tmp_path, CWD, SID)
+    w.human("go")
+    block = {"type": "tool_use", "id": "t-m", "name": "mcp__x__bad", **{k: v for k, v in shape.items() if k in ("id", "name", "input")}}
+    w.raw({"type": "assistant", "uuid": "u-1", "parentUuid": w._last_uuid, "timestamp": "2026-12-02T09:30:00Z",
+           "message": {"role": "assistant", "content": [block]}})
+    if "result" in shape:
+        w.raw({"type": "user", "uuid": "u-2", "parentUuid": "u-1", "timestamp": "2026-12-02T09:30:01Z",
+               "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t-m", "content": shape["result"],
+                                                        **({"is_error": shape["is_error"]} if "is_error" in shape else {})}]}})
+    ev = read_main(w)
+    (call,) = [e for e in ev.events if e.kind is Kind.TOOL]
+    assert set(call.detail) <= {"input_keys", "read_only_hint", "input", "input_cut", "result_text", "result_cut"}
+    if "input" in call.detail:
+        assert all(isinstance(v, str) for v in call.detail["input"].values())
+    if "result_text" in call.detail:
+        assert call.detail["result_text"] in ("string content", "")  # only text the record holds
+
+
+def test_malformed_instructions_seed_and_derived_from_neither_crash_nor_invent(tmp_path):
+    w = SessionWriter(tmp_path, CWD, SID)
+    w.derived_from("not a list")
+    w.derived_from([None, 5, {"type": 3, "id": {"x": 1}, "via": "launch", "extra": "dropped"}])
+    w.instructions("not a list")
+    w.instructions([None, "x", {"path": "a"}, {"content": 5}, {"content": "kept"}, {"type": 1, "content": "no type"}])
+    w.seed("")
+    w.raw({"type": "user", "uuid": "u-7", "parentUuid": w._last_uuid, "timestamp": "2026-12-02T09:30:00Z",
+           "clientPlatform": "claude_code_mcp_seed", "origin": {"kind": "task-notification"}, "message": {"role": "user", "content": 5}})
+    ev = read_main(w)
+    (derived,) = kinds(ev, Kind.DERIVED)
+    assert derived.detail["sessions"] == [{"via": "launch"}]
+    assert [e.detail for e in kinds(ev, Kind.INSTRUCTION)] == [{"text": "kept", "cut": False}, {"text": "no type", "cut": False}]
+    assert [e.detail["text"] for e in kinds(ev, Kind.PROMPT)] == [""]
+
+
+def test_a_seed_is_a_prompt_only_when_the_record_says_it_is_one(tmp_path):
+    w = SessionWriter(tmp_path, CWD, SID)
+    w.raw({"type": "user", "uuid": "u-1", "parentUuid": None, "timestamp": "2026-12-02T09:00:00Z",
+           "origin": {"kind": "task-notification"}, "promptSource": "system",
+           "message": {"role": "user", "content": "no client platform: not a seed"}})
+    w.raw({"type": "user", "uuid": "u-2", "parentUuid": "u-1", "timestamp": "2026-12-02T09:00:01Z",
+           "origin": {"kind": "task-notification"}, "clientPlatform": "claude_code_mcp_seed",
+           "message": {"role": "user", "content": "<task-notification><task-id>a</task-id><result>report</result></task-notification>"}})
+    w.raw({"type": "user", "uuid": "u-3", "parentUuid": "u-2", "timestamp": "2026-12-02T09:00:02Z",
+           "origin": {"kind": "human"}, "clientPlatform": "claude_code_mcp_seed", "message": {"role": "user", "content": "typed"}})
+    ev = read_main(w)
+    assert Kind.PROMPT not in {e.kind for e in ev.events}
+    assert [(e.kind, e.detail.get("via") or e.detail.get("text")) for e in ev.events] == [(Kind.REPORT, "notification"), (Kind.HUMAN, "typed")]
+
+
+def test_a_long_seed_and_instruction_file_are_cut_and_redacted(tmp_path):
+    cap = LIMITS["max_prompt_chars"] // 2
+    long_text = SAMPLES["github_token"] + " " + "a" * (4 * cap) + " " + SAMPLES["aws_access_key"]
+    w = SessionWriter(tmp_path, CWD, SID)
+    w.seed(long_text)
+    w.instructions([{"path": "p", "type": "Project", "content": long_text}] * (LIMITS["max_instruction_files"] + 5))
+    ev = read_main(w)
+    (prompt,) = kinds(ev, Kind.PROMPT)
+    assert prompt.detail["cut"] is True and len(prompt.detail["text"]) == 2 * cap + len("\n...\n")
+    assert prompt.detail["text"].startswith("[REDACTED] aaa") and prompt.detail["text"].endswith("aaa [REDACTED]")
+    assert len(kinds(ev, Kind.INSTRUCTION)) == LIMITS["max_instruction_files"]
+
+
+def test_the_new_records_change_no_gap_claim_or_cutoff(tmp_path):
+    """The same session with its seed, instruction and derived-from records marked as the old reader saw them yields
+    the same gaps (but the unknown-type gap, which still counts derived-from), claims and cut-off."""
+    def build(folder, keep):
+        w = SessionWriter(folder, "/work/repo", EVIDENCE_SID)
+        evidence_session(w)
+        path = w.finish()
+        if not keep:
+            def swap(record):
+                # what the reader before SV-B1 saw: the same records, without the marks that make them evidence
+                if record.get("type") == "derived-from":
+                    record["type"] = "last-prompt"
+                elif isinstance(record.get("attachment"), dict) and record["attachment"].get("type") == "instructions":
+                    record["attachment"]["type"] = "other"
+                else:
+                    record.pop("clientPlatform", None)
+                return record
+            rewrite(path, swap)
+        return lineage.build_timeline(path, {})
+    with_evidence, without = build(tmp_path / "a", True), build(tmp_path / "b", False)
+    other = lambda t: [(g.code, g.text) for g in t.gaps if g.code != "unknown_record_types"]
+    assert other(with_evidence) == other(without)
+    assert [g for g in with_evidence.gaps if g.code == "unknown_record_types" and "derived-from" in g.text]
+    cutoff = in_session_cutoff(with_evidence)
+    assert cutoff == in_session_cutoff(without)
+    flat = lambda t: [(c.text, c.topic, c.scope, c.count, c.final) for c in collect(t, cutoff).final]
+    assert flat(with_evidence) == flat(without)
+
+
+def test_a_session_opening_with_instructions_still_opens_with_a_prompt(tmp_path):
+    w = SessionWriter(tmp_path, CWD, SID)
+    w.derived_from([{"type": "unknown", "id": None, "via": "launch"}])
+    w.instructions([{"path": "p", "type": "User", "content": "rules"}])
+    w.human("go")
+    w.say("done")
+    timeline = lineage.build_timeline(w.finish(), {})
+    assert "starts_mid_session" not in {g.code for g in timeline.gaps}
+
+
+def _timed(path):
+    """Seconds to read one transcript."""
+    start = time.perf_counter()
+    result = reread(path)
+    return time.perf_counter() - start, result
+
+
+def test_a_result_and_an_attachment_at_the_cap_read_in_bounded_time(tmp_path):
+    big = "a" * (LIMITS["max_line_bytes"] // 2 - 4096)  # one record near half the line cap, as text
+    w = SessionWriter(tmp_path / "plain", CWD, SID)
+    w.human("go")
+    w.bash("echo big", big)
+    w.bash("echo big", big)
+    w.say("done")
+    base_seconds, _ = _timed(w.finish())
+    w = SessionWriter(tmp_path / "evidence", CWD, SID)
+    w.human("go")
+    w.mcp("mcp__x__do", {"big": big, "other": big}, big)
+    w.instructions([{"path": "p", "type": "Project", "content": big}] * 2)
+    w.instructions([{"path": "p", "type": "User", "content": big}] * 2)
+    w.say("done")
+    seconds, ev = _timed(w.finish())
+    (call,) = [e for e in ev.events if e.kind is Kind.TOOL]
+    assert call.detail["result_cut"] and len(call.detail["result_text"]) == 2 * HALF + len("\n...\n")
+    assert len(kinds(ev, Kind.INSTRUCTION)) == 4 and ev.gaps == []
+    print(f"SV-B1 timing: plain {base_seconds:.2f}s, MCP and instructions at the cap {seconds:.2f}s")
+    assert seconds < 4 * base_seconds + 5

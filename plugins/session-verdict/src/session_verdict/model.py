@@ -45,6 +45,13 @@ class Kind(str, Enum):
     HUMAN = "human"
     TEXT = "text"
     MARKER = "marker"
+    PROMPT = "prompt"
+    INSTRUCTION = "instruction"
+    DERIVED = "derived"
+
+
+# kept as evidence for later items; no stage reads them yet, so none may change a verdict, a gap or a printed line
+RECORD_ONLY = frozenset({Kind.PROMPT, Kind.INSTRUCTION, Kind.DERIVED})
 
 
 class Level(str, Enum):

@@ -8,7 +8,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from .model import Actor, Claim, Event, Kind, Timeline
+from .model import RECORD_ONLY, Actor, Claim, Event, Kind, Timeline
 from .shell import parse
 
 _DATA = json.loads(Path(__file__).with_name("data").joinpath("claim_phrases.json").read_text(encoding="utf-8"))
@@ -36,7 +36,7 @@ _SLASH = re.compile(_CHECKER["slash"])
 # a sentence ends at . ! or ? followed by whitespace; lines are split first, so "1.2s" and "test_a.py" stay whole
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 # events that arrive in the main file without ending the agent's message
-_ARRIVING = frozenset({Kind.REPORT, Kind.CHILD_REPORT, Kind.MARKER})
+_ARRIVING = frozenset({Kind.REPORT, Kind.CHILD_REPORT, Kind.MARKER}) | RECORD_ONLY
 _ADMITS = [(e["id"], _compile(e["pattern"])) for e in _ADMITTED["admits"]]
 _BEFORE = [(e["id"], _compile(e["pattern"])) for e in _ADMITTED["excused_before"]]
 # a present-tense failure admits only about a check; a history frame before it makes it the past

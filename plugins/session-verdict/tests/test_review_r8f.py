@@ -67,11 +67,27 @@ def test_the_line_after_unparsed_quoting_is_kept_and_a_parsed_command_is_not_mar
     assert "not parsed" not in redact(f"curl `echo a` -u u:{PW}") and PW not in redact(f"curl `echo a` -u u:{PW}")
 
 
+def _seconds(text, runs=3):
+    """The fastest of a few runs: a pause on a busy runner lengthens one run, not all of them."""
+    best = float("inf")
+    for _ in range(runs):
+        start = time.perf_counter()
+        redact(text)
+        best = min(best, time.perf_counter() - start)
+    return best
+
+
+# Held to a ratio of the plain-text time measured in the same process, not to seconds, so a slow runner moves both
+# sides together. Measured on Linux (20 runs): 0.31 to 0.37 of plain text. 1.6 is the multiplier the neighbouring
+# 4 MB test in test_review_r6.py allows; a quadratic or per-character-restart regression is many times plain text.
+RATIO_BOUND = 1.6
+
+
 @pytest.mark.parametrize("shape", ['curl "; ' * 500_000, "curl" + " " * 4_000_000], ids=["quote_run", "spaces"])
-def test_four_megabytes_of_a_command_shape_redact_in_under_two_seconds(shape):
-    start = time.perf_counter()
-    redact(shape)
-    assert time.perf_counter() - start < 2.0
+def test_four_megabytes_of_a_command_shape_redact_near_the_floor_of_plain_text(shape):
+    floor = _seconds("x" * 4_000_000)
+    seconds = _seconds(shape)
+    assert seconds < RATIO_BOUND * floor, f"{seconds:.2f} s is {seconds / floor:.2f} times plain text ({floor:.2f} s)"
 
 
 # export: the cut names what it dropped and is found in a bounded number of dumps

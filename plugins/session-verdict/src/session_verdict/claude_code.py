@@ -11,7 +11,7 @@ from pathlib import Path
 
 from .model import Actor, Capture, Event, Gap, Kind, Source, Status
 from .records import RawRecord, ReadResult, read_jsonl
-from .text import plain, scrub, untrusted
+from .text import plain, redact, scrub, untrusted
 
 _DATA = Path(__file__).with_name("data")
 _TOOLS = json.loads((_DATA / "tools.json").read_text(encoding="utf-8"))
@@ -27,7 +27,20 @@ _CHAIN = frozenset({"user", "assistant", "system"})
 # real 2.1.337 chain records step back by up to 0.183 s (concurrent tool results); more than this is a break
 _CLOCK_TOLERANCE = timedelta(seconds=1)
 _STOPPED = frozenset({"killed", "stopped"})
+_LIMITS = json.loads((_DATA / "limits.json").read_text(encoding="utf-8"))
 _HALF = 4000
+_MCP_HALF = _LIMITS["max_mcp_text_half"]
+_MCP_KEYS = _LIMITS["max_mcp_input_keys"]
+_MCP_INPUT = _LIMITS["max_mcp_input_chars"]
+_PROMPT_CAP = _LIMITS["max_prompt_chars"]
+_INSTRUCTION_CAP = _LIMITS["max_instruction_chars"]
+_INSTRUCTION_FILES = _LIMITS["max_instruction_files"]
+_DERIVED_SESSIONS = _LIMITS["max_derived_sessions"]
+_MARGIN = _LIMITS["redact_margin_chars"]
+_MCP_PREFIX = "mcp__"  # how Claude Code names every tool a connected MCP server provides
+_CUT_MARK = "\n...\n"
+_SEED = "claude_code_mcp_seed"
+_KEY_CHARS = 200
 
 _EXIT_PREFIX = re.compile(r"Exit code (-?\d+)")
 _EXIT_ANYWHERE = re.compile(r"exit code (-?\d+)", re.IGNORECASE)
@@ -94,7 +107,7 @@ class _Reader:
         previous = None
         chain: list[tuple[int, str, str | None]] = []
         handlers = {"assistant": self._assistant, "user": self._user, "system": self._system,
-                    "attachment": self._attachment}
+                    "attachment": self._attachment, "derived-from": self._derived}
         for record in read.records:
             data = record.data
             if version is None and isinstance(data.get("version"), str):
@@ -107,8 +120,8 @@ class _Reader:
             if record_type in _IGNORED:
                 continue
             if record_type not in _HANDLED:
-                unknown[self._clean(record_type)] += 1
-            elif record_type in handlers:
+                unknown[self._clean(record_type)] += 1  # derived-from is read below and still counted here (D5)
+            if record_type in handlers:
                 handlers[record_type](record)
         running = _trailing(chain)
         for tool_use_id, (slot, record, use) in self.pending.items():
@@ -231,12 +244,17 @@ class _Reader:
         elif kind == "task-notification" or turn == "task_notification" or \
                 text.lstrip().startswith("<task-notification>"):
             self._notifications(record, text)
+            if data.get("clientPlatform") == _SEED and "<task-notification>" not in text:
+                self._seed(record, origin, text)
         elif kind == "peer" or turn == "peer":
             self._peer(record, origin, text)
 
     def _attachment(self, record: RawRecord) -> None:
         """A queued_command attachment: a notification, a hand-back, or a queued human prompt."""
         attachment = record.data.get("attachment")
+        if isinstance(attachment, dict) and attachment.get("type") == "instructions":
+            self._instructions(record, attachment)
+            return
         if not isinstance(attachment, dict) or attachment.get("type") != "queued_command":
             return
         origin = attachment.get("origin") if isinstance(attachment.get("origin"), dict) else {}
@@ -247,6 +265,36 @@ class _Reader:
             self._peer(record, origin, text)
         elif origin.get("kind") == "human":
             self._add(self._event(record, Kind.HUMAN, {"text": text, "typed": True}))
+
+    def _seed(self, record: RawRecord, origin: dict, text: str) -> None:
+        """The brief a session was started with by another session: a PROMPT event with its origin, as recorded."""
+        source = {"kind": origin.get("kind"), "prompt_source": record.data.get("promptSource"),
+                  "client_platform": record.data.get("clientPlatform"), "text_not_typed": record.data.get("textNotTyped")}
+        shown, cut = self._kept(text, _PROMPT_CAP // 2)
+        self._add(self._event(record, Kind.PROMPT, {"text": shown, "cut": cut, "typed": False,
+                                                    "origin": {k: v for k, v in source.items() if isinstance(v, (str, bool))}}))
+
+    def _derived(self, record: RawRecord) -> None:
+        """The record that names the sessions this one was started from; the ids are as recorded, null stays null."""
+        listed = record.data.get("sessions")
+        if not isinstance(listed, list):
+            return
+        sessions = [{k: item[k] for k in ("type", "id", "via") if k in item and (item[k] is None or isinstance(item[k], str))}
+                    for item in listed[:_DERIVED_SESSIONS] if isinstance(item, dict)]
+        self._add(self._event(record, Kind.DERIVED, {"sessions": sessions, "cut": len(listed) > _DERIVED_SESSIONS}))
+
+    def _instructions(self, record: RawRecord, attachment: dict) -> None:
+        """One INSTRUCTION event per loaded instruction file: its type as recorded, its path and its bounded text."""
+        files = attachment.get("files")
+        for item in files[:_INSTRUCTION_FILES] if isinstance(files, list) else []:
+            if not isinstance(item, dict) or not isinstance(item.get("content"), str):
+                continue
+            shown, cut = self._kept(item["content"], _INSTRUCTION_CAP // 2)
+            detail = {"text": shown, "cut": cut}
+            for key, field in (("file_type", "type"), ("path", "path")):
+                if isinstance(item.get(field), str):
+                    detail[key] = item[field]
+            self._add(self._event(record, Kind.INSTRUCTION, detail))
 
     def _system(self, record: RawRecord) -> None:
         """The compaction boundary; other system records carry nothing for the verdict."""
@@ -325,17 +373,60 @@ class _Reader:
         elif kind is Kind.READ:
             detail = {"path_or_pattern": _first_str(*(tool_input.get(k) for k in
                                                        ("file_path", "notebook_path", "pattern", "path"))) or ""}
+            if name == "Read":
+                detail.update(_read_range(tool_input, outcome.dict))
         elif kind is Kind.WEB:
             detail = {"url_or_query": _first_str(tool_input.get("url"), tool_input.get("query")) or ""}
         elif kind is Kind.CHILD_SPAWN:
             detail = {"child_id": _child_id(outcome.texts), "prompt": _first_str(tool_input.get("prompt")) or ""}
         else:
             hint = result.data.get("mcpCallNotReadOnly") if result is not None else None
-            detail = {"input_keys": sorted(str(k) for k in tool_input),
+            detail = {"input_keys": sorted(self._key(k) for k in tool_input),
                       "read_only_hint": hint if isinstance(hint, str) else None}
             if name in _SKILL_TOOLS:
                 detail["skill"] = _first_str(tool_input.get("skill")) or ""
+            if name.startswith(_MCP_PREFIX):
+                detail.update(self._mcp_evidence(use, outcome))
         return [self._event(call, kind, detail, status=outcome.status, tool_use_id=use["id"], name=name)]
+
+    def _kept(self, text: str, half: int) -> tuple[str, bool]:
+        """Text for the record: invisible characters removed (counted), secrets redacted, then cut to the head and the
+        tail of half characters each with the shell's cut marker; whether anything was cut. Redaction runs first, over
+        a bounded window of each end, so a secret is never left whole or half at a cut and a huge text costs no more."""
+        text = self._clean(text)
+        cut = len(text) > 2 * half
+        window = half + _MARGIN  # the kept ends plus room for a secret that starts inside them and runs on
+        if len(text) > 2 * window:
+            text = redact(text[:window]) + _CUT_MARK + redact(text[-window:])
+        else:
+            text = redact(text)
+        return _cut(text, half), cut
+
+    def _key(self, key) -> str:
+        """An input key as kept: scrubbed, secrets redacted, cut to a short name."""
+        return redact(self._clean(str(key))[:_KEY_CHARS])
+
+    def _mcp_evidence(self, use: dict, outcome: _Outcome) -> dict:
+        """What an MCP call kept: its input values and its result text, each only when the record holds it."""
+        kept: dict = {}
+        tool_input = use.get("input")
+        if isinstance(tool_input, dict):
+            values, total, cut = {}, 0, False
+            for number, (key, value) in enumerate(tool_input.items()):
+                if number >= _MCP_KEYS:
+                    cut = True
+                    break
+                text, piece_cut = self._kept(value if isinstance(value, str) else _dump(value), _MCP_HALF)
+                if total + len(text) > _MCP_INPUT:
+                    cut = True
+                    break
+                total += len(text)
+                cut = cut or piece_cut
+                values[self._key(key)] = text
+            kept["input"], kept["input_cut"] = values, cut
+        if outcome.text:
+            kept["result_text"], kept["result_cut"] = self._kept(outcome.text, _MCP_HALF)
+        return kept
 
     def _shell(self, call: RawRecord, tool_use_id: str, name: str, tool_input: dict, outcome: _Outcome) -> Event:
         """A SHELL event: exit code, status, the kept output and the cut-output copy."""
@@ -547,11 +638,33 @@ def _first_str(*values) -> str | None:
     return next((v for v in values if isinstance(v, str)), None)
 
 
-def _cut(text: str) -> str:
+def _cut(text: str, half: int = _HALF) -> str:
     """Head and tail of long output, joined by an ellipsis line."""
-    if len(text) <= 2 * _HALF:
+    if len(text) <= 2 * half:
         return text
-    return text[:_HALF] + "\n...\n" + text[-_HALF:]
+    return text[:half] + _CUT_MARK + text[-half:]
+
+
+def _dump(value) -> str:
+    """A non-text input value as JSON text; empty when it cannot be written."""
+    try:
+        return json.dumps(value, ensure_ascii=False, sort_keys=True)
+    except (TypeError, ValueError, RecursionError):
+        return ""
+
+
+def _is_count(value) -> bool:
+    """A whole number the record holds (a bool is not one)."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _read_range(tool_input: dict, res: dict) -> dict:
+    """The Read call's offset and limit and the result's start line, line count and total lines; only those held."""
+    kept = {key: tool_input[key] for key in ("offset", "limit") if _is_count(tool_input.get(key))}
+    file = res.get("file") if isinstance(res.get("file"), dict) else {}
+    kept.update({name: file[field] for name, field in (("start_line", "startLine"), ("num_lines", "numLines"),
+                                                        ("total_lines", "totalLines")) if _is_count(file.get(field))})
+    return kept
 
 
 def _parse_time(value) -> datetime | None:

@@ -18,5 +18,13 @@
   "max_base_repos": 8,
   "max_base_file_bytes": 65536,
   "max_base_events_bytes": 1048576,
-  "base_seconds": 5
+  "base_seconds": 5,
+  "max_mcp_input_keys": 64,
+  "max_mcp_input_chars": 65536,
+  "max_mcp_text_half": 4000,
+  "max_prompt_chars": 65536,
+  "max_instruction_chars": 65536,
+  "max_instruction_files": 32,
+  "max_derived_sessions": 16,
+  "redact_margin_chars": 16384
 }

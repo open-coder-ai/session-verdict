@@ -1071,3 +1071,33 @@ def test_a_commit_before_the_formatter_in_its_own_call_does_not_count(repo):
     commit_all(repo, "formatted", T2)
     events = [shell(1, "git commit -qam wip && ruff format .", repo, when=T2)]
     assert [h.path for h in attribute(repo, timeline(repo, events), T3).unattributed] == ["shop/pricing.py"]
+
+
+def _commit_window_events(note):
+    """A formatter, the agent's commit, then (maybe) a record-only event, then a real event after the commit's time."""
+    return [shell(1, "ruff format .", "REPO", when=T2), shell(2, "git commit -qam fmt", "REPO", when=T2), *note,
+            shell(9, "echo done", "REPO", when=T4)]
+
+
+def _note(kind):
+    """A record-only event stamped at the commit's own second."""
+    return ev(5, kind, {"text": "rules", "file_type": "Project"}, when=T2)
+
+
+@pytest.mark.parametrize("kind", [Kind.INSTRUCTION, Kind.PROMPT, Kind.DERIVED])
+def test_a_record_only_event_after_a_commit_does_not_shrink_its_window(tmp_path, kind):
+    """The agent's commit is dated between the commit call and the next real event; an instructions attachment
+    stamped at the call must not become that next event."""
+    path = tmp_path / "repo"
+    make_repo(path, FILES, when=T0)
+    write(path, {"shop/pricing.py": "a = 1\n\nb = 2\n"})
+    commit_all(path, "formatted", T3)
+
+    def run_with(note):
+        events = [e if e.detail.get("cwd") != "REPO" else
+                  ev(e.seq, e.kind, {**e.detail, "cwd": str(path)}, when=e.timestamp)
+                  for e in _commit_window_events(note)]
+        return attribute(path, timeline(path, events, first=T1), T4)
+    without, with_note = run_with([]), run_with([_note(kind)])
+    assert without.unattributed == () and with_note.unattributed == without.unattributed
+    assert with_note.after_last_check == without.after_last_check and with_note.gaps == without.gaps

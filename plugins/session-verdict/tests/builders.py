@@ -179,6 +179,47 @@ class _Writer:
             turnOrigin="human",
         )
 
+    def seed(self, text: str) -> None:
+        """The brief a session starts with when another session created it: a user record of origin task-notification."""
+        self._enqueue(text)
+        self._chain(
+            "user",
+            message={"role": "user", "content": text},
+            permissionMode="auto",
+            origin={"kind": "task-notification"},
+            promptSource="system",
+            turnOrigin="task_notification",
+            textNotTyped=True,
+            clientPlatform="claude_code_mcp_seed",
+        )
+
+    def instructions(self, files: list[dict]) -> None:
+        """An attachment record that loads instruction files; each is {"path", "type", "content"}."""
+        self._chain("attachment", attachment={"type": "instructions", "files": files}, renderedRole="user")
+
+    def derived_from(self, sessions: list[dict]) -> None:
+        """The record that names the sessions this one was started from; it has no uuid and no timestamp."""
+        self._records.append({"type": "derived-from", "v": 1, "sessionId": self._s.session_id, "sessions": sessions})
+
+    def read(self, path: str, content: str, *, offset: int | None = None, limit: int | None = None,
+             start: int = 1, shown: int | None = None, total: int | None = None) -> str:
+        """A Read call and its result, with the range the call asked for and the range the result reports."""
+        tool_input: dict = {"file_path": path}
+        if offset is not None:
+            tool_input["offset"] = offset
+        if limit is not None:
+            tool_input["limit"] = limit
+        lines = content.count("\n") + 1
+        numbered = "\n".join(f"{start + i}\t{line}" for i, line in enumerate(content.split("\n")))
+        file = {"filePath": path, "content": content, "numLines": lines if shown is None else shown,
+                "startLine": start, "totalLines": lines if total is None else total}
+        return self.tool("Read", tool_input, numbered, is_error=False, result={"type": "text", "file": file})
+
+    def mcp(self, name: str, tool_input: dict, text: str, *, is_error: bool | None = None) -> str:
+        """An MCP tool call and its text result."""
+        blocks = [{"type": "text", "text": text}]
+        return self.tool(name, tool_input, blocks, is_error=is_error, result=blocks)
+
     def say(self, text: str) -> None:
         """An assistant text message."""
         self._assistant({"type": "text", "text": text}, "end_turn")

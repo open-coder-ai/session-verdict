@@ -10,7 +10,7 @@ from pathlib import Path
 from . import records
 from .claude_code import FileEvents, read_file
 from .locate import read_meta, subagent_files
-from .model import Actor, AgentInfo, Event, Gap, Kind, Status, Timeline
+from .model import RECORD_ONLY, Actor, AgentInfo, Event, Gap, Kind, Status, Timeline
 from .text import plain, quote, scrub, short_id, untrusted
 
 _MAIN = "main"
@@ -223,7 +223,7 @@ class _Builder:
                                                          f"parentUuid {untrusted(self._clean(parent))} names no record "
                                                          "in this file, so an earlier session may not have been read."))
         compacted = any(e.kind is Kind.MARKER and e.detail.get("subtype") in _COMPACTION for e in main.events)
-        opening = min(main.events, key=lambda e: e.source.line, default=None)
+        opening = min((e for e in main.events if e.kind not in RECORD_ONLY), key=lambda e: e.source.line, default=None)
         if opening is not None and opening.kind is not Kind.HUMAN and not compacted:
             gaps.append(_gap("starts_mid_session", f"{untrusted(source)} line {opening.source.line}: the record "
                                                    f"starts with a {opening.kind.value} event, not a human prompt, "

@@ -6,12 +6,12 @@
     "Needs your attention items {n}"
   ],
   "claims_fix": [
-    "the Final claims row {n}",
-    "the Final claims rows {n}"
+    "the What the agent said row {n}",
+    "the What the agent said rows {n}"
   ],
   "claims_pr": [
-    "the Final claims row {n}",
-    "the Final claims rows {n}"
+    "the What the agent said row {n}",
+    "the What the agent said rows {n}"
   ],
   "reruns": "the Re-runs table",
   "read_first": "the Read before you commit table"

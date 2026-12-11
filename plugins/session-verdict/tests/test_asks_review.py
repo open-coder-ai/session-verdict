@@ -1,5 +1,6 @@
 """Review fixes for What you asked: forged result lines, call matching, assertion-less tests, the parameter finder."""
 import json
+import re
 import sys
 
 import pytest
@@ -190,10 +191,11 @@ def test_bare_urls_and_underscore_emphasis_in_an_ask_do_not_render_in_the_report
     tests = "from sender import delays\n\n\ndef test_x():\n    assert delays(2)\n"
     repo, start = scenario(tmp_path, {"sender.py": SRC_BASE, ".session-verdict.json": json.dumps(SETTING)},
                            {"sender.py": SRC_WORK, "tests/test_x.py": tests}, "Do it.", ask("test_x", text))
-    report = run_check(repo, start)[0]
-    line = next(ln for ln in report.split("\n") if "See " in ln)
-    assert "https://" not in line and "www." not in line
-    assert "\\_loud\\_" in line and "\\*bold\\*" in line
+    page = run_check(repo, start)[1]
+    body = page.split("</style>", 1)[1]
+    # the page makes no link and no emphasis out of an ask: the words are shown as written, as plain text
+    assert not re.search(r"<(a|em|i|b|strong)[ >]", body.split('<aside class="rail">')[0].replace("<strong>", ""))
+    assert "See https://example.com/x and www.example.org and _loud_ and *bold*" in body
 
 
 # -- the cuts round's review: a hook that rewrites outcomes, and cheaper checks ------------------------------------------

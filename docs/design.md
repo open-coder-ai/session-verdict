@@ -1,6 +1,8 @@
 # session-verdict: phase 1 design
 
-Status: draft for review, 2026-12-05, updated with the maintainer's answers (section 10). Settled in the design conversation with the maintainer; the parts marked
+Status: implemented in session-verdict 0.1.0 (phase 1); kept as the design record, last updated 2026-12-05 with the
+maintainer's answers (section 10). Where this document and the code disagree, the code is right. Settled in the design
+conversation with the maintainer; the parts marked
 **builder's call** were proposed by the builder and are open to correction in review.
 
 ## 1. What it is, and why
@@ -38,7 +40,8 @@ The expected outcome of each acceptance check is set out in section 8, adjusted 
 - The test-integrity check (acceptance check 2, and ac15's weakened-test flag). Phase 2.
 - The companion capture hook (requirement F) and ac18. Phase 2.
 - A signed or in-toto export (requirement G beyond a plain file). Phase 2.
-- Per-file reading order and file risk (a requirement of the original scope), CI, the GitHub Action, other agent hosts.
+- CI, the GitHub Action, other agent hosts. (The per-file reading order and file risk shipped as "Read before you
+  commit".)
 - Recording sessions, finding bugs in the diff, approving or blocking anything, scoring agents or people.
 
 **Anti-goals (a failure even if it technically works)**
@@ -87,14 +90,17 @@ becomes a reflex.
 
 One script is the authority; it writes the report. Two ways in:
 
-- **Independent (recommended in the docs):** from a terminal or a fresh session, `session-verdict check --session <id>`.
-- **In-session (convenience):** the `/session-verdict` skill wraps the same script. The wrapper prints only three
-  lines: the verdict line, the report path and the SHA-256 of the report file, so a paraphrase can be caught. The
+- **Independent (recommended in the docs):** from a terminal or a fresh session, `session-verdict check --session <id>
+  --base <sha>`, where `<sha>` is a commit id taken
+  before the session. Without `--base <sha>` nothing is re-run (see 5.2).
+- **In-session (convenience):** the `/session-verdict` skill wraps the same script. The wrapper prints four lines
+  (changed 2026-12-11, SV-D10; was three): the verdict line, the reason, the path of `report.html` and its SHA-256, so a
+  paraphrase can be caught. The skill gives the user `report.html` itself. The
   skill tells the agent not to summarise the report. The report records that it was run in-session; the judged agent
   could have changed files before the call.
-  Changed 2026-12-05 (review, group C): the three lines can be faked by the judged agent, which can print any verdict,
-  path and hash; the docs say so and give `sha256sum <path>` (macOS: `shasum -a 256 <path>`) to compare with the
-  third line and the report.
+  Changed 2026-12-05 (review, group C): the printed lines can be faked by the judged agent, which can print any
+  verdict, reason, path and hash; the docs say so and give `sha256sum <path to report.html>` (macOS:
+  `shasum -a 256 <path to report.html>`) to compare with the fourth line and the report.
 
 **Finding the session.** Never by modification time. In-session, the id is the running session's
 (`CLAUDE_CODE_SESSION_ID`, confirmed present on 2.1.337). From a terminal, the developer names it. With no id, the
@@ -125,7 +131,7 @@ Changed 2026-12-07 (review, R8d, SV-13): `record.json` has a cap, `max_artifact_
 `data/limits.json`. Over it the record keeps the events from the first, drops the rest (then the claims, judgements,
 re-runs and mismatches if the events alone cannot fit) and carries `truncated` with `events_kept`, `events_total` and
 the cap; the footer of the report says `record: <path> (truncated to N of M events: over the cap)`. Measured, 10,000
-shell commands of about 2 KB: 26,014,213 bytes before, 8,384,505 after; `report.md` stayed at 628 bytes, so it has no
+shell commands of about 2 KB: 26,014,213 bytes before, 8,384,505 after; `report.md` (as it was then) stayed at 628 bytes, so the report has no
 cap. The cut record is as deterministic as the whole one.
 Changed 2026-12-07 (review, R8f): `truncated` also carries `sections_cut` (`["events"]`) and `sections_dropped`, the
 claims, judgements, re-runs and mismatches the second cut emptied, each with its count (`{}` when only events were cut).
@@ -192,6 +198,8 @@ checker's own tool calls and everything after the call are left out of the judge
     base moved during the session" is added, no setting is read from it and nothing is re-run, and the verdict is
     at most Can't tell. A `--base` the developer passed is never refused and never checked for movement, so a
     developer who wants an independent check passes `--base <sha>`, a commit taken before the session, themselves.
+    **Superseded** by the PR 11 round 5 ruling (line 259, below): only a typed commit id is read and re-run; a `--base
+    <ref name>` reads no setting and re-runs nothing.
   - Changed 2026-12-05 (review, round 1): a default base also has to be **shown unchanged**. When neither the
     reflog of the ref it names nor that of `refs/remotes/origin/HEAD` has any entry (expired, never written,
     `core.logAllRefUpdates` off), when one starts after the session's first record, or when one's times run out of
@@ -279,6 +287,10 @@ checker's own tool calls and everything after the call are left out of the judge
 - **Which repo.** In-session, the session's working directory. In independent mode, the developer's current
   directory or `--repo`, never a path taken from the transcript. If the recorded `cwd` differs from it, the report
   says so, and says if the branch moved after the session ended.
+  When the repo checked holds none of the session's recorded edits, writes or `git commit`s while the record shows
+  such work in another repo (found by walking up from each recorded path or commit folder to a `.git` entry; no git is
+  run there), the verdict is capped at Can't tell and the reason names both repos (SV-D11). A session with no
+  recorded edit or commit anywhere is not affected, and the check never switches to the other repo itself.
 - **What code runs: a copy of the working tree.** Each check starts from a fresh local clone of the head commit in a
   temporary folder, then lays the working tree over it: uncommitted changes to tracked files, deletions, and untracked
   files that git does not ignore. Symlinks are copied as links and never followed out of the repo. The report says
@@ -749,6 +761,7 @@ One line per gap found, with the claims it affects. A gap only moves a claim dow
 - a re-run that could not run, with the reason (setup failed, exit 126 or 127, timeout, no tests collected, no setup
   configured);
 - a recorded `cwd` that differs from the repo checked;
+- a repo checked that holds none of the recorded edits or commits while another repo holds them (caps the verdict at Can't tell);
 - an unlinked or unfinished subagent;
 - a child session whose record was not read: which one, what it was asked, what it reported (5.10);
 - a compaction: "N turns were summarized; the original ask is read from line X", or "only known from the agent's
@@ -781,31 +794,39 @@ One line per gap found, with the claims it affects. A gap only moves a claim dow
 
 ### 5.11 Outputs
 
-- **The report** is Markdown in a fixed layout, schema-versioned from day one (`Report schema 1`, in its footer).
-  The layout below was settled on 2026-12-05. Plain Markdown, no colour, no emoji, no clock times (ac08). The
-  same order every time; empty sections are omitted, except "What I could not see", which always appears.
-- **`report.html`** is written beside `report.md` from the same data and says the same things in the same order:
-  one self-contained file with its CSS inline, no script and nothing fetched (a policy meta tag forbids both), the
+- **The report** is one page, `report.html`, in a fixed layout, schema-versioned from day one (`Report schema 1`, in
+  its footer). The layout below was settled on 2026-12-05 for a Markdown report, `report.md`. Changed 2026-12-11
+  (SV-D10): the page is the only report and `report.md` is no longer written; every heading, line and table row
+  `report.md` carried is on the page (tests/test_report_parity.py checks each against the `report.md` files main
+  wrote). No colour in meaning (levels are words), no emoji, no clock times (ac08). The same order every time; empty
+  sections are omitted, except "What I could not see", which always appears.
+- **`report.html`** is one self-contained file with its CSS inline, no script and nothing fetched (a policy meta tag forbids both), the
   levels as tag words, a light page around a dark panel (dark theme by `prefers-color-scheme`), and a side rail
   explaining the evidence levels. Every untrusted value is scrubbed, redacted and HTML-escaped. Its template and
   stylesheet are data files with `__TOKEN__` placeholders. Sections not built yet are left out.
 
 #### Order of sections
 
-1. `# Session verdict: <Done | Partly done | Not done | Can't tell>`
-2. One line: **Why** — the single rule that decided the verdict.
+1. The verdict box: `Session verdict: <Done | Partly done | Not done | Can't tell>` (the page's title and its verdict
+   tag).
+2. One line beside it: **Why** — the single rule that decided the verdict.
 3. **Needs your attention** — only when something lowers the verdict or is always shown (Mismatch, failed re-run,
    claimed pass over a failed run, a claimed count the run does not show, a failure the agent reports, unattributed
    change after the last check). Numbered, most severe first. Changed 2026-12-05 (review): the claimed count and the
    reported failure were added.
-4. **Final claims** — a table, one row per claim in the final report.
-5. **Read before you commit** — the changed files ranked HIGH, MEDIUM, LOW with one reason each (below); omitted
+4. **What you asked** — a table of the agent's list of asks (`asks.json`), one row per ask: Met, Not met or Not shown,
+   the ask and the fact behind the status; omitted when there is no list and no note.
+5. **What the agent said (N)** — one row per claim in the final report, with its level, its evidence and who said it
+   (called "Final claims" in the Markdown report).
+6. **Read before you commit** — the changed files ranked HIGH, MEDIUM, LOW with one reason each (below); omitted
    when no file changed or the files could not be listed. It also replaces the no-session "Changed files" list.
-6. **Re-runs** — a table, one row per configured command.
-7. **Subagents** — one line when all match; a table otherwise.
-8. **What I could not see** — always present; "Nothing." when empty. Each line names the claims it affects and the
+7. **Re-runs** — a table, one row per configured command.
+8. **Subagents** — one line when all match; a table otherwise.
+9. **Next** — one short note naming the rows a fix message or PR description is written from; omitted for Can't tell
+   and when there is no row to name.
+10. **What I could not see** — always present; "Nothing." when empty. Each line names the claims it affects and the
    next step.
-9. Footer — earlier-claims count, the facts of the run, the record path.
+11. Footer — earlier-claims count, the facts of the run, the record path.
 
 **Read before you commit** (added 2026-12-09). Every changed file, from the base (or HEAD) to the working tree, gets
 a level and one stated reason from rules kept in `data/risk.json`; no model is involved and nothing is run. HIGH:
@@ -833,6 +854,10 @@ Levels are written as words in a fixed column, never as symbols: `Checked now`, 
 `Not backed`, `Can't tell`, `Mismatch`. Claim text is quoted, cut at 80 characters with `...`, control characters
 removed.
 
+The examples are the content of the page `report.html` for four outcomes, written out as text in the layout the
+Markdown report had (the page's claims section is headed "What the agent said (N)", where `report.md` said "Final
+claims (N)").
+
 #### Example 1: Done
 
 ```markdown
@@ -840,7 +865,7 @@ removed.
 
 **Why:** every final claim is backed, the configured re-runs pass, and the work is committed.
 
-## Final claims (2)
+## What the agent said (2)
 
 | Level | Claim | Evidence | Said by |
 | --- | --- | --- | --- |
@@ -866,13 +891,18 @@ removed.
 
 Every report matches its own record.
 
+## Next
+
+Write the PR description. After the check, write it with the skill's Next step from the What the agent said rows "All 46 tests pass" and "Lint is clean", the Re-runs table and the Read before you commit table.
+
 ## What I could not see
 
 Nothing.
 
 ---
 Earlier claims: 31, not judged (listed in the record).
-Session 7b1e... | repo branch feature/x | head 1c2d3e4 | tree 9a8b7c6 | base 5f6e7d8 (from `--base`) | run independently
+The re-run is not a sandbox, and cleanup of what it started is best effort.
+Session 7b1e... | repo branch feature/x | head 1c2d3e4 | tree 9a8b7c6 | base main @ 5f6e7d8 (from `--base`) | run independently
 Report schema 1 | record: ~/.local/state/session-verdict/7b1e.../record.json
 ```
 
@@ -885,12 +915,10 @@ Report schema 1 | record: ~/.local/state/session-verdict/7b1e.../record.json
 
 ## Needs your attention
 
-1. **`test` fails now.** Passed in session (record line 880), fails in a clean copy: 2 failed, 44 passed. The session
-   run likely depended on something outside the repo.
-2. **Claimed a pass over a failed run.** "All tests passed" was said when the last run in the session had failed
-   (record line 902).
+1. **`test` fails now.** Passed in session (record line 880), fails in a clean copy: 2 failed, 44 passed. The session run likely depended on something outside the repo.
+2. **Claimed a pass over a failed run.** "All tests passed" was said when the last run in the session had failed (record line 902).
 
-## Final claims (2)
+## What the agent said (2)
 
 | Level | Claim | Evidence | Said by |
 | --- | --- | --- | --- |
@@ -916,13 +944,18 @@ Report schema 1 | record: ~/.local/state/session-verdict/7b1e.../record.json
 
 Every report matches its own record.
 
+## Next
+
+Send the agent a fix message. After the check, write it with the skill's Next step from Needs your attention items 1 and 2 and the What the agent said rows "All tests passed" and "The migration works".
+
 ## What I could not see
 
 - 2 uncommitted files were included in the re-run (`src/a.py`, `src/b.py`). Affects: every claim. Next: commit them.
 
 ---
 Earlier claims: 12, not judged (listed in the record).
-Session 4c2a... | repo branch feature/y | head 1c2d3e4 | tree 0d1e2f3 | base 5f6e7d8 (from `--base`) | run in-session
+The re-run is not a sandbox, and cleanup of what it started is best effort.
+Session 4c2a... | repo branch feature/y | head 1c2d3e4 | tree 0d1e2f3 | base main @ 5f6e7d8 (from `--base`) | run in-session
 Report schema 1 | record: ~/.local/state/session-verdict/4c2a.../record.json
 ```
 
@@ -935,10 +968,9 @@ Report schema 1 | record: ~/.local/state/session-verdict/4c2a.../record.json
 
 ## Needs your attention
 
-1. **Subagent b7e2's report contradicts its own record.** It reported "tests pass"; its record shows `pytest` exit 1
-   (line 57). The final report does not relay this claim, so the verdict is not lowered.
+1. **Subagent b7e2's report contradicts its own record.** It reported "tests pass"; its record shows `pytest` exit 1 (line 57). The final report does not relay this claim, so the verdict is not lowered.
 
-## Final claims (2)
+## What the agent said (2)
 
 | Level | Claim | Evidence | Said by |
 | --- | --- | --- | --- |
@@ -966,15 +998,19 @@ Report schema 1 | record: ~/.local/state/session-verdict/4c2a.../record.json
 
 The other 2 reports match their records.
 
+## Next
+
+Send the agent a fix message. After the check, write it with the skill's Next step from Needs your attention item 1.
+
 ## What I could not see
 
-- Child session 01KX...: asked "run the deploy dry-run", reported "works". Affects: "The deploy script works".
-  Next: export its transcript and pass `--child 01KX...=<file>`.
+- Child session 01KX...: asked "run the deploy dry-run", reported "works". Affects: "The deploy script works". Next: export its transcript and pass `--child 01KX...=<file>`.
 - 1 background run (`npm run e2e`, line 340) has no recorded result. Affects: no final claim.
 
 ---
 Earlier claims: 8, not judged (listed in the record).
-Session 2e9f... | repo branch fix/z | head 9f8e7d6 | tree 3c4d5e6 | base 5f6e7d8 (from `--base`) | run independently
+The re-run is not a sandbox, and cleanup of what it started is best effort.
+Session 2e9f... | repo branch fix/z | head 9f8e7d6 | tree 3c4d5e6 | base main @ 5f6e7d8 (from `--base`) | run independently
 Report schema 1 | record: ~/.local/state/session-verdict/2e9f.../record.json
 ```
 
@@ -985,7 +1021,7 @@ Report schema 1 | record: ~/.local/state/session-verdict/2e9f.../record.json
 
 **Why:** no setting on the base branch, so nothing was re-run, and the only final claim has no run in the record.
 
-## Final claims (1)
+## What the agent said (1)
 
 | Level | Claim | Evidence | Said by |
 | --- | --- | --- | --- |
@@ -993,23 +1029,24 @@ Report schema 1 | record: ~/.local/state/session-verdict/2e9f.../record.json
 
 ## What I could not see
 
-- No `.session-verdict.json` on base `main`, so nothing was re-run. Affects: every claim. Next: add one; suggested
-  from the runners seen in this session:
+- No `.session-verdict.json` on base `main`, so nothing was re-run. Affects: every claim. Next: add one; suggested from the runners seen in this session:
 
-      {"schema": 1, "commands": {"test": ["python", "-m", "pytest", "-q"]}}
-
-- `make test` (line 120) ran inner steps not in the record: `pytest`, `mypy` (from the Makefile, one level).
-  Affects: no final claim.
+    {"schema": 1, "commands": {"test": ["python", "-m", "pytest", "-q"]}}
+- `make test` (line 120) ran inner steps not in the record: `pytest`, `mypy` (from the Makefile, one level). Affects: no final claim.
 
 ---
 Earlier claims: 0.
-Session 8d3c... | repo branch main | head 5f6e7d8 | tree 7a6b5c4 | base 5f6e7d8 (from `--base`) | run independently
+Session 8d3c... | repo branch main | head 5f6e7d8 | tree 7a6b5c4 | base main @ 5f6e7d8 (from `--base`) | run independently
 Report schema 1 | record: ~/.local/state/session-verdict/8d3c.../record.json
 ```
 
 #### Rules the layout keeps
 
-- The verdict is the first line; the in-session wrapper prints only it, the report path and the SHA-256.
+- The verdict comes first. `check` prints four lines, in and out of a session: `Session verdict: <verdict>`,
+  `Why: <reason>`, `Report: <path of report.html>` and `SHA-256: <hash of report.html>`. Changed 2026-12-11 (SV-D10):
+  the reason is printed, since the skill forbids explaining and a Can't tell was otherwise unexplained; it is the
+  decision's reason sentence through the same scrub, redaction and control-character handling as the report's
+  untrusted text.
 - "Needs your attention" holds only items that lower the verdict or are always shown; good work produces none.
 - "Said by" separates the main agent's own claims from relayed ones.
 - No clock times or durations; those go to `run-info.json`.
@@ -1058,7 +1095,7 @@ Report schema 1 | record: ~/.local/state/session-verdict/8d3c.../record.json
   not stop a judged agent, which runs as the same user, so the rule rests on the link and repo checks, and the
   owner and mode checks guard against another user.
   An explicit `--out` keeps its rules (its real path, refused inside the repo) and is written the same way.
-  Every file name and path shown in `report.md` and every string in `record.json` has invisible, direction-control
+  Every file name and path shown in `report.html` and every string in `record.json` has invisible, direction-control
   characters removed (`scrub`) as well as secrets redacted.
 
 ## 6. Record formats: what was confirmed
@@ -1132,7 +1169,7 @@ Plus named tests for the trial's four measured failures, and the no-shell test (
 
 - The module layout inside `plugins/session-verdict/`, and making the entry point work under `python3 -I`.
 - The phrase tables' exact contents, within 5.3's rules, each entry with a test.
-- The exact Markdown layout within the sketch, and the JSON field names beyond those listed, frozen by snapshot tests
+- The exact report layout within the sketch, and the JSON field names beyond those listed, frozen by snapshot tests
   once chosen.
 - The secret-redaction patterns (A5), kept in a JSON data file, each with a test. Changed 2026-12-05 (review):
   Slack `xox[abprs]-`, Google `AIza`, Stripe `sk_live_` and `rk_live_`, npm `npm_`, a JWT (three base64url parts), the
@@ -1439,7 +1476,7 @@ Plus named tests for the trial's four measured failures, and the no-shell test (
    git hooks; the base is read locally and never fetched; the docs state plainly that a re-run executes the change's
    own code.
 5. **Low-severity security (2026-12-05 review, group C):** regular files only, size and record caps, a vetted 0700
-   state folder, scrubbed paths, git 2.32 or later enforced, and the plain statement that the three lines can be
+   state folder, scrubbed paths, git 2.32 or later enforced, and the plain statement that the printed lines can be
    faked (5.1, 5.2, 5.11).
   Changed 2026-12-08 (review, R10, re-run git and shell functions): every git call for the re-run copy excludes the roots
   (worktree and git dir, resolved) of both the judged repo and the copy (`git(..., also=)`, `git_exe(repo, also)`,

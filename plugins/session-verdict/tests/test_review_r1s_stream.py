@@ -5,6 +5,7 @@ import textwrap
 from pathlib import Path
 
 from builders import SessionWriter
+from htmltext import report_text
 from review_c import SID, check_main, repo_with, state
 from test_review_c_cant_tell import isolated  # noqa: F401
 
@@ -26,7 +27,7 @@ def test_maxrss_is_converted_to_mib_for_both_units():
 
 def first_line(tmp_path):
     """The first line of the last report."""
-    return state(tmp_path).joinpath("report.md").read_text(encoding="utf-8").splitlines()[0]
+    return report_text(state(tmp_path).joinpath("report.html")).splitlines()[0]
 
 
 def test_lines_that_are_not_objects_are_dropped_and_their_numbers_capped(tmp_path, monkeypatch):
@@ -82,5 +83,5 @@ def test_an_unparseable_line_cap_before_a_correction_stops_the_verdict(tmp_path,
     monkeypatch.setattr(records, "MAX_UNREADABLE", 3)
     assert check_main(repo) == 0
     assert first_line(tmp_path) == "# Session verdict: Can't tell"
-    report = " ".join(state(tmp_path).joinpath("report.md").read_text(encoding="utf-8").split())
+    report = " ".join(report_text(state(tmp_path).joinpath("report.html")).split())
     assert "the cap of 3 lines that could not be parsed was reached at line" in report

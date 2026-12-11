@@ -5,6 +5,7 @@ import re
 
 import pytest
 from gitfix import commit_all, fetched, run, sha, write
+from htmltext import report_text
 from test_cli import SETTING, SID, done_session, state
 from test_review_b_base import clone, isolated, under_head  # noqa: F401
 from test_verdict import run as decided
@@ -27,7 +28,7 @@ def with_remote(tmp_path):
 
 def report_of(tmp_path):
     """The report the last check wrote, on one line per paragraph."""
-    return " ".join(state(tmp_path).joinpath("report.md").read_text(encoding="utf-8").split())
+    return " ".join(report_text(state(tmp_path).joinpath("report.html")).split())
 
 
 def test_the_agent_repointing_origin_main_is_named_not_independent_and_a_passed_sha_is_not(tmp_path):
@@ -68,7 +69,7 @@ def test_the_default_base_note_does_not_lower_done(tmp_path):
     fetched(work, T1)
     done_session(tmp_path, work)
     assert main(["check", "--session", SID, "--repo", str(work)]) == 0
-    report = state(tmp_path).joinpath("report.md").read_text(encoding="utf-8")
+    report = report_text(state(tmp_path).joinpath("report.html"))
     assert report.startswith("# Session verdict: Done\n")
     assert LINE in report_of(tmp_path)
     assert "## Needs your attention" not in report

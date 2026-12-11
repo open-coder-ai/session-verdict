@@ -3,6 +3,7 @@ import json
 
 from basemoved import MOVED, PARTLY, UNSHOWN, assert_report
 from gitfix import fetched, run
+from htmltext import report_text
 from test_cli import SID, done_session, state
 from test_review_b_base import START, T1, T3, clone, evil_clone, isolated, point_origin_head_at  # noqa: F401
 
@@ -33,7 +34,7 @@ def check_report(tmp_path, work):
     """Run a default-base check of work and return its report."""
     done_session(tmp_path, work)
     assert main(["check", "--session", SID, "--repo", str(work)]) == 0
-    return state(tmp_path).joinpath("report.md").read_text(encoding="utf-8")
+    return report_text(state(tmp_path).joinpath("report.html"))
 
 
 def test_update_ref_then_reflog_delete_of_the_base_ref_reads_no_setting_runs_nothing_and_gives_partly_done(tmp_path):

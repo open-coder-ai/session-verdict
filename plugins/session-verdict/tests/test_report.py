@@ -1,13 +1,15 @@
-"""The report: the four example reports byte for byte, and the rules the layout keeps."""
+"""The report: the example outcomes the tests share, and the rules the page keeps (report.html is the only report)."""
 import copy
 import re
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from htmltext import html_text
 
 from session_verdict.claims import Claims
 from session_verdict.export import record_json
+from session_verdict.html_report import render_html
 from session_verdict.model import (
     Actor,
     AgentInfo,
@@ -24,7 +26,7 @@ from session_verdict.model import (
     Timeline,
     Verdict,
 )
-from session_verdict.report import Outcome, RunFacts, render
+from session_verdict.report import Outcome, RunFacts
 from session_verdict.risk import ReadFirst, Row
 from session_verdict.verdict import DONE_WHY, Decision
 
@@ -146,17 +148,18 @@ def with_secret() -> Outcome:
                    decision=replace(o.decision, why=f"the configured `{SECRET}` command fails in a clean copy."))
 
 
-# the fixed layout
+def render(o: Outcome) -> str:
+    """The text of the page for o: one line per heading, item, row and paragraph (see tests/htmltext.py)."""
+    return html_text(render_html(o))
 
 
-@pytest.mark.parametrize("n", [1, 2, 3, 4])
-def test_layout_examples_byte_for_byte(n):
-    assert render(EXAMPLES[n]) == (SNAP / f"example{n}.md").read_text(encoding="utf-8")
+# the fixed layout: the pages themselves are pinned byte for byte in test_html_report.py, and every detail of main's
+# report.md in test_report_parity.py
 
 
 def test_no_clock_time_in_report_or_record():
     for o in EXAMPLES.values():
-        text = render(o) + record_json(o, timeline(o), claims(o))
+        text = render_html(o) + record_json(o, timeline(o), claims(o))
         assert not re.search(r"\d{2}:\d{2}:\d{2}|\d+\.\d+ ?s\b", text)
 
 
@@ -171,13 +174,13 @@ def test_report_is_redacted_even_where_a_claim_is_cut():
     o = replace(o, judgements=(replace(o.judgements[0], claim=long_claim),),
                 reruns=(rr("test", "could_not_run", f"setup failed: {SECRET}"),),
                 facts=replace(o.facts, branch=f"b-{SECRET}", record_path_display=f"~/{SECRET}/record.json"))
-    assert "ghp_" not in render(o)
+    assert "ghp_" not in render_html(o)
 
 
 def test_same_input_same_bytes():  # ac08 at the unit level
     for o in EXAMPLES.values():
         t, c = timeline(o), claims(o)
-        assert render(o) == render(copy.deepcopy(o))
+        assert render_html(o) == render_html(copy.deepcopy(o))
         assert record_json(o, t, c) == record_json(copy.deepcopy(o), copy.deepcopy(t), copy.deepcopy(c))
 
 
@@ -188,7 +191,7 @@ def test_could_not_see_always_present_and_empty_sections_omitted():
     o = replace(EXAMPLES[4], judgements=(), decision=replace(EXAMPLES[4].decision, could_not_see=()))
     text = render(o)
     assert "## What I could not see\n\nNothing.\n\n---\n" in text
-    for header in ("## Needs your attention", "## Final claims", "## Re-runs", "## Subagents"):
+    for header in ("## Needs your attention", "## What the agent said", "## Re-runs", "## Subagents"):
         assert header not in text
 
 
@@ -241,15 +244,7 @@ def test_every_subagent_mismatching_has_no_other_line():
     assert "## Subagents (1)\n\n| Subagent" in render(o) and "The other" not in render(o)
 
 
-# untrusted values stay inside their Markdown context
-
-
-def test_table_cells_escape_pipes():
-    j = judgement("c1", "a | b pass.", Level.IN_SESSION, "`x | y` exit 0", "main agent")
-    o = replace(EXAMPLES[1], judgements=(j,), reruns=(rr("te|st"),))
-    text = render(o)
-    assert '| In session | "a \\| b pass" | `x \\| y` exit 0 | main agent |' in text
-    assert "| te\\|st | exit 0 | head 1c2d3e4 |" in text
+# untrusted values are shown as text
 
 
 def test_untrusted_footer_and_rerun_values_are_plain():
@@ -261,41 +256,9 @@ def test_untrusted_footer_and_rerun_values_are_plain():
     assert "| te'st | could not run: no 'x'\\x0anext |" in text
 
 
-_BLOCK = re.compile(r"[-+*>#=|~<_]|\d+[.)](?: |$)|``")
+# redaction stays inside its value
 
-
-def test_wrapping_never_starts_a_line_with_a_block_marker():
-    words = ["-", "#", ">", "1.", "2)", "```", "===", "---", "|", "<div>", "+", "*", "~~~", "___"]
-    item = "**Start.** " + " ".join(f"word{n} {w}" for n, w in enumerate(words * 6))
-    o = replace(EXAMPLES[3], decision=replace(EXAMPLES[3].decision, attention=(item,), could_not_see=(item,)))
-    lines = render(o).split("\n")
-    continued = [line for line in lines if line.startswith(("   ", "  ")) and not line.startswith("      ")]
-    assert len(continued) > 4
-    assert not [line for line in continued if _BLOCK.match(line.lstrip())]
-    assert all(len(line) <= 118 for line in continued)
-
-
-def test_a_label_is_never_left_at_the_end_of_a_line():
-    line = "x" * 105 + " Affects: every claim. Next: commit them."
-    o = replace(EXAMPLES[1], decision=replace(EXAMPLES[1].decision, could_not_see=(line,)))
-    assert ("- " + "x" * 105 + "\n  Affects: every claim. Next: commit them.\n") in render(o)
-
-
-def test_a_word_longer_than_the_line_stays_whole():
-    word = "y" * 200
-    o = replace(EXAMPLES[1], decision=replace(EXAMPLES[1].decision, could_not_see=(f"a {word} b.",)))
-    assert f"- a\n  {word}\n  b.\n" in render(o)
-
-
-def test_a_suggested_setting_as_the_last_line_keeps_one_blank_line_before_the_footer():
-    o = EXAMPLES[4]
-    o = replace(o, decision=replace(o.decision, could_not_see=o.decision.could_not_see[:1]))
-    assert '"-q"]}}\n\n---\nEarlier claims: 0.\n' in render(o)
-
-
-# fix round 1: redaction stays inside its value; pipes, links, tags and comments stay inert
-
-_SECTIONS = ("## Needs your attention", "## Final claims (3)", "## Re-runs", "## Subagents (1)",
+_SECTIONS = ("## Needs your attention", "## What the agent said (3)", "## Re-runs", "## Subagents (1)",
              "## What I could not see", "\n---\n")
 
 
@@ -305,8 +268,8 @@ def _cells(row: str) -> list[str]:
 
 
 def _rows(text: str) -> list[str]:
-    """The Final claims rows."""
-    table = text.split("## Final claims")[1].split("\n\n")[1]
+    """The claims rows."""
+    table = text.split("## What the agent said")[1].split("\n\n")[1]
     return table.split("\n")[2:]
 
 
@@ -335,41 +298,13 @@ def test_a_private_key_split_across_two_fields_keeps_every_section():
     assert len(_rows(text)) == 3
 
 
-def test_a_pipe_after_a_backslash_cannot_forge_a_column():
-    text = render(_with_claim("Fixed x\\| Checked now"))
-    rows = _rows(text)
-    assert all(len(_cells(r)) == 4 for r in rows)
-    assert rows[2].split(" | ")[0] == "| Not backed"
-
-
-@pytest.mark.parametrize(("raw", "cell"), [("a|b", "a\\|b"), ("a\\|b", "a\\\\\\|b"), ("a\\\\|b", "a\\\\\\\\\\|b")])
-def test_every_pipe_follows_an_odd_number_of_backslashes(raw, cell):
-    row = render(replace(EXAMPLES[1], reruns=(rr("t", checked=raw),))).split("\n| t | ")[1].split("\n")[0]
-    assert row == f"exit 0 | {cell} |"
-
-
-def test_links_and_tags_in_untrusted_text_are_escaped():
-    text = render(_with_claim("See [docs](http://x.example) and <img src=x onerror=y>"))
-    assert '"See \\[docs\\](http://x.example) and \\<img src=x onerror=y>"' in text
-
-
-def test_a_comment_opened_in_a_claim_and_closed_in_a_command_stays_text():
-    text = render(_with_claim("Done <!--", "`echo -->` exit 0, record line 4, same tree"))
-    assert '"Done \\<!--"' in text and "<!--" not in text.replace("\\<!--", "")
-
-
-def test_untrusted_backslashes_are_escaped_in_prose():
-    o = replace(EXAMPLES[1], facts=replace(EXAMPLES[1].facts, branch="a\\b[c]"))
-    assert "repo branch a\\\\b\\[c\\] |" in render(o)
-
-
 def test_only_child_mismatches_count_in_the_subagents_heading():
     m = Mismatch("child:session_01KXABCD", "Works.", "`npm test` exit 1", 30, False)
     text = render(replace(EXAMPLES[3], mismatches=(m,), subagent_count=0))
     assert "## Subagents (1)\n\n| Subagent |" in text and "The other" not in text
 
 
-# fix round 2: no second redaction over text that holds code spans; one pipe rule
+# no second redaction over text that holds code spans
 
 
 def _outside_code(line: str) -> str:
@@ -406,21 +341,44 @@ def test_a_why_line_whose_command_ends_in_token_keeps_its_code_span():
     assert why == "**Why:** the configured `xtoken:` command fails in a clean copy."
 
 
-def test_a_plain_escaped_backslash_before_a_pipe_is_not_doubled_again():
-    rows = _rows(render(_with_claim("Fixed x\\|y")))
-    assert '"Fixed x\\\\\\|y"' in rows[2]
-    assert all(len(_cells(r)) == 4 for r in rows)
-
-
 def test_read_first_section_is_capped_ordered_and_escaped():
     rows = (Row("HIGH", "a|b`c.py", "Schema <migration>"),) + tuple(Row("MEDIUM", f"m{i}.py", "r") for i in range(11))
-    text = render(replace(EXAMPLES[1], read_first=ReadFirst(rows, "not every test file could be read")))
-    assert "| HIGH | `a\\|b'c.py` | Schema \\<migration> |" in text
+    o = replace(EXAMPLES[1], read_first=ReadFirst(rows, "not every test file could be read"))
+    text = render(o)
+    assert "| HIGH | `a|b'c.py` | Schema <migration> |" in text and "<migration>" not in render_html(o)
     assert text.count("| MEDIUM |") == 9 and "And 2 more, not shown: 0 HIGH, 2 MEDIUM, 0 LOW." in text
     assert "Note: not every test file could be read." in text
-    assert text.index("## Final claims") < text.index("## Read before you commit") < text.index("## Re-runs")
+    assert text.index("## What the agent said") < text.index("## Read before you commit") < text.index("## Re-runs")
 
 
 def test_read_first_section_absent_without_rows():
     for rf in (None, ReadFirst(), ReadFirst((), unlisted="git failed: x")):
         assert "Read before you commit" not in render(replace(EXAMPLES[1], read_first=rf))
+
+
+# the page keeps untrusted text as text: a pipe, a tag, a link, a comment, a backslash
+
+
+def test_pipes_in_cells_stay_in_their_cell():
+    j = judgement("c1", "a | b pass.", Level.IN_SESSION, "`x | y` exit 0", "main agent")
+    o = replace(EXAMPLES[1], judgements=(j,), reruns=(rr("te|st"),))
+    page = render_html(o)
+    assert '<span class="what">&quot;a | b pass&quot;</span>' in page
+    assert "<td>te|st</td><td>exit 0</td>" in page
+
+
+def test_links_and_tags_in_untrusted_text_are_shown_not_made():
+    page = render_html(_with_claim("See [docs](http://x.example) and <img src=x onerror=y>"))
+    assert "<img" not in page and "&lt;img src=x onerror=y&gt;" in page
+    assert "<a " not in page.split("</style>")[1]
+
+
+def test_a_comment_opened_in_a_claim_and_closed_in_a_command_stays_text():
+    page = render_html(_with_claim("Done <!--", "`echo -->` exit 0, record line 4, same tree"))
+    body = page.split("</style>")[1]
+    assert "&lt;!--" in body and "<!--" not in body.replace("&lt;!--", "")
+
+
+def test_untrusted_backslashes_are_shown_as_written():
+    o = replace(EXAMPLES[1], facts=replace(EXAMPLES[1].facts, branch="a\\b[c]"))
+    assert "repo branch a\\b[c] |" in render(o)

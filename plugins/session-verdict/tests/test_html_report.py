@@ -1,4 +1,4 @@
-"""report.html: the four verdict examples byte for byte, the same content as report.md, and inert untrusted text."""
+"""report.html: the four verdict examples byte for byte, the sections it keeps, and inert untrusted text."""
 import copy
 import re
 from dataclasses import replace
@@ -7,10 +7,11 @@ from pathlib import Path
 
 import pytest
 from test_report import EXAMPLES, SECRET, judgement, rr
+from test_report_parity import check_parity
+from variants import variants
 
 from session_verdict.html_report import render_html
 from session_verdict.model import Level, Mismatch, Verdict
-from session_verdict.report import render
 from session_verdict.risk import ReadFirst, Row
 
 SNAP = Path(__file__).parent / "snapshots"
@@ -66,48 +67,26 @@ def test_self_contained_no_script_no_network(n):
     assert "prefers-color-scheme: dark" in page
 
 
-def _words(text):
-    return re.sub(r"[^\w']+", " ", text).split()
+PARITY = Path(__file__).parent / "parity" / "variants"
 
 
-def _md_words(md):
-    """The words report.md shows, without its Markdown syntax, table header rows and section titles."""
-    md = md.replace("\\", "")
-    md = re.sub(r"^\| (Level|Command|Subagent|Risk) .*\n\| --- .*\n", "", md, flags=re.MULTILINE).replace("|", " ")
-    md = re.sub(r"^# Session verdict: ", "", md, flags=re.MULTILINE).replace("**Why:** ", "")
-    md = re.sub(r"^(\d+\.|-) |^#+ .*$|^---$", "", md, flags=re.MULTILINE)
-    return _words(md.replace("`", "").replace("**", ""))
+@pytest.mark.parametrize("name", sorted(variants()))
+def test_the_page_keeps_every_detail_of_the_markdown_report_main_wrote(name):
+    check_parity((PARITY / f"{name}.md").read_text(encoding="utf-8"), render_html(variants()[name]))
 
 
-def _html_words(page):
-    """The words of the report panel, without its section titles, table header rows."""
-    panel = page[page.index('<section class="term"'):page.index("</section>")]
-    panel = re.sub(r"<thead>.*?</thead>|<h2 .*?</h2>", "", panel)
-    panel = re.sub(r'<div class="tbar">.*?</div>', "", panel)
-    return _words(" ".join(parse(panel).text))
+def test_the_variants_are_all_checked():
+    assert sorted(p.stem for p in PARITY.glob("*.md")) == sorted(variants())
 
 
-@pytest.mark.parametrize("n", [1, 2, 3, 4])
-def test_same_content_as_the_markdown_report(n):
-    assert _html_words(render_html(EXAMPLES[n])) == _md_words(render(EXAMPLES[n]))
-
-
-def test_same_content_with_other_subagent_rows():
-    mismatches = (Mismatch("b7e2c3d4", "Tests pass.", "never ran", 12, True),
-                  Mismatch("child:session_01KXABCD", "Works.", "`npm test` exit 1", 30, False))
-    for o in (replace(EXAMPLES[3], mismatches=mismatches, subagent_count=2), replace(EXAMPLES[3], subagent_count=1),
-              replace(EXAMPLES[1], reruns=(rr("test", "failed", "exit 1", exit_code=1, failed=3),
-                                           rr("t", "could_not_run", "no copy", exit_code=None, checked="")))):
-        assert _html_words(render_html(o)) == _md_words(render(o))
-
-
-def test_sections_in_the_same_order_and_omitted_the_same_way():
-    for o in (EXAMPLES[1], EXAMPLES[4], replace(EXAMPLES[4], judgements=(), decision=replace(
-            EXAMPLES[4].decision, could_not_see=(), attention=()))):
+def test_sections_in_a_fixed_order_and_omitted_when_empty():
+    order = ["Needs your attention", "What you asked", "What the agent said", "Read before you commit", "Re-runs",
+             "Subagents", "Next", "What I could not see"]
+    quiet = variants()["nothing-to-say"]
+    for o in (EXAMPLES[1], EXAMPLES[2], EXAMPLES[3], EXAMPLES[4], quiet):
         titles = [re.sub(r" \(\d+\)", "", t) for t in re.findall(r'<h2 class="th">(.*?)</h2>', render_html(o))]
-        md = [re.sub(r" \(\d+\)", "", t) for t in re.findall(r"^## (.*)$", render(o), flags=re.MULTILINE)]
-        md = ["What the agent said" if t == "Final claims" else t for t in md]
-        assert titles == md
+        assert titles == sorted(titles, key=order.index) and titles[-1] == "What I could not see"
+    assert re.findall(r'<h2 class="th">(.*?)</h2>', render_html(quiet)) == ["What I could not see"]
 
 
 def test_no_shortcuts_section_and_no_unbuilt_sections():
@@ -182,21 +161,17 @@ def test_read_first_tags_use_the_demo_classes_and_are_capped():
 def test_read_first_is_omitted_when_there_is_nothing_to_rank():
     for rf in (ReadFirst(), ReadFirst((), unlisted="git failed: x"), None):
         o = replace(EXAMPLES[1], read_first=rf)
-        assert "Read before you commit" not in render_html(o) and "Read before you commit" not in render(o)
+        assert "Read before you commit" not in render_html(o)
 
 
-def test_ranked_files_have_the_same_words_in_both_reports():
+def test_ranked_files_are_shown_as_text():
     rows = (Row("HIGH", "we<b>ird`.py", "Schema <migration>"), Row("LOW", "only.py", "Documentation"))
     for o in (replace(EXAMPLES[4], read_first=ReadFirst(rows)), replace(EXAMPLES[4], read_first=ReadFirst(rows[1:], "n"))):
         page = render_html(o)
-        assert _html_words(page) == _md_words(render(o))
         assert "<b>" not in page and "Read before you commit" in re.findall(r'<h2 class="th">(.*?)</h2>', page)
 
 
-def test_the_file_a_transcript_was_read_from_is_in_the_footer_of_both_reports():
-    from dataclasses import replace as rep
-    o = rep(EXAMPLES[1], facts=rep(EXAMPLES[1].facts, read_from="/x/dir<b>/abc`d`.jsonl"))
-    md, page = render(o), render_html(o)
-    assert "Transcript read from the file" in md and "Transcript read from the file" in page
-    assert "<b>" not in page and "`d`" not in md
-    assert _html_words(page) == _md_words(md)
+def test_the_file_a_transcript_was_read_from_is_in_the_footer():
+    o = replace(EXAMPLES[1], facts=replace(EXAMPLES[1].facts, read_from="/x/dir<b>/abc`d`.jsonl"))
+    page = render_html(o)
+    assert "Transcript read from the file" in page and "<b>" not in page

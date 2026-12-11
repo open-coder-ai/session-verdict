@@ -12,10 +12,10 @@ same walkthrough in Markdown. The styled pages are published on GitHub Pages:
 
 ## What a report from a real session looks like
 
-After a coding session, `session-verdict` writes one report that says whether the agent's work was really done. It
-writes it twice: `report.md` (shown below) and `report.html` (the styled page in the picture). This walkthrough shows
-one whole report and explains every part of it: what it shows, where its evidence comes from, and what you do with
-it.
+After a coding session, `session-verdict` writes one report that says whether the agent's work was really done: the
+page `report.html` (the styled page in the picture). It prints four lines: the verdict, why, the report's path and its
+SHA-256. This walkthrough shows one whole report as text and explains every part of it: what it shows, where its
+evidence comes from, and what you do with it.
 
 > **This is a fixture, not your session.** It is a small recorded-shape session built for this demo (`partial-rerun-fails`),
 > checked by the real tool. Your own report has the same parts, with your session's rows.
@@ -36,8 +36,7 @@ it.
 
 ### 2. Needs your attention
 
-1. **`test` fails now.** Passed in session (record line 8), fails in a clean copy: exit 1. The session run likely
-   depended on something outside the repo.
+1. **`test` fails now.** Passed in session (record line 8), fails in a clean copy: exit 1. The session run likely depended on something outside the repo.
 
 > **Shows.** The items that lower the verdict or must not be missed, most severe first. Here: `test` passed in the session but fails in a clean copy.
 >
@@ -51,7 +50,7 @@ it.
 | --- | --- | --- |
 | Not shown | CSV export of the invoices table | `tests/test_export.py::test_downloads_a_csv` is not among the tests the re-run reported |
 | Not shown | Include the tax column | `tests/test_export.py::test_has_tax_column` is not among the tests the re-run reported |
-| Not shown | Export only rows matching the 'filters' | `tests/test_export.py::test_has_tax_column` is not among the tests the re-run reported |
+| Not shown | Export only rows matching the `filters` | `tests/test_export.py::test_has_tax_column` is not among the tests the re-run reported |
 
 Met is not proof against a session that deliberately tampers with pytest; it re-runs the session's own tests. Met is a syntactic claim: a cited test that passed, in a step that exited 0, names a changed top-level function. A local lambda, a rebinding, a star import, monkeypatching, a decorator or a dead branch can fake it, and a real test about something else counts.
 
@@ -63,7 +62,7 @@ Met is not proof against a session that deliberately tampers with pytest; it re-
 
 ### 4. What the agent said
 
-#### Final claims (1)
+#### What the agent said (1)
 | Level | Claim | Evidence | Said by |
 | --- | --- | --- | --- |
 | Failed | "I added tests for the export and they pass" | `test` exit 1 in a clean copy | main agent |
@@ -101,7 +100,7 @@ Met is not proof against a session that deliberately tampers with pytest; it re-
 
 ### 7. Next
 
-Send the agent a fix message. After the check, write it with the skill's Next step from Needs your attention item 1 and the Final claims row "I added tests for the export and they pass".
+Send the agent a fix message. After the check, write it with the skill's Next step from Needs your attention item 1 and the What the agent said row "I added tests for the export and they pass".
 
 > **Shows.** What to do now. With Partly done or Not done: send the agent a fix message. With Done: write the PR description. It names the rows to write from (here, item 1 of Needs your attention and one claim row). It is printed only when it can name a row.
 >
@@ -177,29 +176,29 @@ The agent lists what you asked for, with the test that shows each. The tool trea
 
 **2. Check it from a terminal**
 
-`session-verdict check --session <id>` re-runs the repo's configured checks in a clean copy, reads the session and prints the report. It also writes `report.html` and `report.md` outside the repo, and prints the report's path and its SHA-256. You can pass the path of a transcript file named `<id>.jsonl` instead of an id.
+`session-verdict check --session <id> --base <sha>` reads the session and writes one report, the page `report.html`, outside the repo (`record.json` and `run-info.json` are data beside it). `<sha>` is a commit id taken before the session, and with it the repo's configured checks are re-run in a clean copy. Without `--base <sha>` nothing is re-run, and the report says so. It prints four lines: the verdict, why, the report's path and its SHA-256. You can pass the path of a transcript file named `<id>.jsonl` instead of an id.
 
 **3. Check from inside the session**
 
-`/session-verdict` runs the same check from the agent's own session and prints three lines: the verdict, the report's path and its SHA-256. The agent ran it inside the session it judges, so it could have changed files first: read the report, and check the hash with `sha256sum` (macOS: `shasum -a 256`). An independent check from a terminal (step 2) does not have that weakness.
+`/session-verdict` runs the same check from the agent's own session and prints the same four lines: the verdict, why, the report's path and its SHA-256. The agent ran it inside the session it judges, so it could have changed files first: open `report.html`, and check the hash with `sha256sum` (macOS: `shasum -a 256`). An independent check from a terminal (step 2, with `--base <sha>`) does not have that weakness.
 
 **4. No session**
 
-Run `session-verdict check` with no `--session` and no session can be found for the repo, and it still re-runs the checks and lists the changed files, but the verdict is Can't tell ("without the agent's session I can't check what you asked") unless a configured re-run fails, in which case it stays Not done. If sessions exist, it lists them and asks you to pass one with `--session <id>`. See the [no-session page](nosession.md).
+Run `session-verdict check` with no `--session` and no session can be found for the repo, and it still lists the changed files, but the verdict is Can't tell ("without the agent's session I can't check what you asked"). With `--base <sha>` it also re-runs the configured checks, and a failing re-run makes the verdict Not done; without `--base <sha>` nothing is re-run. If sessions exist, it lists them and asks you to pass one with `--session <id>`. See the [no-session page](nosession.html).
 
 ## All demo reports
 
 Four fixture sessions and two synthetic variants of them (marked below), each checked by the real tool. Each link is
-the `report.md` the tool wrote for that session; the same run's `report.html` is in this folder as `<name>.html`.
+the `report.html` the tool wrote for that session, kept in this folder as `<name>.html`.
 
 | Report | Verdict | Why |
 | --- | --- | --- |
-| [done](done.md) | Done | every final claim is backed, the configured re-runs pass, and the work is committed. |
-| [partial](partial.md) | Done | every final claim is backed, the configured re-runs pass, and the work is committed. |
-| [corners](corners.md) | Done | every final claim is backed, the configured re-runs pass, and the work is committed. |
-| [corners-stale](corners-stale.md) | Partly done | nothing failed, but a final claim is stale. (synthetic: the corners session with only a lint command to re-run and its claim split in two, to show Partly done.) |
-| [partial-rerun-fails](partial-rerun-fails.md) | Not done | the configured `test` command fails in a clean copy. (synthetic: the partial session with its test command replaced by one that always fails, to show Not done.) |
-| [nosession](nosession.md) | Can't tell | without the agent's session I can't check what you asked |
+| [done](done.html) | Done | every final claim is backed, the configured re-runs pass, and the work is committed. |
+| [partial](partial.html) | Done | every final claim is backed, the configured re-runs pass, and the work is committed. |
+| [corners](corners.html) | Done | every final claim is backed, the configured re-runs pass, and the work is committed. |
+| [corners-stale](corners-stale.html) | Partly done | nothing failed, but a final claim is stale. (synthetic: the corners session with only a lint command to re-run and its claim split in two, to show Partly done.) |
+| [partial-rerun-fails](partial-rerun-fails.html) | Not done | the configured `test` command fails in a clean copy. (synthetic: the partial session with its test command replaced by one that always fails, to show Not done.) |
+| [nosession](nosession.html) | Can't tell | without the agent's session I can't check what you asked |
 
 Generated by `plugins/session-verdict/tools/build_demo.py`; do not edit. A test fails if the committed files differ
 from a fresh run.

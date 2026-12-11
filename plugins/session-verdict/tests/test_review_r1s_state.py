@@ -32,7 +32,7 @@ def test_a_link_in_an_ancestor_of_the_state_root_still_works(tmp_path, monkeypat
     os.symlink(real, tmp_path / "alias")
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "alias" / "state"))
     assert check_main(repo) == 0
-    assert (real / "state" / "session-verdict" / SID / "report.md").is_file()
+    assert (real / "state" / "session-verdict" / SID / "report.html").is_file()
 
 
 def test_a_link_at_the_state_root_is_refused(tmp_path, capsys):

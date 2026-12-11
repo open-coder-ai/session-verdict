@@ -44,30 +44,66 @@ session-verdict list
 session-verdict check --session <id> [--repo DIR] [--base SHA] [--child ID=FILE ...] [--out DIR] [--config-dir DIR]
 ```
 
-`list` shows the sessions recorded for the repo. `check` prints the whole report, then the report's path and its
-SHA-256. `--child` passes in the exported record of a child session the agent started, which is otherwise reported
+`list` shows the sessions recorded for the repo. `check` prints four lines: `Session verdict: <verdict>`,
+`Why: <reason>`, `Report: <path of report.html>` and `SHA-256: <hash of report.html>`. The `Why:` line is the
+decision's own reason sentence, passed through the same scrub, redaction and invisible-character handling as the
+untrusted text in the report, with control characters shown as `\xNN`. `--child` passes in the exported record of a child session the agent started, which is otherwise reported
 as not read. The launcher is `plugins/session-verdict/bin/session-verdict`.
 
-**In session.** Run `/session-verdict` in the session itself. The skill runs `check --in-session`, which prints only
-three lines: the verdict, the report's path and its SHA-256. The final report judged is the last assistant message
+**In session.** Run `/session-verdict` in the session itself. The skill runs `check --in-session`, which prints the same
+four lines. The final report judged is the last assistant message
 before the call. The agent being judged could have changed files before the check ran, so an independent check is the
-stronger one. **The judged agent can fake these three lines:** it can print any verdict, path and hash. Read the
-report at the path, and check the hash yourself: `sha256sum <path>` (macOS: `shasum -a 256 <path>`) must give the
-third line.
+stronger one. **The judged agent can fake these four lines:** it can print any verdict, reason, path and hash. Read
+`report.html` at the path, and check the hash yourself: `sha256sum <path to report.html>` (macOS:
+`shasum -a 256 <path to report.html>`) must give the fourth line. The skill gives the user `report.html` itself, and
+never summarises or softens it.
+
+The in-session check judges the folder it runs in, so the skill runs it from the top of the repo the session
+changed (`cd "$(git -C <that repo> rev-parse --show-toplevel)" && ...`). When the repo checked holds none of the
+session's recorded edits, writes or `git commit`s while the record shows such work in another repo, the verdict is
+Can't tell, and the report says so: "the check ran in `<repo top>`, but the session's recorded edits are in `<other
+top>`; run it from there". Only the record is read (the paths of edits and writes that did not fail, and the folder
+each `git commit` ran in); the agent's words are not. A session with no recorded edit or commit in any repo, such as
+a research session, is not affected, and nothing is switched to the other repo. Writes made through the shell
+(`sed -i`, redirects) are not counted: a session whose only writes in the checked repo went through the shell, and
+that edited another repo with Edit or Write, can read as a mismatch.
 
 Outputs go outside the repo: `--out`, else `$XDG_STATE_HOME`, else `~/.local/state`, under
-`session-verdict/<session-id>/`: `report.md`, `report.html`, `record.json` and `run-info.json`. `report.html` is the same report as a styled
-page (one file, no script, nothing fetched). The same record and repo give the same `report.md`, `report.html` and
-`record.json`, byte for byte; clock times and durations go only to `run-info.json`.
+`session-verdict/<session-id>/`: `report.html`, `record.json` and `run-info.json`. `report.html` is the report, the
+only one: a styled page in one file, with inline CSS, a Content-Security-Policy that allows no script and no fetch, and
+nothing fetched. `record.json` and `run-info.json` are data, not the report. There is no `report.md`. The same record
+and repo give the same `report.html` and `record.json`, byte for byte; clock times and durations go only to
+`run-info.json`.
 
-"Next" in both reports is one short note. It names the rows a message is written from (items of "Needs your attention",
-rows of "Final claims", the Re-runs and "Read before you commit" tables) and the skill's Next step. The fix message
+"Next" in the report is one short note. It names the rows a message is written from (items of "Needs your attention",
+rows of the claims section ("What the agent said"), the Re-runs and "Read before you commit" tables) and the skill's Next step. The fix message
 (Partly done, Not done) and the PR description (Done) are written by the agent from SKILL.md, each line quoting a named
-row; no code writes them and they are not part of `report.md` or its hash. Can't tell has no Next.
+row; no code writes them and they are not part of `report.html` or its hash. Can't tell has no Next.
 
-"Read before you commit" in both reports ranks the changed files HIGH, MEDIUM or LOW with one reason each, from rules in
+"Read before you commit" in the report ranks the changed files HIGH, MEDIUM or LOW with one reason each, from rules in
 `data/risk.json` (migrations, dependency manifests and lockfiles, CI files, public interface paths, source no test
 mentions, size). It is a reading order, not a verdict: it never changes the verdict.
+
+## The ask list (`asks.json`)
+
+The agent writes `asks.json` in the folder the check writes to (`--out`, else the state folder above) before the check
+runs. It is untrusted text, read up to 65,536 bytes. Its shape is `{"asks": [{"ask": "<what you asked for>", "test":
+"<test id>"}]}`.
+Only the keys `ask` and `test` are read; any other key, such as a status the agent wrote, is ignored. An ask is cut to
+200 characters, a test id to 300, and a repeated ask is dropped. **At most 30 asks are shown**; the report says "Only
+the first 30 asks are shown." With no file there is no section; a file that is not that shape adds a note and no ask is
+checked.
+
+The report's "What you asked" section has one row per ask with a status and the fact behind it:
+
+- **Met:** the cited test is among the tests the clean re-run reported, passed there, and calls a function in a changed,
+  non-test source file. A test written in this work must also assert something.
+- **Not met:** the cited test failed just now.
+- **Not shown:** everything else: no test cited, the test is not among those the re-run reported, it passed but calls
+  nothing this change touched, it is marked xfail, the changed files could not be read, or the results of the re-run
+  cannot be trusted (a note says why). When nothing was re-run, no test is among those reported.
+
+The agent's words never make a Met. Met is a syntactic claim, not proof; the report prints the limits.
 
 ## What to trust, and what not
 
@@ -443,7 +479,7 @@ mentions, size). It is a reading order, not a verdict: it never changes the verd
   cap is a hard bound: when the part that is not events (the gaps above all) alone exceeds it, the first gaps are kept,
   `truncated` gives `gaps_kept`, `gaps_total` and `gaps_dropped`, and the footer says `N of M gaps`; as a last resort
   the record holds only `record_schema`, the verdict and `truncated`. The verdict and the hashes stay. A 10,000-command
-  session wrote a 26,014,213-byte record before and 8,384,505 bytes after. `report.md` has no cap (628 bytes in that case).
+  session wrote a 26,014,213-byte record before and 8,384,505 bytes after. `report.html` has no cap.
   The minimal record (`record_schema`, the verdict and `truncated`) is the floor: a cap below its size (365 bytes for a
   bare verdict, about 420 for a real one; the default cap is 8 MiB) cannot be met, and the minimal record is written
   anyway.
@@ -576,8 +612,13 @@ mentions, size). It is a reading order, not a verdict: it never changes the verd
 - **The SHA-256 of a transcript covers the bytes read,** so for a file stopped at the record cap it is not the hash
   of the whole file.
 - **Changes inside a submodule are reported only where the agent worked inside it.**
-- **macOS is untested.** The CI configuration lists it, but CI has not run and no run of the suite on macOS has been seen. The suite was run on
-  Linux, with git 2.43.0, on Python 3.10 and 3.13. Windows is not supported.
+- **macOS, as measured.** CI runs the suite on ubuntu and macOS, on Python 3.10 and 3.x. On main at 582a0c9: ubuntu,
+  both versions, 6009 passed, 3 xfailed; macOS 3.10, 6001 passed, 8 skipped, 3 xfailed; macOS 3.x, 2 failed, 5999
+  passed, 8 skipped, 3 xfailed. The two macOS 3.x failures are timing tests,
+  `test_review_r6.py::test_redaction_of_four_megabytes_stays_near_the_floor_of_plain_text` and
+  `test_review_r8f.py::test_four_megabytes_of_a_command_shape_redact_in_under_two_seconds`; both bound wall-clock time,
+  and both passed on the macOS 3.x run of cd1bcb3 (6001 passed, 8 skipped, 3 xfailed). The non-UTF-8 file-name tests
+  skip on macOS because APFS refuses such names (EILSEQ). Windows is not supported.
 - **How long a check takes,** measured on one session only (2,516 events, no re-run): 10.6 to 11.3 s for reading and
   judging, over three runs. The time a re-run adds is unmeasured.
 
@@ -586,6 +627,6 @@ mentions, size). It is a reading order, not a verdict: it never changes the verd
 - Test integrity: a skipped, deleted or weakened test (acceptance cases ac02 and ac15's weakened-test flag).
 - The companion capture hook, and ac18 (a hook installed but not running).
 - A signed or in-toto export; phase 1 writes a plain, schema-versioned JSON file.
-- Per-file reading order and file risk, CI, a GitHub Action, and agent hosts other than Claude Code.
+- CI, a GitHub Action, and agent hosts other than Claude Code.
 
 See [design.md](design.md) for the design.

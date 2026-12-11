@@ -4,6 +4,7 @@ from dataclasses import replace
 
 from builders import SessionWriter
 from gitfix import make_repo
+from htmltext import html_text
 from test_claude_code import SID, reread, rewrite
 from test_judge import CWD, PASS_OUT, judged, only, session
 from test_report import EXAMPLES, claims, timeline
@@ -13,12 +14,19 @@ from test_verdict import judged as decided
 from session_verdict import setting
 from session_verdict.export import record_json
 from session_verdict.gitrepo import BaseInfo, UnsafeRepoConfig, resolve_base
+from session_verdict.html_report import render_html
 from session_verdict.lineage import build_timeline
 from session_verdict.model import Level
-from session_verdict.report import render
 from session_verdict.verdict import config_gap, submodule_gap
 
 SECRET = "ghp_" + "s" * 36
+
+
+def render(o) -> str:
+    """The text of the page; the page's own markup is checked for the secret too."""
+    page = render_html(o)
+    assert "ghp_" not in page
+    return html_text(page)
 
 
 def outputs(**decide) -> tuple[str, str]:

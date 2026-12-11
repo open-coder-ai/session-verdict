@@ -3,6 +3,7 @@
 import pytest
 from builders import SessionWriter
 from gitfix import write
+from htmltext import report_text
 from review_c import (
     SID,
     check_main,
@@ -52,7 +53,7 @@ def test_a_file_name_with_invisible_characters_is_clean_in_report_and_record(tmp
     done_session(tmp_path, repo)
     write(repo, {name: "a = 2\n"})
     assert check_main(repo) == 0
-    report = state(tmp_path).joinpath("report.md").read_text(encoding="utf-8")
+    report = report_text(state(tmp_path).joinpath("report.html"))
     record = state(tmp_path).joinpath("record.json").read_text(encoding="utf-8")
     assert "evil.py" in report
     for text in (report, record):
@@ -68,7 +69,7 @@ def test_a_cwd_and_edit_path_with_invisible_characters_is_clean_in_the_record(tm
     w.finish()
     assert check_main(repo) == 0
     record = state(tmp_path).joinpath("record.json").read_text(encoding="utf-8")
-    report = state(tmp_path).joinpath("report.md").read_text(encoding="utf-8")
+    report = report_text(state(tmp_path).joinpath("report.html"))
     for text in (report, record):
         assert BIDI not in text and ZERO not in text and "\\u202e" not in text and "\\u200b" not in text
 

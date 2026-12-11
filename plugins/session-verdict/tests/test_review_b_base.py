@@ -5,6 +5,7 @@ import re
 import pytest
 from basemoved import DONE, MOVED, UNSHOWN, assert_report
 from gitfix import commit_all, fetched, make_repo, run, write
+from htmltext import report_text
 from test_cli import PASS, SETTING, SID, done_session, state
 from test_verdict import run as decided
 
@@ -127,7 +128,7 @@ def with_remote(tmp_path, when=T1):
 
 def report_of(tmp_path):
     """The report the last check wrote."""
-    return state(tmp_path).joinpath("report.md").read_text(encoding="utf-8")
+    return report_text(state(tmp_path).joinpath("report.html"))
 
 
 def test_the_report_says_how_the_base_was_chosen_by_base(tmp_path):

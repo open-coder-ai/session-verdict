@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 from gitfix import commit_all, make_repo, sha
+from htmltext import report_text
 
 from session_verdict.cli import check
 from session_verdict.model import Verdict
@@ -59,7 +60,7 @@ def run_scenario(tmp_path: Path, name: str, commands: dict, said: tuple[str, str
         target.write_text(text, encoding="utf-8")
     result = check(session_id=session_id, repo=repo, base=base_sha, children={}, out_dir=None, config=config,
                    in_session=False)
-    report = result.report_path.read_text(encoding="utf-8")
+    report = report_text(result.report_path)
     return result.verdict, report, json.loads(result.record_path.read_text(encoding="utf-8"))
 
 

@@ -1,9 +1,7 @@
-"""Render the report in its fixed Markdown layout, from the decision and what was judged."""
+"""What the report shows: the outcome of a run, the Next line, the footer and the cell texts report.html is made of."""
 from __future__ import annotations
 
-import itertools
 import json
-import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -15,10 +13,6 @@ from .verdict import Decision, claim_text
 
 SCHEMA = 1
 _NEXT = json.loads((Path(__file__).with_name("data") / "next.json").read_text(encoding="utf-8"))
-_WIDTH = 118
-# a word Markdown reads as the start of a block when it begins a line: an ordered-list marker or a fence
-_MARKER = re.compile(r"\d{1,9}[.)]|``.*")
-_PIPE = re.compile(r"(\\*)\|")
 
 
 @dataclass(frozen=True)
@@ -51,31 +45,6 @@ class Outcome:
     facts: RunFacts
     read_first: ReadFirst | None = None
     asks: Asks | None = None
-
-
-def render(outcome: Outcome) -> str:
-    """The report: the same sections in the same order every time; raw values are redacted where they enter."""
-    decision = outcome.decision
-    sections = [f"# Session verdict: {decision.verdict.value}", f"**Why:** {decision.why}"]
-    if decision.attention:
-        sections.append(f"## Needs your attention\n\n{_items(decision.attention, numbered=True)}")
-    if outcome.asks is not None and (outcome.asks.rows or outcome.asks.notes):
-        sections.append(_asks(outcome.asks))
-    if outcome.judgements:
-        sections.append(f"## Final claims ({len(outcome.judgements)})\n\n{_claims(outcome.judgements)}")
-    if outcome.read_first is not None and outcome.read_first.rows:
-        sections.append(_read_first(outcome.read_first))
-    if outcome.reruns:
-        sections.append(f"## Re-runs\n\n{_reruns(outcome.reruns)}")
-    if outcome.subagent_count or outcome.mismatches:
-        sections.append(_subagents(outcome))
-    note = next_note(outcome)
-    if note is not None:
-        sections.append(f"## Next\n\n{note}")
-    seen = _items(decision.could_not_see, numbered=False) if decision.could_not_see else "Nothing."
-    sections.append(f"## What I could not see\n\n{seen}")
-    sections.append(f"---\n{_footer(outcome)}")
-    return "\n\n".join(sections) + "\n"
 
 
 def _numbers(ns: list[int]) -> str:
@@ -130,84 +99,8 @@ def next_note(outcome: Outcome) -> str | None:
     return _NEXT[kind].format(rows=", ".join(rows[:-1]) + (" and " if len(rows) > 1 else "") + rows[-1])
 
 
-def _breakable(before: str, word: str) -> bool:
-    """Whether a wrapped line may end at before and the next start at word: never after a label, never at a block."""
-    if not before or not word or before.endswith(":"):
-        return False
-    first = word[0]
-    return (first.isalnum() or first in "\"'(`") and not _MARKER.fullmatch(word)
-
-
-def _wrap(text: str, prefix: str) -> str:
-    """Text after prefix, wrapped at the report's width with continuation lines indented under it."""
-    words = text.split(" ")
-    units = [words[0]]
-    for before, word in itertools.pairwise(words):
-        if _breakable(before, word):
-            units.append(word)
-        else:
-            units[-1] += " " + word
-    lines = [prefix + units[0]]
-    for unit in units[1:]:
-        if len(lines[-1]) + 1 + len(unit) <= _WIDTH:
-            lines[-1] += " " + unit
-        else:
-            lines.append(" " * len(prefix) + unit)
-    return "\n".join(lines)
-
-
-def _items(lines: tuple[str, ...], *, numbered: bool) -> str:
-    """A numbered or bulleted list; a line's block after a blank line is indented under its item."""
-    out = []
-    for n, line in enumerate(lines, 1):
-        prefix = f"{n}. " if numbered else "- "
-        head, gap, block = line.partition("\n\n")
-        item = _wrap(head, prefix)
-        if gap:
-            indent = " " * len(prefix)
-            item += "\n\n" + "\n".join(indent + b if b else "" for b in block.split("\n"))
-            item += "\n" if n < len(lines) else ""
-        out.append(item)
-    return "\n".join(out)
-
-
-def _cell(text: str) -> str:
-    """Text for one table cell: a pipe after an even run of backslashes gets one more, so none can end the cell."""
-    return _PIPE.sub(lambda m: m.group() if len(m.group(1)) % 2 else m.group(1) + "\\|", text)
-
-
-def _table(header: tuple[str, ...], rows: list[tuple[str, ...]]) -> str:
-    """A Markdown table."""
-    lines = ["| " + " | ".join(header) + " |", "| " + " | ".join("---" for _ in header) + " |"]
-    lines += ["| " + " | ".join(_cell(c) for c in row) + " |" for row in rows]
-    return "\n".join(lines)
-
-
-def _claims(judgements: tuple[Judgement, ...]) -> str:
-    """One row per final claim: its level as a word, its quoted text, its evidence and who said it."""
-    rows = [(j.level.value, claim_text(j.claim.text), j.evidence, j.said_by) for j in judgements]
-    return _table(("Level", "Claim", "Evidence", "Said by"), rows)
-
-
-_URL = re.compile(r"(?i)\b(https?|ftp)://|\bwww\.")
-_EMPHASIS = re.compile(r"([_*~])")
-
-
-def _ask_text(text: str) -> str:
-    """An ask as Markdown text: a bare URL or www. address cannot link, and _ * ~ cannot emphasise."""
-    text = _URL.sub(lambda m: m.group().replace(":", "\\:").replace("/", "\\/").replace(".", "\\."), plain(untrusted(text)))
-    return _EMPHASIS.sub(r"\\\1", text)
-
-
-def _asks(asks: Asks) -> str:
-    """The section: one row per ask with its status, its text and the fact behind it; then any notes."""
-    rows = [(a.status, _ask_text(a.ask), a.evidence) for a in asks.rows]
-    body = [_table(("Status", "Ask", "Evidence"), rows)] if rows else []
-    return "## What you asked\n\n" + "\n\n".join([*body, *asks.notes])
-
-
 def read_first_parts(read_first: ReadFirst) -> tuple[list[tuple[str, str, str]], list[str]]:
-    """The listed files as (level, path, reason) in report text, and the sentences after them; shared with report.html."""
+    """The listed files as (level, path, reason) in report text, and the sentences after them."""
     rows, more = shown(read_first)
     listed = [(r.level, "`" + inline(untrusted(r.path)) + "`", plain(untrusted(r.reason))) for r in rows]
     tail = [more] if more else []
@@ -215,13 +108,6 @@ def read_first_parts(read_first: ReadFirst) -> tuple[list[tuple[str, str, str]],
         note = plain(untrusted(read_first.note))
         tail.append(f"Note: {note}.")
     return listed, tail
-
-
-def _read_first(read_first: ReadFirst) -> str:
-    """The section: the changed files ranked HIGH first with one reason each, capped, then what is not shown."""
-    listed, tail = read_first_parts(read_first)
-    body = [_table(("Risk", "File", "Why"), listed)] if listed else []
-    return "## Read before you commit\n\n" + "\n\n".join([*body, *tail])
 
 
 def _result(r: RerunResult) -> str:
@@ -236,40 +122,11 @@ def _result(r: RerunResult) -> str:
     return ", ".join([shown, *counts])
 
 
-def _reruns(reruns: tuple[RerunResult, ...]) -> str:
-    """One row per configured command: its name, how it ended and what code it checked."""
-    rows = [(plain(redact(r.name)), _result(r), plain(r.code_checked) or "no copy was made") for r in reruns]
-    return _table(("Command", "Result", "Code checked"), rows)
-
-
 def _who(agent: str) -> str:
     """A reporting agent's shortened id."""
     if agent.startswith("child:"):
         return f"child {plain(short_id('child', redact(agent.removeprefix('child:'))))}"
     return plain(short_id("agent", redact(agent)))
-
-
-def _subagents(outcome: Outcome) -> str:
-    """The section: one line when every report matches; else a row per mismatch and a line for the rest."""
-    agents = {m.agent_id for m in outcome.mismatches}
-    children = {a for a in agents if a.startswith("child:")}
-    # the count covers every agent the section names: the subagents, and any child session shown in a row
-    count = max(outcome.subagent_count, len(agents - children)) + len(children)
-    head = f"## Subagents ({count})\n\n"
-    if not outcome.mismatches:
-        return head + "Every report matches its own record."
-    rows = []
-    for m in outcome.mismatches:
-        own = f"no run of it; the report is at line {m.line}" if m.own_record == "never ran" else \
-            f"{m.own_record}, line {m.line}"
-        rows.append((_who(m.agent_id), claim_text(m.report_text), own, "Mismatch"))
-    table = head + _table(("Subagent", "Report", "Own record", "Level"), rows)
-    others = count - len(agents)
-    if others == 1:
-        return f"{table}\n\nThe other report matches its record."
-    if others > 1:
-        return f"{table}\n\nThe other {others} reports match their records."
-    return table
 
 
 def _footer(outcome: Outcome) -> str:

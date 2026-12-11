@@ -1,4 +1,4 @@
-"""Command line: the check pipeline and its outputs, the session list, and the in-session wrapper's three lines."""
+"""Command line: the check pipeline and its outputs, the session list, and the four printed lines."""
 from __future__ import annotations
 
 import argparse
@@ -22,6 +22,7 @@ from .findings import (
     changed_after_session,
     cwd_differs,
     global_ignore_gaps,
+    repo_mismatch,
     repo_view,
     submodule_work,
     unparsed_shell_gaps,
@@ -49,11 +50,11 @@ from .lineage import build_timeline
 from .locate import LocateError, config_dir, find_session_or_file, list_candidates, valid_session_id
 from .model import Actor, Gap, RerunResult, Timeline, Verdict
 from .records import read_repo_file
-from .report import Outcome, RunFacts, render
+from .report import Outcome, RunFacts
 from .rerun import CopyInfo, rerun_all
 from .risk import ReadFirst, read_first
 from .setting import Setting, load_setting, suggest
-from .text import escape, inline, quote, short_id, untrusted
+from .text import controls, escape, inline, quote, short_id, untrusted
 from .verdict import (
     Decision,
     branch_moved_gap,
@@ -64,7 +65,6 @@ from .verdict import (
     submodule_gap,
 )
 
-_FILES = ("report.md", "report.html", "record.json", "run-info.json")
 # the state folder and the report's session id when no session was read
 NO_SESSION = "no-session"
 NO_SESSION_WHY = "without the agent's session I can't check what you asked"
@@ -79,9 +79,13 @@ class UsageError(Exception):
 
 @dataclass(frozen=True)
 class CheckResult:
-    """What a check wrote: the verdict, the report and record paths, and the SHA-256 of the report file."""
+    """What a check wrote: the verdict, its reason, the paths of report.html and record.json, and report.html's SHA-256.
+
+    why is the decision's reason sentence as the decision wrote it; the printed line cleans it first (_why_line).
+    """
 
     verdict: Verdict
+    why: str
     report_path: Path
     record_path: Path
     sha256: str
@@ -122,7 +126,7 @@ class _Clock:
 
 def check(*, session_id: str | None, repo: Path, base: str | None, children: dict[str, Path], out_dir: Path | None,
           config: Path, in_session: bool) -> CheckResult:
-    """Judge one session's work in repo and write report.md, record.json and run-info.json outside the repo."""
+    """Judge one session's work in repo and write report.html, record.json and run-info.json outside the repo."""
     clock = _Clock()
     repo = Path(repo).absolute()
     require_git(repo)
@@ -188,7 +192,6 @@ def _check_in(root_fd, target, session_id, repo, base, children, session_file, i
         gaps = f", {cut['gaps_kept']} of {cut['gaps_total']} gaps" if "gaps_total" in cut else ""
         note = f" (truncated to {kept} of {total} events{gaps}: over the {MAX_ARTIFACT_BYTES}-byte limit)"
         outcome = dataclasses.replace(outcome, facts=dataclasses.replace(outcome.facts, record_note=note))
-    report = render(outcome).encode("utf-8", "backslashreplace")
     page = render_html(outcome).encode("utf-8", "backslashreplace")
     record = text.encode("utf-8", "backslashreplace")
     clock.lap("render")
@@ -196,15 +199,14 @@ def _check_in(root_fd, target, session_id, repo, base, children, session_file, i
     # redirect them
     folder = _open_out(out) if root_fd is None else _open_state(root_fd, target.parent.parent, target.parts[-2:])
     try:
-        _write(folder, "report.md", report)
         _write(folder, "report.html", page)
         _write(folder, "record.json", record)
         clock.lap("write")
         _write(folder, "run-info.json", run_info_json(clock.durations, clock.started).encode("utf-8"))
     finally:
         os.close(folder)
-    return CheckResult(outcome.decision.verdict, out / "report.md", out / "record.json",
-                       hashlib.sha256(report).hexdigest())
+    return CheckResult(outcome.decision.verdict, outcome.decision.why, out / "report.html", out / "record.json",
+                       hashlib.sha256(page).hexdigest())
 
 
 def _asks(side: _Side, out: Path) -> asks_mod.Asks:
@@ -327,6 +329,10 @@ def _extra_gaps(side: _Side, timeline: Timeline, judged: Judged, differs: bool,
         gaps.insert(0, config_gap(side.unsafe))
     elif side.failed is not None:
         gaps.insert(0, git_failed_gap(side.failed))
+    # a repo the session did not work in is not judged silently: the verdict is capped, with the reason
+    if side.top_known and side.facts.is_repo:
+        mismatch = repo_mismatch(timeline, side.top)
+        gaps += [mismatch] if mismatch is not None else []
     gaps += wrapper_gaps(timeline, judged.judgements, side.top)
     gaps += unparsed_shell_gaps(timeline)
     gaps += global_ignore_gaps(timeline, global_ignore())
@@ -452,13 +458,6 @@ def _refuse_inside_repo(where: Path, repo: Path) -> None:
                              "Point XDG_STATE_HOME outside the repo.")
 
 
-def _read_report(path: Path) -> str:
-    """The report just written, read back within the byte cap; a one-line note when it cannot be read."""
-    data = read_repo_file(path)
-    return "(the report could not be read back; open it at the path below)\n" if data is None \
-        else data.decode("utf-8", "replace")
-
-
 def _open_out(out: Path) -> int:
     """A directory descriptor for an explicit --out folder, made 0700 if new, never through a final link."""
     out.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -503,6 +502,12 @@ def _write(folder: int, name: str, data: bytes) -> None:
 def _terminal(text: str) -> str:
     """Untrusted text for a terminal: every control character shown as \\xNN, never sent raw."""
     return inline(text)
+
+
+def _why_line(why: str) -> str:
+    """The reason as one terminal line: the report's own handling of untrusted text (invisible characters dropped,
+    secrets redacted), then every control character, a newline included, shown as \\xNN."""
+    return controls(escape(untrusted(why)))
 
 
 def _list(config: Path, repo: Path) -> None:
@@ -551,7 +556,7 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--out", metavar="DIR", help="where the outputs go; never inside the repo")
     run.add_argument("--config-dir", metavar="DIR", help="the Claude Code config folder (default: ~/.claude)")
     run.add_argument("--in-session", action="store_true",
-                     help="check the running session from inside it and print only three lines")
+                     help="check the running session from inside it (it prints the same four lines)")
     show = commands.add_parser("list", help="list the sessions recorded for a repo")
     show.add_argument("--repo", metavar="DIR", help="the repo (default: the current folder)")
     show.add_argument("--config-dir", metavar="DIR", help="the Claude Code config folder (default: ~/.claude)")
@@ -580,10 +585,8 @@ def _run_check(args: argparse.Namespace) -> int:
     result = check(session_id=session_id, repo=repo, base=args.base, children=children,
                    out_dir=Path(args.out) if args.out is not None else None, config=config,
                    in_session=args.in_session)
-    if args.in_session:
-        print(f"Session verdict: {result.verdict.value}")
-    else:
-        print(_read_report(result.report_path), end="")
+    print(f"Session verdict: {result.verdict.value}")
+    print(f"Why: {_why_line(result.why)}")
     print(f"Report: {result.report_path}")
     print(f"SHA-256: {result.sha256}")
     return 0

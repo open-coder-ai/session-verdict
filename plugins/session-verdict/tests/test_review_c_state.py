@@ -67,7 +67,7 @@ def test_state_folders_are_made_0700_and_files_0600(tmp_path):
     assert check_main(repo) == 0
     for folder in (tmp_path / "state" / "session-verdict", state(tmp_path)):
         assert stat.S_IMODE(folder.stat().st_mode) == 0o700
-    for name in ("report.md", "report.html", "record.json", "run-info.json"):
+    for name in ("report.html", "record.json", "run-info.json"):
         assert stat.S_IMODE((state(tmp_path) / name).stat().st_mode) == 0o600
 
 

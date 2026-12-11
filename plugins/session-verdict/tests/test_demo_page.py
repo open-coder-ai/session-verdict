@@ -85,19 +85,20 @@ def test_the_guide_is_the_report_escaped_and_the_command_names_are_real():
     assert not re.search(r"/(tmp|home|Users)/", page)
 
 
-# --- the Markdown view (docs/demo/README.md and <name>.md) ---
+# --- the Markdown view (docs/demo/README.md); the reports themselves are the HTML pages only ---
 import demo_text
 
 MD_REPORTS = ["done", "partial", "corners", "corners-stale", "partial-rerun-fails", "nosession"]
 
 
-def test_each_markdown_report_is_the_tools_own_report_and_is_linked():
+def test_the_demo_holds_only_html_reports_and_the_readme_links_them():
     readme = (DEMO / "README.md").read_text(encoding="utf-8")
+    assert sorted(p.name for p in DEMO.glob("*.md")) == ["README.md"]
     for name in MD_REPORTS:
-        text = (DEMO / f"{name}.md").read_text(encoding="utf-8")
-        assert text.startswith("# Session verdict: ")
-        assert f"]({name}.md)" in readme
-        assert not re.search(r"/(tmp|home|Users)/", text)
+        assert (DEMO / f"{name}.html").is_file()
+        assert f"]({name}.html)" in readme and f"({name}.md)" not in readme
+        assert not re.search(r"/(tmp|home|Users)/", (DEMO / f"{name}.html").read_text(encoding="utf-8"))
+    assert "report.md" not in readme and not re.search(r"\]\([^)]*\.md\)", readme)
 
 
 def test_readme_and_guide_use_the_same_callout_text_and_numbers():
@@ -116,13 +117,12 @@ def test_readme_and_guide_use_the_same_callout_text_and_numbers():
     assert "<picture>" in readme and "GitHub Pages" in readme
 
 
-def test_every_markdown_section_has_a_callout():
+def test_every_report_section_has_a_callout():
     covered = {item["name"] for item in demo_text.DATA["callouts"]}
     for name in MD_REPORTS:
-        report = (DEMO / f"{name}.md").read_text(encoding="utf-8")
-        for heading in re.findall(r"^## (.*)$", report, re.MULTILINE):
-            heading = build_demo._MD_COUNT.sub("", heading)
-            assert build_demo._MD_NAMES.get(heading, heading) in covered, heading
+        report = (DEMO / f"{name}.html").read_text(encoding="utf-8")
+        for heading in re.findall(r'<h2 class="th">([^<]*)</h2>', report):
+            assert build_demo._MD_COUNT.sub("", heading) in covered, heading
 
 
 HOSTILE = ("x <script>alert(1)</script> ![i](http://e.example/a.png) [l](http://e.example) <http://e.example> "
@@ -135,8 +135,16 @@ def test_a_hostile_fixture_string_cannot_inject_links_html_or_images():
     assert not re.search(r"(?<!\\)[<>\[\]@]", outside)
     assert not re.search(r"(?i)(?<![\\:/])(https?://|www\.)", outside)
     assert "`<b>kept</b>`" in out
-    parts = build_demo.md_parts("# Session verdict: Done\n\n**Why:** " + HOSTILE + "\n\n## What you asked\n\n| A |\n| --- |\n| "
-                                + HOSTILE + " |\n\n---\nEarlier claims: 0.\n")
+    from dataclasses import replace
+
+    from test_report import EXAMPLES
+
+    from session_verdict.html_report import render_html
+    from session_verdict.risk import ReadFirst, Row
+    o = replace(EXAMPLES[1], decision=replace(EXAMPLES[1].decision, why=HOSTILE),
+                read_first=ReadFirst((Row("HIGH", HOSTILE, HOSTILE),)))
+    parts = build_demo.md_parts(render_html(o))
+    assert [name for name, _ in parts][:2] == ["verdict", "What the agent said"]
     for _, piece in parts:
         text = piece if isinstance(piece, str) else "\n".join(piece)
         assert not re.search(r"(?<!\\)[<>\[\]@]", re.sub(r"`[^`]*`", "", text))

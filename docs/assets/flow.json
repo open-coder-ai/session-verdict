@@ -157,12 +157,12 @@
    "h": 240,
    "name": "Record",
    "lines": [
-    "report.md",
-    "report.html (styled)",
+    "report.html (the report)",
     "record.json",
     "run-info.json",
     "",
-    "the report's SHA-256 is printed,",
+    "the verdict, why, the path and",
+    "the report's SHA-256 are printed,",
     "and the same inputs give the",
     "same report bytes"
    ]

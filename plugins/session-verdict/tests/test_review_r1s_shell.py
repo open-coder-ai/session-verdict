@@ -74,5 +74,5 @@ def test_a_command_too_large_to_read_is_a_gap_and_the_run_still_ends(tmp_path, m
     w.say("All 3 tests pass.")
     w.finish()
     assert check_main(repo) == 0
-    report = (state(tmp_path) / "report.md").read_text()
+    report = (state(tmp_path) / "report.html").read_text()
     assert "too large to read" in report and not report.startswith("# Session verdict: Done")

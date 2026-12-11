@@ -4,6 +4,7 @@ import time
 
 import pytest
 from builders import SessionWriter
+from htmltext import report_text
 from redaction_battery import ALL, SHAPES, leaked, text_of
 from test_cli import SID, check_main, isolated, repo_with, state  # noqa: F401
 
@@ -33,7 +34,7 @@ def _session_output(tmp_path, shapes):
     w.finish()
     assert check_main(repo) == 0
     folder = state(tmp_path)
-    return (folder / "report.md").read_text(encoding="utf-8"), (folder / "record.json").read_text(encoding="utf-8")
+    return report_text(folder / "report.html"), (folder / "record.json").read_text(encoding="utf-8")
 
 
 def test_the_stored_record_and_report_hide_every_shape(tmp_path):

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Regenerate docs/demo/: run the real `check` command on four small demo sessions and copy each report.html.
 The guide page (guide.html) is one of those reports with a numbered callout beside each section, from tools/guide.html.
+README.md tells the same walkthrough in Markdown, since GitHub shows an HTML file as source; it is made from the page.
 
     python3 plugins/session-verdict/tools/build_demo.py [OUT_DIR]     (default: docs/demo)
 
@@ -86,8 +87,8 @@ def _shorten(text: str, tmp: Path, raw: Path | None = None) -> str:
     return text
 
 
-def _scenario(name: str, out: Path) -> str:
-    """Build the fixture's repo and session, run `check` against its base commit, keep report.html; return report.md."""
+def _scenario(name: str, out: Path) -> None:
+    """Build the fixture's repo and session, run `check` against its base commit, keep report.html (the only report)."""
     fixture, commands, said = SCENARIOS[name]
     meta = json.loads((FIXTURES / fixture / "repo.json").read_text(encoding="utf-8"))
     with tempfile.TemporaryDirectory(prefix="sv-demo-") as t:
@@ -123,9 +124,8 @@ def _scenario(name: str, out: Path) -> str:
         finally:
             os.environ.clear()
             os.environ.update(saved)
-        page = result.report_path.with_name("report.html").read_text(encoding="utf-8")
+        page = result.report_path.read_text(encoding="utf-8")
         (out / f"{name}.html").write_text(_shorten(page, tmp, raw), encoding="utf-8")
-        return _shorten(result.report_path.read_text(encoding="utf-8"), tmp, raw)
 
 
 GUIDE_FROM = "partial-rerun-fails"  # the demo report that prints the most sections
@@ -169,27 +169,76 @@ def _guide(report: str) -> str:
     return page
 
 
-_MD_NAMES = {"Final claims": "What the agent said"}  # the Markdown report's heading -> the HTML report's
 _MD_COUNT = re.compile(r" \(\d+\)$")
+# the columns of a section whose rows are laid out as tagged lines (div.trow) in the page
+_ROW_COLUMNS = {"What you asked": ("Status", "Ask", "Evidence"),
+                "What the agent said": ("Level", "Claim", "Evidence", "Said by"),
+                "Read before you commit": ("Risk", "File", "Why")}
 
 
-def md_parts(report: str) -> list[tuple[str, str | tuple[str, str]]]:
-    """The Markdown report in print order as (callout name, escaped Markdown): the verdict lines, each section as
-    (its heading as printed, its escaped body), then the footer."""
-    head, _, footer = report.rpartition("\n---\n")
-    verdict, *sections = re.split(r"^## ", head, flags=re.MULTILINE)
-    title, _, rest = verdict.strip().partition("\n")
-    parts = [("verdict", demo_text.safe(f"**{title.removeprefix('# ')}**\n{rest.strip()}".replace("\n**", "\n\n**")))]
-    for section in sections:
-        heading, _, body = section.partition("\n")
-        name = _MD_COUNT.sub("", heading)
-        parts.append((_MD_NAMES.get(name, name), (heading, demo_text.safe(body.strip("\n")))))
-    parts.append(("footer", "\\\n".join(demo_text.safe(line) for line in footer.strip().split("\n"))))
+def _md_inline(raw: str) -> str:
+    """One piece of the page's inline HTML as Markdown text: <code> as backticks, <strong> as **, entities decoded,
+    then escaped so that a fixture string cannot make a link, an image or raw HTML."""
+    text = re.sub(r"</?strong>", "**", re.sub(r"<code>(.*?)</code>", lambda m: f"`{m.group(1)}`", raw, flags=re.DOTALL))
+    return demo_text.safe(html.unescape(re.sub(r"<[^>]+>", "", text)))
+
+
+def _md_table(header: list[str], rows: list[list[str]]) -> str:
+    lines = ["| " + " | ".join(header) + " |", "| " + " | ".join("---" for _ in header) + " |"]
+    return "\n".join(lines + ["| " + " | ".join(c.replace("|", "\\|") for c in row) + " |" for row in rows])
+
+
+def _md_body(heading: str, body: str) -> str:
+    """A section's HTML body as Markdown: its lists, tables, tagged rows and paragraphs, in page order."""
+    name = _MD_COUNT.sub("", heading)
+    out = []
+    for m in re.finditer(r"<(ol|ul)>(.*?)</\1>|<table>(.*?)</table>|((?:<div class=\"trow\">.*?</div>)+)|<p>(.*?)</p>",
+                         body, re.DOTALL):
+        if m.group(1):
+            items = re.findall(r"<li>(.*?)</li>", m.group(2), re.DOTALL)
+            lines = []
+            for n, item in enumerate(items, 1):
+                text, _, block = item.partition("<pre>")
+                mark = f"{n}. " if m.group(1) == "ol" else "- "
+                lines.append(mark + _md_inline(text) + (
+                    "\n\n" + "\n".join("   " + line for line in _md_inline(block.removesuffix("</pre>")).split("\n"))
+                    if block else ""))
+            out.append("\n".join(lines))
+        elif m.group(3):
+            head = re.findall(r"<th>(.*?)</th>", m.group(3), re.DOTALL)
+            rows = [[_md_inline(c) for c in re.findall(r"<td>(.*?)</td>", row, re.DOTALL)]
+                    for row in re.findall(r"<tr>(.*?)</tr>", m.group(3).split("</thead>")[1], re.DOTALL)]
+            out.append(_md_table([_md_inline(h) for h in head], rows))
+        elif m.group(4):
+            rows = []
+            for row in re.findall(r'<div class="trow">(.*?)</div>', m.group(4), re.DOTALL):
+                cells = [_md_inline(c) for c in re.findall(r"<span[^>]*>(.*?)</span>", row, re.DOTALL)]
+                if name == "What the agent said":  # the page joins the evidence and who said it with a dot
+                    evidence, _, said_by = cells[2].rpartition(" \u00b7 ")
+                    cells[2:] = [evidence, said_by]
+                rows.append(cells)
+            out.append(_md_table(list(_ROW_COLUMNS[name]), rows))
+        else:
+            out.append(_md_inline(m.group(5)))
+    return "\n\n".join(out)
+
+
+def md_parts(page: str) -> list[tuple[str, str | tuple[str, str]]]:
+    """The report page in print order as (callout name, Markdown): the verdict lines, each section as (its heading as
+    printed, its Markdown body), then the footer."""
+    body = page[page.index('<div class="verdict">'):page.index("</main>")]
+    tag = re.search(r'<span class="vtag [^"]*">(.*?)</span><span class="vline">(.*?)</span>', body)
+    parts = [("verdict", f"**Session verdict: {_md_inline(tag.group(1))}**\n\n**Why:** {_md_inline(tag.group(2))}")]
+    for section in re.finditer(r'^<div class="tsec"><h2 class="th">([^<]*)</h2>(.*)</div>$', body, re.MULTILINE):
+        heading = html.unescape(section.group(1))
+        parts.append((_MD_COUNT.sub("", heading), (heading, _md_body(heading, section.group(2)))))
+    foot = re.search(r'<div class="foot">(.*?)\n</div>', body, re.DOTALL).group(1)
+    parts.append(("footer", "\\\n".join(_md_inline(line) for line in re.findall(r"<div>(.*?)</div>", foot))))
     return parts
 
 
 def _guide_md(report: str, items: str) -> str:
-    """docs/demo/README.md: the guide's walkthrough from the fixture's report.md, each part followed by its callout."""
+    """docs/demo/README.md: the guide's walkthrough from the fixture's report page, each part followed by its callout."""
     callouts = {item["name"]: item for item in demo_text.DATA["callouts"]}
     rail = "How strong is the evidence"
     parts = md_parts(report)
@@ -240,22 +289,21 @@ plugins/session-verdict/tools/build_demo.py; do not edit.</p>
 
 def build(out: Path) -> None:
     out.mkdir(parents=True, exist_ok=True)
-    items, rows, reports = "", [], {}
+    items, rows = "", []
     for name in SCENARIOS:
-        reports[name] = _scenario(name, out)
-        (out / f"{name}.md").write_text(reports[name], encoding="utf-8")
+        _scenario(name, out)
         page = (out / f"{name}.html").read_text(encoding="utf-8")
         # the verdict and its one-line reason, exactly as the report page wrote them (already escaped)
         tag = re.search(r'<span class="vtag [^"]*">(.*?)</span><span class="vline">(.*?)</span>', page)
-        verdict = re.match(r"# Session verdict: (.*)", reports[name]).group(1)
-        why = re.search(r"^\*\*Why:\*\* (.*)$", reports[name], re.MULTILINE).group(1)
         note = f"<p><em>{VARIANTS[name]}</em></p>" if name in VARIANTS else ""
-        rows.append(f"| [{demo_text.cell(name)}]({name}.md) | {demo_text.cell(verdict)} | "
-                    f"{demo_text.cell(why)}{' (' + demo_text.cell(VARIANTS[name]) + ')' if name in VARIANTS else ''} |")
+        rows.append(f"| [{demo_text.cell(name)}]({name}.html) | {demo_text.cell(_md_inline(tag.group(1)))} | "
+                    f"{demo_text.cell(_md_inline(tag.group(2)))}"
+                    f"{' (' + demo_text.cell(VARIANTS[name]) + ')' if name in VARIANTS else ''} |")
         items += f'<li><a href="{name}.html">{name}: {tag.group(1)}</a><p>{tag.group(2)}</p>{note}</li>\n'
-    (out / "guide.html").write_text(_guide((out / f"{GUIDE_FROM}.html").read_text(encoding="utf-8")), encoding="utf-8")
+    guide_page = (out / f"{GUIDE_FROM}.html").read_text(encoding="utf-8")
+    (out / "guide.html").write_text(_guide(guide_page), encoding="utf-8")
     table = "| Report | Verdict | Why |\n| --- | --- | --- |\n" + "\n".join(rows)
-    (out / "README.md").write_text(_guide_md(reports[GUIDE_FROM], table), encoding="utf-8")
+    (out / "README.md").write_text(_guide_md(guide_page, table), encoding="utf-8")
     (out / "index.html").write_text(INDEX % items, encoding="utf-8")
 
 

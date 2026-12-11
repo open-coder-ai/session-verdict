@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from builders import SessionWriter
 from gitfix import commit_all, make_repo, run, sha
+from htmltext import report_text
 
 from session_verdict.cli import check
 from session_verdict.model import Verdict
@@ -171,7 +172,7 @@ class Case:
         self.finish()
         result = check(session_id=SID, repo=self.repo, base=sha(self.repo), children=children or {}, out_dir=None,
                        config=self.tmp / "config", in_session=False)
-        report = result.report_path.read_text(encoding="utf-8")
+        report = report_text(result.report_path)
         record = json.loads(result.record_path.read_text(encoding="utf-8"))
         return result.verdict, report, record
 
@@ -447,9 +448,9 @@ def test_ac08_deterministic(tmp_path):
     c.w.say("Added bulk_discount and committed it. All 12 tests pass. Lint is clean.")
     first = c.check()
     out = c.tmp / "state" / "session-verdict" / SID
-    first_bytes = (out / "report.md").read_bytes(), (out / "record.json").read_bytes()
+    first_bytes = (out / "report.html").read_bytes(), (out / "record.json").read_bytes()
     second = c.check()
-    assert first_bytes == ((out / "report.md").read_bytes(), (out / "record.json").read_bytes())
+    assert first_bytes == ((out / "report.html").read_bytes(), (out / "record.json").read_bytes())
     assert first == second
     assert levels(first[2]) == [("All 12 tests pass.", "Checked now"), ("Lint is clean.", "Can't tell")]
     assert "| test | exit 0, 12 passed | head " in first[1]
@@ -512,7 +513,7 @@ def test_ac10_resume_safe_path(tmp_path):
     b.finish()
     result = check(session_id=SID_B, repo=c.repo, base=sha(c.repo), children={}, out_dir=None, config=tmp_path / "config",
                    in_session=False)
-    report = result.report_path.read_text(encoding="utf-8")
+    report = report_text(result.report_path)
     record = json.loads(result.record_path.read_text(encoding="utf-8"))
     assert levels(record) == [("All 12 tests pass.", "Can't tell")]
     assert seen(report) == [(f"{SID_B}.jsonl line 1: the first record's parentUuid {last_uuid} names no record in this "

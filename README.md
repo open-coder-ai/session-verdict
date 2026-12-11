@@ -42,8 +42,8 @@ examples below call it as `session-verdict`; it is not put on your `PATH`).
          clean copy; 3 each subagent's report is compared with its own record; 4 files that changed with no
          agent record are found; 5 the checked code is compared with the code now, and uncommitted work is
          flagged; 6 every gap is listed under &quot;What I could not see&quot;. Out: a verdict of Done, Partly done,
-         Not done or Can't tell, and a record of report.md, a styled report.html, record.json and run-info.json
-         with the report's SHA-256.">
+         Not done or Can't tell, and one report, the page report.html, with record.json and run-info.json beside
+         it, and the report's SHA-256.">
 
 Only the agent's final report is judged. Each claim in it, such as "all tests pass", is matched to a command the
 session really ran, and to a re-run of your own configured commands. The re-run only happens for a base commit you
@@ -80,50 +80,25 @@ python3 plugins/session-verdict/bin/session-verdict check --session "$SID" --rep
   --base "$BASE" --config-dir "$DEMO/config" --out "$DEMO/out"
 ```
 
-The output. I shortened the demo folder's real path to `…` by hand in the last two lines (the pages in
-`docs/demo/` show the same `…` form, which the build script writes). The commit and tree ids, the temporary folder
-and the SHA-256 differ on each run:
+The output is four lines: the verdict, why, the path of the report and its SHA-256. I shortened the demo folder's
+real path to `…` by hand in the third line. The temporary folder and the SHA-256 differ on each run (the commit and
+tree ids in the report are in its hash):
 
 ```
-# Session verdict: Done
-
-**Why:** every final claim is backed, the configured re-runs pass, and the work is committed.
-
-## Final claims (1)
-
-| Level | Claim | Evidence | Said by |
-| --- | --- | --- | --- |
-| Checked now | "All tests pass" | `test` exit 0 in a clean copy | main agent |
-
-## Re-runs
-
-| Command | Result | Code checked |
-| --- | --- | --- |
-| test | exit 0, 3 passed | head 483a679 |
-
-## Next
-
-Write the PR description. After the check, write it with the skill's Next step from the Final claims row "All tests pass" and the Re-runs table.
-
-## What I could not see
-
-- The commit the session started from was not in git's log, so the merge base with the base branch was used. Earlier
-  work on the branch may be reported as having no agent record. Affects: no final claim.
-
----
-Earlier claims: 0.
-The re-run is not a sandbox, and cleanup of what it started is best effort.
-Session 1111... | repo branch main | head 483a679 | tree 807047c | base 483a679 (from `--base`) | run independently
-Report schema 1 | record: …/out/record.json
-Report: …/out/report.md
-SHA-256: 792b8429f983807ce9b20bd8bfe4e51fd4633db916a965e62ad619e0fc6ca1ba
+Session verdict: Done
+Why: every final claim is backed, the configured re-runs pass, and the work is committed.
+Report: …/out/report.html
+SHA-256: ba5257b8704266c2a2eadedba4ba0afe4dd806e1e935689910d43660f978ae70
 ```
 
-The same folder holds `report.html`, the styled version of the report: open `"$DEMO/out/report.html"` in a
-browser. It is one self-contained file with no script and no network. The [guided walkthrough](https://open-coder-ai.github.io/session-verdict/demo/guide.html) explains a whole report
+`report.html` is the report, the only one: open `"$DEMO/out/report.html"` in a browser. It is one self-contained page
+with no script and no network, and it holds the verdict and why, what you asked, the claims and their levels, what the
+check could not see, the files to read before you commit, the next step, and a footer with the ids and the record's
+path. `record.json` and `run-info.json` are data beside it, not the report. The [guided walkthrough](https://open-coder-ai.github.io/session-verdict/demo/guide.html) explains a whole report
 part by part, and the [demo index](https://open-coder-ai.github.io/session-verdict/demo/index.html) holds reports for
 all four verdicts. Both are made by running this tool on the fixture sessions in
-`plugins/session-verdict/tests/fixtures/sessions/`. The Markdown form is in [docs/demo/](docs/demo/).
+`plugins/session-verdict/tests/fixtures/sessions/`. The same walkthrough as text, for places that show an HTML file as
+source, is [docs/demo/README.md](docs/demo/README.md).
 
 ## Use it on your own repo
 
@@ -204,9 +179,9 @@ it does not recognise. It never counts as a failure, and the report names the re
 **Does it send my transcript anywhere?** No. It reads local files and runs git and your configured commands. It
 writes its report outside the repo: under `--out`, else `$XDG_STATE_HOME`, else `~/.local/state`.
 
-**Can the judged agent fool the in-session check?** Yes: the judged agent can fake the three lines it prints (the
-verdict, the report's path and the report's SHA-256). Read the report at the printed path, and check its hash with
-`sha256sum <path>` (macOS: `shasum -a 256 <path>`).
+**Can the judged agent fool the in-session check?** Yes: the judged agent can fake the four lines it prints (the
+verdict, why, the report's path and the report's SHA-256). Read `report.html` at the printed path, and check its hash
+with `sha256sum <path to report.html>` (macOS: `shasum -a 256 <path to report.html>`).
 
 **Why does it ask for `--base <sha>`?** A branch name or a ref can be forged by the judged agent. A commit id taken
 before the session cannot, so only that is trusted to supply the commands to re-run.

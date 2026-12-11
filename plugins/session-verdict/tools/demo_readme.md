@@ -12,10 +12,10 @@ same walkthrough in Markdown. The styled pages are published on GitHub Pages:
 
 ## What a report from a real session looks like
 
-After a coding session, `session-verdict` writes one report that says whether the agent's work was really done. It
-writes it twice: `report.md` (shown below) and `report.html` (the styled page in the picture). This walkthrough shows
-one whole report and explains every part of it: what it shows, where its evidence comes from, and what you do with
-it.
+After a coding session, `session-verdict` writes one report that says whether the agent's work was really done: the
+page `report.html` (the styled page in the picture). It prints four lines: the verdict, why, the report's path and its
+SHA-256. This walkthrough shows one whole report as text and explains every part of it: what it shows, where its
+evidence comes from, and what you do with it.
 
 > **This is a fixture, not your session.** It is a small recorded-shape session built for this demo (__FIXTURE__),
 > checked by the real tool. Your own report has the same parts, with your session's rows.
@@ -44,7 +44,7 @@ __RUN__
 ## All demo reports
 
 Four fixture sessions and two synthetic variants of them (marked below), each checked by the real tool. Each link is
-the `report.md` the tool wrote for that session; the same run's `report.html` is in this folder as `<name>.html`.
+the `report.html` the tool wrote for that session, kept in this folder as `<name>.html`.
 
 __INDEX__
 

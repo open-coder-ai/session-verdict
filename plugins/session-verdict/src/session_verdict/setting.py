@@ -118,7 +118,7 @@ def load_setting(repo: Path, base: BaseInfo) -> tuple[Setting | None, Gap | None
     if base.unshown:
         return None, _gap("no_base", f"nothing was re-run: the base could not be shown unchanged during the session, "
                                      f"so {FILE} was not read")
-    if not base.independent:
+    if not (base.independent or base.recorded):
         return None, _gap("no_base", f"nothing was re-run: the base came from a ref the agent could change, so {FILE} was not read")
     raw = show_file(repo, base.commit, FILE)
     where = untrusted(base.ref or base.commit[:12])

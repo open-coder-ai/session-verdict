@@ -168,7 +168,7 @@ def _check_in(root_fd, target, session_id, repo, base, children, session_file, i
         timeline = dataclasses.replace(timeline, events=[e for e in timeline.events if e.seq < cutoff])
     claims = collect(timeline, cutoff)
     clock.lap("read")
-    side = _repo_side(repo, base, timeline)
+    side = _repo_side(repo, base, timeline, None if session_file is None else session_id)
     clock.lap("repo_and_reruns")
     view = repo_view(side.top, side.unsafe or side.failed, side.facts.has_commits)
     judged = judge(timeline, claims, side.setting, side.reruns, view)
@@ -267,7 +267,7 @@ def _refuse_inside(out: Path, repo: Path) -> Path:
     return Path(where)
 
 
-def _repo_side(repo: Path, base: str | None, timeline: Timeline) -> _Side:
+def _repo_side(repo: Path, base: str | None, timeline: Timeline, session_id: str | None = None) -> _Side:
     """Read the repo, its base and setting, and re-run the setting; an unsafe config stops every later git call."""
     side = _Side(RepoFacts(True, False, None, None, None, ()), repo, BaseInfo(base, None, ()),
                  base_chosen="origin/HEAD" if base is None else "--base")
@@ -277,9 +277,17 @@ def _repo_side(repo: Path, base: str | None, timeline: Timeline) -> _Side:
             return side
         side.top = Path(git(repo, "rev-parse", "--show-toplevel").rstrip("\n"))
         side.top_known = True
-        side.base = resolve_base(side.top, base, timeline.first_timestamp)
+        # a typed --base wins and is never overridden; otherwise the hook's record for this session and repo is read
+        recorded = None
+        if base is None and session_id is not None:
+            from .basefile import read_record
+
+            recorded = read_record(session_id, side.top, repo)
+        side.base = resolve_base(side.top, base, timeline.first_timestamp, recorded)
         if base is not None and side.base.commit is not None and not side.base.independent:
             side.base_chosen = "--base-ref"
+        if side.base.recorded:
+            side.base_chosen = "recorded"
         side.setting, side.setting_gap = load_setting(side.top, side.base)
         if side.setting is not None:
             side.reruns, side.copy = rerun_all(side.top, side.setting)
@@ -362,7 +370,8 @@ def _outcome(side: _Side, timeline: Timeline, claims: Claims, judged: Judged, at
                       extra_gaps=extra, base_chosen=side.base_chosen)
     facts = RunFacts(session_id, side.facts.branch, side.facts.head, side.facts.tree, side.base.ref,
                      side.base.commit, "in-session" if in_session else "independently",
-                     _record_display(out / "record.json", session_id), side.base_chosen)
+                     _record_display(out / "record.json", session_id), side.base_chosen,
+                     base_recorded_at=side.base.recorded_at, base_late=side.base.late)
     subagents = sum(1 for a in timeline.agents.values() if a.actor is Actor.SUBAGENT)
     first = read_first(side.top, side.base.commit, side.facts.has_commits) if side.facts.is_repo and \
         side.unsafe is None and side.failed is None else ReadFirst((), unlisted="git was not run on the repo")
@@ -549,8 +558,9 @@ def _parser() -> argparse.ArgumentParser:
                                           "without it, the candidates are listed")
     run.add_argument("--repo", metavar="DIR", help="the repo to check (default: the current folder)")
     run.add_argument("--base", metavar="SHA",
-                     help="a commit id taken before the session: the only base the setting is read from and re-run on "
-                          "(a ref name or the default origin/HEAD is never read)")
+                     help="a commit id taken before the session: the only independent base, and it wins over the hook's "
+                          "record. Without it the base the plugin's hook recorded for the session is used, labelled "
+                          "not independent. A ref name or the default origin/HEAD is never read")
     run.add_argument("--child", metavar="ID=FILE", action="append", default=[],
                      help="an exported child-session transcript and the child id it belongs to")
     run.add_argument("--out", metavar="DIR", help="where the outputs go; never inside the repo")

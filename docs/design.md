@@ -93,6 +93,9 @@ One script is the authority; it writes the report. Two ways in:
 - **Independent (recommended in the docs):** from a terminal or a fresh session, `session-verdict check --session <id>
   --base <sha>`, where `<sha>` is a commit id taken
   before the session. Without `--base <sha>` nothing is re-run (see 5.2).
+  Changed 2026-12-11 (SV-D13d): without a typed `--base`, the base is the commit the plugin's SessionStart hook recorded
+  for the session and repo, when there is a usable record: it is labelled "recorded by the hook, not independent" and
+  does re-run; a typed `--base` stays the only independent base and wins. See 5.2.
 - **In-session (convenience):** the `/session-verdict` skill wraps the same script. The wrapper prints four lines
   (changed 2026-12-11, SV-D10; was three): the verdict line, the reason, the path of `report.html` and its SHA-256, so a
   paraphrase can be caught. The skill gives the user `report.html` itself. The
@@ -282,6 +285,22 @@ checker's own tool calls and everything after the call are left out of the judge
     longer cap the verdict at Can't tell and affect no final claim (expiring only `origin/HEAD`'s reflog changed Done
     to Can't tell); the footer still names them.
     (HEAD's first entry is not `origin/HEAD`'s commit) is refused as Can't tell.
+  - Changed 2026-12-11 (SV-D13d; owner decisions D1, D3, D7 of the SV-D13 design): **the base is taken in this order:
+    a typed `--base <sha>` (independent, unchanged); else the base the hook recorded for this session and repo
+    (`base.json`, written by `record-base`); else none.** A recorded base reads the setting and re-runs, and is never
+    called independent: the footer says `(recorded by the hook at <time>, not independent)`, because the agent's shell
+    can write the file. `BaseInfo.recorded` marks it; `independent` stays true only for a typed commit id. The record
+    is refused, with a printed reason and no re-run, when it is absent, empty or malformed (not JSON, repeated or extra
+    keys, wrong schema), for another session, for another top folder (a worktree session records the worktree), a
+    link, a file with a second link, another owner's, over 64 KiB, not a commit, or not an ancestor of HEAD; the base
+    then falls back to today's rules (origin/HEAD for the diff only, nothing re-run) and a gap says why
+    (`base_not_recorded`, `base_record_refused`). No verdict rule changed: those gaps affect every re-run, as
+    `base_dependent` does. What the check cannot detect, an older ancestor and a commit made in the session, is accepted
+    and labelled. A record whose `source` is not `startup` (`resume`, `clear`, `compact`, `fork`; the witness of
+    2026-12-11 showed a `clear` and a `fork` get a new session id and a `base.json` written at a `HEAD` that already
+    holds earlier work) is late: it re-runs, and the footer and a gap (`base_recorded_late`) say what it does not
+    cover. Hints (the commit dated after the record, the file's time, a shorter reflog) print as `base_hint` gaps and
+    never change a verdict. The transcript cross-check (D6) stays unbuilt.
 - **Suggestion only.** When no setting exists, recognised test runners in the record (pytest, unittest, npm test and
   the like) produce a suggested setting, printed for the developer to copy. The skill never writes or runs it.
 - **Which repo.** In-session, the session's working directory. In independent mode, the developer's current
@@ -1055,6 +1074,9 @@ Report schema 1 | record: ~/.local/state/session-verdict/8d3c.../record.json
   (review, group E): the wording is new; the four examples and their snapshots changed with it. The footer says
   ``base none (from `--base`, not used)`` for a `--base` that names no commit.
   Changed 2026-12-05 (review): the footer line was added.
+  Changed 2026-12-11 (SV-D13d): a recorded base reads ``(recorded by the hook at <time>, not independent)``, and, for a
+  record whose source was not `startup`, ``(recorded by the hook at <time>, late: written after <source>, so earlier
+  work is not covered, not independent)``.
 - Ids are shortened only in the display; the record keeps them in full.
 - A failure the final report admits is shown under "Needs your attention" as `**The agent reports a failure:**
   "<quote>".` When every configured re-run of its topic passes now, it is a note under "What I could not see"

@@ -30,6 +30,8 @@ class RunFacts:
     base_chosen: str
     record_note: str = ""
     read_from: str | None = None
+    base_recorded_at: str | None = None  # the hook's time, when the base is the recorded one
+    base_late: str | None = None  # the record's source when it was not `startup`
 
 
 @dataclass(frozen=True)
@@ -140,7 +142,8 @@ def _footer(outcome: Outcome) -> str:
     commit = plain(short_id("commit", redact(f.base_commit))) if f.base_commit is not None else "none"
     base = f"base {_value(f.base_ref)} @ {commit}" if f.base_ref is not None and f.base_commit is not None else \
         f"base {commit}"
-    base += _chosen(f.base_chosen, f.base_commit is None and f.base_ref is not None, f.base_ref)
+    base += _chosen(f.base_chosen, f.base_commit is None and f.base_ref is not None, f.base_ref, f.base_recorded_at,
+                    f.base_late)
     facts = " | ".join((f"Session {plain(short_id('session', redact(f.session_id)))}", branch, head, tree, base,
                         f"run {_value(f.mode)}"))
     run = "\nThe re-run is not a sandbox, and cleanup of what it started is best effort." if outcome.reruns else ""
@@ -148,8 +151,13 @@ def _footer(outcome: Outcome) -> str:
     return f"{earlier}{run}\n{facts}{source}\nReport schema {SCHEMA} | record: {_value(f.record_path_display)}{f.record_note}"
 
 
-def _chosen(how: str, refused: bool = False, ref: str | None = None) -> str:
-    """How the base was chosen, in the footer's two fixed wordings; a --base that gave no commit says so."""
+def _chosen(how: str, refused: bool = False, ref: str | None = None, at: str | None = None,
+            late: str | None = None) -> str:
+    """How the base was chosen, in the footer's fixed wordings; a --base that gave no commit says so."""
+    if how == "recorded":
+        when = f" at {_value(at)}" if at else ""
+        after = f", late: written after {_value(late)}, so earlier work is not covered" if late else ""
+        return f" (recorded by the hook{when}{after}, not independent)"
     if how == "--base":
         return " (from `--base`, not used)" if refused else " (from `--base`)"
     if how == "--base-ref":

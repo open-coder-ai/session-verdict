@@ -98,7 +98,7 @@ class BaseInfo:
     hints: tuple[str, ...] = ()  # printed only; a hint never changes a verdict
     record_state: str | None = None  # "absent" or "refused" when a record was looked for and not used
     record_reason: str | None = None
-    record_note: str | None = None  # the hook's own note in a record that holds no base for this repo (fixed texts)
+    record_note: str | None = None  # the hook's note, read from base.json (attacker-writable): sanitised, not fixed
     top: str | None = None  # the repo's top folder, as git named it, for the lines that say where no base was recorded
 
 

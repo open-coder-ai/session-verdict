@@ -72,10 +72,12 @@ mentions, size). It is a reading order, not a verdict: it never changes the verd
 ## The ask list (`asks.json`)
 
 The agent writes `asks.json` in the folder the check writes to (`--out`, else the state folder above) before the check
-runs. It is untrusted text, read up to 65,536 bytes. Its shape is `{"asks": [{"ask": "<what you asked for>", "test": "<test id>"}]}`.
+runs. It is untrusted text, read up to 65,536 bytes. Its shape is `{"asks": [{"ask": "<what you asked for>", "test":
+"<test id>"}]}`.
 Only the keys `ask` and `test` are read; any other key, such as a status the agent wrote, is ignored. An ask is cut to
 200 characters, a test id to 300, and a repeated ask is dropped. **At most 30 asks are shown**; the report says "Only
-the first 30 asks are shown." With no file there is no section; a file that is not that shape adds a note and no ask is checked.
+the first 30 asks are shown." With no file there is no section; a file that is not that shape adds a note and no ask is
+checked.
 
 The report's "What you asked" section has one row per ask with a status and the fact behind it:
 
@@ -595,7 +597,13 @@ The agent's words never make a Met. Met is a syntactic claim, not proof; the rep
 - **The SHA-256 of a transcript covers the bytes read,** so for a file stopped at the record cap it is not the hash
   of the whole file.
 - **Changes inside a submodule are reported only where the agent worked inside it.**
-- **macOS, as measured.** CI runs the suite on ubuntu and macOS, on Python 3.10 and 3.x. On main at 582a0c9: ubuntu, both versions, 6009 passed, 3 xfailed; macOS 3.10, 6001 passed, 8 skipped, 3 xfailed; macOS 3.x, 2 failed, 5999 passed, 8 skipped, 3 xfailed. The two macOS 3.x failures are timing tests, `test_review_r6.py::test_redaction_of_four_megabytes_stays_near_the_floor_of_plain_text` and `test_review_r8f.py::test_four_megabytes_of_a_command_shape_redact_in_under_two_seconds`; both bound wall-clock time, and both passed on the macOS 3.x run of cd1bcb3 (6001 passed, 8 skipped, 3 xfailed). The non-UTF-8 file-name tests skip on macOS because APFS refuses such names (EILSEQ). Windows is not supported.
+- **macOS, as measured.** CI runs the suite on ubuntu and macOS, on Python 3.10 and 3.x. On main at 582a0c9: ubuntu,
+  both versions, 6009 passed, 3 xfailed; macOS 3.10, 6001 passed, 8 skipped, 3 xfailed; macOS 3.x, 2 failed, 5999
+  passed, 8 skipped, 3 xfailed. The two macOS 3.x failures are timing tests,
+  `test_review_r6.py::test_redaction_of_four_megabytes_stays_near_the_floor_of_plain_text` and
+  `test_review_r8f.py::test_four_megabytes_of_a_command_shape_redact_in_under_two_seconds`; both bound wall-clock time,
+  and both passed on the macOS 3.x run of cd1bcb3 (6001 passed, 8 skipped, 3 xfailed). The non-UTF-8 file-name tests
+  skip on macOS because APFS refuses such names (EILSEQ). Windows is not supported.
 - **How long a check takes,** measured on one session only (2,516 events, no re-run): 10.6 to 11.3 s for reading and
   judging, over three runs. The time a re-run adds is unmeasured.
 

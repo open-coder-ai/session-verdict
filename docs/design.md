@@ -1,6 +1,8 @@
 # session-verdict: phase 1 design
 
-Status: implemented in session-verdict 0.1.0 (phase 1); kept as the design record, last updated 2026-12-05 with the maintainer's answers (section 10). Where this document and the code disagree, the code is right. Settled in the design conversation with the maintainer; the parts marked
+Status: implemented in session-verdict 0.1.0 (phase 1); kept as the design record, last updated 2026-12-05 with the
+maintainer's answers (section 10). Where this document and the code disagree, the code is right. Settled in the design
+conversation with the maintainer; the parts marked
 **builder's call** were proposed by the builder and are open to correction in review.
 
 ## 1. What it is, and why
@@ -38,7 +40,8 @@ The expected outcome of each acceptance check is set out in section 8, adjusted 
 - The test-integrity check (acceptance check 2, and ac15's weakened-test flag). Phase 2.
 - The companion capture hook (requirement F) and ac18. Phase 2.
 - A signed or in-toto export (requirement G beyond a plain file). Phase 2.
-- CI, the GitHub Action, other agent hosts. (The per-file reading order and file risk shipped as "Read before you commit".)
+- CI, the GitHub Action, other agent hosts. (The per-file reading order and file risk shipped as "Read before you
+  commit".)
 - Recording sessions, finding bugs in the diff, approving or blocking anything, scoring agents or people.
 
 **Anti-goals (a failure even if it technically works)**
@@ -87,7 +90,8 @@ becomes a reflex.
 
 One script is the authority; it writes the report. Two ways in:
 
-- **Independent (recommended in the docs):** from a terminal or a fresh session, `session-verdict check --session <id> --base <sha>`, where `<sha>` is a commit id taken
+- **Independent (recommended in the docs):** from a terminal or a fresh session, `session-verdict check --session <id>
+  --base <sha>`, where `<sha>` is a commit id taken
   before the session. Without `--base <sha>` nothing is re-run (see 5.2).
 - **In-session (convenience):** the `/session-verdict` skill wraps the same script. The wrapper prints only three
   lines: the verdict line, the report path and the SHA-256 of the report file, so a paraphrase can be caught. The
@@ -193,7 +197,8 @@ checker's own tool calls and everything after the call are left out of the judge
     base moved during the session" is added, no setting is read from it and nothing is re-run, and the verdict is
     at most Can't tell. A `--base` the developer passed is never refused and never checked for movement, so a
     developer who wants an independent check passes `--base <sha>`, a commit taken before the session, themselves.
-    **Superseded** by the PR 11 round 5 ruling (line 259, below): only a typed commit id is read and re-run; a `--base <ref name>` reads no setting and re-runs nothing.
+    **Superseded** by the PR 11 round 5 ruling (line 259, below): only a typed commit id is read and re-run; a `--base
+    <ref name>` reads no setting and re-runs nothing.
   - Changed 2026-12-05 (review, round 1): a default base also has to be **shown unchanged**. When neither the
     reflog of the ref it names nor that of `refs/remotes/origin/HEAD` has any entry (expired, never written,
     `core.logAllRefUpdates` off), when one starts after the session's first record, or when one's times run out of

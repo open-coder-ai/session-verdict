@@ -12,6 +12,7 @@ opens an existing file in a way that can block (a FIFO planted at `base-events.j
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import errno
 import json
 import os
@@ -352,3 +353,174 @@ def run(stream: BinaryIO | None = None) -> int:
         clock = _Clock(SECONDS)
         record(sys.stdin.buffer if stream is None else stream, clock)
     return 0
+
+
+# ---- reading: what `check` takes from base.json -------------------------------------------------------------------
+
+_TOP_KEYS = frozenset({"schema", "session_id", "source", "at", "repos", "note", "cwd", "transcript_path"})
+_REPO_KEYS = frozenset({"top", "git_common_dir", "head", "branch", "reflog_count", "dirty"})
+LATE_AFTER = 5.0  # seconds the file's mtime may trail the record's own time before it is hinted
+
+
+@dataclasses.dataclass(frozen=True)
+class RecordRead:
+    """What reading the session's base.json gave: no file, a refused file with the one reason, or a vetted entry.
+
+    A vetted entry has passed the checks that need no git: the file is a plain file of the user's own with one link,
+    inside the size cap, strict JSON of the fixed shape, for this session, and holding an entry for this repo's top.
+    The commit is not yet known to exist or to be an ancestor of HEAD; `resolve_base` checks that.
+    """
+
+    state: str  # "absent", "refused" or "found"
+    reason: str | None = None
+    head: str | None = None
+    source: str | None = None
+    at: str | None = None
+    reflog_count: int | None = None
+    mtime: float | None = None
+
+
+def _no(reason: str) -> RecordRead:
+    """A refused record, with the one reason."""
+    return RecordRead("refused", reason)
+
+
+def _pairs(items: list) -> dict:
+    """A JSON object that repeats a key is refused, so two readers cannot disagree on it."""
+    out: dict = {}
+    for key, value in items:
+        if key in out:
+            raise ValueError("duplicate key")
+        out[key] = value
+    return out
+
+
+def _step(fd: int, name: str, shown: str) -> tuple[int | None, str | None]:
+    """Open the folder `name` below fd without following a link: (descriptor, None), (None, None) when it is not
+    there, or (None, why) when it is a link, someone else's, or cannot be opened. Never makes anything."""
+    try:
+        nxt = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+    except FileNotFoundError:
+        return None, None
+    except OSError:
+        return None, f"the state folder {shown} is a link or cannot be opened"
+    if hasattr(os, "getuid") and os.fstat(nxt).st_uid != os.getuid():
+        os.close(nxt)
+        return None, f"the state folder {shown} belongs to another user"
+    return nxt, None
+
+
+def _open_record(session_id: str, repo: Path) -> tuple[int | None, str | None, Path]:
+    """The session's state folder opened for reading, link by link: (fd, None, shown), (None, None, shown) when no
+    folder is there, or (None, why, shown). It makes nothing, and refuses a state folder inside the repo."""
+    from .cli import _out_dir, _refuse_inside_repo, _vet_root
+
+    target = _out_dir(None, session_id)
+    shown = target.parent.parent
+    where = Path(os.path.realpath(shown.parent)) / shown.name
+    try:
+        if stat.S_ISLNK(os.lstat(where).st_mode):
+            return None, f"the state folder {where} is a link", target
+        fd = os.open(where, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return None, None, target
+    except OSError:
+        return None, f"the state folder {where} cannot be opened", target
+    try:
+        _vet_root(fd, where)
+        _refuse_inside_repo(where, repo)
+    except Exception as exc:  # noqa: BLE001  UsageError from the writer's own vet; its text says "nothing was written"
+        os.close(fd)
+        return None, f"the state folder {where} is not usable: {str(exc).split(';')[0].split(' (chmod')[0]}", target
+    here = where
+    for part in target.parts[-2:]:
+        here = here / part
+        nxt, why = _step(fd, part, str(here))
+        os.close(fd)
+        if nxt is None:
+            return None, why, target
+        fd = nxt
+    return fd, None, target
+
+
+def _parse(data: bytes, session_id: str) -> tuple[dict | None, str | None]:
+    """(body, None) when data is a base.json of the fixed shape for this session, else (None, the one reason)."""
+    from .gitrepo import epoch
+
+    try:
+        body = json.loads(data.decode("utf-8"), object_pairs_hook=lambda items: _pairs(items))
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        return None, "the file is not valid JSON"
+    if not isinstance(body, dict) or not _TOP_KEYS.issuperset(body) or not {"schema", "session_id", "source", "at",
+                                                                          "repos"} <= set(body):
+        return None, "the file does not have the fixed keys"
+    if body["schema"] != SCHEMA or isinstance(body["schema"], bool):
+        return None, "the file has a schema this version does not read"
+    if not isinstance(body["session_id"], str) or not isinstance(body["source"], str) or \
+            not _SOURCE.fullmatch(body["source"]) or not isinstance(body["at"], str):
+        return None, "the file has a field of the wrong type"
+    try:
+        epoch(body["at"])
+    except (ValueError, OverflowError):
+        return None, "the file's time is not a time"
+    if not isinstance(body["repos"], list) or len(body["repos"]) > MAX_REPOS or \
+            not all(isinstance(r, dict) and _REPO_KEYS.issuperset(r) and isinstance(r.get("top"), str) and
+                    isinstance(r.get("head"), str) for r in body["repos"]):
+        return None, "the file's repos are not of the fixed shape"
+    if body["session_id"] != session_id:
+        return None, "the file is for another session"
+    return body, None
+
+
+def read_record(session_id: str, top: Path, repo: Path) -> RecordRead:
+    """The recorded base for this session and the repo whose top is `top`, read without changing anything.
+
+    The state folder is opened link by link and never made; the file is opened without following a link and without
+    blocking, and must be a plain file of the user's own with one link. Every value in it is data: nothing from it is
+    run, evaluated or followed. A reason is a fixed text, with any value from the file scrubbed.
+    """
+    from .text import untrusted
+
+    try:
+        folder, why, _ = _open_record(session_id, repo)
+        if folder is None:
+            return _no(why) if why else RecordRead("absent")
+        try:
+            fd = os.open(BASE_NAME, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
+        except FileNotFoundError:
+            return RecordRead("absent")
+        except OSError:
+            return _no(f"{BASE_NAME} is a link or cannot be opened")
+        finally:
+            os.close(folder)
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode):
+                return _no(f"{BASE_NAME} is not a plain file")
+            if info.st_nlink != 1:
+                return _no(f"{BASE_NAME} has more than one link")
+            if not _mine(info):
+                return _no(f"{BASE_NAME} belongs to another user")
+            if info.st_size == 0:
+                return _no(f"{BASE_NAME} is empty")
+            if info.st_size > MAX_FILE:
+                return _no(f"{BASE_NAME} is larger than {MAX_FILE} bytes")
+            data = os.read(fd, MAX_FILE + 1)
+        finally:
+            os.close(fd)
+    except OSError:
+        return _no(f"{BASE_NAME} could not be read")
+    body, why = _parse(data, session_id)
+    if body is None:
+        return _no(why or f"{BASE_NAME} could not be read")
+    real = os.path.realpath(top)
+    tops = [r["top"] for r in body["repos"]]
+    entry = next((r for r in body["repos"] if r["top"] == real), None)
+    if entry is None:
+        seen = ", ".join(f"`{untrusted(t)[:200]}`" for t in tops[:3]) or "no repo"
+        return _no(f"no base was recorded for `{untrusted(real)[:200]}`; the hook recorded {seen}")
+    head, count = entry["head"], entry.get("reflog_count")
+    if not _HEX40.fullmatch(head):
+        return _no("the recorded base is not a commit id")
+    return RecordRead("found", None, head, body["source"], body["at"],
+                      count if isinstance(count, int) and not isinstance(count, bool) else None, info.st_mtime)

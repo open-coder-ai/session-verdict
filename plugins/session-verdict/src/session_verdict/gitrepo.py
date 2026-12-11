@@ -11,7 +11,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -92,6 +92,12 @@ class BaseInfo:
     unshown: bool = False
     unset: bool = False
     independent: bool = False
+    recorded: bool = False  # the commit is the one the SessionStart hook recorded; never independent
+    late: str | None = None  # a recorded base whose `source` was not `startup`: that source
+    recorded_at: str | None = None
+    hints: tuple[str, ...] = ()  # printed only; a hint never changes a verdict
+    record_state: str | None = None  # "absent" or "refused" when a record was looked for and not used
+    record_reason: str | None = None
 
 
 @dataclass(frozen=True)
@@ -648,8 +654,57 @@ def _reflog(repo: Path, ref: str) -> list[tuple[str, float]]:
     return entries
 
 
-def resolve_base(repo: Path, explicit: str | None, session_start: str | None) -> BaseInfo:
-    """The base: the explicit ref, else origin/HEAD as recorded locally; never fetches, never trusts a repointed one."""
+def resolve_base(repo: Path, explicit: str | None, session_start: str | None, recorded=None) -> BaseInfo:
+    """The base: the explicit ref, else the base the hook recorded, else origin/HEAD as recorded locally.
+
+    A typed commit id is the only independent base. A recorded one (`recorded`, a basefile.RecordRead) is labelled
+    as recorded by the hook, never independent. With neither usable the ref-derived base stays, for the diff only, and
+    says why the record was not used. Never fetches, never trusts a repointed ref.
+    """
+    if explicit is None and recorded is not None and recorded.state == "found":
+        used = _recorded_base(repo, recorded)
+        if isinstance(used, BaseInfo):
+            return used
+        recorded = replace(recorded, state="refused", reason=used)
+    base = _default_base(repo, explicit, session_start)
+    if explicit is None and recorded is not None and recorded.state in ("absent", "refused"):
+        return replace(base, record_state=recorded.state, record_reason=recorded.reason)
+    return base
+
+
+def _recorded_base(repo: Path, rec) -> BaseInfo | str:
+    """The recorded commit as a base, or the one reason it is refused. Only git is asked; nothing from the file is run.
+
+    A commit id is a hash of its tree, so the setting read from it is exactly that tree's; what cannot be told is
+    whether the hook wrote it (an older ancestor and a commit made in the session pass, and are labelled).
+    """
+    head = rec.head or ""
+    commit = _commit(repo, head)
+    if commit is None or commit != head:
+        return f"the recorded base `{untrusted(head[:12])}` is not a commit in this repo"
+    if _git(repo, ("merge-base", "--is-ancestor", commit, "HEAD"), False).returncode != 0:
+        return f"the recorded base `{untrusted(head[:12])}` is not an ancestor of HEAD"
+    hints = []
+    try:
+        at = epoch(rec.at) if rec.at else None
+    except (ValueError, OverflowError):
+        at = None
+    if at is not None:
+        when = _ok(repo, "show", "-s", "--format=%ct", commit)
+        if when and when.isdigit() and int(when) > at:
+            hints.append("the base commit is dated after the hook's record (a hint only; commit dates can be set)")
+        if rec.mtime is not None and rec.mtime > at + 5.0:
+            hints.append("base.json was changed after the hook's record time (a hint only; a file time can be set)")
+    count = _ok(repo, "rev-list", "-g", "--count", "HEAD")
+    if rec.reflog_count is not None and count and count.isdigit() and int(count) < rec.reflog_count:
+        hints.append(f"HEAD's reflog has {count} entries, fewer than the {rec.reflog_count} the hook saw (a hint "
+                     "only; a reflog can be rewritten)")
+    late = rec.source if rec.source != "startup" else None
+    return BaseInfo(None, commit, (), recorded=True, late=late, recorded_at=rec.at, hints=tuple(hints))
+
+
+def _default_base(repo: Path, explicit: str | None, session_start: str | None) -> BaseInfo:
+    """The explicit ref, else origin/HEAD as recorded locally."""
     if explicit is not None:
         if explicit.startswith("-"):
             return BaseInfo(explicit, None, (f"base {untrusted(explicit)} is not a ref name",))

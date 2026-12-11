@@ -10,8 +10,10 @@ transcript or repo that shows the problem. A report is read as soon as a maintai
 
 - A re-run executes the change's own code (its tests, test configuration and build scripts). It gets a minimal
   environment, which narrows what that code sees. **It is not a sandbox.**
-- The commands to re-run are read only from a commit id you pass with `--base <sha>`, never from the change under
-  review and never from a ref name.
+- The commands to re-run are read only from a base commit, never from the change under review and never from a ref
+  name: a commit id you pass with `--base <sha>` (the only independent base), else the commit the plugin's SessionStart
+  hook recorded for the session. The recorded one is a file the judged agent's shell can rewrite, so the report calls
+  it "recorded by the hook, not independent".
 - Cleanup of processes a re-run starts is best effort; see [docs/reference.md](docs/reference.md).
 
 These are guardrails, not guarantees. Behaviour that contradicts this list is in scope for a report.

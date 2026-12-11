@@ -278,7 +278,9 @@ def _repo_gaps(facts: RepoFacts, base: BaseInfo, cwd_differs: bool, timeline: Ti
     if base.unshown:
         gaps.append(Gap("base_unshown", "The base's reflog could not show it unchanged during the session (a hint "
                                         "only; the reflog can be rewritten).", (), None))
-    if not base.independent and not base.unset and (base.commit is not None or base_chosen == "origin/HEAD"):
+    gaps += _record_gaps(base)
+    if not base.independent and not base.recorded and not base.unset and (
+            base.commit is not None or base_chosen == "origin/HEAD"):
         gaps.append(Gap("base_dependent", "The setting file was not read and nothing was re-run: the base came from a ref "
                                           "the agent could change. Pass `--base <sha>` (a commit id taken before the "
                                           "session) for an independent check.", _RERUNS, None))
@@ -286,6 +288,30 @@ def _repo_gaps(facts: RepoFacts, base: BaseInfo, cwd_differs: bool, timeline: Ti
         cwd = _code(timeline.cwd, 200) if timeline.cwd is not None else "(not recorded)"
         gaps.append(Gap("cwd_differs", f"The session's recorded `cwd` ({cwd}) differs from the repo checked.", _EVERY,
                         "check from the session's repo, or pass `--repo`"))
+    return gaps
+
+
+def _record_gaps(base: BaseInfo) -> list[Gap]:
+    """What to say about the hook's record: why none was used, that a used one is late, and the hints about it.
+
+    Only the base's source is described here. None of these changes a verdict: a hint never moves one, and a record
+    that is not used leaves today's rules, which re-run nothing.
+    """
+    gaps = []
+    if base.record_state == "absent":
+        gaps.append(Gap("base_not_recorded",
+                        "No base was recorded for this session, so the setting file was not read from a recorded base "
+                        "and nothing was re-run. The plugin's SessionStart hook did not leave one (it did not run, was "
+                        "installed after the session began, failed, or the file was removed); the check cannot tell "
+                        "which.", _RERUNS, "start the session again with the plugin installed"))
+    elif base.record_state == "refused":
+        gaps.append(Gap("base_record_refused", f"The recorded base was refused: {_one_line(plain(base.record_reason or ''))}; "
+                                               "nothing was re-run from it.", _RERUNS, None))
+    if base.recorded and base.late is not None:
+        gaps.append(Gap("base_recorded_late", f"The recorded base was written late, by the hook's `{_plain(base.late)}` "
+                                              "firing: HEAD then already held the session's earlier work, so changes "
+                                              "made before it are not covered by the base.", (), None))
+    gaps += [Gap("base_hint", _cap(plain(hint)) + ".", (), None) for hint in base.hints]
     return gaps
 
 

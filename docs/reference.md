@@ -20,18 +20,23 @@ Nothing is re-run until the repo says what to run. Put `.session-verdict.json` a
 
 - Every entry is a fixed argument list, never a shell string. An entry is a list, or `{"argv": [...], "timeout": n}`;
   the default timeout is 600 seconds. `setup` is optional and runs first, in order.
-- The file is read, and its commands re-run, **only from a commit id you pass as `--base <sha>`** (4 to 40 hex
-  characters naming a commit, taken before the session: `--base $(git rev-parse origin/main)`). It is never read from the
-  change under review, so a pull request cannot change what the check runs. With the default base (`origin/HEAD`) and
-  with `--base <ref name>` (a branch, a tag, `origin/main`) the setting file is not read and nothing is re-run: every ref
-  and reflog can be forged by the judged agent (`git update-ref -m`, `GIT_COMMITTER_DATE`). Claims that need a re-run
-  then cannot be backed, and "What I could not see" says "The setting file was not read and nothing was re-run: the
-  base came from a ref the agent could change. Pass `--base <sha>` (a commit id taken before the session) for an
-  independent check." The footer says where the base came from: `(from `--base`)` for a commit id, `(from --base
-  <name>, a ref the agent could change, not independent)` for a ref name, `(from origin/HEAD, not independent)` for the
-  default. The reflog and ancestor checks of the default base (it moved, has no log, looks behind, is not an ancestor of
-  HEAD) remain as a hint only: they say so in the footer and never change the verdict or decide whether code runs, since
-  nothing derived from a ref runs.
+- The file is read, and its commands re-run, **only from a base commit**, taken in this order: (1) a commit id you
+  pass as `--base <sha>` (4 to 40 hex characters naming a commit, taken before the session:
+  `--base $(git rev-parse origin/main)`), which is the only **independent** base and always wins; else (2) the commit
+  the plugin's SessionStart hook recorded for this session and this repo (`base.json`, see "The recorded base" below),
+  labelled **"recorded by the hook, not independent"**; else (3) no base. It is never read from the change under
+  review, so a pull request cannot change what the check runs.
+- With no typed `--base` and no usable record, the base is the default one (`origin/HEAD`), used for the diff only, and
+  with `--base <ref name>` (a branch, a tag, `origin/main`) the setting file is not read and nothing is re-run: every
+  ref and reflog can be forged by the judged agent (`git update-ref -m`, `GIT_COMMITTER_DATE`). Claims that need a
+  re-run then cannot be backed, and "What I could not see" says "The setting file was not read and nothing was re-run:
+  the base came from a ref the agent could change. Pass `--base <sha>` (a commit id taken before the session) for an
+  independent check." When a record was looked for and not used it adds one more line, with its reason (below). The
+  footer says where the base came from: `(from `--base`)` for a commit id, `(from --base <name>, a ref the agent could
+  change, not independent)` for a ref name, `(from origin/HEAD, not independent)` for the default, and `(recorded by the
+  hook at <time>, not independent)` for a recorded base. The reflog and ancestor checks of the default base (it moved,
+  has no log, looks behind, is not an ancestor of HEAD) remain as a hint only: they say so in the footer and never
+  change the verdict or decide whether code runs, since nothing derived from a ref runs.
 - Exit 126 or 127, a timeout, a failed `setup` or no tests collected mean "could not run", never a failure.
 - With no setting, the report suggests one from the test runners it saw in the record. It never writes or runs it.
 
@@ -174,6 +179,34 @@ treats it as absent.
 **What it is.** A file the hook recorded, in a folder the agent's shell can also write: "recorded by the hook", never
 independent. It does not prove the hook wrote it, that it was written before the agent acted, or that it is unchanged.
 The one independent base remains a commit id a person typed with `--base`.
+
+**How `check` reads it** (since SV-D13d, 2026-12-11). With no typed `--base` and a session id, `check` opens the
+session's state folder for reading (never making it, link by link, never through a link) and reads `base.json` from it,
+in a run with `--out` too, since the hook wrote it to the state folder. Nothing in the file is run, evaluated or
+followed; a value is compared as text and git is asked about the commit id. The file must be a plain file of your own
+with one link and a size from 1 byte to 64 KiB, strict JSON of the fixed keys (no repeated key, no other key), `schema`
+1, the checked session's `session_id`, and a `repos` entry whose `top` is this repo's real top folder. Its `head` must
+be 40 lower-case hex digits naming a commit in the repo that is an ancestor of `HEAD` (or `HEAD` itself). A record that
+fails any of these is **refused**: nothing is re-run from it, the base falls back to today's rules, and "What I could
+not see" says why, in one line that starts "The recorded base was refused:", naming the failing check (absent file
+excepted). A file that is not there gives "No base was recorded for this session, so the setting file was not read from
+a recorded base and nothing was re-run" and the cause the check cannot tell apart (the hook did not run, was installed
+after the session began, failed, or the file was removed); next step "start the session again with the plugin
+installed". Both lines affect every re-run, as the default-base line does, and neither changes a verdict rule: a
+session that was Done or Partly done with no record is the same with a refused or absent one. A worktree session records
+the worktree as `top`: a check run from another folder of the same repo finds a `top` that differs and says so.
+
+What is **not** detected is accepted, and labelled the same: an older commit that is an ancestor of `HEAD` (its
+setting file is read as it is, whatever it holds) and a commit the agent made in the session. Neither is ever called
+independent. **A record whose `source` is not `startup`** (`resume`, `clear`, `compact`, `fork`; a `clear` or a `fork`
+starts a new session id, so its `base.json` is written at the then-current `HEAD`, which already holds earlier work) is
+**late**: it still re-runs, the footer reads `(recorded by the hook at <time>, late: written after <source>, so earlier
+work is not covered, not independent)`, and a gap, "The recorded base was written late", says what it does not cover.
+
+**Hints.** These print as gaps that affect no claim and never change a verdict: the base commit is dated after the
+record's own time, the file's modification time is later than the record's time by more than 5 seconds, and `HEAD`'s
+reflog now holds fewer entries than the hook counted. Each says "a hint only", since a commit date, a file time and a
+reflog can all be set.
 
 **What the command runs.** Every git call goes through the same guarded call the check uses: the repo's config is read
 as text first and a key that can run a program (`core.fsmonitor`, `core.hooksPath` and the rest of the list in

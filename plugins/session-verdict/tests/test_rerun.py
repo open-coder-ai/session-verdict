@@ -1,5 +1,7 @@
 """Tests for the re-run: the copy of the working tree, the process handling and how a result is read."""
 
+import contextlib
+import errno
 import os
 import signal
 import stat
@@ -424,11 +426,23 @@ def test_chained_in_repo_links_that_climb_out_are_outside(tmp_path):
     assert info.outside_links == ("dir1/p",)
 
 
+@contextlib.contextmanager
+def _non_utf8_name_allowed():
+    """Skip the test when the filesystem refuses a file name that is not UTF-8 (APFS: EILSEQ)."""
+    try:
+        yield
+    except OSError as err:
+        if err.errno != errno.EILSEQ:
+            raise
+        pytest.skip(f"this filesystem refuses a file name that is not UTF-8 (errno {errno.EILSEQ}, EILSEQ)")
+
+
 def test_non_utf8_name_round_trips(tmp_path):
     repo = tmp_path / "repo"
     name = os.fsdecode(b"bad\xff.txt")
     make_repo(repo, {"a.txt": "a\n"}, when=WHEN)
-    (repo / name).write_text("old\n")
+    with _non_utf8_name_allowed():
+        (repo / name).write_text("old\n")
     commit_all(repo, "odd name", WHEN)
     (repo / name).write_text("new\n")
     dest = tmp_path / "copy"

@@ -1,5 +1,7 @@
 """Tests for the git helpers: repo facts, the base, the reflog, uncommitted work and hunks."""
 
+import contextlib
+import errno
 import os
 
 import pytest
@@ -237,17 +239,32 @@ def test_every_git_call_points_hooks_at_an_empty_folder_outside_any_repo(tmp_pat
     assert done.returncode != 0
 
 
+@contextlib.contextmanager
+def _non_utf8_name_allowed():
+    """Skip the test when the filesystem refuses a file name that is not UTF-8 (APFS: EILSEQ)."""
+    try:
+        yield
+    except OSError as err:
+        if err.errno != errno.EILSEQ:
+            raise
+        pytest.skip(f"this filesystem refuses a file name that is not UTF-8 (errno {errno.EILSEQ}, EILSEQ)")
+
+
 def test_uncommitted_paths_round_trip_bytes_that_are_not_utf8(tmp_path):
     repo = tmp_path / "r"
     make_repo(repo, {"a.txt": "a\n"}, when=T1)
     name = os.fsdecode(b"odd\xff.txt")
-    (repo / name).write_text("x\n")
+    with _non_utf8_name_allowed():
+        (repo / name).write_text("x\n")
     assert uncommitted(repo) == [("?", name)] and os.fsencode(name) == b"odd\xff.txt"
 
 
 def _odd(repo, text):
     """Write a file whose name is not UTF-8 and return its name as git paths carry it."""
-    with open(os.path.join(os.fsencode(repo), b"odd\xff.txt"), "w", encoding="utf-8") as f:
+    with (
+        _non_utf8_name_allowed(),
+        open(os.path.join(os.fsencode(repo), b"odd\xff.txt"), "w", encoding="utf-8") as f,
+    ):
         f.write(text)
     return b"odd\xff.txt".decode("utf-8", errors="surrogateescape")
 

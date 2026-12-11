@@ -105,6 +105,50 @@ The report's "What you asked" section has one row per ask with a status and the 
 
 The agent's words never make a Met. Met is a syntactic claim, not proof; the report prints the limits.
 
+## The recorded base (`base.json`)
+
+The plugin's `SessionStart` hook is meant to run `session-verdict record-base`. The command reads the hook's JSON from
+stdin and writes into the session's state folder, the one the check writes its report to
+(`$XDG_STATE_HOME/session-verdict/<session-id>/`, vetted by the same rules: no link at any level, owned by you, never
+inside the repo). **Nothing reads these files yet: `check` ignores them and leaves them alone.** The command prints
+nothing, because a hook's stdout enters the model's context, and exits 0 on every path, because a failing
+`SessionStart` hook is only a non-blocking error. An input that is not a JSON object, is over 1 MiB, or lacks a valid `session_id`, a `hook_event_name` of
+`SessionStart`, a `source` of lower-case letters and underscores, or an absolute `cwd` that is a folder, writes nothing.
+
+`base.json` is written once, mode 0600, created with `O_EXCL` and `O_NOFOLLOW`, so an existing file or link is never
+replaced or followed. It is one JSON line with these keys in this order:
+
+| Key | Value |
+| :--- | :--- |
+| `schema` | `1` |
+| `session_id` | the id from the hook input |
+| `source` | `startup`, `resume`, `clear`, `compact` or `fork`, as the hook said |
+| `at` | the UTC time the hook ran, `YYYY-MM-DDTHH:MM:SSZ` |
+| `repos` | a list of at most 8 entries; today one, for the repo of `cwd`, or none |
+| `note` | present only when `repos` is empty: why (`cwd is not inside a git work tree`, `the repo has no commits yet`, `git could not be run or failed`, `git is older than the version this needs`, or `repo config can run programs (<key>)`) |
+| `cwd` | the `cwd` from the hook input |
+| `transcript_path` | the `transcript_path` from the hook input, or `null` |
+
+Each `repos` entry holds `top` (the real path of `git rev-parse --show-toplevel`), `git_common_dir` (real path), `head`
+(the 40-hex commit id of `HEAD`; never a ref name), `branch` (the branch `HEAD` names, or `null` when detached),
+`reflog_count` (the number of `HEAD` reflog entries then) and `dirty` (any change or untracked file in the work tree;
+submodules are not examined). A `cwd` that is not in a repo still gets a file, with `repos: []` and a `note`, so "the
+hook ran and found no repo" differs from "the hook did not run".
+
+Every later firing (`resume`, `clear`, `compact`, `fork`, or a second `startup`) leaves `base.json` byte for byte as it
+was and appends one line to `base-events.jsonl` (`schema`, `session_id`, `source`, `at`, `head`). A first firing that is
+not `startup` writes `base.json` with its own `source`; such a file is late, and covers no work before it. The events
+file is opened without following a link, appended to only when it is a file of yours, and stops growing at 1 MiB.
+
+**What it is.** A file the hook recorded, in a folder the agent's shell can also write: "recorded by the hook", never
+independent. It does not prove the hook wrote it, that it was written before the agent acted, or that it is unchanged.
+The one independent base remains a commit id a person typed with `--base`.
+
+**What the command runs.** Every git call goes through the same guarded call the check uses: the repo's config is read
+as text first and a key that can run a program (`core.fsmonitor`, `core.hooksPath` and the rest of the list in
+`data/unsafe_git_config.json`) stops it, with a `note` and no git run; and the fixed command-line config turns
+fsmonitor and hooks off. Nothing from the repo, the input or the file is run, evaluated or followed.
+
 ## What to trust, and what not
 
 - **A re-run executes the change's own code.** The command comes from the base branch, but what it runs is the

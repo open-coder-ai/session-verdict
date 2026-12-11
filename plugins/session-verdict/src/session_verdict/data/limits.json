@@ -12,5 +12,10 @@
   "max_artifact_bytes": 8388608,
   "compare_seconds": 10,
   "compare_pair_seconds": 4,
-  "compare_memory_bytes": 2147483648
+  "compare_memory_bytes": 2147483648,
+  "max_hook_input_bytes": 1048576,
+  "max_base_field_chars": 4096,
+  "max_base_repos": 8,
+  "max_base_file_bytes": 65536,
+  "max_base_events_bytes": 1048576
 }

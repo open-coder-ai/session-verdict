@@ -1,0 +1,354 @@
+"""The recorder: what a SessionStart hook writes so a later check has a recorded base to read.
+
+`record-base` reads the hook's JSON from stdin and writes `base.json` once into the session's state folder (the one the
+check writes its report to), or, when `base.json` is already there, appends one line to `base-events.jsonl`. It prints
+nothing, because a hook's stdout enters the model's context, and it returns 0 on every path, because a failing
+SessionStart hook is only a non-blocking error. Nothing here is read by `check` yet. The file is "recorded by the hook":
+the agent's shell can rewrite it, so it is never independent.
+
+The whole command runs under one deadline (`base_seconds`), covering the stdin read and every git call, and it never
+opens an existing file in a way that can block (a FIFO planted at `base-events.jsonl` is skipped, not waited on).
+"""
+from __future__ import annotations
+
+import contextlib
+import errno
+import json
+import os
+import re
+import select
+import stat
+import sys
+import tempfile
+import time
+from pathlib import Path
+from typing import BinaryIO
+
+SCHEMA = 1
+BASE_NAME = "base.json"
+EVENTS_NAME = "base-events.jsonl"
+_DEFAULTS = {"max_hook_input_bytes": 1048576, "max_base_field_chars": 4096, "max_base_repos": 8,
+             "max_base_file_bytes": 65536, "max_base_events_bytes": 1048576, "base_seconds": 5}
+
+
+def _limits() -> dict:
+    """The recorder's caps from data/limits.json; a file that is missing, broken or short of a key gives the defaults."""
+    found: dict = {}
+    with contextlib.suppress(OSError, ValueError, RecursionError):
+        loaded = json.loads(Path(__file__).with_name("data").joinpath("limits.json").read_text(encoding="utf-8"))
+        if isinstance(loaded, dict):
+            found = loaded
+    return {k: found[k] if isinstance(found.get(k), (int, float)) and not isinstance(found.get(k), bool)
+            and found[k] > 0 else v for k, v in _DEFAULTS.items()}
+
+
+_LIMITS = _limits()
+MAX_INPUT = int(_LIMITS["max_hook_input_bytes"])
+MAX_CHARS = int(_LIMITS["max_base_field_chars"])
+MAX_REPOS = int(_LIMITS["max_base_repos"])
+MAX_FILE = int(_LIMITS["max_base_file_bytes"])
+MAX_EVENTS = int(_LIMITS["max_base_events_bytes"])
+SECONDS = float(_LIMITS["base_seconds"])
+_SOURCE = re.compile(r"[a-z_]{1,32}")
+_HEX40 = re.compile(r"[0-9a-f]{40}")
+_KEY = re.compile(r"[A-Za-z0-9._-]{1,64}")
+
+# the only texts a `note` can hold; none carries text from git or from the repo, except a vetted config key
+NOTE_NOT_REPO = "cwd is not inside a git work tree"
+NOTE_NO_COMMITS = "the repo has no commits yet"
+NOTE_GIT_FAILED = "git could not be run or failed"
+NOTE_GIT_OLD = "git is older than the version this needs"
+NOTE_UNSAFE = "repo config can run programs"
+NOTE_TIMEOUT = "git did not finish before the deadline"
+NOTE_CUT = "fields dropped to fit the size cap"
+
+
+class _Late(Exception):
+    """The command's deadline has passed."""
+
+
+class _Clock:
+    """One deadline for the whole command."""
+
+    def __init__(self, seconds: float):
+        """Start the clock now."""
+        self.end = time.monotonic() + seconds
+
+    def left(self) -> float:
+        """Seconds left; raises when none are."""
+        left = self.end - time.monotonic()
+        if left <= 0:
+            raise _Late
+        return left
+
+
+def _text(value, limit: int | None = None) -> str | None:
+    """value when it is a non-empty string within limit characters with no NUL; else None."""
+    limit = MAX_CHARS if limit is None else limit
+    return value if isinstance(value, str) and 0 < len(value) <= limit and "\0" not in value else None
+
+
+def _read_all(stream: BinaryIO, clock: _Clock) -> bytes | None:
+    """Up to MAX_INPUT + 1 bytes from stream before the deadline; None when the deadline passes first.
+
+    A stream with a descriptor is read with select, so a stdin that is held open and never closed cannot block past it.
+    """
+    try:
+        fd = stream.fileno()
+    except (OSError, ValueError, AttributeError):
+        return stream.read(MAX_INPUT + 1)
+    chunks, size = [], 0
+    while size <= MAX_INPUT:
+        ready, _, _ = select.select([fd], [], [], clock.left())
+        if not ready:
+            return None
+        data = os.read(fd, 65536)
+        if not data:
+            break
+        chunks.append(data)
+        size += len(data)
+    return b"".join(chunks)
+
+
+def _read_input(stream: BinaryIO, clock: _Clock) -> dict | None:
+    """The hook input as a dict, or None when it is too large, late, not JSON, or not an object."""
+    data = _read_all(stream, clock)
+    if data is None or len(data) > MAX_INPUT:
+        return None
+    try:
+        value = json.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _hook(raw: dict) -> dict | None:
+    """The fields the recorder uses, each checked; None when any required one is missing or unusable."""
+    from .locate import valid_session_id
+
+    session_id, source, cwd = raw.get("session_id"), raw.get("source"), _text(raw.get("cwd"))
+    if raw.get("hook_event_name") != "SessionStart" or not isinstance(session_id, str) or not valid_session_id(session_id):
+        return None
+    if not isinstance(source, str) or not _SOURCE.fullmatch(source) or cwd is None or not os.path.isabs(cwd):
+        return None
+    return {"session_id": session_id, "source": source, "cwd": cwd, "transcript_path": _text(raw.get("transcript_path"))}
+
+
+def _repo_entry(cwd: Path, clock: _Clock) -> tuple[dict | None, str | None]:
+    """(entry, None) for the repo of cwd, or (None, why not) when it has none or git cannot be run safely.
+
+    Every call goes through gitrepo.git: the repo's config is read as text first and refused when a key could run a
+    program, and the fixed command-line config turns off fsmonitor and hooks, so nothing from the repo runs. Each call
+    gets only the time the command has left as its timeout.
+    """
+    from . import gitrepo
+    from .gitrepo import GitError, GitTooOld, git, require_git
+
+    def run(*args: str, check: bool = True) -> str:
+        gitrepo._TIMEOUT = clock.left()  # the one seam gitrepo has for a call's timeout
+        return git(cwd, *args, check=check)
+
+    saved = gitrepo._TIMEOUT
+    try:
+        gitrepo._TIMEOUT = clock.left()
+        require_git(cwd)
+        if run("rev-parse", "--is-inside-work-tree", check=False).strip() != "true":
+            return None, NOTE_NOT_REPO
+        top = run("rev-parse", "--show-toplevel").rstrip("\n")
+        common = run("rev-parse", "--path-format=absolute", "--git-common-dir").rstrip("\n")
+        head = run("rev-parse", "--verify", "-q", "HEAD^{commit}", check=False).strip()
+        if not _HEX40.fullmatch(head):
+            return None, NOTE_GIT_FAILED if head else NOTE_NO_COMMITS
+        branch = run("symbolic-ref", "-q", "--short", "HEAD", check=False).strip() or None
+        count = run("rev-list", "-g", "--count", "HEAD", check=False).strip()
+        dirty = bool(run("status", "--porcelain", "--ignore-submodules=all").strip())
+    except _Late:
+        return None, NOTE_TIMEOUT
+    except GitTooOld:
+        return None, NOTE_GIT_OLD
+    except GitError as exc:
+        key = getattr(exc, "key", None)
+        if isinstance(key, str) and _KEY.fullmatch(key):
+            return None, f"{NOTE_UNSAFE} ({key})"
+        return None, NOTE_TIMEOUT if "timed out" in str(exc) else NOTE_GIT_FAILED
+    except (OSError, ValueError):
+        return None, NOTE_GIT_FAILED
+    finally:
+        gitrepo._TIMEOUT = saved
+    if not top or not common or not count.isdigit():
+        return None, NOTE_GIT_FAILED
+    return {"top": os.path.realpath(top), "git_common_dir": os.path.realpath(common), "head": head, "branch": branch,
+            "reflog_count": int(count), "dirty": dirty}, None
+
+
+def _now() -> str:
+    """The time now as ISO 8601 UTC with a Z."""
+    from .gitrepo import iso
+
+    return iso(time.time())
+
+
+def _dump(body: dict) -> bytes:
+    """One ASCII JSON line, so no raw non-ASCII or control character is ever stored."""
+    return (json.dumps(body, ensure_ascii=True, separators=(",", ":")) + "\n").encode("ascii")
+
+
+def _base_bytes(hook: dict, repos: list[dict], note: str | None, at: str) -> bytes:
+    """The exact bytes of base.json, within MAX_FILE: a fixed key order, one line.
+
+    `note` is present only when `repos` is empty or fields had to go. A record over the cap loses, in this order,
+    `transcript_path`, `cwd` and `git_common_dir` (each becomes null), and the note names what went; if it is still
+    over, `repos` is emptied. A file is always written, so "too long" never reads as "the hook did not run".
+    """
+    repos = [dict(r) for r in repos[:MAX_REPOS]]
+    fields = {"transcript_path": hook["transcript_path"], "cwd": hook["cwd"]}
+    dropped: list[str] = []
+
+    def build() -> bytes:
+        parts = [note] if note and not repos else []
+        if dropped:
+            parts.append(f"{NOTE_CUT}: {', '.join(dropped)}")
+        body: dict = {"schema": SCHEMA, "session_id": hook["session_id"], "source": hook["source"], "at": at,
+                      "repos": repos}
+        if parts:
+            body["note"] = "; ".join(parts)
+        body["cwd"], body["transcript_path"] = fields["cwd"], fields["transcript_path"]
+        return _dump(body)
+
+    data = build()
+    for name in ("transcript_path", "cwd", "git_common_dir"):
+        if len(data) <= MAX_FILE:
+            break
+        if name == "git_common_dir":
+            if not repos:
+                continue
+            for r in repos:
+                r[name] = None
+        else:
+            fields[name] = None
+        dropped.append(name)
+        data = build()
+    if len(data) > MAX_FILE:
+        repos.clear()
+        dropped.append("repos")
+        data = build()
+    return data
+
+
+def _event_bytes(hook: dict, repos: list[dict], at: str) -> bytes:
+    """One line for base-events.jsonl: the later firing's source, time and head."""
+    head = repos[0]["head"] if repos else None
+    return _dump({"schema": SCHEMA, "session_id": hook["session_id"], "source": hook["source"], "at": at,
+                  "head": head})
+
+
+def _mine(info: os.stat_result) -> bool:
+    """Whether the user running this owns the file described by info."""
+    return not hasattr(os, "getuid") or info.st_uid == os.getuid()
+
+
+def _create_once(folder: int, data: bytes) -> bool:
+    """Create base.json holding all of `data`, mode 0600, only if nothing is there (a link counts); True when created.
+
+    The bytes go to a temporary file in the same folder first, are flushed to disk, and are then linked into place:
+    link fails when base.json exists and never follows a link there, and a crash leaves no half-written base.json.
+    """
+    tmp = f".{BASE_NAME}.{os.getpid()}.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=folder)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        try:
+            os.link(tmp, BASE_NAME, src_dir_fd=folder, dst_dir_fd=folder, follow_symlinks=False)
+        except FileExistsError:
+            return False
+        except OSError as exc:
+            if exc.errno not in (errno.EPERM, errno.ENOTSUP, errno.EMLINK, errno.EXDEV, errno.ENOSYS):
+                raise
+            return _create_direct(folder, data)  # a file system without hard links
+        return True
+    finally:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp, dir_fd=folder)
+
+
+def _create_direct(folder: int, data: bytes) -> bool:
+    """Create base.json in place with O_EXCL; True when created, False when something is there."""
+    try:
+        fd = os.open(BASE_NAME, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=folder)
+    except FileExistsError:
+        return False
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    return True
+
+
+def _append_event(folder: int, line: bytes) -> None:
+    """Append one line to base-events.jsonl, only to a plain file of the user's own with one link, within a cap.
+
+    The open cannot block: O_NONBLOCK makes a FIFO with no reader fail at once, and a FIFO with a reader, a device, a
+    folder, a file with a second hard link or someone else's file is opened and then left alone, judged by fstat.
+    """
+    fd = os.open(EVENTS_NAME, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600,
+                 dir_fd=folder)
+    try:
+        info = os.fstat(fd)
+        if stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and _mine(info) and info.st_size + len(line) <= MAX_EVENTS:
+            os.write(fd, line)
+    finally:
+        os.close(fd)
+
+
+def _guard_repo(cwd: Path, entry: dict | None) -> Path:
+    """The repo the state folder must stay out of, or a folder that is no repo when cwd is in none.
+
+    The refusal is for a state folder inside the repo that holds cwd, where its files would show up as changes. A cwd
+    in no repo (a home folder, say) has none to protect, so it must not refuse the usual state folder below it.
+    """
+    from .cli import _repo_root
+
+    if entry is not None:
+        return Path(entry["top"])
+    if os.path.lexists(_repo_root(cwd) / ".git"):
+        return cwd  # git could not say, but a .git entry is there
+    return Path(tempfile.gettempdir()) / "session-verdict-no-repo"
+
+
+def record(stream: BinaryIO, clock: _Clock) -> None:
+    """Read one SessionStart input from stream and write base.json once, or append an event; may raise."""
+    raw = _read_input(stream, clock)
+    hook = _hook(raw) if raw is not None else None
+    if hook is None:
+        return
+    cwd = Path(hook["cwd"])
+    if not cwd.is_dir():
+        return
+    from .cli import _open_state, _open_state_root, _out_dir, _vet_state
+
+    entry, note = _repo_entry(cwd, clock)
+    repos = [entry] if entry is not None else []
+    at = _now()
+    target = _out_dir(None, hook["session_id"])
+    shown = target.parent.parent
+    root_fd = _open_state_root(shown, _guard_repo(cwd, entry))
+    try:
+        _vet_state(shown, target.parts[-2:])
+        folder = _open_state(root_fd, shown, target.parts[-2:])
+    finally:
+        os.close(root_fd)
+    try:
+        if not _create_once(folder, _base_bytes(hook, repos, note, at)):
+            _append_event(folder, _event_bytes(hook, repos, at))
+    finally:
+        os.close(folder)
+
+
+def run(stream: BinaryIO | None = None) -> int:
+    """The record-base command: record, print nothing to stdout or stderr, and return 0 whatever happens."""
+    # a hook must never fail the session, and there is nowhere safe to say why, so every error is dropped
+    with contextlib.suppress(BaseException):
+        clock = _Clock(SECONDS)
+        record(sys.stdin.buffer if stream is None else stream, clock)
+    return 0

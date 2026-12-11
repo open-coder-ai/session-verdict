@@ -557,6 +557,8 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--config-dir", metavar="DIR", help="the Claude Code config folder (default: ~/.claude)")
     run.add_argument("--in-session", action="store_true",
                      help="check the running session from inside it (it prints the same four lines)")
+    commands.add_parser("record-base", help="for the plugin's SessionStart hook: record the repo's HEAD from the hook "
+                                            "input on stdin; prints nothing and exits 0")
     show = commands.add_parser("list", help="list the sessions recorded for a repo")
     show.add_argument("--repo", metavar="DIR", help="the repo (default: the current folder)")
     show.add_argument("--config-dir", metavar="DIR", help="the Claude Code config folder (default: ~/.claude)")
@@ -594,9 +596,18 @@ def _run_check(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     """Run the command line; 0 when a verdict was written, 1 when git failed before one was, 2 for usage errors."""
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["record-base"]:
+        # a hook must exit 0 and print nothing on every path, a bad argument or a failed import included
+        try:
+            from .basefile import run
+
+            return run()
+        except BaseException:  # noqa: BLE001
+            return 0
     parser = _parser()
     try:
-        args = parser.parse_args(sys.argv[1:] if argv is None else argv)
+        args = parser.parse_args(argv)
     except SystemExit as exc:
         return exc.code if isinstance(exc.code, int) else 2
     try:

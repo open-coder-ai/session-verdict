@@ -1,0 +1,9 @@
+{
+  "_provenance": "from the docs, not witnessed: field names and values from the hooks reference (SessionStart input); no hook was run to produce this file",
+  "session_id": "7b1e5a6f-0000-4000-8000-0000000000d1",
+  "transcript_path": "/example/.claude/projects/example/7b1e5a6f-0000-4000-8000-0000000000d1.jsonl",
+  "cwd": "@CWD@",
+  "hook_event_name": "SessionStart",
+  "source": "resume",
+  "model": "example-model"
+}

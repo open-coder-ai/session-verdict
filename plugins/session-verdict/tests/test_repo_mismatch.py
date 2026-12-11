@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 from builders import SessionWriter
 from gitfix import sha
+from htmltext import report_text
 from test_cli import CHECKER, PASS, SID, repo_with, state
 
 from session_verdict import findings
@@ -49,7 +50,7 @@ def worked_in(tmp_path, repo, *, commit=True, edit=True, cwd=None) -> Path:
 def check_in(repo, tmp_path) -> tuple[int, str]:
     """An independent check of repo for the session; the exit code and the report."""
     rc = main(["check", "--session", SID, "--repo", str(repo), "--base", sha(repo)])
-    return rc, state(tmp_path).joinpath("report.md").read_text(encoding="utf-8")
+    return rc, report_text(state(tmp_path).joinpath("report.html"))
 
 
 def test_edits_in_one_repo_checked_in_another_is_cant_tell_with_the_reason(tmp_path):
@@ -158,10 +159,10 @@ def test_in_session_from_the_wrong_folder_is_capped_and_from_the_right_one_is_no
     monkeypatch.chdir(b)
     assert main(["check", "--in-session", "--base", sha(b)]) == 0
     assert capsys.readouterr().out.splitlines()[0] == "Session verdict: Can't tell"
-    assert "run it from there" in flat(state(tmp_path).joinpath("report.md").read_text(encoding="utf-8"))
+    assert "run it from there" in flat(report_text(state(tmp_path).joinpath("report.html")))
     monkeypatch.chdir(a)
     assert main(["check", "--in-session", "--base", sha(a)]) == 0
-    assert "run it from there" not in state(tmp_path).joinpath("report.md").read_text(encoding="utf-8")
+    assert "run it from there" not in report_text(state(tmp_path).joinpath("report.html"))
 
 
 def test_the_skill_tells_the_agent_to_run_from_the_repo_it_changed():

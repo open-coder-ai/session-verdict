@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from builders import SessionWriter
 from gitfix import commit_all, make_repo, run, sha, write
+from htmltext import report_text
 
 from session_verdict import findings, gitrepo
 from session_verdict.claims import collect, in_session_cutoff
@@ -95,7 +96,7 @@ def test_no_session_lists_candidates_and_stops(tmp_path, capsys):
     assert not (tmp_path / "state").exists()
 
 
-def test_in_session_prints_three_lines(tmp_path, capsys, monkeypatch):
+def test_in_session_prints_four_lines(tmp_path, capsys, monkeypatch):
     repo = repo_with(tmp_path)
     w = session(tmp_path, repo)
     w.say("All 3 tests pass.")
@@ -108,14 +109,15 @@ def test_in_session_prints_three_lines(tmp_path, capsys, monkeypatch):
     rc = main(["check", "--in-session", "--base", sha(repo)])
     out = capsys.readouterr().out
     lines = out.splitlines()
-    assert rc == 0 and len(lines) == 3
-    assert lines[0].startswith("Session verdict: ") and lines[1].startswith("Report: ")
-    assert re.fullmatch(r"SHA-256: [0-9a-f]{64}", lines[2])
-    assert hashlib.sha256(Path(lines[1][8:]).read_bytes()).hexdigest() == lines[2][9:]
-    report = Path(lines[1][8:]).read_text(encoding="utf-8")
-    assert lines[0] == "Session verdict: Done" and report.startswith("# Session verdict: Done\n")
+    assert rc == 0 and len(lines) == 4
+    assert lines[0] == "Session verdict: Done" and lines[1].startswith("Why: ") and lines[2].startswith("Report: ")
+    assert lines[2].endswith("report.html")
+    assert re.fullmatch(r"SHA-256: [0-9a-f]{64}", lines[3])
+    assert hashlib.sha256(Path(lines[2][8:]).read_bytes()).hexdigest() == lines[3][9:]
+    report = report_text(Path(lines[2][8:]))
+    assert report.startswith("# Session verdict: Done\n\n**Why:** " + lines[1][5:] + "\n")
     # the cut-off: only the report before the checker's call is judged
-    assert "## Final claims (1)" in report and '"All 3 tests pass"' in report and "migration" not in report
+    assert "## What the agent said (1)" in report and '"All 3 tests pass"' in report and "migration" not in report
     assert "run in-session" in report
 
 
@@ -126,7 +128,7 @@ def test_repo_is_never_taken_from_transcript(tmp_path, capsys, monkeypatch):
     repo = repo_with(tmp_path)
     done_session(tmp_path, other)
     assert check_main(repo) == 0
-    report = state(tmp_path).joinpath("report.md").read_text(encoding="utf-8")
+    report = report_text(state(tmp_path).joinpath("report.html"))
     assert not marker.exists()
     assert f"The session's recorded `cwd` (`{other}`) differs from the repo checked." in flat(report)
     assert "Affects: every claim. Next: check from the session's repo, or pass `--repo`." in flat(report)
@@ -134,7 +136,8 @@ def test_repo_is_never_taken_from_transcript(tmp_path, capsys, monkeypatch):
     capsys.readouterr()
     monkeypatch.chdir(repo)
     assert main(["check", "--session", SID, "--base", sha(repo)]) == 0
-    assert not marker.exists() and "differs from the repo checked" in flat(capsys.readouterr().out)
+    assert not marker.exists() and "differs from the repo checked" in flat(report_text(state(tmp_path) / "report.html"))
+    assert capsys.readouterr().out.startswith("Session verdict: Partly done\nWhy: ")
 
 
 def test_child_mapping_merges_export(tmp_path, capsys):
@@ -146,7 +149,7 @@ def test_child_mapping_merges_export(tmp_path, capsys):
     w.say("The child reports all 3 tests pass.")
     w.finish()
     assert check_main(repo) == 0
-    report = state(tmp_path).joinpath("report.md").read_text(encoding="utf-8")
+    report = report_text(state(tmp_path).joinpath("report.html"))
     assert "| Can't tell | " in report and "rests on child session 01ch..., record not read" in report
     assert f"`--child {CHILD}=<file>`" in flat(report)
 
@@ -156,7 +159,7 @@ def test_child_mapping_merges_export(tmp_path, capsys):
     child.say("All 3 tests pass.")
     export = child.finish()
     assert check_main(repo, "--child", f"{CHILD}={export}") == 0
-    report = state(tmp_path).joinpath("report.md").read_text(encoding="utf-8")
+    report = report_text(state(tmp_path).joinpath("report.html"))
     record = json.loads(state(tmp_path).joinpath("record.json").read_text(encoding="utf-8"))
     assert "| In session | " in report and "relayed from child 01ch..." in report
     assert "record not read" not in report and "--child" not in report
@@ -170,10 +173,10 @@ def test_running_twice_same_bytes(tmp_path, capsys):
     done_session(tmp_path, repo)
     out = state(tmp_path)
     assert check_main(repo) == 0
-    first_report, first_record = out.joinpath("report.md").read_bytes(), out.joinpath("record.json").read_bytes()
+    first_report, first_record = out.joinpath("report.html").read_bytes(), out.joinpath("record.json").read_bytes()
     info = json.loads(out.joinpath("run-info.json").read_text(encoding="utf-8"))
     assert check_main(repo) == 0
-    second_report, second_record = out.joinpath("report.md").read_bytes(), out.joinpath("record.json").read_bytes()
+    second_report, second_record = out.joinpath("report.html").read_bytes(), out.joinpath("record.json").read_bytes()
     assert first_report == second_report and first_record == second_record
     page = out.joinpath("report.html").read_bytes()
     assert page.startswith(b"<!doctype html>") and b"<title>Session verdict: " in page
@@ -186,7 +189,7 @@ def test_outputs_outside_repo(tmp_path, capsys):
     repo = repo_with(tmp_path)
     done_session(tmp_path, repo)
     assert check_main(repo) == 0
-    assert sorted(p.name for p in state(tmp_path).iterdir()) == ["record.json", "report.html", "report.md", "run-info.json"]
+    assert sorted(p.name for p in state(tmp_path).iterdir()) == ["record.json", "report.html", "run-info.json"]
     assert run(repo, "status", "--porcelain", "--ignored") == ""
     capsys.readouterr()
 
@@ -200,7 +203,7 @@ def test_outputs_outside_repo(tmp_path, capsys):
 
     elsewhere = tmp_path / "elsewhere"
     assert check_main(repo, "--out", str(elsewhere)) == 0
-    assert sorted(p.name for p in elsewhere.iterdir()) == ["record.json", "report.html", "report.md", "run-info.json"]
+    assert sorted(p.name for p in elsewhere.iterdir()) == ["record.json", "report.html", "run-info.json"]
 
 
 # the outputs
@@ -212,9 +215,12 @@ def test_report_path_display_and_independent_output(tmp_path, capsys, monkeypatc
     assert check_main(repo) == 0
     out = capsys.readouterr().out
     folder = isolated / ".local" / "state" / "session-verdict" / SID
-    report = (folder / "report.md").read_text(encoding="utf-8")
-    digest = hashlib.sha256((folder / "report.md").read_bytes()).hexdigest()
-    assert out == f"{report}Report: {folder / 'report.md'}\nSHA-256: {digest}\n"
+    report = report_text(folder / "report.html")
+    digest = hashlib.sha256((folder / "report.html").read_bytes()).hexdigest()
+    # four lines, and the same four in or out of a session: the verdict, its reason, the page and its hash
+    why = report.split("\n")[2].removeprefix("**Why:** ")
+    assert out == f"Session verdict: Done\nWhy: {why}\nReport: {folder / 'report.html'}\nSHA-256: {digest}\n"
+    assert why and "\n" not in why
     assert report.endswith("Report schema 1 | record: ~/.local/state/session-verdict/7b1e.../record.json\n")
     assert "| setup | exit 0 | head " in report and "| test | exit 0, 3 passed | head " in report
     assert "run independently" in report
@@ -226,7 +232,7 @@ def test_relative_state_home_is_ignored(tmp_path, capsys, monkeypatch, isolated)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("XDG_STATE_HOME", "relative/state")
     assert check_main(repo) == 0
-    assert (isolated / ".local" / "state" / "session-verdict" / SID / "report.md").is_file()
+    assert (isolated / ".local" / "state" / "session-verdict" / SID / "report.html").is_file()
     assert not (tmp_path / "relative").exists()
 
 
@@ -236,9 +242,9 @@ def test_outputs_replace_a_planted_link_without_following_it(tmp_path, capsys):
     target = tmp_path / "victim.txt"
     target.write_text("keep\n")
     state(tmp_path).mkdir(parents=True)
-    os.symlink(target, state(tmp_path) / "report.md")
+    os.symlink(target, state(tmp_path) / "report.html")
     assert check_main(repo) == 0
-    assert target.read_text() == "keep\n" and not os.path.islink(state(tmp_path) / "report.md")
+    assert target.read_text() == "keep\n" and not os.path.islink(state(tmp_path) / "report.html")
 
 
 def test_check_returns_the_result(tmp_path):
@@ -247,7 +253,7 @@ def test_check_returns_the_result(tmp_path):
     result = check(session_id=SID, repo=repo, base=sha(repo), children={}, out_dir=None, config=tmp_path / "config",
                    in_session=False)
     assert result.verdict is Verdict.DONE
-    assert result.report_path == state(tmp_path) / "report.md" and result.record_path == state(tmp_path) / "record.json"
+    assert result.report_path == state(tmp_path) / "report.html" and result.record_path == state(tmp_path) / "record.json"
     assert result.sha256 == hashlib.sha256(result.report_path.read_bytes()).hexdigest()
 
 
@@ -338,7 +344,7 @@ def test_unsafe_repo_config_is_a_gap_and_runs_nothing(tmp_path, capsys, monkeypa
     assert check_main(repo) == 0
     assert not marker.exists() and not ran.exists()
     assert all(repo not in (p, *p.parents) for p in places)
-    report = state(tmp_path).joinpath("report.md").read_text(encoding="utf-8")
+    report = report_text(state(tmp_path).joinpath("report.html"))
     assert report.startswith("# Session verdict: Can't tell\n")
     assert "could not check: repo config can run programs (`core.fsmonitor`)." in report
     assert "## Re-runs" not in report
@@ -353,7 +359,7 @@ def test_unsafe_config_written_by_a_rerun_stops_further_git(tmp_path, capsys):
     repo = repo_with(tmp_path, setting={"schema": 1, "commands": {"test": [PY, "-c", plant]}})
     done_session(tmp_path, repo)
     assert check_main(repo) == 0
-    report = state(tmp_path).joinpath("report.md").read_text(encoding="utf-8")
+    report = report_text(state(tmp_path).joinpath("report.html"))
     assert report.startswith("# Session verdict: Can't tell\n")
     assert "could not check: repo config can run programs (`core.pager`)." in report
     assert not marker.exists()
@@ -372,7 +378,7 @@ def test_submodule_with_no_work_gives_no_gap(tmp_path, capsys):
     repo = submodule_repo(tmp_path)
     done_session(tmp_path, repo)
     assert check_main(repo) == 0
-    report = state(tmp_path).joinpath("report.md").read_text(encoding="utf-8")
+    report = report_text(state(tmp_path).joinpath("report.html"))
     assert report.startswith("# Session verdict: Done\n") and "work tree of submodule" not in report
     assert "## What I could not see\n\nNothing.\n" in report
 
@@ -386,7 +392,7 @@ def test_submodule_with_an_agent_edit_gives_the_gap(tmp_path, capsys):
     w.say("All 3 tests pass.")
     w.finish()
     assert check_main(repo) == 0
-    report = flat(state(tmp_path).joinpath("report.md").read_text(encoding="utf-8"))
+    report = flat(report_text(state(tmp_path).joinpath("report.html")))
     assert report.startswith("# Session verdict: Partly done ")
     assert ("Changes inside the work tree of submodule `inner` could not be checked. Affects: every claim. "
             "Next: commit them in the submodule and check it on its own.") in report
@@ -428,7 +434,7 @@ def test_wrapper_gap_for_a_claim_backed_by_make_test(tmp_path, capsys):
     w.say("All tests pass.")
     w.finish()
     assert check_main(repo) == 0
-    report = flat(state(tmp_path).joinpath("report.md").read_text(encoding="utf-8"))
+    report = flat(report_text(state(tmp_path).joinpath("report.html")))
     assert re.search(r"- `make test` \(line \d+\) ran inner steps not in the record: `pytest`, `mypy` \(from the "
                      r"Makefile, one level\)\. Affects: \"All tests pass\"\.", report)
 
@@ -464,7 +470,7 @@ def test_wrapper_steps_all_in_the_record_give_no_gap(tmp_path, capsys):
     w.say("All tests pass.")
     w.finish()
     assert check_main(repo) == 0
-    assert "inner steps" not in state(tmp_path).joinpath("report.md").read_text(encoding="utf-8")
+    assert "inner steps" not in report_text(state(tmp_path).joinpath("report.html"))
 
 
 def test_wrapper_outside_the_repo_reads_no_makefile(tmp_path):
@@ -540,10 +546,10 @@ def test_example_4_wrapper_line_backs_no_claim(tmp_path, capsys):
     timeline = build_timeline(w.finish(), {})
     assert next(e.source.line for e in timeline.events if e.detail.get("command") == "make test") == 120
     assert check_main(repo) == 0
-    report = state(tmp_path).joinpath("report.md").read_text(encoding="utf-8")
+    report = report_text(state(tmp_path).joinpath("report.html"))
     assert "| Can't tell | \"Everything works\" | no configured command; no matching run in the record |" in report
     assert ("- `make test` (line 120) ran inner steps not in the record: `pytest`, `mypy` (from the Makefile, one "
-            "level).\n  Affects: no final claim.\n") in report
+            "level). Affects: no final claim.\n") in report
 
 
 CSI = "\u009b31m"
@@ -560,7 +566,7 @@ def test_control_characters_are_escaped_in_every_output(tmp_path, capsys):
     w.finish()
     assert check_main(repo) == 0
     out = capsys.readouterr().out
-    report = state(tmp_path).joinpath("report.md").read_text(encoding="utf-8")
+    report = report_text(state(tmp_path).joinpath("report.html"))
     record = state(tmp_path).joinpath("record.json").read_text(encoding="utf-8")
     for text in (out, report, record):
         assert not any(ch in text for ch in "\x1b\x7f\u009b")
@@ -585,9 +591,9 @@ def elsewhere_session(tmp_path) -> tuple[Path, Path]:
     return repo_with(tmp_path), done_session(tmp_path, other)
 
 
-def report_text(tmp_path) -> str:
-    """The written report with its wrapped lines joined."""
-    return flat(state(tmp_path).joinpath("report.md").read_text(encoding="utf-8"))
+def flat_report(tmp_path) -> str:
+    """The text of the written report, on one line."""
+    return flat(report_text(state(tmp_path).joinpath("report.html")))
 
 
 def test_developer_commit_of_the_agents_work_after_the_session_gives_no_line(tmp_path, capsys):
@@ -601,7 +607,7 @@ def test_developer_commit_of_the_agents_work_after_the_session_gives_no_line(tmp
     (repo / "app.py").write_text("x = 2\n")
     commit_all(repo, "the agent's work", "2026-12-03T09:00:00Z")
     assert check_main(repo) == 0
-    report = report_text(tmp_path)
+    report = flat_report(tmp_path)
     assert "moved after the session" not in report and report.startswith("# Session verdict: Done ")
 
 
@@ -609,14 +615,14 @@ def test_branch_moved_after_the_session_when_the_cwd_differs(tmp_path, capsys):
     repo, _ = elsewhere_session(tmp_path)
     later_commit(repo, "2026-12-03T09:00:00Z")
     assert check_main(repo) == 0
-    report = report_text(tmp_path)
+    report = flat_report(tmp_path)
     assert "differs from the repo checked" in report and BRANCH_MOVED in report
 
 
 def test_branch_not_moved_gives_no_line(tmp_path, capsys):
     repo, _ = elsewhere_session(tmp_path)
     assert check_main(repo) == 0
-    report = report_text(tmp_path)
+    report = flat_report(tmp_path)
     assert "differs from the repo checked" in report and "moved after the session" not in report
 
 
@@ -625,10 +631,10 @@ def test_branch_moved_within_the_grace_gives_no_line(tmp_path, capsys):
     last = max(e.timestamp for e in build_timeline(path, {}).events)
     later_commit(repo, gitrepo.iso(gitrepo.epoch(last) + 59))
     assert check_main(repo) == 0
-    assert "moved after the session" not in report_text(tmp_path)
+    assert "moved after the session" not in flat_report(tmp_path)
     later_commit(repo, gitrepo.iso(gitrepo.epoch(last) + 62))
     assert check_main(repo) == 0
-    assert BRANCH_MOVED in report_text(tmp_path)
+    assert BRANCH_MOVED in flat_report(tmp_path)
 
 
 def test_detached_head_gives_no_branch_moved_line(tmp_path, capsys):
@@ -636,7 +642,7 @@ def test_detached_head_gives_no_branch_moved_line(tmp_path, capsys):
     later_commit(repo, "2026-12-03T09:00:00Z")
     run(repo, "checkout", "-q", "--detach", "HEAD~1", when="2026-12-04T09:00:00Z")
     assert check_main(repo) == 0
-    report = report_text(tmp_path)
+    report = flat_report(tmp_path)
     assert "detached head" in report.lower() and "moved after the session" not in report
 
 
@@ -647,7 +653,7 @@ def test_branch_with_no_reflog_gives_no_line(tmp_path, capsys):
         if log.is_file():
             log.unlink()
     assert check_main(repo) == 0
-    report = report_text(tmp_path)
+    report = flat_report(tmp_path)
     assert "differs from the repo checked" in report and "moved after the session" not in report
 
 
@@ -658,7 +664,7 @@ def test_no_differs_line_when_git_is_stopped_and_repo_is_a_subfolder(tmp_path, c
     with open(repo / ".git" / "config", "a", encoding="utf-8") as f:
         f.write("[core]\n\tpager = touch never\n")
     assert check_main(repo / "src") == 0
-    report = report_text(tmp_path)
+    report = flat_report(tmp_path)
     assert "repo config can run programs" in report and "differs from the repo checked" not in report
 
 
@@ -767,7 +773,7 @@ def test_git_failing_is_a_gap_and_a_written_verdict(tmp_path, monkeypatch, capsy
     w.finish()
     _failing_git(monkeypatch, fail)
     assert check_main(repo) == 0
-    report = state(tmp_path).joinpath("report.md").read_text(encoding="utf-8")
+    report = report_text(state(tmp_path).joinpath("report.html"))
     assert report.startswith("# Session verdict: Can't tell\n\n**Why:** git could not be run on the repo, so nothing "
                              "in it was checked.")
     assert f"- Git could not be run on the repo (git rev-parse {why}). Affects: every claim. Next: check that git " \
@@ -787,7 +793,7 @@ def test_git_failing_after_the_repo_was_read_is_a_gap(tmp_path, monkeypatch):
         raise gitrepo.GitError("git ls-files timed out after 60 s")
     monkeypatch.setattr("session_verdict.cli.gitlinks", timed_out)
     assert check_main(repo) == 0
-    report = flat(state(tmp_path).joinpath("report.md").read_text(encoding="utf-8"))
+    report = flat(report_text(state(tmp_path).joinpath("report.html")))
     assert "Git could not be run on the repo (git ls-files timed out after 60 s)." in report
     assert report.startswith("# Session verdict: Can't tell")
 
@@ -809,14 +815,14 @@ def test_report_ranks_the_changed_files_in_both_outputs(tmp_path, capsys):
     (repo / "NOTES.md").write_text("notes\n", encoding="utf-8")
     assert check_main(repo) == 0
     out = state(tmp_path)
-    text = out.joinpath("report.md").read_text(encoding="utf-8")
+    text = report_text(out.joinpath("report.html"))
     assert ("## Read before you commit\n\n| Risk | File | Why |\n| --- | --- | --- |\n"
             "| HIGH | `db/migrations/0001_a.py` | Schema migration, and no test mentions it |\n"
             "| LOW | `NOTES.md` | Documentation |\n") in text
     page = out.joinpath("report.html").read_text(encoding="utf-8")
     assert '<span class="tg g-high">HIGH</span>' in page and "db/migrations/0001_a.py" in page
     # the same repo gives the same bytes
-    assert check_main(repo) == 0 and out.joinpath("report.md").read_text(encoding="utf-8") == text
+    assert check_main(repo) == 0 and report_text(out.joinpath("report.html")) == text
 
 # SV-P4c: no session given and none found for this repo
 
@@ -826,7 +832,7 @@ NO_SESSION_DIR = ("state", "session-verdict", "no-session")
 
 def no_session_report(tmp_path) -> str:
     """The report a check wrote with no session, from the default state folder."""
-    return tmp_path.joinpath(*NO_SESSION_DIR, "report.md").read_text(encoding="utf-8")
+    return report_text(tmp_path.joinpath(*NO_SESSION_DIR, "report.html"))
 
 
 def changed_repo(tmp_path, **kw) -> Path:
@@ -849,7 +855,7 @@ def test_no_session_reruns_lists_changed_files_and_cant_tell(tmp_path):
     assert f"**Why:** {NO_SESSION_WHY}" in flat(report)
     assert "## Re-runs" in report and "exit 0, 3 passed" in report
     assert "## Read before you commit" in report and "| `app.py` |" in report and "| `new_feature.py` |" in report
-    assert "## Final claims" not in report
+    assert "## What the agent said" not in report
     assert "## Needs your attention" not in report
     record = json.loads(tmp_path.joinpath(*NO_SESSION_DIR, "record.json").read_text())
     assert record["verdict"] == "Can't tell"
@@ -892,7 +898,7 @@ def test_no_session_never_gives_a_verdict_above_cant_tell(tmp_path):
     result = check(session_id=None, repo=repo, base=sha(repo), children={}, out_dir=tmp_path / "out",
                    config=tmp_path / "config", in_session=False)
     assert result.verdict is Verdict.CANT_TELL
-    assert (tmp_path / "out" / "report.md").read_text().startswith("# Session verdict: Can't tell\n")
+    assert report_text(tmp_path / "out" / "report.html").startswith("# Session verdict: Can't tell\n")
 
 
 @pytest.mark.parametrize("above", [Verdict.DONE, Verdict.PARTLY])
@@ -936,17 +942,6 @@ def test_no_session_report_is_byte_for_byte_repeatable(tmp_path):
     first = no_session_report(tmp_path)
     assert run_no_session(repo) == 0
     assert no_session_report(tmp_path) == first
-
-
-def test_no_session_report_matches_its_golden(tmp_path):
-    repo = changed_repo(tmp_path)
-    assert run_no_session(repo) == 0
-    golden = Path(__file__).parent / "snapshots" / "no_session.md"
-    text = no_session_report(tmp_path)
-    # the footer holds machine paths; the commit ids depend on the interpreter path inside the setting file
-    text = re.sub(r"\n---\n.*\Z", "\n---\n<footer>\n", text, flags=re.DOTALL)
-    text = re.sub(r"\b[0-9a-f]{7}\b", "<id>", text)
-    assert text == golden.read_text(encoding="utf-8")
 
 
 def test_no_session_html_matches_its_golden_and_ranks_the_changed_files(tmp_path):
@@ -1008,8 +1003,8 @@ def test_session_may_be_a_transcript_file_path_and_the_report_names_the_file(tmp
     path = transcript_copy(tmp_path, repo, tmp_path / "elsewhere")
     assert main(["check", "--session", str(path), "--repo", str(repo), "--base", sha(repo)]) == 0
     [folder] = path_folders(tmp_path)
-    report = (tmp_path / "state" / "session-verdict" / folder / "report.md").read_text(encoding="utf-8")
-    assert report.startswith("# Session verdict: Done\n") and "## Final claims (1)" in report
+    report = report_text(tmp_path / "state" / "session-verdict" / folder / "report.html")
+    assert report.startswith("# Session verdict: Done\n") and "## What the agent said (1)" in report
     assert "Transcript read from the file" in flat(report) and SID in report
     assert "read from the file" not in report.split("## What I could not see")[1].split("\n---\n")[0]
 
@@ -1018,9 +1013,9 @@ def test_the_path_form_never_writes_to_the_located_sessions_own_folder(tmp_path)
     repo = repo_with(tmp_path)
     path = transcript_copy(tmp_path, repo, tmp_path / "elsewhere")
     assert check_main(repo) == 0
-    before = state(tmp_path).joinpath("report.md").read_bytes()
+    before = state(tmp_path).joinpath("report.html").read_bytes()
     assert main(["check", "--session", str(path), "--repo", str(repo), "--base", sha(repo)]) == 0
-    assert state(tmp_path).joinpath("report.md").read_bytes() == before
+    assert state(tmp_path).joinpath("report.html").read_bytes() == before
     folders = path_folders(tmp_path)
     assert SID in folders and len(folders) == 2 and any(f.startswith("file-") for f in folders)
 
@@ -1031,8 +1026,8 @@ def test_a_transcript_file_path_gives_the_same_judgement_as_its_id(tmp_path):
     assert check_main(repo, "--out", str(tmp_path / "by-id")) == 0
     assert main(["check", "--session", str(path), "--repo", str(repo), "--base", sha(repo),
                  "--out", str(tmp_path / "by-path")]) == 0
-    by_id = (tmp_path / "by-id" / "report.md").read_text().replace("by-id", "X")
-    by_path = (tmp_path / "by-path" / "report.md").read_text().replace("by-path", "X")
+    by_id = report_text(tmp_path / "by-id" / "report.html").replace("by-id", "X")
+    by_path = report_text(tmp_path / "by-path" / "report.html").replace("by-path", "X")
     # the path form's report differs only by the one line naming the file it read
     assert "Transcript read from the file" in by_path and "read from the file" not in by_id
     kept, skipping = [], False
@@ -1049,9 +1044,9 @@ def test_the_file_note_is_escaped(tmp_path):
     path = transcript_copy(tmp_path, repo, tmp_path / "dir<b>x</b>`t`")
     assert main(["check", "--session", str(path), "--repo", str(repo), "--base", sha(repo)]) == 0
     [folder] = path_folders(tmp_path)
-    report = (tmp_path / "state" / "session-verdict" / folder / "report.md").read_text(encoding="utf-8")
-    note = next(ln for ln in report.splitlines() if "read from the file" in ln)
-    assert not re.search(r"(?<!\\)<", note) and "`t`" not in note
+    page = (tmp_path / "state" / "session-verdict" / folder / "report.html").read_text(encoding="utf-8")
+    note = next(ln for ln in page.splitlines() if "read from the file" in ln)
+    assert "<b>" not in note and "&lt;b&gt;" in note and "`t`" not in note and "<code>t</code>" not in note
 
 
 def test_a_transcript_inside_the_repo_is_refused(tmp_path, capsys):
@@ -1089,5 +1084,5 @@ def test_an_oversize_transcript_file_is_bounded_and_not_trusted(tmp_path, monkey
     monkeypatch.setattr(records, "MAX_FILE_BYTES", 100)
     assert main(["check", "--session", str(path), "--repo", str(repo), "--base", sha(repo)]) == 0
     [folder] = path_folders(tmp_path)
-    report = (tmp_path / "state" / "session-verdict" / folder / "report.md").read_text(encoding="utf-8")
+    report = report_text(tmp_path / "state" / "session-verdict" / folder / "report.html")
     assert report.splitlines()[0] == "# Session verdict: Can't tell"

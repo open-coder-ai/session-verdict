@@ -34,7 +34,7 @@ def test_a_state_root_closed_to_others_and_writable_only_by_the_own_group_works(
     (tmp_path / "state").mkdir()
     os.chmod(tmp_path / "state", mode)
     assert check_main(repo) == 0
-    assert (tmp_path / "state" / "session-verdict" / SID / "report.md").is_file()
+    assert (tmp_path / "state" / "session-verdict" / SID / "report.html").is_file()
 
 
 def test_a_group_writable_state_root_of_a_foreign_group_is_refused(isolated, tmp_path, monkeypatch, capsys):
@@ -109,16 +109,6 @@ def test_a_root_that_was_moved_into_the_repo_is_refused(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "_vet_root", swap)
     with pytest.raises(UsageError):
         cli._open_state_root(root, repo)
-
-
-# T8: the report is read back through the bounded helper
-
-def test_the_report_is_read_back_within_the_byte_cap(tmp_path, monkeypatch):
-    path = tmp_path / "report.md"
-    path.write_bytes(b"x" * 100)
-    assert cli._read_report(path) == "x" * 100
-    monkeypatch.setattr("session_verdict.records.MAX_REPO_FILE_BYTES", 10)
-    assert "could not be read back" in cli._read_report(path)
 
 
 # T2: redaction of wrapped secrets is linear

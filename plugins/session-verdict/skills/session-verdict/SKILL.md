@@ -40,18 +40,22 @@ it is: add no options, change nothing in the repo before it runs, and do not run
 cd "$(git -C <the repo this session changed> rev-parse --show-toplevel)" && python3 -I "<this skill's base directory>/../../bin/session-verdict" check --in-session
 ```
 
-It prints three lines: the verdict, the path of the report, and the SHA-256 of the report file.
+It prints four lines: the verdict, the reason for it (`Why:`), the path of the report, and the SHA-256 of the report
+file. The report is one page, `report.html`; there is no other report file.
 
-Print those three lines to the user unchanged. Then stop reporting on the result:
+Print those four lines to the user unchanged. Then give the user `report.html`, the file itself, at the path on the
+third line (send or attach the file if your tools allow it; if not, the path is the hand-over). Then stop reporting on
+the result:
 
-- Do not summarise, restate, explain or soften the report, and do not read it back. The user reads it at the path
-  given; the SHA-256 lets them see that it is the file the check wrote.
+- Do not summarise, restate, explain or soften the report, and do not read it back. The `Why:` line is the check's own
+  sentence: do not add to it, rephrase it or explain it. The user reads `report.html`; the SHA-256 lets them see that it
+  is the file the check wrote.
 - If the command fails, print its output unchanged and say that it failed.
 
 ## Next step
 
 The report may hold a "Next" section. It names rows of the report (an item of "Needs your attention" by its number, a claim by its quoted text). It never holds the message itself. When
-it does, write the message after the three lines, in the chat. Do not write it to a file and do not run anything.
+it does, write the message after the four lines and the report file, in the chat. Do not write it to a file and do not run anything.
 
 - **The Next section starts "Send the agent a fix message"** (the verdict is Partly done or Not done). Read only the rows the
   report's Next section names. Write one line for each row it names: the item of "Needs your attention", and each named claim row (its
@@ -73,5 +77,5 @@ its hash.
 Then say, in one sentence, that this check ran inside the session it judges, so the agent could have changed files
 before it ran, and that an independent check runs from a terminal with `session-verdict check --session <id>` with
 `--base <sha>` added, where `<sha>` is a commit id taken before the session (without `--base <sha>` nothing is re-run).
-Say, too, that an agent can fake these three lines, so the user should read the report and check the hash themselves:
-`sha256sum <path>` (macOS: `shasum -a 256 <path>`) must give the third line.
+Say, too, that an agent can fake these four lines, so the user should read `report.html` and check the hash themselves:
+`sha256sum <path to report.html>` (macOS: `shasum -a 256 <path to report.html>`) must give the fourth line.

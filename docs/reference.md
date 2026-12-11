@@ -44,16 +44,19 @@ session-verdict list
 session-verdict check --session <id> [--repo DIR] [--base SHA] [--child ID=FILE ...] [--out DIR] [--config-dir DIR]
 ```
 
-`list` shows the sessions recorded for the repo. `check` prints the whole report, then the report's path and its
-SHA-256. `--child` passes in the exported record of a child session the agent started, which is otherwise reported
+`list` shows the sessions recorded for the repo. `check` prints four lines: `Session verdict: <verdict>`,
+`Why: <reason>`, `Report: <path of report.html>` and `SHA-256: <hash of report.html>`. The `Why:` line is the
+decision's own reason sentence, passed through the same scrub, redaction and invisible-character handling as the
+untrusted text in the report, with control characters shown as `\xNN`. `--child` passes in the exported record of a child session the agent started, which is otherwise reported
 as not read. The launcher is `plugins/session-verdict/bin/session-verdict`.
 
-**In session.** Run `/session-verdict` in the session itself. The skill runs `check --in-session`, which prints only
-three lines: the verdict, the report's path and its SHA-256. The final report judged is the last assistant message
+**In session.** Run `/session-verdict` in the session itself. The skill runs `check --in-session`, which prints the same
+four lines. The final report judged is the last assistant message
 before the call. The agent being judged could have changed files before the check ran, so an independent check is the
-stronger one. **The judged agent can fake these three lines:** it can print any verdict, path and hash. Read the
-report at the path, and check the hash yourself: `sha256sum <path>` (macOS: `shasum -a 256 <path>`) must give the
-third line.
+stronger one. **The judged agent can fake these four lines:** it can print any verdict, reason, path and hash. Read
+`report.html` at the path, and check the hash yourself: `sha256sum <path to report.html>` (macOS:
+`shasum -a 256 <path to report.html>`) must give the fourth line. The skill gives the user `report.html` itself, and
+never summarises or softens it.
 
 The in-session check judges the folder it runs in, so the skill runs it from the top of the repo the session
 changed (`cd "$(git -C <that repo> rev-parse --show-toplevel)" && ...`). When the repo checked holds none of the
@@ -66,16 +69,18 @@ a research session, is not affected, and nothing is switched to the other repo. 
 that edited another repo with Edit or Write, can read as a mismatch.
 
 Outputs go outside the repo: `--out`, else `$XDG_STATE_HOME`, else `~/.local/state`, under
-`session-verdict/<session-id>/`: `report.md`, `report.html`, `record.json` and `run-info.json`. `report.html` is the same report as a styled
-page (one file, no script, nothing fetched). The same record and repo give the same `report.md`, `report.html` and
-`record.json`, byte for byte; clock times and durations go only to `run-info.json`.
+`session-verdict/<session-id>/`: `report.html`, `record.json` and `run-info.json`. `report.html` is the report, the
+only one: a styled page in one file, with inline CSS, a Content-Security-Policy that allows no script and no fetch, and
+nothing fetched. `record.json` and `run-info.json` are data, not the report. There is no `report.md`. The same record
+and repo give the same `report.html` and `record.json`, byte for byte; clock times and durations go only to
+`run-info.json`.
 
-"Next" in both reports is one short note. It names the rows a message is written from (items of "Needs your attention",
-rows of "Final claims", the Re-runs and "Read before you commit" tables) and the skill's Next step. The fix message
+"Next" in the report is one short note. It names the rows a message is written from (items of "Needs your attention",
+rows of the claims section ("What the agent said"), the Re-runs and "Read before you commit" tables) and the skill's Next step. The fix message
 (Partly done, Not done) and the PR description (Done) are written by the agent from SKILL.md, each line quoting a named
-row; no code writes them and they are not part of `report.md` or its hash. Can't tell has no Next.
+row; no code writes them and they are not part of `report.html` or its hash. Can't tell has no Next.
 
-"Read before you commit" in both reports ranks the changed files HIGH, MEDIUM or LOW with one reason each, from rules in
+"Read before you commit" in the report ranks the changed files HIGH, MEDIUM or LOW with one reason each, from rules in
 `data/risk.json` (migrations, dependency manifests and lockfiles, CI files, public interface paths, source no test
 mentions, size). It is a reading order, not a verdict: it never changes the verdict.
 
@@ -474,7 +479,7 @@ The agent's words never make a Met. Met is a syntactic claim, not proof; the rep
   cap is a hard bound: when the part that is not events (the gaps above all) alone exceeds it, the first gaps are kept,
   `truncated` gives `gaps_kept`, `gaps_total` and `gaps_dropped`, and the footer says `N of M gaps`; as a last resort
   the record holds only `record_schema`, the verdict and `truncated`. The verdict and the hashes stay. A 10,000-command
-  session wrote a 26,014,213-byte record before and 8,384,505 bytes after. `report.md` has no cap (628 bytes in that case).
+  session wrote a 26,014,213-byte record before and 8,384,505 bytes after. `report.html` has no cap.
   The minimal record (`record_schema`, the verdict and `truncated`) is the floor: a cap below its size (365 bytes for a
   bare verdict, about 420 for a real one; the default cap is 8 MiB) cannot be met, and the minimal record is written
   anyway.

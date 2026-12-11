@@ -1,4 +1,4 @@
-"""Render the same report as report.md as one self-contained HTML page: inline CSS, no network, no script."""
+"""Render the report: one self-contained HTML page, with inline CSS, no network and no script."""
 from __future__ import annotations
 
 import html
@@ -17,10 +17,8 @@ _VERDICT_CLASS = {Verdict.DONE: "v-done", Verdict.PARTLY: "v-part", Verdict.NOT_
 _LEVEL_CLASS = {Level.CHECKED_NOW: "g-now", Level.IN_SESSION: "g-session", Level.STALE: "g-stale",
                 Level.FAILED: "g-failed", Level.NOT_BACKED: "g-none", Level.CANT_TELL: "g-none",
                 Level.MISMATCH: "g-failed"}
-# a backslash that report.md writes before one of \ < [ ] so a Markdown reader shows the character
+# a backslash the shared cell texts (report.py) write before one of \ < [ ] so a Markdown reader shows the character
 _MARKDOWN_ESCAPE = re.compile(r"\\([\\<\[\]])")
-# inline markup the report's own lines use: a code span, or the ** that opens or closes bold
-_INLINE = re.compile(r"`[^`]*`|\*\*")
 
 
 def _text(raw: str) -> str:
@@ -33,24 +31,27 @@ def _text(raw: str) -> str:
 
 
 def _inline(raw: str) -> str:
-    """One line of the report's text as HTML: code spans become <code>, ** pairs become <strong>."""
-    text = _text(raw)
-    marks = [m for m in _INLINE.finditer(text) if m.group() == "**"]
+    """One line of the report's text as HTML: code spans become <code>, ** pairs become <strong>.
+
+    Each piece is cleaned on its own (invisible characters, secrets, controls, escaping), so a secret-shaped word at
+    the end of a code span cannot reach past its closing backtick and take the rest of the line with it.
+    """
+    tokens = re.split(r"(`[^`]*`|\*\*)", str(raw))
+    marks = [i for i, t in enumerate(tokens) if t == "**"]
     # an unpaired ** stays as written
-    paired = {m.start() for m in marks[: len(marks) - len(marks) % 2]}
-    out, at, opened = [], 0, False
-    for m in _INLINE.finditer(text):
-        out.append(text[at:m.start()])
-        at = m.end()
-        if m.group() == "**":
-            if m.start() in paired:
+    paired = set(marks[: len(marks) - len(marks) % 2])
+    out, opened = [], False
+    for i, token in enumerate(tokens):
+        if token == "**":
+            if i in paired:
                 opened = not opened
                 out.append("<strong>" if opened else "</strong>")
             else:
                 out.append("**")
+        elif len(token) > 1 and token.startswith("`") and token.endswith("`"):
+            out.append(f"<code>{_text(token[1:-1])}</code>")
         else:
-            out.append(f"<code>{m.group()[1:-1]}</code>")
-    out.append(text[at:])
+            out.append(_text(token))
     return "".join(out)
 
 
@@ -136,7 +137,7 @@ def _subagents(outcome: Outcome) -> str:
 
 
 def render_html(outcome: Outcome) -> str:
-    """The page: the same sections in the same order as report.md; empty sections are omitted likewise."""
+    """The page: the sections in their fixed order every time; a section with nothing to say is left out."""
     decision = outcome.decision
     parts = []
     if decision.attention:
@@ -144,7 +145,7 @@ def render_html(outcome: Outcome) -> str:
     if outcome.asks is not None and (outcome.asks.rows or outcome.asks.notes):
         parts.append(_asks(outcome))
     if outcome.judgements:
-        parts.append(_section("What the agent said", _claims(outcome)))
+        parts.append(_section(f"What the agent said ({len(outcome.judgements)})", _claims(outcome)))
     if outcome.read_first is not None and outcome.read_first.rows:
         parts.append(_read_first(outcome))
     if outcome.reruns:

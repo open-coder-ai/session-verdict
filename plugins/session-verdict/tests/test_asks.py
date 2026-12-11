@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from builders import SessionWriter
 from gitfix import make_repo, sha, write
+from htmltext import report_text
 
 from session_verdict.asks import MET, NOT_MET, NOT_SHOWN, Asks, check, collected, parse, resolve
 from session_verdict.cli import main
@@ -87,14 +88,14 @@ def scenario(tmp_path, base, work, prompt, asks=None, raw=None, prompts=()):
 
 
 def run_check(repo, start) -> tuple[str, str]:
-    """Check the session; return report.md and report.html."""
+    """Check the session; return the text of report.html and the page itself."""
     assert main(["check", "--session", SID, "--repo", str(repo), "--base", start]) == 0
     out = state(repo.parent)
-    return (out / "report.md").read_text(encoding="utf-8"), (out / "report.html").read_text(encoding="utf-8")
+    return report_text(out / "report.html"), (out / "report.html").read_text(encoding="utf-8")
 
 
 def rows(report: str) -> list[list[str]]:
-    """The cells of the What you asked table in report.md."""
+    """The cells of the What you asked table in the report text."""
     section = report.split("## What you asked\n\n", 1)[1].split("\n\n## ", 1)[0]
     lines = [ln for ln in section.split("\n") if ln.startswith("| ")][2:]
     return [[c.strip() for c in ln.strip("|").split(" | ")] for ln in lines]
@@ -186,11 +187,13 @@ def test_the_two_runs_are_byte_for_byte_equal(tmp_path):
 def test_the_agent_text_cannot_inject_markup_a_placeholder_or_a_table_cell(tmp_path):
     ask = "__VERDICT__ <script>alert(1)</script> | **x** __TITLE__"
     repo, start = billing(tmp_path, [{"ask": ask, "test": "test_max_attempts"}])
-    report, page = run_check(repo, start)
+    _, page = run_check(repo, start)
     assert "<script>" not in page and "&lt;script&gt;" in page
     assert "__VERDICT__" not in page.split('<div class="tsec">', 1)[1].split("Re-runs")[0]
-    got = rows(report)
-    assert len(got[0]) == 3 and "\\|" in report
+    # the ask is one cell of one row: a pipe in it starts no column
+    section = page.split('<h2 class="th">What you asked</h2>', 1)[1].split('<div class="tsec">', 1)[0]
+    assert section.count('<div class="trow">') == 1 and section.count('class="what"') == 1
+    assert "&lt;script&gt;alert(1)&lt;/script&gt; | **x**" in section
 
 
 def test_the_section_is_absent_with_no_session(tmp_path):
@@ -198,7 +201,7 @@ def test_the_section_is_absent_with_no_session(tmp_path):
     make_repo(repo, BILLING_BASE, when=WHEN)
     write(repo, BILLING_WORK)
     assert main(["check", "--repo", str(repo), "--base", sha(repo)]) == 0
-    assert "What you asked" not in (tmp_path / "state" / "session-verdict" / "no-session" / "report.md").read_text()
+    assert "What you asked" not in report_text(tmp_path / "state" / "session-verdict" / "no-session" / "report.html")
 
 
 # -- the unit-level rules -------------------------------------------------------------------------------------------

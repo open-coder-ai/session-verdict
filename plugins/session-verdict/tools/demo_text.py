@@ -15,7 +15,7 @@ _LINK = re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
 
 
 def inline(text: str, kind: str) -> str:
-    """A data-file string as HTML (kind "html") or Markdown ("md"); a link's page gets .html or .md added."""
+    """A data-file string as HTML (kind "html") or Markdown ("md"); a link's page gets .html added."""
     out = []
     for part in _INLINE.split(text):
         if part.startswith("`") and part.endswith("`") and len(part) > 2:
@@ -24,7 +24,7 @@ def inline(text: str, kind: str) -> str:
             out.append(f"<i>{_esc(part[1:-1])}</i>" if kind == "html" else f"*{safe(part[1:-1])}*")
         elif _LINK.fullmatch(part):
             label, page = _LINK.fullmatch(part).groups()
-            out.append(f'<a href="{page}.html">{_esc(label)}</a>' if kind == "html" else f"[{safe(label)}]({page}.md)")
+            out.append(f'<a href="{page}.html">{_esc(label)}</a>' if kind == "html" else f"[{safe(label)}]({page}.html)")
         else:
             out.append(_esc(part) if kind == "html" else safe(part))
     return "".join(out)

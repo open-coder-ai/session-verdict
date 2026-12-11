@@ -3,6 +3,7 @@ import os
 
 import pytest
 from builders import SessionWriter
+from htmltext import report_text
 from review_c import SID, check_main, done_session, repo_with, state
 
 from session_verdict import records
@@ -25,7 +26,7 @@ def isolated(tmp_path, monkeypatch):
 
 def first_line(tmp_path) -> str:
     """The report's verdict line."""
-    return state(tmp_path).joinpath("report.md").read_text(encoding="utf-8").splitlines()[0]
+    return report_text(state(tmp_path).joinpath("report.html")).splitlines()[0]
 
 
 def test_a_last_line_over_the_cap_stops_a_done_at_cant_tell(tmp_path, monkeypatch):
@@ -36,7 +37,7 @@ def test_a_last_line_over_the_cap_stops_a_done_at_cant_tell(tmp_path, monkeypatc
         f.write(BIG)
     monkeypatch.setattr(records, "MAX_LINE_BYTES", 2000)
     assert check_main(repo) == 0
-    report = state(tmp_path).joinpath("report.md").read_text(encoding="utf-8")
+    report = report_text(state(tmp_path).joinpath("report.html"))
     assert first_line(tmp_path) == "# Session verdict: Can't tell"
     assert "1 line is longer than 2000 bytes and was not read" in report and "Affects: every claim" in report
 
@@ -57,7 +58,7 @@ def test_an_over_cap_line_in_a_subagent_file_stops_the_verdict(tmp_path, monkeyp
         f.write(BIG + BIG)
     monkeypatch.setattr(records, "MAX_LINE_BYTES", 2000)
     assert check_main(repo) == 0
-    report = " ".join(state(tmp_path).joinpath("report.md").read_text(encoding="utf-8").split())
+    report = " ".join(report_text(state(tmp_path).joinpath("report.html")).split())
     assert first_line(tmp_path) == "# Session verdict: Can't tell"
     assert "2 lines are longer than 2000 bytes and were not read" in report
 
@@ -91,7 +92,7 @@ def test_a_refused_subagent_file_stops_the_verdict_and_says_so_once(tmp_path):
     sub.path.with_name("agent-a1b2c3d4e5f60718.meta.json").unlink()
     os.mkfifo(sub.path)
     assert check_main(repo) == 0
-    report = state(tmp_path).joinpath("report.md").read_text(encoding="utf-8")
+    report = report_text(state(tmp_path).joinpath("report.html"))
     assert first_line(tmp_path) == "# Session verdict: Can't tell"
     assert "not a regular file" in report
     assert "had not finished" not in report and "could not be linked" not in report

@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 from gitfix import commit_all, make_repo, run, sha, write
+from htmltext import report_text
 from test_cli import SETTING, SID, state
 from test_cli import session as cli_session
 from test_review_b_base import T1, T3, isolated  # noqa: F401
@@ -38,7 +39,7 @@ def _report(tmp_path, work):
     w.say("All 3 tests pass.")
     w.finish()
     assert main(["check", "--session", SID, "--repo", str(work), "--base", sha(work)]) == 0
-    return state(tmp_path).joinpath("report.md").read_text(encoding="utf-8")
+    return report_text(state(tmp_path).joinpath("report.html"))
 
 
 def test_a_missing_base_blob_in_a_promisor_clone_caps_the_verdict(tmp_path):

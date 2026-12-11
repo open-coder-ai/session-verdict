@@ -4,6 +4,7 @@ import re
 
 import pytest
 from gitfix import run, sha
+from htmltext import report_text
 from test_cli import SID, done_session, state
 from test_review_b_base import START, T1, T3, clone, isolated  # noqa: F401
 from test_review_r1s_base import REF, marker_clone
@@ -18,7 +19,7 @@ def checked(tmp_path, work, *args):
     """Check work with the given extra arguments and return its report."""
     done_session(tmp_path, work)
     assert main(["check", "--session", SID, "--repo", str(work), *args]) == 0
-    return state(tmp_path).joinpath("report.md").read_text(encoding="utf-8")
+    return report_text(state(tmp_path).joinpath("report.html"))
 
 
 def marker_remote(tmp_path):

@@ -18,7 +18,7 @@ SKILL = Path(__file__).resolve().parent.parent / "skills" / "session-verdict" / 
 def test_not_done_names_the_attention_items_and_the_bad_claims():
     assert next_note(EXAMPLES[2]) == (
         "Send the agent a fix message. After the check, write it with the skill's Next step from Needs your "
-        "attention items 1 and 2 and the Final claims rows \"All tests passed\" and \"The migration works\".")
+        "attention items 1 and 2 and the What the agent said rows \"All tests passed\" and \"The migration works\".")
 
 
 def test_partly_done_names_only_the_rows_that_exist():
@@ -29,13 +29,13 @@ def test_partly_done_names_only_the_rows_that_exist():
 def test_done_names_the_evidence_rows_the_reruns_and_the_read_first_rows():
     note = next_note(EXAMPLES[1])
     assert note.startswith("Write the PR description.")
-    assert "the Final claims rows \"All 46 tests pass\" and \"Lint is clean\", the Re-runs table and the Read before you " \
+    assert "the What the agent said rows \"All 46 tests pass\" and \"Lint is clean\", the Re-runs table and the Read before you " \
            "commit table." in note
 
 
 def test_done_leaves_out_what_is_not_in_the_report():
     o = replace(EXAMPLES[1], reruns=(), read_first=None)
-    assert next_note(o).endswith("the Final claims rows \"All 46 tests pass\" and \"Lint is clean\".")
+    assert next_note(o).endswith("the What the agent said rows \"All 46 tests pass\" and \"Lint is clean\".")
     assert next_note(replace(o, judgements=())) is None
 
 
@@ -48,7 +48,7 @@ def test_cant_tell_has_no_next_and_a_fix_with_no_rows_has_none():
 def test_a_claim_that_is_not_bad_is_not_named_for_a_fix():
     o = replace(EXAMPLES[2], judgements=(judgement("c1", "Fine.", Level.CHECKED_NOW, "ok"),
                                          judgement("c2", "Stale one.", Level.STALE, "edited after")))
-    assert 'the Final claims row "Stale one"' in next_note(o)
+    assert 'the What the agent said row "Stale one"' in next_note(o)
 
 
 @pytest.mark.parametrize("n", [1, 2, 3])

@@ -105,6 +105,8 @@ def check_parity(md, page):
     at = 0
     for unit in units:
         for cell in unit:
+            # the claims section's name in the Next line moved with its heading (SV-D10 follow-up)
+            cell = cell.replace("the Final claims row", "the What the agent said row")
             found = text.find(_norm(cell), at)
             assert found >= 0, f"missing from the page, in order: {cell!r}"
             at = found + len(_norm(cell))

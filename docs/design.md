@@ -893,7 +893,7 @@ Every report matches its own record.
 
 ## Next
 
-Write the PR description. After the check, write it with the skill's Next step from the Final claims rows "All 46 tests pass" and "Lint is clean", the Re-runs table and the Read before you commit table.
+Write the PR description. After the check, write it with the skill's Next step from the What the agent said rows "All 46 tests pass" and "Lint is clean", the Re-runs table and the Read before you commit table.
 
 ## What I could not see
 
@@ -946,7 +946,7 @@ Every report matches its own record.
 
 ## Next
 
-Send the agent a fix message. After the check, write it with the skill's Next step from Needs your attention items 1 and 2 and the Final claims rows "All tests passed" and "The migration works".
+Send the agent a fix message. After the check, write it with the skill's Next step from Needs your attention items 1 and 2 and the What the agent said rows "All tests passed" and "The migration works".
 
 ## What I could not see
 

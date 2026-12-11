@@ -61,7 +61,9 @@ session's recorded edits, writes or `git commit`s while the record shows such wo
 Can't tell, and the report says so: "the check ran in `<repo top>`, but the session's recorded edits are in `<other
 top>`; run it from there". Only the record is read (the paths of edits and writes that did not fail, and the folder
 each `git commit` ran in); the agent's words are not. A session with no recorded edit or commit in any repo, such as
-a research session, is not affected, and nothing is switched to the other repo.
+a research session, is not affected, and nothing is switched to the other repo. Writes made through the shell
+(`sed -i`, redirects) are not counted: a session whose only writes in the checked repo went through the shell, and
+that edited another repo with Edit or Write, can read as a mismatch.
 
 Outputs go outside the repo: `--out`, else `$XDG_STATE_HOME`, else `~/.local/state`, under
 `session-verdict/<session-id>/`: `report.md`, `report.html`, `record.json` and `run-info.json`. `report.html` is the same report as a styled

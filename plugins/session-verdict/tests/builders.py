@@ -168,16 +168,15 @@ class _Writer:
         """Make the next chain record's parentUuid name a record outside this file (the unconfirmed resume shape)."""
         self._last_uuid = parent_uuid
 
-    def human(self, text: str) -> None:
-        """A prompt the person typed."""
-        self._chain(
-            "user",
-            message={"role": "user", "content": text},
-            permissionMode="default",
-            origin={"kind": "human"},
-            promptSource="cli",
-            turnOrigin="human",
-        )
+    def human(self, text: str, *, origin: bool = True) -> None:
+        """A prompt the person typed; with origin False it carries neither origin nor turnOrigin, as older or
+        differently launched sessions write it."""
+        fields = {"origin": {"kind": "human"}, "promptSource": "cli", "turnOrigin": "human"} if origin else {}
+        self._chain("user", message={"role": "user", "content": text}, permissionMode="default", **fields)
+
+    def user_record(self, content, **fields) -> None:
+        """A bare user record with no origin, for the records that must not be read as a human prompt."""
+        self._chain("user", message={"role": "user", "content": content}, **fields)
 
     def seed(self, text: str) -> None:
         """The brief a session starts with when another session created it: a user record of origin task-notification."""

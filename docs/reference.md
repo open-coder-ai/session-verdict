@@ -46,7 +46,14 @@ Nothing is re-run until the repo says what to run. Put `.session-verdict.json` a
 
 Run `/session-verdict` in the session itself. The skill runs `check --in-session`, which prints the four lines
 (`Session verdict: <verdict>`, `Why: <reason>`, `Report: <path of report.html>` and `SHA-256: <hash of report.html>`).
-The final report judged is the last assistant message before the call. The base is the commit the plugin's
+The final report judged is the agent's last run of text before the last human turn that comes before the call, whatever
+that turn says: `/session-verdict` or a request in words ("execute the session verdict and give me the report") alike,
+so the agent's one-line preamble before it loads the skill is never the report. Which user records count as human
+turns: a record whose `origin.kind` or `turnOrigin` is `human`; and, for transcripts that write neither, a record in the
+main agent's own file that has text, no `tool_result`, is not `isMeta`, `isCompactSummary` or a sidechain record, names no
+other origin (peer, task notification and the like), and does not start with a system wrapper such as
+`<task-notification>`, `<system-reminder>` or `<command-` (the list is `data/system_wrappers.json`). With no human turn
+before the call, the report is the last text before the skill load or the call. The base is the commit the plugin's
 SessionStart hook recorded when the session began, labelled "recorded by the hook, not independent" (see "The recorded
 base" below). The agent being judged could have changed files before the check ran, and its shell can rewrite the
 recorded base, so this run is not independent. **The judged agent can fake these four lines:** it can print any

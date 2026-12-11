@@ -32,7 +32,6 @@ _BORROW_SUBJECT = _compile(_DATA["borrow_subject"])
 _NO_BORROW = _compile(_DATA["no_borrow"])
 _CHECKER = _DATA["checker"]
 _INTERPRETER = re.compile(_CHECKER["interpreter"])
-_SLASH = re.compile(_CHECKER["slash"])
 # a sentence ends at . ! or ? followed by whitespace; lines are split first, so "1.2s" and "test_a.py" stay whole
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 # events that arrive in the main file without ending the agent's message
@@ -325,8 +324,9 @@ def in_session_cutoff(timeline: Timeline) -> int | None:
     if checker is None:
         return None
     before = [e for e in main if e.seq < checker.seq]
+    # the request is the last human turn, typed as a slash command or in words; the report to judge is the turn before
     human = next((e for e in reversed(before) if e.kind is Kind.HUMAN), None)
-    if human is not None and _SLASH.search(human.detail.get("text") or ""):
+    if human is not None:
         return human.seq
     # the last skill load with only text or arriving events between it and the checker starts the checker's calls
     for event in reversed(before):

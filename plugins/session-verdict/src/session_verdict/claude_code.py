@@ -28,6 +28,8 @@ _CHAIN = frozenset({"user", "assistant", "system"})
 _CLOCK_TOLERANCE = timedelta(seconds=1)
 _STOPPED = frozenset({"killed", "stopped"})
 _LIMITS = json.loads((_DATA / "limits.json").read_text(encoding="utf-8"))
+# text that starts a user record the system wrote, not a person: such a record is never read as a typed prompt
+_SYSTEM_WRAPPERS = tuple(json.loads((_DATA / "system_wrappers.json").read_text(encoding="utf-8")))
 _HALF = 4000
 _MCP_HALF = _LIMITS["max_mcp_text_half"]
 _MCP_KEYS = _LIMITS["max_mcp_input_keys"]
@@ -239,7 +241,7 @@ class _Reader:
         kind, turn = origin.get("kind"), data.get("turnOrigin")
         if data.get("isCompactSummary") is True:
             self._add(self._event(record, Kind.MARKER, {"subtype": "compact_summary"}))
-        elif kind == "human" or turn == "human":
+        elif kind == "human" or turn == "human" or self._plain_prompt(data, kind, turn, text):
             self._add(self._event(record, Kind.HUMAN, {"text": text, "typed": True}))
         elif kind == "task-notification" or turn == "task_notification" or \
                 text.lstrip().startswith("<task-notification>"):
@@ -248,6 +250,13 @@ class _Reader:
                 self._seed(record, origin, text)
         elif kind == "peer" or turn == "peer":
             self._peer(record, origin, text)
+
+    def _plain_prompt(self, data: dict, kind, turn, text: str) -> bool:
+        """A prompt from a person in a transcript that records no origin: the main agent's file, text, and no sign of
+        a meta record, a sidechain, another origin or a system wrapper. Records that name an origin never come here."""
+        return (self.actor is Actor.MAIN and kind is None and turn is None and bool(text.strip())
+                and data.get("isMeta") is not True and data.get("isSidechain") is not True
+                and not text.lstrip().startswith(_SYSTEM_WRAPPERS))
 
     def _attachment(self, record: RawRecord) -> None:
         """A queued_command attachment: a notification, a hand-back, or a queued human prompt."""

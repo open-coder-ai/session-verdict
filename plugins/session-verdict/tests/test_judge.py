@@ -765,6 +765,22 @@ def test_git_checkout_with_same_known_tree_stays_backed(tmp_path):
     assert only(judge(t, collect(t, None), None, (), half)).level is Level.STALE
 
 
+def test_a_record_only_event_between_does_not_end_the_same_tree_span(tmp_path):
+    w = session(tmp_path)
+    w.human("fix it")
+    w.bash("python3 -m pytest -q", PASS_OUT)
+    w.bash("git checkout -b feature", "Switched to a new branch 'feature'")
+    w.instructions([{"path": "/work/repo/CLAUDE.md", "type": "Project", "content": "be careful"}])
+    w.say("All tests pass.")
+    t = build_timeline(w.finish(), {})
+    git = next(e for e in t.events if e.kind is Kind.SHELL and "checkout" in e.detail["command"])
+    note = next(e for e in t.events if e.kind is Kind.INSTRUCTION)
+    assert git.timestamp < note.timestamp
+    # HEAD's tree is the same up to the instructions record and changes after it: that record is no moment of the work
+    moved = view(trees=lambda when: "tree0" if when <= note.timestamp else "tree1")
+    assert only(judge(t, collect(t, None), None, (), moved)).level is Level.STALE
+
+
 @pytest.mark.parametrize("command", ["git commit -m x", "git commit --amend -m x", "git push", "git fetch",
                                      "git log --oneline", "git status", "git diff", "git show HEAD"])
 def test_git_subcommands_that_never_make_stale(tmp_path, command):

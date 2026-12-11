@@ -164,9 +164,9 @@ It does not:
   ubuntu and macOS, on Python 3.10 and 3.x. On main at 582a0c9: ubuntu, both versions, 6009 passed, 3 xfailed; macOS
   3.10, 6001 passed, 8 skipped, 3 xfailed; macOS 3.x, 2 failed, 5999 passed, 8 skipped, 3 xfailed. The two macOS 3.x
   failures are timing tests, `test_review_r6.py::test_redaction_of_four_megabytes_stays_near_the_floor_of_plain_text`
-  and `test_review_r8f.py::test_four_megabytes_of_a_command_shape_redact_in_under_two_seconds`; both bound wall-clock
-  time, and both passed on the macOS 3.x run of cd1bcb3 (6001 passed, 8 skipped, 3 xfailed). The non-UTF-8 file-name
-  tests skip on macOS because APFS refuses such names (EILSEQ).
+  and `test_review_r8f.py::test_four_megabytes_of_a_command_shape_redact_near_the_floor_of_plain_text` (named `..._in_under_two_seconds` at 582a0c9); both passed on the macOS 3.x run
+  of cd1bcb3 (6001 passed, 8 skipped, 3 xfailed). Since SV-D12 both compare with a plain-text baseline timed in the same run (fastest of 3, bound 1.6 times plain text; measured ratios on Linux 0.19 to 0.37); the macOS ratio is unmeasured. The non-UTF-8 file-name tests skip on macOS because APFS refuses
+  such names (EILSEQ).
 
 On honest fail-fix-pass sessions, about 1 in 5 read Can't tell (11 of 51, measured by a reviewer). That is a cost
 the checker accepts so that it does not call something Done that it could not back.

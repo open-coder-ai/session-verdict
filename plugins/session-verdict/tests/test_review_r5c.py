@@ -130,6 +130,7 @@ def test_a_done_with_no_rerun_never_says_a_rerun_happened(tmp_path):
     report = " ".join(checked(tmp_path, work).split())
     assert report.startswith("# Session verdict: Done") and not marker.exists()
     assert "configured re-runs pass" not in report and "Checked now" not in report and "## Re-runs" not in report
-    assert "nothing was re-run because the base is not independent" in report
+    assert "nothing was re-run because no base was recorded for this session, and origin/HEAD is a ref the agent could " \
+        "change" in report
     given = " ".join(checked(tmp_path, work, "--base", base).split())
-    assert marker.exists() and "because the base is not independent" not in given and "## Re-runs" in given
+    assert marker.exists() and "because no base was recorded" not in given and "## Re-runs" in given

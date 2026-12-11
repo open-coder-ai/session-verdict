@@ -98,6 +98,8 @@ class BaseInfo:
     hints: tuple[str, ...] = ()  # printed only; a hint never changes a verdict
     record_state: str | None = None  # "absent" or "refused" when a record was looked for and not used
     record_reason: str | None = None
+    record_note: str | None = None  # the hook's own note in a record that holds no base for this repo (fixed texts)
+    top: str | None = None  # the repo's top folder, as git named it, for the lines that say where no base was recorded
 
 
 @dataclass(frozen=True)
@@ -668,7 +670,8 @@ def resolve_base(repo: Path, explicit: str | None, session_start: str | None, re
         recorded = replace(recorded, state="refused", reason=used)
     base = _default_base(repo, explicit, session_start)
     if explicit is None and recorded is not None and recorded.state in ("absent", "refused"):
-        return replace(base, record_state=recorded.state, record_reason=recorded.reason)
+        return replace(base, record_state=recorded.state, record_reason=recorded.reason,
+                       record_note=recorded.note)
     return base
 
 

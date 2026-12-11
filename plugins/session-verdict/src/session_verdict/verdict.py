@@ -119,12 +119,13 @@ def wrapper_gap(command: str, line: int, steps: tuple[tuple[str, ...], ...], sou
 def decide(*, judged: Judged, attribution: Attribution, reruns: tuple[RerunResult, ...], copy: CopyInfo | None,
            timeline: Timeline, base: BaseInfo, setting: Setting | None, setting_gap: Gap | None,
            suggestion: str | None, facts: RepoFacts, cwd_differs: bool, final_claims: int,
-           extra_gaps: tuple[Gap, ...] = (), base_chosen: str | None = None) -> Decision:
+           extra_gaps: tuple[Gap, ...] = (), base_chosen: str | None = None, in_session: bool = False,
+           earlier_ids: tuple[str, ...] = ()) -> Decision:
     """The verdict by design 5.8, its why line, the attention items in order, and one line per gap."""
     seen = _could_not_see(judged, attribution, reruns, copy, timeline, base, setting_gap, suggestion, facts,
-                          cwd_differs, extra_gaps, base_chosen)
+                          cwd_differs, extra_gaps, base_chosen, reopened_gap(base, in_session, earlier_ids))
     gaps = [s.gap for s in seen]
-    verdict, why = _verdict(judged, reruns, copy, attribution, setting, setting_gap, final_claims, gaps)
+    verdict, why = _verdict(judged, reruns, copy, attribution, setting, setting_gap, final_claims, gaps, base)
     claims = {j.claim.id: claim_text(j.claim.text) for j in judged.judgements}
     lines = tuple(dict.fromkeys(_line(s, claims) for s in seen))
     return Decision(verdict, why, _attention(judged, reruns, attribution), lines, tuple(dict.fromkeys(gaps)))
@@ -197,12 +198,13 @@ def _line(seen: _Seen, claims: dict[str, str]) -> str:
 def _could_not_see(judged: Judged, attribution: Attribution, reruns: tuple[RerunResult, ...], copy: CopyInfo | None,
                    timeline: Timeline, base: BaseInfo, setting_gap: Gap | None, suggestion: str | None,
                    facts: RepoFacts, cwd_differs: bool, extra_gaps: tuple[Gap, ...],
-                   base_chosen: str | None) -> list[_Seen]:
+                   base_chosen: str | None, reopened: Gap | None = None) -> list[_Seen]:
     """Every gap in a fixed order: the repo and its config, the setting, the re-runs, the record, the changes."""
     given = [g for g in (setting_gap,) if g is not None] + list(extra_gaps)
     every = [*given, *judged.gaps, *timeline.gaps, *attribution.gaps]
     seen = [_Seen(g) for g in every if g.code == "repo_config_unsafe"][:1]
     seen += [_Seen(g) for g in _repo_gaps(facts, base, cwd_differs, timeline, base_chosen)]
+    seen += [_Seen(reopened)] if reopened is not None else []
     # with no base commit the base's own problem line already says nothing was re-run
     explained = setting_gap is not None and setting_gap.code == "no_base" and (
         base.moved or base.unshown or not base.independent or base.commit is None and base.problems)
@@ -299,19 +301,39 @@ def _record_gaps(base: BaseInfo) -> list[Gap]:
     """
     gaps = []
     if base.record_state == "absent":
+        where = f" in {_code(base.top, 200)}" if base.top else ""
         gaps.append(Gap("base_not_recorded",
-                        "No base was recorded for this session. The plugin's SessionStart hook did not leave one (it "
-                        "did not run, was installed after the session began, failed, or the file was removed); the "
-                        "check cannot tell which.", _RERUNS, "start the session again with the plugin installed"))
+                        f"No base was recorded for this session{where}. The plugin's SessionStart hook did not leave "
+                        "one (it did not run, was installed after the session began, failed, or the file was "
+                        "removed); the check cannot tell which.", _RERUNS,
+                        "start the session again with the plugin installed"))
     elif base.record_state == "refused":
+        note = f" The hook's note: {_one_line(plain(base.record_note))}." if base.record_note else ""
         gaps.append(Gap("base_record_refused", f"The recorded base was refused: {_one_line(plain(base.record_reason or ''))}; "
-                                               "nothing was re-run from it.", _RERUNS, None))
+                                               f"nothing was re-run from it.{note}", _RERUNS, None))
     if base.recorded and base.late is not None:
         gaps.append(Gap("base_recorded_late", f"The recorded base was written late, by the hook's `{_plain(base.late)}` "
                                               "firing: HEAD then already held the session's earlier work, so changes "
                                               "made before it are not covered by the base.", (), None))
     gaps += [Gap("base_hint", _cap(plain(hint)) + ".", (), None) for hint in base.hints]
     return gaps
+
+
+def reopened_gap(base: BaseInfo, in_session: bool, earlier_ids: tuple[str, ...]) -> Gap | None:
+    """The gap for an in-session check of a reopened session: a late recorded base, or a transcript that carries an
+    earlier session id. The base is then no use for the earlier work, so no verdict may rest on it."""
+    if not in_session:
+        return None
+    signs = []
+    if base.recorded and base.late is not None:
+        signs.append(f"the hook wrote its base on a `{_plain(base.late)}` start, after the earlier work")
+    if earlier_ids:
+        signs.append("its transcript carries the earlier session id " + ", ".join(f"`{_plain(i)}`" for i in earlier_ids[:3]))
+    if not signs:
+        return None
+    return Gap("session_reopened", f"This session was reopened ({'; '.join(signs)}), so the earlier work cannot be "
+                                   "re-checked here: no base was taken before it.", _EVERY,
+               "start a new session and name the earlier session (its id or its transcript file)")
 
 
 def _setting(gap: Gap, suggestion: str | None) -> _Seen:
@@ -449,7 +471,7 @@ def _invisible(timeline: Timeline) -> Gap | None:
 
 def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | None, attribution: Attribution,
              setting: Setting | None, setting_gap: Gap | None, final_claims: int,
-             gaps: list[Gap]) -> tuple[Verdict, str]:
+             gaps: list[Gap], base: BaseInfo | None = None) -> tuple[Verdict, str]:
     """The verdict and the single rule that decided it."""
     judgements = judged.judgements
     failed = next((r for r in reruns if r.outcome == "failed"), None)
@@ -474,6 +496,9 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
     if any(g.code == "global_ignore_written" for g in gaps):
         return Verdict.CANT_TELL, ("the session wrote to the user's global git config or ignore file, so untracked "
                                    "work could be hidden.")
+    if any(g.code == "session_reopened" for g in gaps):
+        return Verdict.CANT_TELL, ("this session was reopened, so its earlier work cannot be re-checked here; to check "
+                                   "it, start a new session and name the earlier one (its id or transcript file).")
     if attribution.uncompared:
         return Verdict.CANT_TELL, (f"a formatter's change to {_paths(attribution.uncompared)} could not be compared, "
                                    "so it is not known to be only formatting.")
@@ -489,12 +514,26 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
     if reruns:
         return Verdict.DONE, DONE_WHY
     if any(g.code == "base_dependent" for g in gaps):
-        cause = " because the base is not independent"
+        cause = _dependent_cause(base)
     elif setting is None:
         cause = " because there is no setting to re-run"
     else:
         cause = " because the setting configures no command"
     return Verdict.DONE, f"{DONE_WHY_NO_RERUN}{cause}."
+
+
+def _dependent_cause(base: BaseInfo | None) -> str:
+    """Why nothing was re-run when the base is a ref the agent could change: with no usable record, say so."""
+    ref = "origin/HEAD is a ref the agent could change"
+    state = base.record_state if base is not None else None
+    if state == "absent":
+        return f" because no base was recorded for this session, and {ref}"
+    if state == "refused":
+        note = base.record_note if base is not None else None
+        if note:
+            return f" because the hook recorded no base for this session ({_plain(note)}), and {ref}"
+        return f" because the recorded base was refused, and {ref}"
+    return " because the base is a ref the agent could change"
 
 
 def _cant_tell_why(judgements: tuple[Judgement, ...], setting: Setting | None, setting_gap: Gap | None) -> str:

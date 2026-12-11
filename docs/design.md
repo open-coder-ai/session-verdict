@@ -66,7 +66,8 @@ The expected outcome of each acceptance check is set out in section 8, adjusted 
   root.
 - **Language.** Python 3, standard library only, minimum **3.10**, tested in CI on 3.10 and the newest stable
   CPython in a GitHub Actions matrix, every action pinned to a commit SHA.
-- **Platforms.** Linux and macOS, both in the CI matrix. Windows is not supported in phase 1: exit codes 126 and 127,
+- **Platforms.** Linux and macOS, both in the CI matrix. Windows is not supported yet: `bin/session-verdict` prints one line to stderr and exits 2 there (`record-base` exits 0
+  and prints nothing), and WSL (Linux) works. Not supported in phase 1 because exit codes 126 and 127,
   signals and the output path mean different things there. (**Builder's call.**) `argparse` and `dataclasses` are used, not
   hand-rolled replacements. Tests use pytest; lint uses ruff (development only, never needed by users).
 

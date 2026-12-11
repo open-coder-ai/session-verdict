@@ -22,7 +22,7 @@ that backs it, and re-runs your checks on a clean copy of the tree. It answers *
 
 ## Install
 
-You need Python 3.10 or later and git. It uses the Python standard library only. The repo is a plugin marketplace, so
+You need Python 3.10 or later and git. It uses the Python standard library only. Windows is not supported yet: on Windows it prints one line and exits 2; WSL (Linux) works. The repo is a plugin marketplace, so
 in Claude Code:
 
 ```
@@ -170,7 +170,8 @@ It does not:
   `--base <sha>` you type, a commit id taken before the session (the only independent one);
 - catch every faked pass. A pass produced by a script or alias outside the transcript is taken at its word when no
   failing run came first (a known limit in [docs/reference.md](docs/reference.md));
-- support Windows, and it refuses to run on git older than 2.32. macOS is not claimed as supported: CI runs the suite on
+- support Windows. On Windows it prints "not supported on Windows yet; use WSL or a cloud session" and exits 2 (the
+  SessionStart hook stays silent); WSL (Linux) works. It also refuses to run on git older than 2.32. macOS is not claimed as supported: CI runs the suite on
   ubuntu and macOS, on Python 3.10 and 3.x. On main at 582a0c9: ubuntu, both versions, 6009 passed, 3 xfailed; macOS
   3.10, 6001 passed, 8 skipped, 3 xfailed; macOS 3.x, 2 failed, 5999 passed, 8 skipped, 3 xfailed. The two macOS 3.x
   failures are timing tests, `test_review_r6.py::test_redaction_of_four_megabytes_stays_near_the_floor_of_plain_text`

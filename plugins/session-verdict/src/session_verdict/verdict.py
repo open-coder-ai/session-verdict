@@ -97,6 +97,13 @@ def branch_moved_gap(branch: str) -> Gap:
                "look at what changed since the session ended", f"branch:{_plain(branch)}")
 
 
+def repo_mismatch_gap(checked: str, other: str, what: tuple[str, ...]) -> Gap:
+    """The gap for a check that ran in a repo holding none of the session's recorded edits or commits."""
+    text = (f"The check ran in {_code(checked, 200)}, but the session's recorded {' and '.join(what)} are in "
+            f"{_code(other, 200)}; run it from there")
+    return Gap("repo_mismatch", text, _EVERY, None, f"repo:{_plain(other)}")
+
+
 def wrapper_gap(command: str, line: int, steps: tuple[tuple[str, ...], ...], source: str,
                 affects: tuple[str, ...]) -> Gap:
     """The gap for a wrapper such as `make test` whose inner steps, read one level down, are not in the record."""
@@ -434,6 +441,9 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
         subject = unsafe.subject or ""
         key = subject.removeprefix("config_key:") if subject.startswith("config_key:") else "a key"
         return Verdict.CANT_TELL, f"the repo's git config can run programs (`{key}`), so no git was run on it."
+    mismatch = next((g for g in gaps if g.code == "repo_mismatch"), None)
+    if mismatch is not None:
+        return Verdict.CANT_TELL, f"{mismatch.text[:1].lower()}{mismatch.text[1:]}."
     if any(g.code == "git_failed" for g in gaps):
         return Verdict.CANT_TELL, "git could not be run on the repo, so nothing in it was checked."
     if any(g.code == "global_ignore_written" for g in gaps):

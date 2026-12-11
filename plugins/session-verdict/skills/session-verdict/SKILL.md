@@ -31,11 +31,13 @@ mkdir -p -m 700 "$dir"
 
 ## The check
 
-Run this one command with the Bash tool, with this skill's base directory in place of the placeholder. Run it as it
-is: add no options, change nothing in the repo before it runs, and do not run it twice.
+Run this one command with the Bash tool, with this skill's base directory in place of the placeholder. Run it from the
+top of the repo this session changed (the one with its edits and commits), which may not be the folder the shell is in
+now: the check judges the folder it runs in. Put the repo's path where `<the repo this session changed>` is. Run it as
+it is: add no options, change nothing in the repo before it runs, and do not run it twice.
 
 ```
-python3 -I "<this skill's base directory>/../../bin/session-verdict" check --in-session
+cd "$(git -C <the repo this session changed> rev-parse --show-toplevel)" && python3 -I "<this skill's base directory>/../../bin/session-verdict" check --in-session
 ```
 
 It prints three lines: the verdict, the path of the report, and the SHA-256 of the report file.

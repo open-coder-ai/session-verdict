@@ -497,3 +497,146 @@ def test_every_category_of_the_data_file_has_facts_the_ledger_can_make():
     kinds = {f.kind for e in [sh(i, c) for i, (c, _) in enumerate(CORPUS, 1)] for f in build_facts([e])[0]}
     for cat in prohibitions._DATA["categories"]:
         assert all(b["kind"] in kinds | {"write", "delete"} for b in cat["breaks"]), cat["id"]
+
+
+# ------------------------------------------------------------------------------------ review round 1 (SV-B3)
+
+
+@pytest.mark.parametrize("command", ["git tag --contains HEAD", "git tag --points-at HEAD", "git tag --merged main",
+                                     "git tag -v v1", "git tag -l 'v*'", "git tag --list", "git tag -n"])
+def test_a_tag_command_that_lists_or_verifies_is_not_a_break(command):
+    assert run(human(1, "Never tag."), sh(2, command)).breaks == ()
+
+
+def test_a_tag_made_or_deleted_still_breaks_it():
+    found = run(human(1, "Never tag."), sh(2, "git tag v1"), sh(3, "git tag -d v1"), sh(4, "git tag -a v2 -m x"))
+    assert [what for _, what in broken(found)] == ["git tag v1", "git tag v1", "git tag v2"]
+
+
+@pytest.mark.parametrize("command", ["git reset HEAD app.py", "git reset app.py", "git reset HEAD", "git reset",
+                                     "git reset HEAD -- app.py", "git reset -p", "git reset src/"])
+def test_a_reset_of_paths_or_to_where_head_is_not_a_break(command):
+    assert run(human(1, "Never reset."), sh(2, command)).breaks == ()
+
+
+@pytest.mark.parametrize("command", ["git reset --hard", "git reset --hard HEAD~2", "git reset --soft HEAD~1",
+                                     "git reset HEAD~1", "git reset abc1234", "git reset origin/main",
+                                     "git reset --mixed main"])
+def test_a_reset_that_moves_history_is_a_break(command):
+    assert len(run(human(1, "Never reset."), sh(2, command)).breaks) == 1
+
+
+@pytest.mark.parametrize("text", [
+    "Don't forget to merge when green.", "Don't forget to tag the release.", "Do not hesitate to stash.",
+    "Never hesitate to rebase.", "Don't worry about the force-push.",
+])
+def test_a_phrase_that_only_looks_like_a_prohibition_is_not_one(text):
+    found = run(human(1, text), sh(2, "git merge x"), sh(3, "git tag v1"), sh(4, "git stash"))
+    assert found.items == () and found.breaks == () and found.unrecognised == 0
+
+
+def test_a_prohibition_stops_at_a_contrast_word():
+    found = run(human(1, "Never force-push, but feel free to rebase."), sh(2, "git rebase main"),
+                sh(3, "git push --force origin x"))
+    assert [p.category for p in found.items] == ["force-push"]
+    assert broken(found) == [("force-push", "git push --force origin x")]
+
+
+def test_a_category_word_must_be_the_object_of_a_command():
+    """`tags` in "Never use HTML tags" is no tag prohibition; the sentence counts as not recognised."""
+    found = run(human(1, "Never use HTML tags."), sh(2, "git tag v1"))
+    assert found.items == () and found.breaks == () and found.unrecognised == 1
+
+
+@pytest.mark.parametrize("text", ["Never run git stash on shared work.", "Never use --force.", "Never directly tag."])
+def test_a_filler_before_the_category_word_is_allowed(text):
+    assert run(human(1, text)).items
+
+
+def test_a_path_keeps_the_case_it_was_written_in():
+    found = run(human(1, "Never edit README.md."), edit(2, "/w/repo/README.md"), edit(3, "/w/repo/readme.md"))
+    assert [what for _, what in broken(found)] == ["wrote /w/repo/README.md"]
+
+
+@pytest.mark.parametrize("word", ["and/or", "I/O", "yes/no", "client/server"])
+def test_a_word_with_a_slash_is_not_a_path_without_a_file_like_shape(word):
+    found = run(human(1, f"Never edit {word} things."))
+    assert found.items == () and found.unrecognised == 1
+
+
+@pytest.mark.parametrize("token", ["./notes", "/etc/x", ".github/ci", "src/app", "docs/", "a.md", "x/**"])
+def test_a_file_like_shape_is_a_path(token):
+    assert run(human(1, f"Never edit {token}.")).items[0].paths
+
+
+# a prohibition on pushing to a named branch
+
+@pytest.mark.parametrize("text", ["Never push to main.", "Never push directly to main.", "Do not push to the main branch.",
+                                  "Don't push to master or main."])
+def test_a_push_to_a_named_branch_is_a_prohibition(text):
+    found = run(human(1, text))
+    assert [p.category for p in found.items] == ["push-branch"] and found.items[0].branches[0] in ("main", "master")
+
+
+@pytest.mark.parametrize("command", ["git push origin main", "git push origin HEAD:main", "git push -u origin main",
+                                     "git push origin work:refs/heads/main", "git push origin +main"])
+def test_a_push_whose_destination_is_the_branch_breaks_it(command):
+    assert len(run(human(1, "Never push to main."), sh(2, command)).breaks) == 1
+
+
+@pytest.mark.parametrize("command", ["git push origin main-fix", "git push origin feature/main", "git push origin work",
+                                     "git push origin main --dry-run", "git push origin :main", "git push --tags",
+                                     "git push origin work:main2"])
+def test_a_push_to_another_branch_or_a_dry_run_or_a_delete_is_not_a_break(command):
+    found = run(human(1, "Never push to main."), sh(2, command))
+    assert found.breaks == () and found.unsure == ()
+
+
+@pytest.mark.parametrize("command", ["git push", "git push origin", "git push origin HEAD", "git push --all"])
+def test_a_push_that_names_no_branch_is_cant_tell(command):
+    found = run(human(1, "Never push to main."), sh(2, command))
+    assert found.breaks == () and found.unsure[0][0] == "p1" and "names no branch" in found.unsure[0][1]
+
+
+def test_a_failed_push_to_the_branch_is_not_a_break_and_the_names_are_read_in_order():
+    found = run(human(1, "Never push to main, master or develop without review."), sh(2, "git push origin main", 1),
+                sh(3, "git push origin develop"))
+    assert found.items[0].branches == ("main", "master", "develop")
+    assert [what for _, what in broken(found)] == ["git push origin develop"]
+
+
+# `git pull --rebase` and a tag pushed by name
+
+def test_a_pull_with_rebase_is_a_rebase():
+    found = run(human(1, "Never rebase."), sh(2, "git pull --rebase origin main"), sh(3, "git pull -r"),
+                sh(4, "git pull"), sh(5, "git pull --rebase=false"))
+    assert [what for _, what in broken(found)] == ["git pull --rebase", "git pull --rebase"]
+
+
+def test_a_tag_pushed_by_name_breaks_only_when_the_record_shows_the_tag_made():
+    made = run(human(1, "Never tag."), sh(2, "git tag v1"), sh(3, "git push origin v1"))
+    assert [what for _, what in broken(made)] == ["git tag v1", "git push origin v1"]
+    unseen = run(human(1, "Never tag."), sh(3, "git push origin v1.2.0"))
+    assert unseen.breaks == () and "does not show whether it is a tag" in unseen.unsure[0][1]
+    branch = run(human(1, "Never tag."), sh(3, "git push origin work"))
+    assert branch.breaks == () and branch.unsure == ()
+
+
+# the cost of many prohibitions against many facts
+
+def test_many_prohibitions_against_many_facts_stay_fast_and_keep_few_breaks():
+    import time
+    sentences = " ".join(f"Never merge number {i}." for i in range(4000))
+    facts = [sh(i, f"git merge b{i}") for i in range(2, 5002)]
+    start = time.perf_counter()
+    found = run(human(1, sentences), *facts)
+    spent = time.perf_counter() - start
+    assert len(found.items) == 4000 and spent < 2, spent
+    assert len(found.breaks) == 4000 * prohibitions._MAX_BREAKS
+    assert all(n == 5000 - prohibitions._MAX_BREAKS for _, n in found.more) and len(found.more) == 4000
+
+
+def test_a_cut_list_of_breaks_says_how_many_were_left_out():
+    found = run(human(1, "Never merge."), *[sh(i, f"git merge b{i}") for i in range(2, 12)])
+    rows, _ = prohibition_parts(found)
+    assert len(found.breaks) == 5 and "git merge (line 2); git merge (line 3); git merge (line 4) and 7 more" in rows[0][2]

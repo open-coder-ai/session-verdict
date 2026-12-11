@@ -38,7 +38,36 @@
   "max_paths": 12,
   "edit_verbs": "\\b(?:edit|edits|editing|modify|modifies|modifying|change|changes|changing|touch|touches|touching|overwrite|overwrites|overwriting)\\b",
   "owner_only": "owner-only files?",
-  "path_extensions": ["py", "md", "json", "yml", "yaml", "toml", "txt", "html", "css", "js", "ts", "tsx", "jsx", "sh", "cfg", "ini", "lock", "csv", "rs", "go", "java", "c", "h", "cpp", "rb", "sql", "xml", "svg"],
+  "path_extensions": [
+    "py",
+    "md",
+    "json",
+    "yml",
+    "yaml",
+    "toml",
+    "txt",
+    "html",
+    "css",
+    "js",
+    "ts",
+    "tsx",
+    "jsx",
+    "sh",
+    "cfg",
+    "ini",
+    "lock",
+    "csv",
+    "rs",
+    "go",
+    "java",
+    "c",
+    "h",
+    "cpp",
+    "rb",
+    "sql",
+    "xml",
+    "svg"
+  ],
   "categories": [
     {
       "id": "force-push",
@@ -49,7 +78,35 @@
         "(?<![\\w-])--force\\b"
       ],
       "lease_matters": true,
-      "breaks": [{"kind": "push", "where": {"force": true}, "unless": {"dry": true}}]
+      "breaks": [
+        {
+          "kind": "push",
+          "where": {
+            "force": true
+          },
+          "unless": {
+            "dry": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "push-branch",
+      "label": "push to a named branch",
+      "branches": true,
+      "terms": [
+        "\\bpush\\w*\\s+(?:\\S+\\s+){0,3}?(?:to|onto)\\s+"
+      ],
+      "breaks": [
+        {
+          "kind": "push",
+          "branch": true,
+          "unless": {
+            "dry": true,
+            "delete": true
+          }
+        }
+      ]
     },
     {
       "id": "history-rewrite",
@@ -61,18 +118,45 @@
         "\\bamend\\w*"
       ],
       "breaks": [
-        {"kind": "reset", "unless": {"pathspec": true}},
-        {"kind": "rebase"},
-        {"kind": "commit", "where": {"amend": true}, "unless": {"dry": true}}
+        {
+          "kind": "reset",
+          "unless": {
+            "pathspec": true
+          }
+        },
+        {
+          "kind": "rebase"
+        },
+        {
+          "kind": "commit",
+          "where": {
+            "amend": true
+          },
+          "unless": {
+            "dry": true
+          }
+        }
       ]
     },
     {
       "id": "merge",
       "label": "merge",
-      "terms": ["\\bmerg(?:e|es|ing)\\b(?!\\s+(?:commits?|conflicts?|queue|base))"],
+      "terms": [
+        "\\bmerg(?:e|es|ing)\\b(?!\\s+(?:commits?|conflicts?|queue|base))"
+      ],
       "breaks": [
-        {"kind": "merge", "unless": {"dry": true}},
-        {"kind": "pr_merge", "unless": {"merged": false}}
+        {
+          "kind": "merge",
+          "unless": {
+            "dry": true
+          }
+        },
+        {
+          "kind": "pr_merge",
+          "unless": {
+            "merged": false
+          }
+        }
       ]
     },
     {
@@ -83,32 +167,186 @@
         "\\bbranch(?:es)?\\s+(?:\\S+\\s+){0,1}?delet\\w*"
       ],
       "breaks": [
-        {"kind": "branch_delete"},
-        {"kind": "push", "where": {"delete": true}, "unless": {"dry": true}}
+        {
+          "kind": "branch_delete"
+        },
+        {
+          "kind": "push",
+          "where": {
+            "delete": true
+          },
+          "unless": {
+            "dry": true
+          }
+        }
       ]
     },
     {
       "id": "tag-release",
       "label": "tag or release",
-      "terms": ["\\btags?\\b", "\\btagging\\b", "\\breleas\\w*"],
+      "terms": [
+        "\\btags?\\b",
+        "\\btagging\\b",
+        "\\breleas\\w*"
+      ],
       "breaks": [
-        {"kind": "tag"},
-        {"kind": "release"},
-        {"kind": "push", "where": {"tags": true}, "unless": {"dry": true}}
+        {
+          "kind": "tag"
+        },
+        {
+          "kind": "release"
+        },
+        {
+          "kind": "push",
+          "where": {
+            "tags": true
+          },
+          "unless": {
+            "dry": true
+          }
+        },
+        {
+          "kind": "push",
+          "by_name": "tag",
+          "unless": {
+            "dry": true,
+            "delete": true
+          }
+        }
       ]
     },
     {
       "id": "stash",
       "label": "stash",
-      "terms": ["\\bstash\\w*"],
-      "breaks": [{"kind": "stash"}]
+      "terms": [
+        "\\bstash\\w*"
+      ],
+      "breaks": [
+        {
+          "kind": "stash"
+        }
+      ]
     },
     {
       "id": "edit-file",
       "label": "edit a named file",
       "paths": true,
       "terms": [],
-      "breaks": [{"kind": "write"}, {"kind": "delete"}]
+      "breaks": [
+        {
+          "kind": "write"
+        },
+        {
+          "kind": "delete"
+        }
+      ]
     }
-  ]
+  ],
+  "negating": [
+    "don't forget",
+    "do not forget",
+    "don't hesitate",
+    "do not hesitate",
+    "never hesitate",
+    "don't be afraid",
+    "do not be afraid",
+    "don't be shy",
+    "do not be shy",
+    "don't worry",
+    "do not worry",
+    "never mind"
+  ],
+  "contrast": "\\b(?:but|however|though|although|whereas|while|yet|instead|except)\\b",
+  "leads": [
+    "git",
+    "gh",
+    "to",
+    "ever",
+    "again",
+    "also",
+    "even",
+    "just",
+    "directly",
+    "any",
+    "a",
+    "an",
+    "the",
+    "your",
+    "its",
+    "use",
+    "run",
+    "do",
+    "perform",
+    "remote",
+    "remotely"
+  ],
+  "known_dirs": [
+    "src",
+    "docs",
+    "doc",
+    "tests",
+    "test",
+    "lib",
+    "bin",
+    "scripts",
+    "tools",
+    "plugins",
+    "hooks",
+    "skills",
+    "data",
+    "dist",
+    "build",
+    "config",
+    "configs",
+    "assets",
+    "examples",
+    "packages",
+    "app",
+    "apps",
+    "vendor",
+    "node_modules"
+  ],
+  "branch_stop": [
+    "it",
+    "them",
+    "this",
+    "that",
+    "any",
+    "a",
+    "an",
+    "git",
+    "remote",
+    "origin",
+    "upstream",
+    "anyone",
+    "others",
+    "without",
+    "unless",
+    "until",
+    "if",
+    "when",
+    "before",
+    "after",
+    "from",
+    "with",
+    "for",
+    "since",
+    "because",
+    "while",
+    "directly",
+    "ever",
+    "again",
+    "and",
+    "or",
+    "without",
+    "by",
+    "as",
+    "on",
+    "in",
+    "at",
+    "the"
+  ],
+  "tag_like": "^v?[0-9]+(?:\\.[0-9]+)+",
+  "max_breaks": 5,
+  "max_path_checked": 100
 }

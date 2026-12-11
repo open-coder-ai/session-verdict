@@ -1,5 +1,5 @@
 {
-  "list_marker": "^\\s*(?:[-*+\u2022]|\\d+[.)])\\s+",
+  "list_marker": "^\\s*(?:[-*+•]|\\d+[.)])\\s+",
   "label_marks": "^(?:(?:\\[[a-z]\\]|\\*\\*|__)\\s*)+",
   "subjects": [
     "i",
@@ -320,5 +320,25 @@
     "time",
     "times",
     "ms"
-  ]
+  ],
+  "tag_read_flags": [
+    "-l",
+    "--list",
+    "--contains",
+    "--no-contains",
+    "--points-at",
+    "--merged",
+    "--no-merged",
+    "-v",
+    "--verify",
+    "-n"
+  ],
+  "reset_modes": [
+    "--hard",
+    "--soft",
+    "--mixed",
+    "--merge",
+    "--keep"
+  ],
+  "commit_ish": "^(?:HEAD(?:[~^][0-9]*)*|@(?:[~^][0-9]*)*|[0-9a-f]{7,40}|ORIG_HEAD|FETCH_HEAD|MERGE_HEAD|origin/[^ ]+|refs/[^ ]+|main|master|develop|trunk)$"
 }

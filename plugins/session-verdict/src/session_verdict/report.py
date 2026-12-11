@@ -151,6 +151,7 @@ def prohibition_parts(found: Prohibitions, limit: int = 60) -> tuple[list[tuple[
     for b in found.breaks:
         broken.setdefault(b.prohibition, []).append(b)
     unsure = dict(found.unsure)
+    left = dict(found.more)
     rows = []
     # a broken one first, then one that can't be told, so a cut list never hides a break
     order = sorted(found.items, key=lambda p: (p.id not in broken, p.id not in unsure))
@@ -160,7 +161,8 @@ def prohibition_parts(found: Prohibitions, limit: int = 60) -> tuple[list[tuple[
         if p.id in broken:
             hits = broken[p.id]
             shown = "; ".join(f"{plain(untrusted(b.what))} (line {b.line})" for b in hits[:3])
-            more = f" and {len(hits) - 3} more" if len(hits) > 3 else ""
+            extra = len(hits) - 3 + left.get(p.id, 0)
+            more = f" and {extra} more" if extra > 0 else ""
             rows.append(("Broken", said, f"{shown}{more}. {where}"))
         elif p.id in unsure:
             rows.append(("Can't tell", said, f"{plain(untrusted(unsure[p.id]))}. {where}"))

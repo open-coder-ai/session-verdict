@@ -179,6 +179,58 @@ The report's "What you asked" section has one row per ask with a status and the 
 
 The agent's words never make a Met. Met is a syntactic claim, not proof; the report prints the limits.
 
+## Asks without a test
+
+An ask in `asks.json` may cite no test and name a shape instead. Rules settle it from the action ledger, the session's
+events and the changed files; no model and no guess judges one. A shape key is read only when the ask has no `test`
+(an ask with both keeps the test rules above). **No ask has any effect on the verdict, the Why line or any printed line:**
+the asks section is built after the verdict is decided, and nothing that decides it reads it.
+
+Each ask comes out **Met** (a fact on the record backs it), **Not met** (a recorded fact says the opposite) or **Can't tell**
+(no fact settles it; the row says why). A script, an alias, another session or a person can do what the record does not
+show, so a missing fact is never Not met.
+
+| Shape | Written as | Met | Not met |
+|---|---|---|---|
+| `file` | `{"ask": "...", "file": "<path>"}` | a write of the path succeeded on the record, or the path is in the changes since the base, and the file is in the tree now | its writes all failed, it was deleted after, or it is absent from the tree |
+| `untouched` | `{"ask": "...", "untouched": "<path, folder or glob>"}` | no write or delete of it on the record, and none in the changes since the base | a write or delete succeeded, or the diff changed it |
+| `touches` | `{"ask": "...", "touches": ["<glob>", ...]}` | at least one edit inside the repo, and every write on the record and every changed file matches a glob | a write or a changed file is outside the list |
+| `command` | `{"ask": "...", "command": "<line>", "expect": "exit 0" or "empty"}` | the last run of the same line (a leading `cd` ignored) exited 0, or printed nothing | that run exited non-zero, or printed something |
+| `pr` | `{"ask": "...", "pr": {"draft": true, "branch": "<name>"}}` | a pull request was opened by a call that succeeded, as a draft, from that branch | the opening call failed, or the pull request was not a draft or is on another branch |
+| `sent` | `{"ask": "...", "sent": {"to": "<id or @parent>", "max_words": 300}}` | every message to the target that succeeded is within the word limit | one is over the limit, or all failed |
+| `spawned` | `{"ask": "...", "spawned": 1}` | at least that many starts of a session or subagent succeeded | every start failed |
+
+Limits, all printed as Can't tell rather than guessed:
+
+- A `command` matches a line only when it is the same line, word for word after parsing; a flag that differs is another
+  command. `empty` also accepts exit 1 for a `grep`, which exits 1 when it finds nothing (`no_match_heads` in
+  `data/asks.json`); Claude Code reports that run as no error with no code, and it counts the same. Any other quiet
+  non-zero exit is Can't tell.
+- A `pr` names its branch only if the call or its result does (`--head`, `head` in the input, `head.ref` in the result).
+  Whether the pull request is still open is not seen.
+- `file`, `untouched` and `touches` see the repo that was checked; a path outside it is Can't tell, and `touches` ignores
+  edits outside it. Writes made by a script are seen only through the changes since the base.
+- `sent` counts the words of the call's own input. Whether the message was read is not seen.
+- A malformed shape (a wrong type, an unknown `expect`) is Can't tell with that reason.
+
+### Asks from the brief
+
+Labelled lines of the **seed prompt** (the brief another session started this one with) and of the **loaded instruction
+files** become asks of the same kinds. The labels are in `data/brief_labels.json`, not in the code, and are matched at the
+start of a line, ignoring case and a list or bold mark. Nothing else is read: a label in a tool result, a file the agent
+read, a message or a typed prompt makes no ask.
+
+| Label | Becomes |
+|---|---|
+| `Done when:` | one ask per clause (split at `;`, `,`, a sentence end or a bullet). A clause is read only when a rule matches all of it: "`<cmd>` prints nothing" or "exits 0" (`command`), "a draft PR is open" (`pr`), "<path> exists" (`file`), "send a report to @parent of at most 300 words" (`sent`), "start one worker" (`spawned`). Any other clause is a row that says no rule reads it |
+| `Touches:` | one `touches` ask from the files and globs named on the line |
+| `Not touched:` | one `untouched` ask for each file or glob named on the line |
+| `Wrong action refused:` | no ask; prohibitions are read elsewhere |
+
+A clause that says more than a rule holds, such as "a draft PR to main with CI green", stays Can't tell, since a rule
+cannot read CI. At most 20 brief asks are shown; a seed prompt cut at its size limit is said. A brief ask has the line's
+label in its evidence.
+
 ## The action ledger
 
 The ledger lists what a session did, as typed facts built from its record, and checks the agent's own claims of an action

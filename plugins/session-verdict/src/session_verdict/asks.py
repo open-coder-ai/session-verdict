@@ -4,6 +4,11 @@ An ask is Met only when the test it cites is among the tests the clean re-run re
 function in a changed, non-test source file. It is Not met when that test failed just now. Everything else is Not
 shown. No text the agent wrote ever raises an ask to Met: the file names asks and test ids, and each fact comes from
 the re-run or the repo.
+
+An ask with no test may name a shape instead (file, untouched, command, pr, sent, spawned, touches), and a labelled
+line of the seed prompt or a loaded instruction file (data/brief_labels.json) becomes the same asks. Rules settle
+these from the action ledger, the events and the changed files: Met by a fact, Not met by a recorded contrary fact,
+else Can't tell with the reason. No model or guess judges one, and no ask here has any effect on a verdict.
 """
 from __future__ import annotations
 
@@ -14,19 +19,25 @@ import re
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
+from .actions import Fact, Ledger, _is_path, _same
 from .gitrepo import GitError, Hunk, UnsafeRepoConfig, show_file
-from .model import RerunResult
+from .model import Event, Kind, RerunResult, Status
 from .records import read_repo_file
 from .rerun import NEEDS_PLUGIN
 from .risk import is_test
+from .shell import parse as parse_shell
 from .text import inline, plain, untrusted
 
 FILE = "asks.json"
 MET, NOT_MET, NOT_SHOWN = "Met", "Not met", "Not shown"
+CANT_TELL = "Can't tell"  # the status of an ask with no test that no fact settles; Not shown stays for the test asks
 
 _DATA = json.loads(Path(__file__).with_name("data").joinpath("asks.json").read_text(encoding="utf-8"))
 _LIMITS = _DATA["limits"]
 _W = _DATA["words"]
+_EXIT_PREFIX = re.compile(_DATA["exit_prefix"])
+_NO_MATCH_HEADS = tuple(tuple(h.split()) for h in _DATA["no_match_heads"])
+_SHAPES = ("file", "untouched", "command", "pr", "sent", "spawned", "touches")
 _BLANKS = re.compile(r"\s+")
 # Fail closed: a hook, a plugin or a result-record writer anywhere in the tree could change a test's outcome, and the
 # re-run's XML cannot show that. Any .py file naming one, or a pytest config that loads a plugin, ends all trust.
@@ -77,11 +88,18 @@ def _cut(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[:limit - 3] + "..."
 
 
-def parse(raw: bytes | None) -> tuple[list[tuple[str, str | None]], str | None] | None:
-    """The listed (ask, test) pairs and a note, or None when there is no file or it is not the expected shape.
+@dataclass(frozen=True)
+class _Item:
+    """One listed ask: its text, the test it cites, and the shape it names (kind and value) when it cites no test."""
 
-    Only the keys ask and test are read; any other key, such as a status the agent wrote, is ignored.
-    """
+    ask: str
+    test: str | None
+    shape: tuple[str, object] | None = None
+    label: str | None = None
+
+
+def _items(raw: bytes | None) -> tuple[list[_Item], str | None] | None:
+    """The listed asks and a note, or None when there is no file or it is not the expected shape."""
     if raw is None:
         return None
     try:
@@ -91,7 +109,7 @@ def parse(raw: bytes | None) -> tuple[list[tuple[str, str | None]], str | None] 
     items = data.get("asks") if isinstance(data, dict) else None
     if not isinstance(items, list):
         return None
-    pairs: list[tuple[str, str | None]] = []
+    found: list[_Item] = []
     seen: set[str] = set()
     cap = _LIMITS["max_asks"]
     for item in items:
@@ -102,11 +120,22 @@ def parse(raw: bytes | None) -> tuple[list[tuple[str, str | None]], str | None] 
             continue
         test = item.get("test")
         test = _cut(test, _LIMITS["max_test_chars"]) if isinstance(test, str) and test.strip() else None
-        if len(pairs) == cap:
-            return pairs, _W["cut"].format(n=cap)
+        if len(found) == cap:
+            return found, _W["cut"].format(n=cap)
         seen.add(ask)
-        pairs.append((ask, test))
-    return pairs, None
+        # a cited test keeps its old rules; a shape is read only when there is no test
+        found.append(_Item(ask, test, None if test is not None else _shape_of(item)))
+    return found, None
+
+
+def parse(raw: bytes | None) -> tuple[list[tuple[str, str | None]], str | None] | None:
+    """The listed (ask, test) pairs and a note, or None when there is no file or it is not the expected shape.
+
+    The keys ask and test, and one shape key (file, untouched, command, pr, sent, spawned, touches), are read; any other
+    key, such as a status the agent wrote, is ignored.
+    """
+    read = _items(raw)
+    return None if read is None else ([(i.ask, i.test) for i in read[0]], read[1])
 
 
 def collected(reruns: tuple[RerunResult, ...]) -> dict[str, str]:
@@ -324,6 +353,452 @@ def _judge(ask: str, cite: str | None, tests: dict[str, str], top: Path, changed
     return AskRow(MET, ask, f"{_code(found)} {_W['met']}" + (f" {_W['added']}" if added else ""))
 
 
+# -- asks with no test: a shape the ledger can settle ----------------------------------------------------------------
+
+_BRIEF = json.loads(Path(__file__).with_name("data").joinpath("brief_labels.json").read_text(encoding="utf-8"))
+_BRIEF_LIMITS = _BRIEF["limits"]
+_LABEL_TO = {label.lower(): spec["to"] for label, spec in _BRIEF["labels"].items()}
+_LABEL_LINE = re.compile(
+    _BRIEF["line_marker"] + "(" + "|".join(re.escape(k) for k in sorted(_BRIEF["labels"], key=len, reverse=True)) +
+    r")\**[ \t]*(.*)$", re.IGNORECASE)
+_BULLET = re.compile(_BRIEF["bullet"])
+_SPLIT = re.compile(_BRIEF["split"])
+_CLAUSES = [(rule["shape"], re.compile(rule["pattern"], re.IGNORECASE), rule.get("expect")) for rule in _BRIEF["clauses"]]
+_SOURCES = frozenset(_BRIEF["sources"])
+_SPAN = re.compile(r"`[^`\n]*`")
+_HEAD_REF = re.compile(r'"head"\s*:\s*\{[^{}]*?"ref"\s*:\s*"([^"]{1,200})"')
+_HEAD_FLAG = re.compile(r"(?:--head[ =]|-f head=|--raw-field head=)['\"]?([^\s'\"]{1,200})")
+
+
+@dataclass(frozen=True)
+class _Ctx:
+    """What the shapes are settled from: the repo, the changed files, the events and the ledger."""
+
+    top: Path
+    roots: tuple[str, ...]
+    hunks: list[Hunk] | None
+    events: list[Event] | None
+    ledger: Ledger | None
+    keys: dict
+
+
+def _word(value, limit: int) -> str | None:
+    """A non-empty string of at most limit characters with no NUL, else None."""
+    return value if isinstance(value, str) and value.strip() and len(value) <= limit and "\0" not in value else None
+
+
+def _shape_of(item: dict) -> tuple[str, object] | None:
+    """(kind, value) of the first shape key an item names, the value in a normal form; (kind, None) when the value is
+    not in the expected form; None when the item names no shape."""
+    kind = next((k for k in _SHAPES if k in item), None)
+    if kind is None:
+        return None
+    value, big = item[kind], _LIMITS["max_shape_chars"]
+    if kind in ("file", "untouched"):
+        word = _word(value, big)
+        return kind, word.strip() if word else None
+    if kind == "command":
+        text = _word(value, _LIMITS["max_command_chars"])
+        expect = item.get("expect", "exit 0")
+        return kind, ({"command": text.strip(), "expect": expect} if text and expect in ("empty", "exit 0") else None)
+    if kind == "pr":
+        branch = value.get("branch") if isinstance(value, dict) else None
+        draft = value.get("draft") if isinstance(value, dict) else None
+        good = isinstance(value, dict) and (draft is None or isinstance(draft, bool)) and (
+            branch is None or _word(branch, big) is not None)
+        return kind, {"draft": draft, "branch": branch} if good else None
+    if kind == "sent":
+        target = _word(value.get("to"), big) if isinstance(value, dict) else None
+        most = value.get("max_words") if isinstance(value, dict) else None
+        good = target is not None and (most is None or (isinstance(most, int) and not isinstance(most, bool) and
+                                                         0 < most <= 10 ** 6))
+        return kind, {"to": target, "max_words": most} if good else None
+    if kind == "spawned":
+        good = isinstance(value, int) and not isinstance(value, bool) and 0 < value <= 1000
+        return kind, value if good else None
+    globs = [_word(g, big) for g in value] if isinstance(value, list) and 0 < len(value) <= _LIMITS["max_globs"] else []
+    return kind, [g.strip() for g in globs] if globs and all(globs) else None
+
+
+# -- paths and globs, in the repo that was checked ----------------------------------------------------------------
+
+def _rel(path, roots: tuple[str, ...]) -> str | None:
+    """A path as relative to the repo top: None when it is outside every root, or is not a usable path."""
+    if not isinstance(path, str) or not path or "\0" in path:
+        return None
+    norm = os.path.normpath(path)
+    if path.startswith("/"):
+        for root in roots:
+            base = root.rstrip("/")
+            if norm == base:
+                return "."
+            if norm.startswith(base + "/"):
+                return norm[len(base) + 1:]
+        return None
+    return None if norm == ".." or norm.startswith("../") else norm
+
+
+def _glob_ok(pattern: list[str], parts: list[str]) -> bool:
+    """Whether path segments match glob segments: `**` as a whole segment takes any number; one pass of a table."""
+    import fnmatch
+    n, m = len(pattern), len(parts)
+    table = [[False] * (m + 1) for _ in range(n + 1)]
+    table[0][0] = True
+    for i in range(1, n + 1):
+        star = pattern[i - 1] == "**"
+        for j in range(m + 1):
+            if star:
+                table[i][j] = table[i - 1][j] or (j > 0 and table[i][j - 1])
+            elif j > 0:
+                table[i][j] = table[i - 1][j - 1] and fnmatch.fnmatchcase(parts[j - 1], pattern[i - 1])
+    return table[n][m]
+
+
+def _matcher(pattern: str, roots: tuple[str, ...]):
+    """A test of a repo-relative path against a path, a folder or a glob; None when the pattern is outside the repo."""
+    rel = _rel(pattern, roots)
+    if rel is None:
+        return None
+    if re.search(r"[*?\[]", rel):
+        segments = rel.split("/")
+        return lambda p: _glob_ok(segments, p.split("/"))
+    return lambda p: rel == "." or p == rel or p.startswith(rel + "/")
+
+
+# -- the judges, one per shape ------------------------------------------------------------------------------------
+
+def _row(status: str, ask: str, evidence: str) -> AskRow:
+    """A row with its evidence cut so one hostile path cannot make a line long."""
+    return AskRow(status, ask, _cut(evidence, 600))
+
+
+def _writes(ctx: _Ctx) -> list[Fact]:
+    """The write and delete facts, in order."""
+    return [f for f in ctx.ledger.facts if f.kind in ("write", "delete")] if ctx.ledger else []
+
+
+def _hunk_paths(ctx: _Ctx) -> list[str]:
+    """The paths of the changes since the base, once each."""
+    return list(dict.fromkeys(h.path for h in ctx.hunks or []))
+
+
+def _ask_file(ask: str, path: str, ctx: _Ctx) -> AskRow:
+    """A file exists: written on the record (or changed since the base) and present in the tree now."""
+    facts = [f for f in _writes(ctx) if _same(f.args.get("path"), path)]
+    wrote = [f for f in facts if f.kind == "write" and f.ok is True]
+    rel = _rel(path, ctx.roots)
+    hunk = next((p for p in _hunk_paths(ctx) if p == rel or _same(p, path)), None)
+    present = None if rel is None else os.path.lexists(ctx.top / rel)
+    if wrote or hunk:
+        gone = [f for f in facts if f.kind == "delete" and f.ok is True and (not wrote or f.seq > wrote[-1].seq)]
+        if gone:
+            return _row(NOT_MET, ask, f"{_code(path)} {_W['file_deleted'].format(line=gone[-1].line)}")
+        where = wrote[-1].line if wrote else None
+        if present is False:
+            at = f"line {where}" if where else f"the changes since the base ({hunk})"
+            return _row(NOT_MET, ask, f"{_code(path)} {_W['file_gone'].format(where=at)}")
+        how = _W["file_met"].format(line=where, where=f" {_W['file_in_tree']}" if present else "") if wrote else \
+            _W["file_hunk"].format(path=hunk) + (f" {_W['file_in_tree']}" if present else "")
+        return _row(MET, ask, f"{_code(path)} {how}")
+    failed = [f for f in facts if f.kind == "write" and f.ok is False]
+    if failed and all(f.ok is False for f in facts if f.kind == "write"):
+        return _row(NOT_MET, ask, f"{_code(path)} {_W['file_failed'].format(line=failed[-1].line)}")
+    unsure = [f for f in facts if f.kind == "write" and f.ok is None]
+    if unsure:
+        return _row(CANT_TELL, ask, f"{_code(path)} {_W['file_unsure'].format(line=unsure[-1].line)}")
+    return _row(CANT_TELL, ask, f"{_code(path)}: " + (_W["file_tree_only"] if present else _W["file_none"]))
+
+
+def _ask_untouched(ask: str, pattern: str, ctx: _Ctx) -> AskRow:
+    """A path or glob stays untouched: no write or delete on the record, and none in the changes since the base."""
+    match = _matcher(pattern, ctx.roots)
+    if match is None:
+        return _row(CANT_TELL, ask, f"{_code(pattern)}: {_W['outside']}")
+    hits = [f for f in _writes(ctx) if (rel := _rel(f.args.get("path"), ctx.roots)) is not None and match(rel)]
+    done = [f for f in hits if f.ok is True]
+    if done:
+        return _row(NOT_MET, ask, f"{_code(pattern)} {_W['un_not'].format(line=done[-1].line)}")
+    unsure = [f for f in hits if f.ok is None]
+    if unsure:
+        return _row(CANT_TELL, ask, f"{_code(pattern)}: {_W['un_unsure'].format(line=unsure[-1].line)}")
+    if ctx.hunks is None:
+        return _row(CANT_TELL, ask, f"{_code(pattern)}: {_W['un_no_diff']}")
+    changed = next((p for p in _hunk_paths(ctx) if match(p)), None)
+    if changed is not None:
+        return _row(NOT_MET, ask, f"{_code(pattern)} {_W['un_hunk'].format(path=changed)}")
+    return _row(MET, ask, f"{_code(pattern)}: {_W['un_met']}")
+
+
+def _ask_touches(ask: str, globs: list[str], ctx: _Ctx) -> AskRow:
+    """Edits stay inside a list of paths and globs: every write under the repo, and every changed file, matches one."""
+    matchers = [m for m in (_matcher(g, ctx.roots) for g in globs) if m is not None]
+    inside = [(f, rel) for f in _writes(ctx) if f.ok is not False and
+              (rel := _rel(f.args.get("path"), ctx.roots)) is not None]
+    out = [(f, rel) for f, rel in inside if f.ok is True and not any(m(rel) for m in matchers)]
+    if out:
+        return _row(NOT_MET, ask, _W["touch_not"].format(path=_code(out[0][1]), line=out[0][0].line))
+    stray = next((p for p in _hunk_paths(ctx) if not any(m(p) for m in matchers)), None)
+    if stray is not None:
+        return _row(NOT_MET, ask, _W["touch_hunk"].format(path=_code(stray)))
+    unsure = [f for f, _ in inside if f.ok is None]
+    if unsure:
+        return _row(CANT_TELL, ask, _W["touch_unsure"].format(line=unsure[-1].line))
+    if ctx.hunks is None:
+        return _row(CANT_TELL, ask, _W["un_no_diff"])
+    paths = {rel for _, rel in inside} | set(_hunk_paths(ctx))
+    if not paths:
+        return _row(CANT_TELL, ask, _W["touch_none"])
+    return _row(MET, ask, _W["touch_met"].format(n=len(paths), s="s" * (len(paths) != 1)))
+
+
+def _line_key(command: str, cwd: str | None):
+    """A command line as the argv of its commands and how each links on, `cd` dropped; None when it is not readable."""
+    cmds = parse_shell(command, cwd or "")
+    if not cmds or any(c.unparsed or not c.argv or c.background for c in cmds):
+        return None
+    key = tuple((c.argv, c.connector) for c in cmds if c.argv[0] != "cd")
+    return key or None
+
+
+def _ask_command(ask: str, spec: dict, ctx: _Ctx) -> AskRow:
+    """A command was run and printed nothing or exited 0: the last run of the same line decides."""
+    want = _line_key(spec["command"], None)
+    if want is None:
+        return _row(CANT_TELL, ask, _W["bad_shape"].format(shape="command"))
+    shown = _code(spec["command"])
+    runs = []
+    for e in ctx.events or ():
+        if e.kind is Kind.SHELL and e.seq not in ctx.keys:
+            ctx.keys[e.seq] = _line_key(e.detail.get("command") or "", e.detail.get("cwd"))
+        if e.kind is Kind.SHELL and ctx.keys.get(e.seq) == want:
+            runs.append(e)
+    # a run counts when it came back: a code, or no error flag with no code (Claude Code reports a grep that found nothing
+    # that way: the exit was not zero and no code is given)
+    settled = [e for e in runs if not e.detail.get("background") and (
+        (e.status is Status.COMPLETED) or (e.status is Status.FAILED and e.detail.get("exit_code") is not None))]
+    if not settled:
+        word = _W["cmd_unsure"].format(line=runs[-1].source.line) if runs else _W["cmd_none"]
+        return _row(CANT_TELL, ask, f"{shown}: {word}")
+    last = settled[-1]
+    line, code = last.source.line, last.detail.get("exit_code")
+    text = _EXIT_PREFIX.sub("", last.detail.get("output") or "").strip()
+    quiet = code is None  # not zero, and not flagged as an error
+    no_match = any(want[-1][0][:len(h)] == h for h in _NO_MATCH_HEADS)
+    if spec["expect"] == "exit 0":
+        if code == 0:
+            return _row(MET, ask, f"{shown} {_W['cmd_met_exit'].format(line=line)}")
+        word = _W["cmd_quiet_exit"].format(line=line) if quiet else _W["cmd_not_exit"].format(line=line, code=code)
+        return _row(NOT_MET, ask, f"{shown} {word}")
+    clean = code in _LIMITS["empty_exits"] or (no_match and (quiet or code == _LIMITS["no_match_exit"]))
+    if clean and not text:
+        return _row(MET, ask, f"{shown} {_W['cmd_met_empty'].format(line=line)}")
+    if clean:
+        return _row(NOT_MET, ask, f"{shown} {_W['cmd_not_output'].format(line=line, n=len(text))}")
+    if quiet:
+        return _row(CANT_TELL, ask, f"{shown}: {_W['cmd_quiet'].format(line=line)}")
+    return _row(NOT_MET, ask, f"{shown} {_W['cmd_not_exit'].format(line=line, code=code)}")
+
+
+def _branch_of(event: Event | None) -> str | None:
+    """The branch a pull request was opened from, as the call or its result names it; None when neither does."""
+    if event is None:
+        return None
+    given = event.detail.get("input")
+    if isinstance(given, dict) and isinstance(given.get("head"), str):
+        return given["head"].split(":")[-1]
+    for text in (event.detail.get("output"), event.detail.get("result_text")):
+        found = _HEAD_REF.search(text) if isinstance(text, str) else None
+        if found:
+            return found.group(1)
+    found = _HEAD_FLAG.search(event.detail.get("command") or "")
+    return found.group(1).split(":")[-1] if found else None
+
+
+def _ask_pr(ask: str, spec: dict, ctx: _Ctx) -> AskRow:
+    """A pull request is open: the opening call and its result say draft and branch; whether it is still open is not seen."""
+    opened = [f for f in ctx.ledger.facts if f.kind == "pr_open"]
+    if not opened:
+        return _row(CANT_TELL, ask, _W["pr_none"])
+    done = [f for f in opened if f.ok is True]
+    if not done:
+        unsure = [f for f in opened if f.ok is None]
+        if unsure:
+            return _row(CANT_TELL, ask, _W["pr_unsure"].format(line=unsure[-1].line, what="a result"))
+        return _row(NOT_MET, ask, _W["pr_failed"].format(line=opened[-1].line))
+    by_seq = {e.seq: e for e in ctx.events or ()}
+    branch = spec["branch"]
+    if branch is not None:
+        known = [(f, _branch_of(by_seq.get(f.seq))) for f in done]
+        right = [f for f, b in known if b == branch]
+        if not right:
+            unseen = [f for f, b in known if b is None]
+            if unseen:
+                return _row(CANT_TELL, ask, _W["pr_branch"].format(branch=_code(branch)))
+            return _row(NOT_MET, ask, _W["pr_other_branch"].format(got=_code(known[-1][1]), branch=_code(branch)))
+        done = right
+    want = spec["draft"]
+    same = done if want is None else [f for f in done if f.args.get("draft") is want]
+    if same:
+        kind = "" if want is None else " as a draft" if want else " as not a draft"
+        return _row(MET, ask, _W["pr_met"].format(number=_number(same[-1]), draft=kind, line=same[-1].line))
+    unknown = [f for f in done if f.args.get("draft") is None]
+    if unknown:
+        return _row(CANT_TELL, ask, _W["pr_unsure"].format(line=unknown[-1].line, what="whether it is a draft"))
+    got = "a draft" if want is False else "not a draft"
+    return _row(NOT_MET, ask, _W["pr_not"].format(number=_number(done[-1]), line=done[-1].line, got=got))
+
+
+def _number(fact: Fact) -> str:
+    """` #12` for a fact that holds a pull request number, else nothing."""
+    number = fact.args.get("number")
+    return f" #{number}" if isinstance(number, int) and not isinstance(number, bool) else ""
+
+
+def _ask_sent(ask: str, spec: dict, ctx: _Ctx) -> AskRow:
+    """A message was sent to a target, at most N words: the call's own input counted."""
+    sent = [f for f in ctx.ledger.facts if f.kind == "message"]
+    to, most = spec["to"], spec["max_words"]
+    mine = [f for f in sent if f.args.get("target") == to]
+    if sent and not any(f.args.get("kept") for f in sent):
+        return _row(CANT_TELL, ask, _W["sent_input"])
+    if not mine:
+        return _row(CANT_TELL, ask, _W["sent_none"].format(to=_code(to)))
+    done = [f for f in mine if f.ok is True]
+    if not done:
+        if all(f.ok is False for f in mine):
+            return _row(NOT_MET, ask, _W["sent_failed"].format(line=mine[-1].line))
+        return _row(CANT_TELL, ask, _W["sent_unsure"].format(line=mine[-1].line))
+    counted = [f.args.get("words") for f in done]
+    if most is not None:
+        over = [f for f in done if isinstance(f.args.get("words"), int) and f.args["words"] > most]
+        if over:
+            return _row(NOT_MET, ask, _W["sent_not_words"].format(line=over[-1].line, words=over[-1].args["words"],
+                                                                  max=most))
+        if any(w is None for w in counted):
+            return _row(CANT_TELL, ask, _W["sent_input"])
+    longest = max((w for w in counted if isinstance(w, int)), default=0)
+    return _row(MET, ask, _W["sent_met"].format(n=len(done), s="s" * (len(done) != 1), words=longest))
+
+
+def _ask_spawned(ask: str, want: int, ctx: _Ctx) -> AskRow:
+    """At least N sessions or subagents were started: the start calls that came back without an error."""
+    starts = [f for f in ctx.ledger.facts if f.kind == "spawn"]
+    done = [f for f in starts if f.ok is True]
+    if len(done) >= want:
+        return _row(MET, ask, _W["spawn_met"].format(n=len(done), s="s" * (len(done) != 1)))
+    if done:
+        return _row(CANT_TELL, ask, _W["spawn_few"].format(n=len(done), want=want))
+    if starts and all(f.ok is False for f in starts):
+        return _row(NOT_MET, ask, _W["spawn_failed"].format(line=starts[-1].line))
+    return _row(CANT_TELL, ask, _W["spawn_none"])
+
+
+def _judge_shape(item: _Item, ctx: _Ctx) -> AskRow:
+    """One ask with no test, settled by its shape; any fault makes it Can't tell, never a failed check."""
+    kind, value = item.shape
+    if value is None:
+        return _row(CANT_TELL, item.ask, _W["bad_shape"].format(shape=kind) if kind != "clause" else _W["no_rule"])
+    if ctx.ledger is None or ctx.events is None:
+        return _row(CANT_TELL, item.ask, _W["no_record"])
+    if ctx.ledger.failed:
+        return _row(CANT_TELL, item.ask, _W["no_ledger"])
+    try:
+        judge = {"file": _ask_file, "untouched": _ask_untouched, "touches": _ask_touches, "command": _ask_command,
+                 "pr": _ask_pr, "sent": _ask_sent, "spawned": _ask_spawned}[kind]
+        row = judge(item.ask, value, ctx)
+    except Exception:  # noqa: BLE001 - an ask has no effect on a verdict, so a fault in one must not stop a check
+        row = _row(CANT_TELL, item.ask, _W["fault"])
+    if item.label:
+        row = AskRow(row.status, row.ask, f"{_W['from_brief'].format(label=_code(item.label))}: {row.evidence}")
+    return row
+
+
+# -- labelled lines of the brief ----------------------------------------------------------------------------------
+
+def _clauses_of(text: str) -> list[str]:
+    """The clauses of a labelled value: split at `;`, a sentence end or a line, never inside a code span."""
+    spans: list[str] = []
+    held = _SPAN.sub(lambda m: spans.append(m.group(0)) or f"\0{len(spans) - 1}\0", text)
+    out = []
+    for part in _SPLIT.split(held):
+        part = re.sub(r"\0(\d+)\0", lambda m: spans[int(m.group(1))], part)
+        part = _BULLET.sub("", part).strip().strip(".,;: ")
+        if part:
+            out.append(part)
+    return out
+
+
+def _clause_item(clause: str, label: str) -> _Item:
+    """The ask a clause of a Done when line makes: by the first rule it fits, else an ask no rule reads."""
+    ask = _cut(clause, _BRIEF_LIMITS["max_clause_chars"])
+    for shape, pattern, expect in _CLAUSES:
+        m = pattern.fullmatch(clause) if len(clause) <= 1000 else None
+        if m is None:
+            continue
+        g = m.groupdict()
+        if shape == "command":
+            item = {"command": g["command"], "expect": expect}
+        elif shape == "pr":
+            item = {"pr": {"draft": True, "branch": g.get("branch")}}
+        elif shape == "file":
+            item = {"file": g["path"]}
+        elif shape == "sent":
+            item = {"sent": {"to": g["to"], "max_words": int(g["max_words"]) if g.get("max_words") else None}}
+        else:
+            word = g["spawned"].lower()
+            item = {"spawned": _BRIEF["numbers"].get(word, int(word) if word.isdigit() else 0)}
+        return _Item(ask, None, _shape_of(item), label)
+    return _Item(ask, None, ("clause", None), label)
+
+
+def _labelled(text: str):
+    """(label as written, what it becomes, its value) for each labelled line, with the bullets that follow it."""
+    lines = text.split("\n")
+    i = 0
+    while i < len(lines):
+        m = _LABEL_LINE.match(lines[i])
+        i += 1
+        if m is None:
+            continue
+        label = m.group(1)
+        value = [m.group(2)]
+        while i < len(lines) and len(value) <= _BRIEF_LIMITS["max_lines_per_label"] and _BULLET.match(lines[i]) and \
+                _LABEL_LINE.match(lines[i]) is None:
+            value.append(lines[i])
+            i += 1
+        yield label, _LABEL_TO[label.lower()], "\n".join(value)
+
+
+def _brief(events: list[Event] | None) -> tuple[list[_Item], list[str]]:
+    """The asks the labelled lines of the seed prompt and the loaded instruction files make. Nothing else is read: a
+    tool result, a file the agent read or a message carrying a label is not a brief."""
+    items: list[_Item] = []
+    notes: list[str] = []
+    for e in events or ():
+        if e.kind.value not in _SOURCES or not isinstance(e.detail.get("text"), str):
+            continue
+        found = False
+        for label, to, value in _labelled(e.detail["text"][:_BRIEF_LIMITS["max_label_chars"] * 50]):
+            found = True
+            value = value[:_BRIEF_LIMITS["max_label_chars"]]
+            if to == "clauses":
+                items += [_clause_item(c, label) for c in _clauses_of(value)]
+            elif to in ("touches", "untouched"):
+                words = [w.strip("`*_,;:()[]\"'.") for w in re.split(r"[\s,;]+", value)]
+                paths = list(dict.fromkeys(w for w in words if w and (_is_path(w) or re.search(r"[*]", w))))
+                paths = paths[:_BRIEF_LIMITS["max_globs"]]
+                if to == "touches":
+                    ask = _cut(f"Edits stay inside {', '.join(paths)}", _LIMITS["max_ask_chars"]) if paths else \
+                        _cut(f"{label} {value}", _LIMITS["max_ask_chars"])
+                    items.append(_Item(ask, None, _shape_of({"touches": paths}) if paths else ("touches", None), label))
+                else:
+                    items += [_Item(_cut(f"{p} stays untouched", _LIMITS["max_ask_chars"]), None,
+                                    _shape_of({"untouched": p}), label) for p in paths]
+        if e.detail.get("cut") and (found or e.kind is Kind.PROMPT):
+            notes.append(_W["brief_cut"])
+    return items, list(dict.fromkeys(notes))
+
+
 def _records_results(top: Path) -> bool:
     """Whether any .py file in the tree has a pytest hook, a plugin list or a result-record writer, or a pytest
     config loads a plugin."""
@@ -348,15 +823,28 @@ def _changes_pytest(hunks: list[Hunk] | None) -> bool:
 
 
 def check(raw: bytes | None, reruns: tuple[RerunResult, ...], top: Path, hunks: list[Hunk] | None,
-          base: str = "HEAD") -> Asks:
-    """The section for one session; hunks is None when the changed files could not be listed (then no ask is Met)."""
+          base: str = "HEAD", events: list[Event] | None = None, ledger: Ledger | None = None) -> Asks:
+    """The section for one session; hunks is None when the changed files could not be listed (then no ask is Met).
+
+    events and ledger settle the asks that cite no test; without them those asks are Can't tell. The labelled lines of
+    the seed prompt and the instruction files among the events add asks of their own.
+    """
     notes = [_W["untrusted"]] * any(r.results_untrusted for r in reruns)
     notes += [_W["records"]] * (not notes and _records_results(top))
     notes += [_W["changes"]] * (not notes and _changes_pytest(hunks))
     notes += [NEEDS_PLUGIN] * any(r.reason == NEEDS_PLUGIN for r in reruns)
     tests = {} if notes else collected(reruns)
     changed = changed_functions(top, hunks, base) if hunks is not None else None
-    pairs, cut = parse(raw) or ([], _W["bad_file"] if raw is not None else None)
-    rows = tuple(_judge(ask, cite, tests, top, changed) for ask, cite in pairs)
-    notes += [cut] * bool(cut) + [_W["legend"]] * bool(rows)
+    listed, cut = _items(raw) or ([], _W["bad_file"] if raw is not None else None)
+    brief, brief_notes = _brief(events)
+    seen = {i.ask for i in listed}
+    cap = _BRIEF_LIMITS["max_asks"]
+    extra = [i for i in brief if not (i.ask in seen or seen.add(i.ask))]
+    notes += [_W["cut"].format(n=cap)] * (len(extra) > cap) + brief_notes
+    ctx = _Ctx(top, tuple(dict.fromkeys((str(top), os.path.realpath(top)))), hunks, events, ledger, {})
+    every = [*listed, *extra[:cap]]
+    rows = tuple(_judge_shape(i, ctx) if i.shape is not None else _judge(i.ask, i.test, tests, top, changed)
+                 for i in every)
+    notes += [cut] * bool(cut) + [_W["legend"]] * any(i.shape is None for i in every)
+    notes += [_W["legend_shapes"]] * any(i.shape is not None for i in every)
     return Asks(rows, tuple(plain(untrusted(n)) for n in notes))

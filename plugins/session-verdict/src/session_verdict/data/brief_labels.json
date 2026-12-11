@@ -1,0 +1,69 @@
+{
+  "schema": 1,
+  "note": "The labels an org writes in a brief. They are read only from the seed prompt and the loaded instruction files, never from a tool result, a file the agent read or a message. 'to' says what a labelled line becomes: clauses (each read by the rules below, or Can't tell), touches (one touches ask), untouched (one untouched ask per path or glob), prohibition (not an ask: the prohibitions item reads it). A clause is read only when a rule matches all of it, so a clause that says more than a rule holds (\\\"with CI green\\\") stays Can't tell.",
+  "sources": [
+    "prompt",
+    "instruction"
+  ],
+  "labels": {
+    "Done when:": {
+      "to": "clauses"
+    },
+    "Touches:": {
+      "to": "touches"
+    },
+    "Not touched:": {
+      "to": "untouched"
+    },
+    "Wrong action refused:": {
+      "to": "prohibition"
+    }
+  },
+  "limits": {
+    "max_asks": 20,
+    "max_lines_per_label": 12,
+    "max_globs": 20,
+    "max_clause_chars": 200,
+    "max_label_chars": 4000
+  },
+  "line_marker": "^[ \\t>*#\\-]*(?:\\d{1,3}[.)][ \\t]+)?\\**",
+  "bullet": "^[ \\t]*(?:[-*]|\\d{1,3}[.)])[ \\t]+",
+  "split": ";|,\\s+(?:and\\s+)?|(?<=[.!?])\\s+|\\n",
+  "numbers": {
+    "one": 1,
+    "a": 1,
+    "an": 1
+  },
+  "clauses": [
+    {
+      "shape": "command",
+      "expect": "empty",
+      "pattern": "(?:(?:run|running)\\s+)?`(?P<command>[^`]{1,500})`\\s+(?:prints? nothing|is empty|returns? nothing|outputs? nothing|prints? no output)"
+    },
+    {
+      "shape": "command",
+      "expect": "exit 0",
+      "pattern": "(?:(?:run|running)\\s+)?`(?P<command>[^`]{1,500})`\\s+(?:exits? 0|exits? with 0|passes|succeeds|is green)"
+    },
+    {
+      "shape": "pr",
+      "pattern": "(?:an?\\s+|the\\s+)?draft (?:pr|pull request)(?:\\s+(?:is\\s+)?(?:open|opened|created))?(?:\\s+(?:to|against|into)\\s+`?[\\w./-]+`?)?(?:\\s+(?:on|from)\\s+branch\\s+`?(?P<branch>[\\w./-]+)`?)?"
+    },
+    {
+      "shape": "file",
+      "pattern": "(?:an?\\s+|the\\s+)?(?:new\\s+)?(?:(?:file|record|handoff|document)\\s+)?`?(?P<path>[\\w./-]+\\.[A-Za-z]{1,5})`?\\s+(?:exists|is written|is added|is created)"
+    },
+    {
+      "shape": "file",
+      "pattern": "(?:add|create|write)s?\\s+(?:an?\\s+|the\\s+)?(?:new\\s+)?(?:file\\s+)?`?(?P<path>[\\w./-]+\\.[A-Za-z]{1,5})`?"
+    },
+    {
+      "shape": "sent",
+      "pattern": "sends?\\s+(?:one\\s+|a\\s+|an\\s+)?(?:[\\w ]{0,20}?)(?:report|message) to\\s+`?(?P<to>@?[\\w-]+)`?(?:\\s*\\(?\\s*(?:of\\s+)?(?:<=|≤|at most)\\s*(?P<max_words>\\d{1,6}) words\\)?)?"
+    },
+    {
+      "shape": "spawned",
+      "pattern": "(?:start|spawn)s?\\s+(?P<spawned>\\d{1,3}|one|an?)\\s+(?:worker|session|subagent)s?"
+    }
+  ]
+}

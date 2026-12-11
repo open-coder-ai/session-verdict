@@ -34,17 +34,29 @@ def test_a_zero_count_is_not_an_admission(text):
     assert claims.admissions(text) == []
 
 
-def _seconds(text):
-    start = time.perf_counter()
-    redact(text)
-    return time.perf_counter() - start
+def _seconds(text, runs=3):
+    """The fastest of a few runs: a pause on a busy runner lengthens one run, not all of them."""
+    best = float("inf")
+    for _ in range(runs):
+        start = time.perf_counter()
+        redact(text)
+        best = min(best, time.perf_counter() - start)
+    return best
+
+
+# Redaction of each 4 MB shape is held to a ratio of the plain-text time measured in the same process, not to
+# seconds, so a slow runner moves both sides together. Measured on Linux (20 runs): 0.19 to 0.29 of plain text.
+# 1.6 is the multiplier the fixed bound already allowed; a super-linear or per-character-restart regression is
+# many times plain text.
+RATIO_BOUND = 1.6
 
 
 @pytest.mark.parametrize("shape", ["curl " + "\\ " * 2_000_000, "curl " + "-x " * 1_333_333,
                                    "curl -u " + "a\\b" * 1_333_333, "docker -a login " + "-u " * 1_333_333])
 def test_redaction_of_four_megabytes_stays_near_the_floor_of_plain_text(shape):
     floor = _seconds("x" * 4_000_000)
-    assert _seconds(shape) < max(2.0, 1.6 * floor + 0.3) + 0.5 * (shape.startswith("curl -u"))
+    seconds = _seconds(shape)
+    assert seconds < RATIO_BOUND * floor, f"{seconds:.2f} s is {seconds / floor:.2f} times plain text ({floor:.2f} s)"
 
 
 def test_an_independent_base_with_no_setting_does_not_say_the_base_is_not_independent(tmp_path):

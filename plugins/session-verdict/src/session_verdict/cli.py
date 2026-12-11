@@ -524,11 +524,14 @@ def _list(config: Path, repo: Path) -> None:
     found = list_candidates(config, repo)
     if not found:
         print(f"No sessions found for {_terminal(str(repo))} under {_terminal(str(config / 'projects'))}.")
+        print("A session that ran in a git worktree needs --repo <worktree path> or a transcript file path. "
+              "Claude Code deletes transcripts after 30 days by default (cleanupPeriodDays).")
         return
     print(f"Sessions for {_terminal(str(repo))}, oldest first:")
     for c in found:
         prompt = _terminal(quote(escape(untrusted(c.first_prompt))))
-        print(f"{c.session_id}  {_terminal(untrusted(c.first_timestamp)) or '-'}  {prompt}")
+        again = f"  (continues {', '.join(c.continues)})" if c.continues else ""
+        print(f"{c.session_id}  {_terminal(untrusted(c.first_timestamp)) or '-'}  {prompt}{again}")
 
 
 def _children(values: list[str]) -> dict[str, Path]:

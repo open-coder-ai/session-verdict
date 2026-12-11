@@ -7,7 +7,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import records
+from . import gitrepo, records
 from .records import Refused, read_jsonl, read_small
 
 _SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{7,127}")
@@ -35,6 +35,7 @@ class Candidate:
     cwd: str
     first_timestamp: str
     first_prompt: str
+    continues: tuple[str, ...] = ()
 
 
 def config_dir(explicit: str | None) -> Path:
@@ -101,8 +102,9 @@ def find_transcript(value: str, forbidden: tuple[str, ...]) -> Path:
 
 
 def list_candidates(config: Path, repo: Path) -> list[Candidate]:
-    """Sessions whose records carry this repo as a cwd, sorted by (first_timestamp, session_id)."""
+    """Sessions whose records carry this repo, or a worktree of it, as a cwd, sorted by (first_timestamp, session_id)."""
     targets = {os.path.normpath(os.path.abspath(repo)), str(Path(repo).resolve())}
+    targets.update(_worktree_targets(repo))
     found = []
     for path in sorted((Path(config) / "projects").glob("*/*.jsonl")):
         if path.is_file():
@@ -112,9 +114,25 @@ def list_candidates(config: Path, repo: Path) -> list[Candidate]:
     return sorted(found, key=lambda c: (c.first_timestamp, c.session_id))
 
 
+def _worktree_targets(repo: Path) -> set[str]:
+    """The work trees of the repo, as gitrepo lists them (the main one and each linked one); empty when git data is unreadable."""
+    try:
+        return set(gitrepo._roots(Path(repo)))
+    except (OSError, ValueError):
+        return set()
+
+
 def _candidate(path: Path, targets: set[str]) -> Candidate | None:
-    """A Candidate when any record's cwd is one of targets and the records carry a valid session id."""
-    session_id = first_cwd = first_timestamp = first_prompt = None
+    """A Candidate when any record's cwd is one of targets and the file is named <valid session id>.jsonl.
+
+    The id is the file's stem, the one find_session looks up. Other valid ids the records carry (history copied in
+    by a resumed or continued session) are kept in `continues`.
+    """
+    session_id = path.stem
+    if not valid_session_id(session_id):
+        return None
+    first_cwd = first_timestamp = first_prompt = None
+    earlier: list[str] = []
     matched = False
     for record in read_jsonl(path, root=Path(path).parent.parent).records:
         data = record.data
@@ -123,15 +141,16 @@ def _candidate(path: Path, targets: set[str]) -> Candidate | None:
             first_cwd = first_cwd if first_cwd is not None else cwd
             matched = matched or os.path.normpath(cwd) in targets or (
                 os.path.isabs(cwd) and "\x00" not in cwd and os.path.realpath(cwd) in targets)
-        if session_id is None and isinstance(data.get("sessionId"), str):
-            session_id = data["sessionId"]
+        other = data.get("sessionId")
+        if isinstance(other, str) and other != session_id and other not in earlier and valid_session_id(other):
+            earlier.append(other)
         if first_timestamp is None and isinstance(data.get("timestamp"), str):
             first_timestamp = data["timestamp"]
         if first_prompt is None:
             first_prompt = _human_text(data)
-    if not matched or session_id is None or not valid_session_id(session_id):
+    if not matched:
         return None
-    return Candidate(session_id, first_cwd, first_timestamp or "", first_prompt or "")
+    return Candidate(session_id, first_cwd, first_timestamp or "", first_prompt or "", tuple(earlier[:5]))
 
 
 def _human_text(data: dict) -> str | None:

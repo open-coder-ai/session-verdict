@@ -76,7 +76,11 @@ session-verdict list
 session-verdict check --session <id> [--repo DIR] [--base SHA] [--child ID=FILE ...] [--out DIR] [--config-dir DIR]
 ```
 
-`list` shows the sessions recorded for the repo. `check` prints the same four lines. The `Why:` line is the
+`list` shows the sessions recorded for the repo. The id it prints is the transcript file's name, the one
+`--session` looks up; a session that continued an earlier one shows "(continues <earlier id>)". Sessions that ran in a
+git worktree of the repo are listed too. When none is found, `list` says that a worktree session needs
+`--repo <worktree path>` or a transcript file path, and that Claude Code deletes transcripts after 30 days by default
+(`cleanupPeriodDays`). `check` prints the same four lines. The `Why:` line is the
 decision's own reason sentence, passed through the same scrub, redaction and invisible-character handling as the
 untrusted text in the report, with control characters shown as `\xNN`. `--child` passes in the exported record of a child session the agent started, which is otherwise reported
 as not read. The launcher is `plugins/session-verdict/bin/session-verdict`.

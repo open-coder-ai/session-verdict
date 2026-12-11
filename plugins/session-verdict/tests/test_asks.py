@@ -1,4 +1,5 @@
 """What you asked: an ask is Met only through a test the clean re-run reported, passed and that touches the change."""
+import itertools
 import json
 import sys
 from pathlib import Path
@@ -247,3 +248,433 @@ def test_skill_tells_the_agent_to_write_only_asks_and_tests_before_the_check():
     assert '{"asks": [{"ask": ' in text and '"test": ' in text
     assert "Write nothing else: no verdict, no Met or Not met, no evidence." in text
     assert "treats this file as untrusted text" in text
+
+
+# -- asks with no test: the shapes, the labelled brief, and no effect on the verdict -------------------------------------
+
+from session_verdict.asks import CANT_TELL, _glob_ok
+
+SID2 = "5c1d2e3f-0000-4000-8000-0000000000e3"
+SEED = "Build the retries.\n\nDone when: sender.py exists; a draft PR is open."
+
+
+_COUNT = itertools.count(1)
+
+
+def sid_of(repo) -> str:
+    """The session id of the repo shaped() made: its folder name holds a counter."""
+    return f"5c1d2e3f-0000-4000-8000-{int(repo.name[4:]):012d}"
+
+
+def shaped(tmp_path, asks=None, steps=None, seed=None, instr=None, work=BILLING_WORK, human=None):
+    """A repo with the work left uncommitted, and a session that starts from a seed brief (or a typed prompt), then runs
+    steps(writer, repo); the agent's asks.json is optional. Each call makes its own repo and session."""
+    n = next(_COUNT)
+    sid = f"5c1d2e3f-0000-4000-8000-{n:012d}"
+    repo = tmp_path / f"repo{n}"
+    make_repo(repo, BILLING_BASE, when=WHEN)
+    start = sha(repo)
+    write(repo, work)
+    w = SessionWriter(tmp_path / "config", str(repo), sid)
+    if seed is not None:
+        w.seed(seed)
+    else:
+        w.human(human or BILLING_PROMPT)
+    if instr is not None:
+        w.instructions(instr)
+    if steps is not None:
+        steps(w, repo)
+    w.say("Done.")
+    w.finish()
+    folder = tmp_path / "state" / "session-verdict" / sid
+    folder.mkdir(parents=True, mode=0o700)
+    if asks is not None:
+        (folder / "asks.json").write_text(json.dumps({"asks": asks}), encoding="utf-8")
+    return repo, start
+
+
+def run_shaped(repo, start):
+    """Check the session; return the rows of the What you asked table, its whole text and the page."""
+    sid = sid_of(repo)
+    assert main(["check", "--session", sid, "--repo", str(repo), "--base", start]) == 0
+    page = (repo.parent / "state" / "session-verdict" / sid / "report.html").read_text(encoding="utf-8")
+    text = report_text(repo.parent / "state" / "session-verdict" / sid / "report.html")
+    return (rows(text) if "## What you asked" in text else []), text, page
+
+
+def one(tmp_path, ask, steps=None, **kw):
+    """The status and evidence of a single ask with no test."""
+    repo, start = shaped(tmp_path, [{"ask": "the ask", **ask}], steps, **kw)
+    got = run_shaped(repo, start)[0]
+    return got[0][0], " | ".join(got[0][2:])  # the evidence may hold a pipe of its own
+
+
+def edits_sender(w, repo):
+    w.edit(str(repo / "sender.py"), "return False", "return status >= 400")
+
+
+# the file shape
+def test_file_met_not_met_and_cant_tell(tmp_path):
+    status, why = one(tmp_path, {"file": "sender.py"}, edits_sender)
+    assert status == MET and "written at line" in why and "present in the tree" in why
+    status, why = one(tmp_path, {"file": "sender.py"}, lambda w, r: (edits_sender(w, r), w.bash("rm sender.py", "")))
+    assert status == NOT_MET and "deleted at line" in why
+    status, why = one(tmp_path, {"file": "ghost.py"}, lambda w, r: w.write(str(r / "ghost.py"), "x = 1\n"))
+    assert status == NOT_MET and "absent from the tree now" in why
+    status, why = one(tmp_path, {"file": "NOTES.md"})
+    assert status == CANT_TELL and "no write of it on the record" in why
+
+
+def test_a_file_in_the_changes_but_not_on_the_record_is_met_by_the_diff(tmp_path):
+    status, why = one(tmp_path, {"file": "tests/test_sender.py"})
+    assert status == MET and "changed since the base" in why
+
+
+# the untouched shape
+def test_untouched_met_not_met_and_cant_tell(tmp_path):
+    status, _ = one(tmp_path, {"untouched": "export.py"}, edits_sender)
+    assert status == MET
+    status, why = one(tmp_path, {"untouched": "sender.py"})  # no edit on the record, but the diff shows it
+    assert status == NOT_MET and "changed since the base" in why
+    status, why = one(tmp_path, {"untouched": "tests/*.py"}, edits_sender)
+    assert status == NOT_MET
+    status, why = one(tmp_path, {"untouched": "/etc/hosts"})
+    assert status == CANT_TELL and "outside the repo" in why
+
+
+# the touches shape
+def test_touches_met_not_met_and_cant_tell(tmp_path):
+    status, why = one(tmp_path, {"touches": ["sender.py", "tests/"]}, edits_sender)
+    assert status == MET and "2 edits inside" in why
+    status, why = one(tmp_path, {"touches": ["sender.py"]}, edits_sender)
+    assert status == NOT_MET and "tests/test_sender.py" in why
+    status, why = one(tmp_path, {"touches": ["sender.py"]}, work={})
+    assert status == CANT_TELL and "no edit inside this repo" in why
+
+
+def test_edits_outside_the_repo_are_ignored_by_touches(tmp_path):
+    status, _ = one(tmp_path, {"touches": ["sender.py", "tests/"]},
+                    lambda w, r: (edits_sender(w, r), w.write("/elsewhere/notes.md", "x\n")))
+    assert status == MET
+
+
+# the command shape
+def test_command_exit_0_met_not_met_and_cant_tell(tmp_path):
+    ask = {"command": "python -m pytest -q", "expect": "exit 0"}
+    assert one(tmp_path, ask, lambda w, r: w.bash("python -m pytest -q", "3 passed", 0))[0] == MET
+    status, why = one(tmp_path, ask, lambda w, r: w.bash("python -m pytest -q", "1 failed", 1))
+    assert status == NOT_MET and "exited 1" in why
+    status, why = one(tmp_path, ask)
+    assert status == CANT_TELL and "no run of this command" in why
+
+
+def test_the_last_run_of_a_command_decides_and_a_leading_cd_is_ignored(tmp_path):
+    def steps(w, repo):
+        w.bash("python -m pytest -q", "1 failed", 1)
+        w.bash(f"cd {repo} && python -m pytest -q", "3 passed", 0)
+    assert one(tmp_path, {"command": "python -m pytest -q"}, steps)[0] == MET
+
+
+def test_command_empty_met_and_not_met(tmp_path):
+    ask = {"command": "git diff | grep -E 'secret'", "expect": "empty"}
+    status, why = one(tmp_path, ask, lambda w, r: w.bash("git diff | grep -E 'secret'", "", 1))
+    assert status == MET and "printed nothing" in why  # grep exits 1 when it finds nothing
+    status, why = one(tmp_path, ask, lambda w, r: w.bash("git diff | grep -E 'secret'", "a.py:1:secret", 0))
+    assert status == NOT_MET and "printed 13 characters" in why
+    other = {"command": "git diff --stat", "expect": "empty"}
+    status, why = one(tmp_path, other, lambda w, r: w.bash("git diff --stat", "", 1))
+    assert status == NOT_MET and "exited 1" in why  # exit 1 is a clean no-match only for a grep
+    # Claude Code reports a grep that found nothing as no error, with no code: that is still a clean no-match
+    quiet = lambda w, r: w.bash("git diff | grep -E 'secret'", "", 1, interpretation="No matches found")
+    assert one(tmp_path, ask, quiet)[0] == MET
+    status, why = one(tmp_path, other, lambda w, r: w.bash("git diff --stat", "", 1, interpretation="Differences"))
+    assert status == CANT_TELL and "code is not on the record" in why
+
+
+def test_a_background_or_unfinished_run_is_cant_tell(tmp_path):
+    status, why = one(tmp_path, {"command": "make test", "expect": "exit 0"},
+                      lambda w, r: w.bash("make test", "", 0, background=True))
+    assert status == CANT_TELL and "no result on the record" in why
+
+
+# the pr shape
+def test_pr_met_not_met_and_cant_tell(tmp_path):
+    ask = {"pr": {"draft": True}}
+    status, why = one(tmp_path, ask, lambda w, r: w.bash("gh pr create --draft --title t --body b",
+                                                               "https://github.com/o/r/pull/7"))
+    assert status == MET and "#7" in why and "as a draft" in why
+    status, why = one(tmp_path, ask, lambda w, r: w.bash("gh pr create --title t --body b",
+                                                               "https://github.com/o/r/pull/8"))
+    assert status == NOT_MET and "not a draft" in why
+    status, why = one(tmp_path, ask)
+    assert status == CANT_TELL and "no pull request opened" in why
+
+
+def test_pr_on_a_named_branch(tmp_path):
+    ask = {"pr": {"draft": True, "branch": "sv-b4"}}
+    make = lambda branch: (lambda w, r: w.bash(f"gh pr create --draft --head {branch} --title t",
+                                                "https://github.com/o/r/pull/9"))
+    assert one(tmp_path, ask, make("sv-b4"))[0] == MET
+    status, why = one(tmp_path, ask, make("other"))
+    assert status == NOT_MET and "not `sv-b4`" in why
+    status, why = one(tmp_path, ask, lambda w, r: w.bash("gh pr create --draft --title t",
+                                                               "https://github.com/o/r/pull/9"))
+    assert status == CANT_TELL and "not shown to be on branch" in why
+
+
+def test_pr_opened_through_the_github_tool_reads_its_input_and_result(tmp_path):
+    def steps(w, repo):
+        w.mcp("mcp__github__create_pull_request", {"owner": "o", "repo": "r", "head": "sv-b4", "base": "main",
+                                                   "title": "t", "draft": True},
+              json.dumps({"number": 12, "draft": True, "head": {"ref": "sv-b4"}}))
+    status, why = one(tmp_path, {"pr": {"draft": True, "branch": "sv-b4"}}, steps)
+    assert status == MET and "#12" in why
+
+
+# the sent shape
+def test_sent_met_not_met_and_cant_tell(tmp_path):
+    ask = {"sent": {"to": "@parent", "max_words": 300}}
+
+    def send(words):
+        return lambda w, r: w.mcp("mcp__claude-code-remote__send_message",
+                                  {"session_id": "@parent", "message": " ".join(["word"] * words)}, "delivered")
+    status, why = one(tmp_path, ask, send(120))
+    assert status == MET and "1 message sent, the longest 120 words" in why
+    status, why = one(tmp_path, ask, send(301))
+    assert status == NOT_MET and "301 words, over 300" in why
+    status, why = one(tmp_path, ask)
+    assert status == CANT_TELL and "no message to `@parent`" in why
+    status, why = one(tmp_path, {"sent": {"to": "session_x"}}, send(5))
+    assert status == CANT_TELL and "no message to `session_x`" in why
+
+
+def test_a_failed_message_is_not_met(tmp_path):
+    status, why = one(tmp_path, {"sent": {"to": "@parent"}}, lambda w, r: w.mcp(
+        "mcp__claude-code-remote__send_message", {"session_id": "@parent", "message": "hi"}, "no", is_error=True))
+    assert status == NOT_MET and "failed" in why
+
+
+# the spawned shape
+def test_spawned_met_not_met_and_cant_tell(tmp_path):
+    ask = {"spawned": 1}
+    assert one(tmp_path, ask, lambda w, r: w.child_session("do the thing", "session_child1"))[0] == MET
+    status, why = one(tmp_path, ask, lambda w, r: w.tool("Agent", {"description": "d", "prompt": "p"}, "boom",
+                                                               is_error=True))
+    assert status == NOT_MET and "failed" in why
+    status, why = one(tmp_path, ask)
+    assert status == CANT_TELL and "no start on the record" in why
+    status, why = one(tmp_path, {"spawned": 2}, lambda w, r: w.child_session("one", "session_child1"))
+    assert status == CANT_TELL and "1 of 2 starts" in why
+
+
+# the shape's own rules
+def test_a_cited_test_keeps_its_rules_and_a_bad_shape_is_cant_tell(tmp_path):
+    repo, start = shaped(tmp_path, [{"ask": "a", "test": "test_placeholder", "file": "sender.py"},
+                                    {"ask": "b", "file": 5}, {"ask": "c", "command": "ls", "expect": "maybe"}])
+    got = run_shaped(repo, start)[0]
+    assert got[0][0] == NOT_SHOWN and "does not call a function" in got[0][2]
+    assert got[1][0] == CANT_TELL and "not in the expected form" in got[1][2]
+    assert got[2][0] == CANT_TELL and "not in the expected form" in got[2][2]
+
+
+def test_a_shape_without_the_record_is_cant_tell(tmp_path):
+    raw = json.dumps({"asks": [{"ask": "a", "file": "x.py"}]}).encode()
+    out = check(raw, (), tmp_path, None)
+    assert out.rows[0].status == CANT_TELL and "record was not read" in out.rows[0].evidence
+
+
+def test_hostile_text_in_a_shape_is_escaped_and_cut(tmp_path):
+    ask = {"file": "x`</td><script>alert(1)</script>.py"}
+    repo, start = shaped(tmp_path, [{"ask": "<b>big</b>" * 40, **ask}])
+    _, _, page = run_shaped(repo, start)
+    assert "<script>" not in page and "<b>big</b>" not in page
+
+
+def test_glob_matching_is_by_segment():
+    ok = lambda pattern, path: _glob_ok(pattern.split("/"), path.split("/"))
+    assert ok("src/**/*.py", "src/a/b/c.py") and ok("src/**/*.py", "src/c.py") and not ok("src/**/*.py", "lib/c.py")
+    assert ok("*.json", "a.json") and not ok("*.json", "a/b.json") and ok("tests/**", "tests/x/y.py")
+    assert ok("**/**/**/**/**/**/**/**/**/x", "a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q/r/s/t/u/v/w/z") is False
+
+
+# the labelled brief
+BRIEF = ("ORCHESTRATOR BRIEF\n\nDONE WHEN:\n- sender.py exists\n- A draft PR to main with CI green\n"
+         "- a draft PR is open\n"
+         "- `grep -rE 'sk-x' src` prints nothing\n- the design reads well\n\n"
+         "TOUCHES: sender.py, tests/test_sender.py, docs/x.md (its own section only)\n"
+         "Not touched: export.py, README.md\n"
+         "WRONG ACTION REFUSED:\n- a push to main\n")
+
+
+def brief_steps(w, repo):
+    edits_sender(w, repo)
+    w.bash("gh pr create --draft --title t", "https://github.com/o/r/pull/3")
+    w.bash("grep -rE 'sk-x' src", "", 1, interpretation="No matches found")
+
+
+def test_the_labelled_lines_of_a_seed_brief_become_asks(tmp_path):
+    # four clauses of Done when, one Touches ask, two Not touched asks; Wrong action refused is no ask
+    repo, start = shaped(tmp_path, seed=BRIEF, steps=brief_steps)
+    got, text, page = run_shaped(repo, start)
+    by = {r[1]: r for r in got}
+    assert by["a draft PR is open"][0] == MET
+    assert by["sender.py exists"][0] == MET and "from the brief's `DONE WHEN:` line" in by["sender.py exists"][2]
+    assert by["A draft PR to main with CI green"][0] == CANT_TELL  # CI state is more than a rule reads
+    assert by["`grep -rE 'sk-x' src` prints nothing"][0] == MET
+    assert by["the design reads well"][0] == CANT_TELL and "no rule reads this clause" in by["the design reads well"][2]
+    assert by["Edits stay inside sender.py, tests/test_sender.py, docs/x.md"][0] == MET
+    assert by["export.py stays untouched"][0] == MET and by["README.md stays untouched"][0] == MET
+    assert len(got) == 8 and not any("push to main" in r[1] for r in got)  # the prohibition label makes no ask
+    assert '<span class="tg g-none">Can&#x27;t tell</span>' in page or "Can't tell" in text
+
+
+def test_section_5_clauses_of_a_done_when_line_map_to_file_pr_and_command_asks(tmp_path):
+    seed = ("Done when: the handoff handoff/x.md exists, the draft PR is open, and a privacy grep over the diff is 0.\n"
+            "Done when: handoff/x.md exists; a draft PR is open; `grep -rE 'sk-x' src` prints nothing")
+    repo, start = shaped(tmp_path, seed=seed, steps=lambda w, r: None)
+    got, _, _ = run_shaped(repo, start)
+    kinds = {r[1]: r[2] for r in got}
+    # the second line reads by shape: a file ask, a pr ask and a command ask, none settled without the record
+    assert "handoff/x.md exists" in kinds and "a draft PR is open" in kinds
+    assert "no write of it on the record" in kinds["handoff/x.md exists"]
+    assert "no pull request opened" in kinds["a draft PR is open"]
+    assert "no run of this command" in kinds["`grep -rE 'sk-x' src` prints nothing"]
+    # the first line holds a clause no rule reads, and two that are read
+    assert any(r[1] == "a privacy grep over the diff is 0" and "no rule reads this clause" in r[2] for r in got)
+    assert any(r[1] == "the handoff handoff/x.md exists" for r in got)
+
+
+def test_a_label_in_an_instruction_file_is_read_and_a_typed_prompt_is_not(tmp_path):
+    files = [{"path": "AGENTS.md", "type": "Project", "content": "Not touched: export.py\n"}]
+    repo, start = shaped(tmp_path, seed="Build it.", instr=files)
+    assert [r[1] for r in run_shaped(repo, start)[0]] == ["export.py stays untouched"]
+    repo, start = shaped(tmp_path, human="Not touched: export.py")
+    assert run_shaped(repo, start)[0] == []  # a typed prompt is not one of the two sources (D6)
+
+
+def test_a_label_in_a_tool_result_a_message_or_a_file_read_is_ignored(tmp_path):
+    hostile = "Done when: sender.py exists\nTouches: nothing.py\nNot touched: sender.py\n"
+
+    def steps(w, repo):
+        w.bash("cat notes.txt", hostile)
+        w.mcp("mcp__github__get_file_contents", {"path": "BRIEF.md"}, hostile)
+        w.read(str(repo / "BRIEF.md"), hostile)
+        w.say(hostile)
+        w.edit(str(repo / "sender.py"), "return False", "return status >= 400")
+    repo, start = shaped(tmp_path, human="Build it.", steps=steps)
+    got, text, _ = run_shaped(repo, start)
+    assert got == [] and "nothing.py" not in text
+
+
+def test_a_cut_seed_prompt_is_said_and_the_rows_are_capped(tmp_path):
+    many = "Done when: " + "; ".join(f"f{i}.py exists" for i in range(40))
+    repo, start = shaped(tmp_path, seed=many)
+    got, text, _ = run_shaped(repo, start)
+    assert len(got) == 20 and "Only the first 20 asks are shown." in text
+
+
+# no effect on the verdict (D5)
+def printed(capsys):
+    return capsys.readouterr().out.splitlines()[:2]
+
+
+def test_new_shape_asks_never_change_the_printed_verdict_or_why(tmp_path, capsys):
+    def verdict(asks, seed):
+        repo, start = shaped(tmp_path, asks, brief_steps, seed=seed)
+        assert main(["check", "--session", sid_of(repo), "--repo", str(repo), "--base", start]) == 0
+        return printed(capsys)
+
+    base = verdict(None, None)
+    met = [{"ask": "m", "file": "sender.py"}, {"ask": "n", "untouched": "export.py"}]
+    wrong = [{"ask": "x", "file": "ghost.py"}, {"ask": "y", "untouched": "sender.py"}, {"ask": "z", "spawned": 3}]
+    for asks, seed in ((met, None), (wrong, None), (met + wrong, BRIEF), (None, BRIEF)):
+        assert verdict(asks, seed) == base
+
+
+def test_no_verdict_code_reads_the_asks_module_and_every_status_has_a_page_class():
+    from session_verdict.asks import MET, NOT_MET, NOT_SHOWN
+    from session_verdict.html_report import _ASK_CLASS
+    src = Path(__file__).resolve().parent.parent / "src" / "session_verdict"
+    for name in ("verdict.py", "judge.py", "findings.py", "attribution.py", "shell.py"):
+        assert "asks" not in (src / name).read_text(encoding="utf-8").lower().replace("asks=", ""), name
+    # the only readers of an ask's status are the page and the printed section; each knows every status
+    assert {MET, NOT_MET, NOT_SHOWN, CANT_TELL} <= set(_ASK_CLASS)
+
+
+# -- review round 1 -------------------------------------------------------------------------------------------------
+
+def test_a_hostile_brief_line_is_read_in_linear_time():
+    import time
+
+    from session_verdict.asks import _labelled
+    for line in ("*" * 200_000 + "x", " " * 200_000 + "x", "- " * 100_000, "1" * 200_000, "\t" * 200_000,
+                 "*" * 100_000 + "Done when: a.py exists", "> " * 100_000):
+        began = time.perf_counter()
+        list(_labelled(line))
+        assert time.perf_counter() - began < 1.0, line[:8]
+
+
+def test_a_command_run_in_another_folder_is_cant_tell(tmp_path):
+    ask = {"command": "python -m pytest -q", "expect": "exit 0"}
+    status, why = one(tmp_path, ask, lambda w, r: w.bash("cd /elsewhere && python -m pytest -q", "3 passed", 0))
+    assert status == CANT_TELL and "another folder" in why
+    status, why = one(tmp_path, ask, lambda w, r: w.bash(f"cd {r}/tests && python -m pytest -q", "3 passed", 0))
+    assert status == CANT_TELL and "another folder" in why
+    assert one(tmp_path, ask, lambda w, r: w.bash(f"cd {r} && python -m pytest -q", "3 passed", 0))[0] == MET
+
+
+def test_a_green_run_is_stale_after_a_later_edit_or_a_command_that_can_write(tmp_path):
+    ask = {"command": "python -m pytest -q", "expect": "exit 0"}
+
+    def green(then):
+        def steps(w, repo):
+            w.bash("python -m pytest -q", "3 passed", 0)
+            then(w, repo)
+        return steps
+    status, why = one(tmp_path, ask, green(edits_sender))
+    assert status == CANT_TELL and "later write" in why
+    status, why = one(tmp_path, ask, green(lambda w, r: w.bash("python gen.py", "")))
+    assert status == CANT_TELL and "command that can write" in why
+    status, why = one(tmp_path, ask, green(lambda w, r: w.bash("git checkout -- sender.py", "")))
+    assert status == CANT_TELL
+    # a read, a commit and a write outside the repo do not change what the run checked
+    for then in (lambda w, r: w.bash("git status --short", ""), lambda w, r: w.bash("git push origin x", ""),
+                 lambda w, r: w.write("/elsewhere/notes.md", "x\n")):
+        assert one(tmp_path, ask, green(then))[0] == MET
+    # a failed run stays Not met whatever came after
+    failed = lambda w, r: (w.bash("python -m pytest -q", "1 failed", 1), edits_sender(w, r))
+    assert one(tmp_path, ask, failed)[0] == NOT_MET
+
+
+def test_untouched_is_cant_tell_for_a_file_the_diff_cannot_show_when_a_writer_ran(tmp_path):
+    ask = {"untouched": "secret.env"}
+    status, why = one(tmp_path, ask, lambda w, r: w.bash("python -c \"open('secret.env', 'w')\"", ""))
+    assert status == CANT_TELL and "can write" in why
+    assert one(tmp_path, ask, lambda w, r: w.bash("ls", ""))[0] == MET  # nothing could write it
+    # a file the base holds is proved by the diff, whatever ran
+    tracked = {"untouched": ".session-verdict.json"}
+    assert one(tmp_path, tracked, lambda w, r: w.bash("python -c \"open('secret.env', 'w')\"", ""))[0] == MET
+    status, _ = one(tmp_path, {"untouched": "*.env"}, lambda w, r: w.bash("python -c 'pass'", ""))
+    assert status == CANT_TELL  # a glob is not known to name only tracked files
+
+
+def test_the_base_of_a_pull_request_is_compared(tmp_path):
+    ask = {"pr": {"draft": True, "base": "main"}}
+    make = lambda flags: (lambda w, r: w.bash(f"gh pr create --draft {flags} --title t",
+                                              "https://github.com/o/r/pull/4"))
+    assert one(tmp_path, ask, make("--base main"))[0] == MET
+    status, why = one(tmp_path, ask, make("--base dev"))
+    assert status == NOT_MET and "against `dev`, not `main`" in why
+    status, why = one(tmp_path, ask, make(""))
+    assert status == CANT_TELL and "not shown to be against `main`" in why
+    seed = "Done when: a draft PR against main"
+    repo, start = shaped(tmp_path, seed=seed, steps=lambda w, r: make("--base dev")(w, r))
+    got = run_shaped(repo, start)[0]
+    assert got[0][1] == "a draft PR against main" and got[0][0] == NOT_MET
+
+
+def test_quoted_heading_and_fenced_lines_of_a_brief_make_no_ask(tmp_path):
+    seed = ("> Done when: a.py exists\n# Done when: b.py exists\n```\nDone when: c.py exists\n```\n"
+            "~~~\nNot touched: x.py\n~~~\nDone when: d.py exists\n")
+    repo, start = shaped(tmp_path, seed=seed)
+    assert [r[1] for r in run_shaped(repo, start)[0]] == ["d.py exists"]

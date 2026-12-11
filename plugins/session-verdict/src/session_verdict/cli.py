@@ -196,7 +196,7 @@ def _check_in(root_fd, target, session_id, repo, base, children, session_file, i
     outcome = dataclasses.replace(outcome, ledger=claims.ledger,
                                   prohibitions=build_prohibitions(timeline.events, claims.ledger, timeline.cwd))
     if session_file is not None:
-        outcome = dataclasses.replace(outcome, asks=_asks(side, out))
+        outcome = dataclasses.replace(outcome, asks=_asks(side, out, timeline, claims.ledger))
     if session_file is None:
         outcome = dataclasses.replace(outcome, decision=without_session(
             outcome.decision, _NO_SESSION_SEEN, outcome.read_first.unlisted if outcome.read_first else None))
@@ -225,7 +225,7 @@ def _check_in(root_fd, target, session_id, repo, base, children, session_file, i
                        hashlib.sha256(page).hexdigest())
 
 
-def _asks(side: _Side, out: Path) -> asks_mod.Asks:
+def _asks(side: _Side, out: Path, timeline: Timeline, ledger) -> asks_mod.Asks:
     """The agent's asks.json (read as untrusted text) checked against the re-run and the change."""
     raw = read_repo_file(out / asks_mod.FILE, asks_mod.max_file_bytes())
     hunks = None
@@ -234,7 +234,7 @@ def _asks(side: _Side, out: Path) -> asks_mod.Asks:
             hunks = hunks_since(side.top, side.base.commit or "HEAD")
         except (GitError, UnsafeRepoConfig):
             hunks = None
-    return asks_mod.check(raw, side.reruns, side.top, hunks, side.base.commit or "HEAD")
+    return asks_mod.check(raw, side.reruns, side.top, hunks, side.base.commit or "HEAD", timeline.events, ledger)
 
 
 def _empty_timeline() -> Timeline:

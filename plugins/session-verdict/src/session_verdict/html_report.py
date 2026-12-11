@@ -87,7 +87,7 @@ def _claims(outcome: Outcome) -> str:
     return "".join(rows)
 
 
-_ASK_CLASS = {"Met": "g-now", "Not met": "g-failed", "Not shown": "g-none"}
+_ASK_CLASS = {"Met": "g-now", "Not met": "g-failed", "Not shown": "g-none", "Can't tell": "g-none"}
 _RISK_CLASS = {"HIGH": "g-high", "MEDIUM": "g-med", "LOW": "g-low"}
 
 

@@ -163,7 +163,7 @@ mentions, size). It is a reading order, not a verdict: it never changes the verd
 The agent writes `asks.json` in the folder the check writes to (`--out`, else the state folder above) before the check
 runs. It is untrusted text, read up to 65,536 bytes. Its shape is `{"asks": [{"ask": "<what you asked for>", "test":
 "<test id>"}]}`.
-Only the keys `ask` and `test` are read; any other key, such as a status the agent wrote, is ignored. An ask is cut to
+The keys `ask` and `test` are read, and for an ask with no test one shape key (`file`, `untouched`, `touches`, `command`, `pr`, `sent` or `spawned`, see "Asks without a test"); any other key, such as a status the agent wrote, is ignored. An ask is cut to
 200 characters, a test id to 300, and a repeated ask is dropped. **At most 30 asks are shown**; the report says "Only
 the first 30 asks are shown." With no file there is no section; a file that is not that shape adds a note and no ask is
 checked.

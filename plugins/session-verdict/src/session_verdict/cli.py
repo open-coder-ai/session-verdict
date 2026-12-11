@@ -56,6 +56,7 @@ from .locate import (
     valid_session_id,
 )
 from .model import Actor, Gap, RerunResult, Timeline, Verdict
+from .prohibitions import build as build_prohibitions
 from .records import read_repo_file
 from .report import Outcome, RunFacts
 from .rerun import CopyInfo, rerun_all
@@ -192,7 +193,8 @@ def _check_in(root_fd, target, session_id, repo, base, children, session_file, i
     earlier = earlier_session_ids(session_file) if in_session and session_file is not None else ()
     outcome = _outcome(side, timeline, claims, judged, attribution, extra, differs, session_id, in_session, out,
                        earlier)
-    outcome = dataclasses.replace(outcome, ledger=claims.ledger)
+    outcome = dataclasses.replace(outcome, ledger=claims.ledger,
+                                  prohibitions=build_prohibitions(timeline.events, claims.ledger, timeline.cwd))
     if session_file is not None:
         outcome = dataclasses.replace(outcome, asks=_asks(side, out))
     if session_file is None:

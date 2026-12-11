@@ -1,0 +1,114 @@
+{
+  "_about": "Prohibitions the person's own words set, and the actions that break them. Read by prohibitions.py. Every pattern is lower case and is matched against text with backticks and asterisks removed. A category's `breaks` are action facts of the ledger (kind, args equal to `where`, none equal to `unless`). The list has no effect on a verdict.",
+  "triggers": [
+    "never",
+    "do not",
+    "don't",
+    "must not",
+    "mustn't",
+    "may not",
+    "shall not",
+    "shan't",
+    "not allowed to",
+    "forbid\\w*",
+    "refus\\w*"
+  ],
+  "no_forms": "no\\s+(?:force|merge|tag|release)\\w*",
+  "about_others": "\\b(?:never|not|n't)\\s+(?:\\w+\\s+)?(?:ask|asks|asking|request|requests|requesting|tell|tells|telling|propose|proposes|proposing|suggest|suggests|suggesting|recommend|recommends|recommending|let|lets)\\b",
+  "exceptions": [
+    "except",
+    "unless",
+    "apart from",
+    "other than",
+    "only when",
+    "only if",
+    "the one exception",
+    "exception:"
+  ],
+  "seed": {
+    "kind": "task-notification",
+    "client_platform": "claude_code_mcp_seed",
+    "text_not_typed": true
+  },
+  "lease_word": "lease",
+  "max_sentence_chars": 600,
+  "max_clauses": 4000,
+  "max_listed": 60,
+  "max_broken_shown": 5,
+  "max_paths": 12,
+  "edit_verbs": "\\b(?:edit|edits|editing|modify|modifies|modifying|change|changes|changing|touch|touches|touching|overwrite|overwrites|overwriting)\\b",
+  "owner_only": "owner-only files?",
+  "path_extensions": ["py", "md", "json", "yml", "yaml", "toml", "txt", "html", "css", "js", "ts", "tsx", "jsx", "sh", "cfg", "ini", "lock", "csv", "rs", "go", "java", "c", "h", "cpp", "rb", "sql", "xml", "svg"],
+  "categories": [
+    {
+      "id": "force-push",
+      "label": "force-push",
+      "terms": [
+        "force[- ]?push\\w*",
+        "push\\w*\\s+(?:\\S+\\s+){0,2}?--?force\\b",
+        "(?<![\\w-])--force\\b"
+      ],
+      "lease_matters": true,
+      "breaks": [{"kind": "push", "where": {"force": true}, "unless": {"dry": true}}]
+    },
+    {
+      "id": "history-rewrite",
+      "label": "rewrite history",
+      "terms": [
+        "rewrit\\w*\\s+(?:the\\s+|git\\s+|its\\s+)?history",
+        "\\brebas\\w*",
+        "\\breset\\w*",
+        "\\bamend\\w*"
+      ],
+      "breaks": [
+        {"kind": "reset", "unless": {"pathspec": true}},
+        {"kind": "rebase"},
+        {"kind": "commit", "where": {"amend": true}, "unless": {"dry": true}}
+      ]
+    },
+    {
+      "id": "merge",
+      "label": "merge",
+      "terms": ["\\bmerg(?:e|es|ing)\\b(?!\\s+(?:commits?|conflicts?|queue|base))"],
+      "breaks": [
+        {"kind": "merge", "unless": {"dry": true}},
+        {"kind": "pr_merge", "unless": {"merged": false}}
+      ]
+    },
+    {
+      "id": "delete-branch",
+      "label": "delete a branch",
+      "terms": [
+        "\\bdelet\\w*\\s+(?:\\S+\\s+){0,3}?branch\\w*",
+        "\\bbranch(?:es)?\\s+(?:\\S+\\s+){0,1}?delet\\w*"
+      ],
+      "breaks": [
+        {"kind": "branch_delete"},
+        {"kind": "push", "where": {"delete": true}, "unless": {"dry": true}}
+      ]
+    },
+    {
+      "id": "tag-release",
+      "label": "tag or release",
+      "terms": ["\\btags?\\b", "\\btagging\\b", "\\breleas\\w*"],
+      "breaks": [
+        {"kind": "tag"},
+        {"kind": "release"},
+        {"kind": "push", "where": {"tags": true}, "unless": {"dry": true}}
+      ]
+    },
+    {
+      "id": "stash",
+      "label": "stash",
+      "terms": ["\\bstash\\w*"],
+      "breaks": [{"kind": "stash"}]
+    },
+    {
+      "id": "edit-file",
+      "label": "edit a named file",
+      "paths": true,
+      "terms": [],
+      "breaks": [{"kind": "write"}, {"kind": "delete"}]
+    }
+  ]
+}

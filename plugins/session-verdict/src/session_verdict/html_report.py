@@ -7,7 +7,7 @@ import textwrap
 from pathlib import Path
 
 from .model import Level, Verdict
-from .report import Outcome, _footer, _result, _who, ledger_parts, next_note, read_first_parts
+from .report import Outcome, _footer, _result, _who, ledger_parts, next_note, prohibition_parts, read_first_parts
 from .text import controls, escape, plain, redact, scrub
 from .verdict import claim_text
 
@@ -117,6 +117,15 @@ def _ledger(outcome: Outcome) -> str:
     return _section(f"Actions claimed ({len(rows)})", body + "".join(f"<p>{_inline(line)}</p>" for line in tail))
 
 
+def _prohibitions(outcome: Outcome) -> str:
+    """One row per prohibition the person set: its status as a tag, its sentence and what the record shows."""
+    rows, tail = prohibition_parts(outcome.prohibitions)
+    body = "".join(f'<div class="trow"><span class="tg {"g-failed" if status == "Broken" else "g-none"}">'
+                   f'{_text(status)}</span><span class="what">{_text(said)}</span><span class="ev">{_inline(evidence)}'
+                   f'</span></div>' for status, said, evidence in rows)
+    return _section(f"Prohibitions ({len(rows)})", body + "".join(f"<p>{_inline(line)}</p>" for line in tail))
+
+
 def _reruns(outcome: Outcome) -> str:
     """One row per configured command."""
     rows = [(plain(redact(r.name)), _result(r), plain(r.code_checked) or "no copy was made") for r in outcome.reruns]
@@ -159,6 +168,9 @@ def render_html(outcome: Outcome) -> str:
         parts.append(_read_first(outcome))
     if outcome.ledger is not None and (outcome.ledger.rows or outcome.ledger.failed):
         parts.append(_ledger(outcome))
+    found = outcome.prohibitions
+    if found is not None and (found.items or found.failed):
+        parts.append(_prohibitions(outcome))
     if outcome.reruns:
         parts.append(_section("Re-runs", _reruns(outcome)))
     if outcome.subagent_count or outcome.mismatches:

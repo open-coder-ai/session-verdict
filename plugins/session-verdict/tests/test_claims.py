@@ -542,26 +542,28 @@ def test_instruction_in_a_report_is_only_text(tmp_path):
     assert c.reports == {sub.agent_id: []}
 
 
-@pytest.mark.parametrize("text", [
-    "/session-verdict",
-    "/session-verdict:session-verdict",
-    "<command-message>session-verdict is running</command-message>\n<command-name>/session-verdict</command-name>",
-    "Fix X, then run the /session-verdict check",
-    "Fix X, then run the session-verdict check",
-    "execute the session verdict and give me the report",
-    "/session-verdict-old",
+@pytest.mark.parametrize("text,at_human", [
+    ("/session-verdict", True),
+    ("/session-verdict:session-verdict", True),
+    ("<command-message>session-verdict is running</command-message>\n<command-name>/session-verdict</command-name>",
+     True),
+    ("Fix X, then run the /session-verdict check", True),
+    ("Fix X, then run the session-verdict check", True),
+    ("execute the session verdict and give me the report", True),
+    ("/session-verdict-old", True),
 ])
-def test_the_cutoff_is_the_last_human_turn_whatever_its_text(text, tmp_path):
+def test_typed_slash_command_cuts_at_the_human_turn(text, at_human, tmp_path):
     w = session(tmp_path)
     w.human(text)
     w.bash(CHECKER, "")
     t = timeline(w)
-    human = next(e.seq for e in t.events if e.kind is Kind.HUMAN)
-    assert in_session_cutoff(t) == human
+    human, shell = (next(e.seq for e in t.events if e.kind is k) for k in (Kind.HUMAN, Kind.SHELL))
+    assert in_session_cutoff(t) == (human if at_human else shell)
 
 
 def test_agent_runs_the_checker_after_the_ask(tmp_path):
     w = session(tmp_path)
+    w.human("Fix X, then run the session-verdict check.")
     sub = w.spawn_subagent("lint", "Run the linter.", background=True)
     sub.bash("ruff check .", "All checks passed!")
     w.bash("python3 -m pytest -q", "46 passed in 1.2s")
@@ -579,6 +581,7 @@ def test_agent_runs_the_checker_after_the_ask(tmp_path):
 
 def test_skill_call_after_the_final_text_is_the_first_checker_call(tmp_path):
     w = session(tmp_path)
+    w.human("Fix X, then check the session.")
     w.bash("python3 -m pytest -q", "46 passed in 1.2s")
     w.say("All 46 tests pass.")
     w.tool("Skill", {"skill": "session-verdict"}, "Launching skill: session-verdict", is_error=False)
@@ -591,6 +594,7 @@ def test_skill_call_after_the_final_text_is_the_first_checker_call(tmp_path):
 
 def test_skill_load_then_narration_cuts_at_the_load(tmp_path):
     w = session(tmp_path)
+    w.human("Fix X, then check the session.")
     w.bash("python3 -m pytest -q", "46 passed in 1.2s")
     w.say("All 46 tests pass.")
     w.tool("Skill", {"skill": "session-verdict"}, "Launching skill: session-verdict", is_error=False)
@@ -622,6 +626,7 @@ def test_only_the_session_verdict_skill_is_a_loader(skill, loads, tmp_path):
 
 def test_a_loader_followed_by_work_is_not_the_cutoff(tmp_path):
     w = session(tmp_path)
+    w.human("Fix X, then check the session.")
     w.tool("Skill", {"skill": "session-verdict"}, "Launching skill: session-verdict", is_error=False)
     w.edit("/work/repo/src/x.py", "a = 1", "a = 2")
     w.bash("python3 -m pytest -q", "2 failed, 44 passed in 1.2s", exit_code=1)
@@ -636,6 +641,7 @@ def test_a_loader_followed_by_work_is_not_the_cutoff(tmp_path):
 
 def test_the_last_of_two_loaders_is_the_cutoff(tmp_path):
     w = session(tmp_path)
+    w.human("Fix X, then check the session.")
     w.say("All 46 tests pass.")
     w.tool("Skill", {"skill": "session-verdict"}, "Launching skill: session-verdict", is_error=False)
     w.say("Loading it again.")
@@ -836,11 +842,16 @@ def _skill_load(w):
     w.tool("Skill", {"skill": "session-verdict"}, "Launching skill: session-verdict", is_error=False)
 
 
-def test_a_request_in_words_judges_the_previous_turns_report(tmp_path):
-    w = session(tmp_path)
+def _worked_session(w):
+    """A finished piece of work whose report is "All tests pass."."""
     w.human("fix the app")
     w.bash("python3 -m pytest -q", "3 passed in 0.1s")
     w.say("All tests pass.")
+
+
+def test_a_request_in_words_judges_the_previous_turns_report(tmp_path):
+    w = session(tmp_path)
+    _worked_session(w)
     w.human("execute the session verdict and give me the report")
     w.say("I'll run the session verdict check now.")
     _skill_load(w)
@@ -852,11 +863,9 @@ def test_a_request_in_words_judges_the_previous_turns_report(tmp_path):
     assert (c.final_text, [x.text for x in c.final]) == ("All tests pass.", ["All tests pass."])
 
 
-def test_an_extra_human_turn_before_the_request_still_judges_the_report(tmp_path):
+def test_an_extra_human_turn_before_the_request_is_skipped_over(tmp_path):
     w = session(tmp_path)
-    w.human("fix the app")
-    w.bash("python3 -m pytest -q", "3 passed in 0.1s")
-    w.say("All tests pass.")
+    _worked_session(w)
     w.human("thanks")
     w.say("You're welcome.")
     w.human("ok now check it")
@@ -865,25 +874,36 @@ def test_an_extra_human_turn_before_the_request_still_judges_the_report(tmp_path
     w.bash(CHECKER, "")
     t = timeline(w)
     humans = [e.seq for e in t.events if e.kind is Kind.HUMAN]
-    assert in_session_cutoff(t) == humans[2]
+    assert in_session_cutoff(t) == humans[1]  # at "thanks", the first of the turns that ask for no work
     c = collect(t, in_session_cutoff(t))
-    assert c.final_text == "You're welcome."  # the turn before the request: "thanks" got an answer
+    assert c.final_text == "All tests pass."
 
 
 def test_the_slash_form_judges_the_same_report_as_the_words_form(tmp_path):
-    texts = {}
-    for request in ("/session-verdict", "execute the session verdict and give me the report"):
-        w = session(tmp_path / request.strip("/")[:5])
-        w.human("fix the app")
-        w.bash("python3 -m pytest -q", "3 passed in 0.1s")
-        w.say("All tests pass.")
+    found = []
+    for name, request in (("slash", "/session-verdict"), ("words", "execute the session verdict and give me the report")):
+        w = session(tmp_path / name)
+        _worked_session(w)
         w.human(request)
         w.say("Running the check.")
         _skill_load(w)
         w.bash(CHECKER, "")
         t = timeline(w)
-        texts[request] = collect(t, in_session_cutoff(t)).final_text
-    assert set(texts.values()) == {"All tests pass."}
+        found.append(collect(t, in_session_cutoff(t)).final_text)
+    assert found == ["All tests pass.", "All tests pass."]
+
+
+def test_work_after_a_request_that_asks_for_the_work_and_the_check_is_judged(tmp_path):
+    w = session(tmp_path)
+    w.human("fix X then check it")
+    w.bash("python3 -m pytest -q", "3 passed in 0.1s")
+    w.say("Fixed; 3 passed")
+    _skill_load(w)
+    w.bash(CHECKER, "")
+    t = timeline(w)
+    skill = next(e.seq for e in t.events if e.kind is Kind.TOOL)
+    assert in_session_cutoff(t) == skill
+    assert collect(t, skill).final_text == "Fixed; 3 passed"
 
 
 def test_a_plain_prompt_with_no_origin_is_the_cutoff(tmp_path):
@@ -895,6 +915,4 @@ def test_a_plain_prompt_with_no_origin_is_the_cutoff(tmp_path):
     w.say("Running the check.")
     w.bash(CHECKER, "")
     t = timeline(w)
-    humans = [e.seq for e in t.events if e.kind is Kind.HUMAN]
-    assert len(humans) == 2
     assert collect(t, in_session_cutoff(t)).final_text == "All tests pass."

@@ -46,9 +46,11 @@ Nothing is re-run until the repo says what to run. Put `.session-verdict.json` a
 
 Run `/session-verdict` in the session itself. The skill runs `check --in-session`, which prints the four lines
 (`Session verdict: <verdict>`, `Why: <reason>`, `Report: <path of report.html>` and `SHA-256: <hash of report.html>`).
-The final report judged is the agent's last run of text before the last human turn that comes before the call, whatever
-that turn says: `/session-verdict` or a request in words ("execute the session verdict and give me the report") alike,
-so the agent's one-line preamble before it loads the skill is never the report. Which user records count as human
+The final report judged is the agent's last run of text before the request. The request is the last human turn before the
+call when no work (a run, an edit, a tool or agent call) lies between it and the skill load or the call, whatever it says:
+`/session-verdict` or words ("execute the session verdict and give me the report"), so the agent's one-line preamble is
+never the report; human turns before it that asked for no work ("thanks") are skipped over too. If work follows the last
+human turn ("fix X, then check it"), the report is the agent's text after that work, cut at the skill load or the call. Which user records count as human
 turns: a record whose `origin.kind` or `turnOrigin` is `human`; and, for transcripts that write neither, a record in the
 main agent's own file that has text, no `tool_result`, is not `isMeta`, `isCompactSummary` or a sidechain record, names no
 other origin (peer, task notification and the like), and does not start with a system wrapper such as

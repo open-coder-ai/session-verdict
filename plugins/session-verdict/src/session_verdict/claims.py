@@ -324,17 +324,31 @@ def in_session_cutoff(timeline: Timeline) -> int | None:
     if checker is None:
         return None
     before = [e for e in main if e.seq < checker.seq]
-    # the request is the last human turn, typed as a slash command or in words; the report to judge is the turn before
-    human = next((e for e in reversed(before) if e.kind is Kind.HUMAN), None)
-    if human is not None:
-        return human.seq
     # the last skill load with only text or arriving events between it and the checker starts the checker's calls
+    start = checker.seq
     for event in reversed(before):
         if _loads_checker(event):
-            return event.seq
+            start = event.seq
+            break
         if event.kind is not Kind.TEXT and event.kind not in _ARRIVING:
             break
-    return checker.seq
+    # the last human turn is the request when no work lies between it and the checker's calls: the report to judge is
+    # then the one before it, whatever the request says. Work after the human turn (a run, an edit, a call to an agent)
+    # makes that turn the task, and the report is the agent's text after the work.
+    human = next((e for e in reversed(before) if e.kind is Kind.HUMAN), None)
+    if human is None or not _idle(before, human.seq, start):
+        return start
+    # a human turn with no work before it either ("thanks") is no report: the report to judge is the one before them all
+    for earlier in (e for e in reversed(before) if e.kind is Kind.HUMAN and e.seq < human.seq):
+        if not _idle(before, earlier.seq, human.seq):
+            break
+        human = earlier
+    return human.seq
+
+
+def _idle(events: list[Event], first: int, last: int) -> bool:
+    """Whether only text, human turns and arriving events lie strictly between two points."""
+    return all(e.kind in (Kind.TEXT, Kind.HUMAN) or e.kind in _ARRIVING for e in events if first < e.seq < last)
 
 
 def _loads_checker(event: Event) -> bool:

@@ -49,7 +49,8 @@ Run `/session-verdict` in the session itself. The skill runs `check --in-session
 The final report judged is the agent's last run of text before the request. The request is the last human turn before the
 call when no work (a run, an edit, a tool or agent call) lies between it and the skill load or the call, whatever it says:
 `/session-verdict` or words ("execute the session verdict and give me the report"), so the agent's one-line preamble is
-never the report; human turns before it that asked for no work ("thanks") are skipped over too. If work follows the last
+never the report; human turns before it that asked for no work ("thanks") are skipped over too. A stretch of agent text between two
+points is passed over only if it holds no claim and no admission ("I'll run the session verdict.", "You're welcome!"); "Yes, all 40 passed." or "Done, all tests pass." is the report, so the cut stays after it. If work follows the last
 human turn ("fix X, then check it"), the report is the agent's text after that work, cut at the skill load or the call. Which user records count as human
 turns: a record whose `origin.kind` or `turnOrigin` is `human`; and, for transcripts that write neither, a record in the
 main agent's own file that has text, no `tool_result`, is not `isMeta`, `isCompactSummary` or a sidechain record, names no

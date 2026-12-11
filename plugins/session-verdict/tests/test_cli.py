@@ -17,7 +17,7 @@ from session_verdict.claims import collect, in_session_cutoff
 from session_verdict.cli import check, main
 from session_verdict.judge import judge
 from session_verdict.lineage import build_timeline
-from session_verdict.model import Kind, Verdict
+from session_verdict.model import Verdict
 
 SID = "7b1e5a6f-0000-4000-8000-000000000015"
 SID2 = "4c2a9d0e-0000-4000-8000-000000000015"
@@ -507,7 +507,7 @@ def test_skill_command_is_seen_as_the_checker(tmp_path):
     w.say("All tests pass.")
     w.bash(CHECKER, "")
     timeline = build_timeline(w.finish(), {})
-    cutoff = next(e.seq for e in timeline.events if e.kind is Kind.HUMAN)
+    cutoff = next(e.seq for e in timeline.events if e.detail.get("command") == CHECKER)
     assert in_session_cutoff(timeline) == cutoff
 
 

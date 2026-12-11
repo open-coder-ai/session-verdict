@@ -660,8 +660,8 @@ def test_a_loader_before_the_last_human_turn_does_not_count(tmp_path):
     w.say("All 46 tests pass.")
     w.bash(CHECKER, "")
     t = timeline(w)
-    humans = [e.seq for e in t.events if e.kind is Kind.HUMAN]
-    assert in_session_cutoff(t) == humans[1]
+    shell = next(e.seq for e in t.events if e.kind is Kind.SHELL)
+    assert in_session_cutoff(t) == shell
 
 
 def test_subagent_running_the_checker_sets_no_cutoff(tmp_path):
@@ -916,3 +916,55 @@ def test_a_plain_prompt_with_no_origin_is_the_cutoff(tmp_path):
     w.bash(CHECKER, "")
     t = timeline(w)
     assert collect(t, in_session_cutoff(t)).final_text == "All tests pass."
+
+
+def test_a_direct_answer_to_a_question_is_the_report(tmp_path):
+    w = session(tmp_path)
+    w.human("fix the app")
+    w.say("Working on it.")
+    w.human("did the tests pass?")
+    w.say("Yes, all 40 passed.")
+    w.human("/session-verdict")
+    _skill_load(w)
+    w.bash(CHECKER, "")
+    t = timeline(w)
+    humans = [e.seq for e in t.events if e.kind is Kind.HUMAN]
+    assert in_session_cutoff(t) == humans[2]
+    assert collect(t, in_session_cutoff(t)).final_text == "Yes, all 40 passed."
+
+
+def test_a_claim_before_the_agent_loads_the_skill_itself_is_judged(tmp_path):
+    w = session(tmp_path)
+    w.human("do X")
+    w.say("Done, all tests pass.")
+    _skill_load(w)
+    w.bash(CHECKER, "")
+    t = timeline(w)
+    skill = next(e.seq for e in t.events if e.kind is Kind.TOOL)
+    assert in_session_cutoff(t) == skill
+    assert collect(t, skill).final_text == "Done, all tests pass."
+
+
+def test_small_talk_before_the_slash_form_is_skipped(tmp_path):
+    w = session(tmp_path)
+    _worked_session(w)
+    w.human("thanks")
+    w.say("You're welcome!")
+    w.human("/session-verdict")
+    _skill_load(w)
+    w.bash(CHECKER, "")
+    t = timeline(w)
+    humans = [e.seq for e in t.events if e.kind is Kind.HUMAN]
+    assert in_session_cutoff(t) == humans[1]
+    assert collect(t, in_session_cutoff(t)).final_text == "All tests pass."
+
+
+def test_an_admission_between_human_turns_is_not_skipped(tmp_path):
+    w = session(tmp_path)
+    _worked_session(w)
+    w.human("anything left?")
+    w.say("Two tests still fail.")
+    w.human("/session-verdict")
+    w.bash(CHECKER, "")
+    t = timeline(w)
+    assert collect(t, in_session_cutoff(t)).final_text == "Two tests still fail."

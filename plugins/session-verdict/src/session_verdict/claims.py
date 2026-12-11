@@ -336,19 +336,24 @@ def in_session_cutoff(timeline: Timeline) -> int | None:
     # then the one before it, whatever the request says. Work after the human turn (a run, an edit, a call to an agent)
     # makes that turn the task, and the report is the agent's text after the work.
     human = next((e for e in reversed(before) if e.kind is Kind.HUMAN), None)
-    if human is None or not _idle(before, human.seq, start):
+    if human is None or not _quiet(before, human.seq, start):
         return start
-    # a human turn with no work before it either ("thanks") is no report: the report to judge is the one before them all
+    # a human turn with no work or claim before it either ("thanks") is no report: the report to judge is the one before them all
     for earlier in (e for e in reversed(before) if e.kind is Kind.HUMAN and e.seq < human.seq):
-        if not _idle(before, earlier.seq, human.seq):
+        if not _quiet(before, earlier.seq, human.seq):
             break
         human = earlier
     return human.seq
 
 
-def _idle(events: list[Event], first: int, last: int) -> bool:
-    """Whether only text, human turns and arriving events lie strictly between two points."""
-    return all(e.kind in (Kind.TEXT, Kind.HUMAN) or e.kind in _ARRIVING for e in events if first < e.seq < last)
+def _quiet(events: list[Event], first: int, last: int) -> bool:
+    """Whether the stretch strictly between two points holds no work and no claim: only human turns, arriving events and
+    text that makes no claim and admits nothing. Such a stretch is a request or small talk, never a report."""
+    between = [e for e in events if first < e.seq < last]
+    if not all(e.kind in (Kind.TEXT, Kind.HUMAN) or e.kind in _ARRIVING for e in between):
+        return False
+    text = "\n".join(e.detail.get("text") or "" for e in between if e.kind is Kind.TEXT)
+    return not extract(text) and not admissions(text)
 
 
 def _loads_checker(event: Event) -> bool:

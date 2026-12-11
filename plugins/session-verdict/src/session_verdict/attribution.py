@@ -32,7 +32,7 @@ from .gitrepo import (
     show_file,
     uncommitted,
 )
-from .model import Event, Gap, Kind, Status, Timeline
+from .model import RECORD_ONLY, Event, Gap, Kind, Status, Timeline
 from .records import read_repo_file
 from .shell import git_subcommand, parse
 from .stale import git_place
@@ -186,7 +186,7 @@ def _writes(writer: _Writer, path: str) -> bool:
 
 def _writer_lines(repo: Path, start: str, timeline: Timeline, writers: list[_Writer]) -> dict[int, dict]:
     """Per writer seq, the hunks by path it may account for: an installer's since it ran, a formatter's next commit."""
-    times = [t for t in (_seconds(e.timestamp) for e in timeline.events) if t is not None]
+    times = [t for t in (_seconds(e.timestamp) for e in timeline.events if e.kind not in RECORD_ONLY) if t is not None]
     end = max(times, default=0.0) + SESSION_END_GRACE
     commits = [(c, int(epoch(commit_time(repo, c)))) for c in commits_after(repo, start)]
     made: dict[str, list[Hunk]] = {}
@@ -218,7 +218,7 @@ def _agent_commit(timeline: Timeline, writer: _Writer, commits: list[tuple[str, 
         when = _seconds(event.timestamp)
         if when is None:
             return True, None
-        later = (_seconds(e.timestamp) for e in events[index + 1:])
+        later = (_seconds(e.timestamp) for e in events[index + 1:] if e.kind not in RECORD_ONLY)
         until = next((t for t in later if t is not None), end)
         return True, next((c for c, t in commits if int(when) <= t <= until), None)
     return False, None
@@ -596,7 +596,7 @@ def _incoming(repo: Path, timeline: Timeline, root: str) -> tuple[bool, str | No
             runs.append([(when, event.timestamp), None])
         elif role == "abort" and runs and runs[-1][1] is None:
             runs[-1][1] = (when, event.timestamp)
-    times = [t for t in (_seconds(e.timestamp) for e in timeline.events) if t is not None]
+    times = [t for t in (_seconds(e.timestamp) for e in timeline.events if e.kind not in RECORD_ONLY) if t is not None]
     end = max(times, default=0.0) + SESSION_END_GRACE
     moved = None
     for index, (begin, abort) in enumerate(runs):

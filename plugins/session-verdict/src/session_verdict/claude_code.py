@@ -381,7 +381,7 @@ class _Reader:
             detail = {"child_id": _child_id(outcome.texts), "prompt": _first_str(tool_input.get("prompt")) or ""}
         else:
             hint = result.data.get("mcpCallNotReadOnly") if result is not None else None
-            detail = {"input_keys": sorted(str(k) for k in tool_input),
+            detail = {"input_keys": sorted(self._key(k) for k in tool_input),
                       "read_only_hint": hint if isinstance(hint, str) else None}
             if name in _SKILL_TOOLS:
                 detail["skill"] = _first_str(tool_input.get("skill")) or ""
@@ -402,6 +402,10 @@ class _Reader:
             text = redact(text)
         return _cut(text, half), cut
 
+    def _key(self, key) -> str:
+        """An input key as kept: scrubbed, secrets redacted, cut to a short name."""
+        return redact(self._clean(str(key))[:_KEY_CHARS])
+
     def _mcp_evidence(self, use: dict, outcome: _Outcome) -> dict:
         """What an MCP call kept: its input values and its result text, each only when the record holds it."""
         kept: dict = {}
@@ -418,7 +422,7 @@ class _Reader:
                     break
                 total += len(text)
                 cut = cut or piece_cut
-                values[self._clean(str(key))[:_KEY_CHARS]] = text
+                values[self._key(key)] = text
             kept["input"], kept["input_cut"] = values, cut
         if outcome.text:
             kept["result_text"], kept["result_cut"] = self._kept(outcome.text, _MCP_HALF)

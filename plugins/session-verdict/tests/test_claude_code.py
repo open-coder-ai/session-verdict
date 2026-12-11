@@ -1181,3 +1181,18 @@ def test_a_result_and_an_attachment_at_the_cap_read_in_bounded_time(tmp_path):
     assert len(kinds(ev, Kind.INSTRUCTION)) == 4 and ev.gaps == []
     print(f"SV-B1 timing: plain {base_seconds:.2f}s, MCP and instructions at the cap {seconds:.2f}s")
     assert seconds < 4 * base_seconds + 5
+
+
+def test_secret_shaped_input_keys_are_redacted_at_every_level(tmp_path):
+    top, nested = SAMPLES["github_token"], SAMPLES["sk_key"]
+    w = SessionWriter(tmp_path, CWD, SID)
+    w.human("go")
+    w.mcp("mcp__x__do", {top: "v", "plain": {nested: {SAMPLES["aws_access_key"]: 1}}, "list": [{nested: 2}]}, "ok")
+    w.tool("OtherTool", {top: 1, "b": 2}, "ok", is_error=False)
+    mcp, other = [e for e in read_main(w).events if e.kind is Kind.TOOL]
+    for event in (mcp, other):
+        shown = json.dumps(event.detail)
+        assert top not in shown and nested not in shown and SAMPLES["aws_access_key"] not in shown
+    assert "[REDACTED]" in mcp.detail["input"] and mcp.detail["input"]["[REDACTED]"] == "v"
+    assert sorted(other.detail["input_keys"]) == ["[REDACTED]", "b"]
+    assert "[REDACTED]" in mcp.detail["input"]["plain"]

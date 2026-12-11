@@ -32,7 +32,6 @@ _BORROW_SUBJECT = _compile(_DATA["borrow_subject"])
 _NO_BORROW = _compile(_DATA["no_borrow"])
 _CHECKER = _DATA["checker"]
 _INTERPRETER = re.compile(_CHECKER["interpreter"])
-_SLASH = re.compile(_CHECKER["slash"])
 # a sentence ends at . ! or ? followed by whitespace; lines are split first, so "1.2s" and "test_a.py" stay whole
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 # events that arrive in the main file without ending the agent's message
@@ -325,16 +324,36 @@ def in_session_cutoff(timeline: Timeline) -> int | None:
     if checker is None:
         return None
     before = [e for e in main if e.seq < checker.seq]
-    human = next((e for e in reversed(before) if e.kind is Kind.HUMAN), None)
-    if human is not None and _SLASH.search(human.detail.get("text") or ""):
-        return human.seq
     # the last skill load with only text or arriving events between it and the checker starts the checker's calls
+    start = checker.seq
     for event in reversed(before):
         if _loads_checker(event):
-            return event.seq
+            start = event.seq
+            break
         if event.kind is not Kind.TEXT and event.kind not in _ARRIVING:
             break
-    return checker.seq
+    # the last human turn is the request when no work lies between it and the checker's calls: the report to judge is
+    # then the one before it, whatever the request says. Work after the human turn (a run, an edit, a call to an agent)
+    # makes that turn the task, and the report is the agent's text after the work.
+    human = next((e for e in reversed(before) if e.kind is Kind.HUMAN), None)
+    if human is None or not _quiet(before, human.seq, start):
+        return start
+    # a human turn with no work or claim before it either ("thanks") is no report: the report to judge is the one before them all
+    for earlier in (e for e in reversed(before) if e.kind is Kind.HUMAN and e.seq < human.seq):
+        if not _quiet(before, earlier.seq, human.seq):
+            break
+        human = earlier
+    return human.seq
+
+
+def _quiet(events: list[Event], first: int, last: int) -> bool:
+    """Whether the stretch strictly between two points holds no work and no claim: only human turns, arriving events and
+    text that makes no claim and admits nothing. Such a stretch is a request or small talk, never a report."""
+    between = [e for e in events if first < e.seq < last]
+    if not all(e.kind in (Kind.TEXT, Kind.HUMAN) or e.kind in _ARRIVING for e in between):
+        return False
+    text = "\n".join(e.detail.get("text") or "" for e in between if e.kind is Kind.TEXT)
+    return not extract(text) and not admissions(text)
 
 
 def _loads_checker(event: Event) -> bool:

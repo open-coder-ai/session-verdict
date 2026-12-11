@@ -11,7 +11,21 @@ from pathlib import Path
 
 from .attribution import is_writer
 from .claims import Admission, Claims, admissions
-from .model import Actor, Capture, Claim, Event, Gap, Judgement, Kind, Level, Mismatch, RerunResult, Status, Timeline
+from .model import (
+    RECORD_ONLY,
+    Actor,
+    Capture,
+    Claim,
+    Event,
+    Gap,
+    Judgement,
+    Kind,
+    Level,
+    Mismatch,
+    RerunResult,
+    Status,
+    Timeline,
+)
 from .readonly import expansion, unlisted
 from .setting import Setting, Step
 from .shell import (
@@ -1653,7 +1667,8 @@ class _Judge:
 
     def _same_tree(self, event: Event, bound: int) -> bool:
         """Whether HEAD's tree is known and equal at the event and at the next later moment up to the claim."""
-        later = next((e.timestamp for e in self.events if event.seq < e.seq <= bound and e.timestamp > event.timestamp),
+        later = next((e.timestamp for e in self.events if event.seq < e.seq <= bound and e.kind not in RECORD_ONLY
+                      and e.timestamp > event.timestamp),
                      None)
         if not event.timestamp or later is None:
             return False

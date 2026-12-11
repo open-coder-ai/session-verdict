@@ -69,7 +69,6 @@
       "-c",
       "-m"
     ],
-    "skill": "session-verdict",
-    "slash": "(?:^\\s*|<command-name>)/(?:[\\w-]+:)?session-verdict(?![\\w-])"
+    "skill": "session-verdict"
   }
 }

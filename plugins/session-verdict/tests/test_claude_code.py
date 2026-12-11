@@ -836,6 +836,75 @@ def test_non_handback_peer_and_meta_records_are_not_human(tmp_path):
     assert of_kind(ev, Kind.REPORT) == []
 
 
+WRAPPERS = json.loads((pathlib.Path(__file__).parent.parent / "src" / "session_verdict" / "data" / "system_wrappers.json")
+                      .read_text(encoding="utf-8"))
+
+
+def test_a_plain_prompt_with_no_origin_is_human(tmp_path):
+    w = SessionWriter(tmp_path, CWD, SID)
+    w.human("fix the app", origin=False)
+    w.human("  and add a test", origin=False)
+    ev = read_main(w)
+    assert [e.detail for e in of_kind(ev, Kind.HUMAN)] == [{"text": "fix the app", "typed": True},
+                                                          {"text": "  and add a test", "typed": True}]
+
+
+def test_a_plain_prompt_given_as_text_blocks_is_human(tmp_path):
+    w = SessionWriter(tmp_path, CWD, SID)
+    w.user_record([{"type": "text", "text": "fix the app"}])
+    assert [e.detail["text"] for e in of_kind(read_main(w), Kind.HUMAN)] == ["fix the app"]
+
+
+@pytest.mark.parametrize("wrapper", WRAPPERS)
+def test_a_system_wrapper_with_no_origin_is_not_human(wrapper, tmp_path):
+    w = SessionWriter(tmp_path, CWD, SID)
+    w.user_record(f"{wrapper}x>\nsomething the system wrote\n")
+    w.user_record(f"\n  {wrapper}x>\nindented\n")
+    assert of_kind(read_main(w), Kind.HUMAN) == []
+
+
+@pytest.mark.parametrize("fields", [
+    {"isMeta": True},
+    {"isCompactSummary": True},
+    {"isSidechain": True},
+    {"origin": {"kind": "peer", "from": "a0123456789abcdef"}},
+    {"turnOrigin": "peer"},
+    {"origin": {"kind": "channel"}},
+    {"turnOrigin": "task_notification"},
+    {"origin": {"kind": "task-notification"}},
+])
+def test_a_marked_or_meta_record_is_not_a_fallback_human(fields, tmp_path):
+    w = SessionWriter(tmp_path, CWD, SID)
+    w.user_record("a note that reads like a prompt", **fields)
+    assert of_kind(read_main(w), Kind.HUMAN) == []
+
+
+def test_a_tool_result_and_an_empty_record_are_not_human(tmp_path):
+    w = SessionWriter(tmp_path, CWD, SID)
+    w.user_record([{"type": "tool_result", "tool_use_id": "toolu_none", "content": "3 passed"}])
+    w.user_record("   ")
+    w.user_record([])
+    assert of_kind(read_main(w), Kind.HUMAN) == []
+
+
+def test_a_subagents_first_prompt_with_no_origin_is_not_human(tmp_path):
+    w = SessionWriter(tmp_path, CWD, SID)
+    w.human("go")
+    sub = w.spawn_subagent("lint", "Run the linter.")
+    sub.user_record("Run the linter.")
+    sub.finish()
+    assert of_kind(read_sub(w, sub), Kind.HUMAN) == []
+
+
+def test_records_that_name_an_origin_read_as_before(tmp_path):
+    w = SessionWriter(tmp_path, CWD, SID)
+    w.human("typed")
+    w.seed("a brief from another session")
+    ev = read_main(w)
+    assert [e.detail["text"] for e in of_kind(ev, Kind.HUMAN)] == ["typed"]
+    assert len(of_kind(ev, Kind.PROMPT)) == 1
+
+
 def test_invisible_characters_in_a_gap_are_not_counted_twice(tmp_path):
     w = SessionWriter(tmp_path, CWD, SID)
     w.human("run")

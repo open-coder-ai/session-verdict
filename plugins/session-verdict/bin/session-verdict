@@ -5,6 +5,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
+if sys.argv[1:2] == ["record-base"]:
+    # a SessionStart hook: exit 0 and print nothing on every path, even when the package cannot be imported
+    try:
+        from session_verdict.basefile import run
+
+        raise SystemExit(run())
+    except Exception:  # noqa: BLE001
+        raise SystemExit(0)
+
 from session_verdict.cli import main  # noqa: E402
 
 raise SystemExit(main())

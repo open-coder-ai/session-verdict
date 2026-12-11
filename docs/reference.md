@@ -109,14 +109,35 @@ The agent's words never make a Met. Met is a syntactic claim, not proof; the rep
 
 The plugin's `SessionStart` hook is meant to run `session-verdict record-base`. The command reads the hook's JSON from
 stdin and writes into the session's state folder, the one the check writes its report to
-(`$XDG_STATE_HOME/session-verdict/<session-id>/`, vetted by the same rules: no link at any level, owned by you, never
-inside the repo). **Nothing reads these files yet: `check` ignores them and leaves them alone.** The command prints
-nothing, because a hook's stdout enters the model's context, and exits 0 on every path, because a failing
-`SessionStart` hook is only a non-blocking error. An input that is not a JSON object, is over 1 MiB, or lacks a valid `session_id`, a `hook_event_name` of
-`SessionStart`, a `source` of lower-case letters and underscores, or an absolute `cwd` that is a folder, writes nothing.
+(`$XDG_STATE_HOME/session-verdict/<session-id>/`). **Nothing reads these files yet: `check` ignores them and leaves
+them alone.** The command prints nothing, because a hook's stdout enters the model's context, and exits 0 on every
+path, because a failing `SessionStart` hook is only a non-blocking error: that holds for a bad argument, a damaged
+`data/limits.json` and a package that cannot be imported too, and in those cases nothing is written.
 
-`base.json` is written once, mode 0600, created with `O_EXCL` and `O_NOFOLLOW`, so an existing file or link is never
-replaced or followed. It is one JSON line with these keys in this order:
+**What is checked on the state folder** (the same rules the check uses):
+
+- The state root (`$XDG_STATE_HOME`, else `~/.local/state`, then `session-verdict`) must not itself be a link. A link in
+  an ancestor of it, such as `~/.local`, is followed.
+- `session-verdict/<session-id>` is made one folder at a time, each opened without following a link, and each must be
+  owned by you. The root must also not be writable by others, or by a group that is not yours.
+- The resolved root must not lie inside the repo that holds `cwd`. This applies only when `cwd` is in a repo (or git
+  cannot say but a `.git` entry is there): a `cwd` in no repo, a home folder for one, does not stop the usual state
+  folder below it from being used.
+- A refusal writes nothing.
+
+**What makes it write nothing.** An input that is not a JSON object, is over 1 MiB, or lacks a valid `session_id`, a
+`hook_event_name` of `SessionStart`, a `source` of 1 to 32 lower-case letters and underscores, or an absolute `cwd` that
+is a folder of at most 4,096 characters. A `transcript_path` that is not text, or is over 4,096 characters, is stored as
+`null`.
+
+**The deadline.** The whole command, the stdin read and every git call included, has 5 seconds (`base_seconds` in
+`data/limits.json`; each git call gets only the time left). A stdin held open without an end gives nothing written. A
+git that does not finish gives a `base.json` with `repos: []` and the note `git did not finish before the deadline`.
+
+`base.json` is written once, mode 0600. Its bytes go to a temporary file in the folder, are flushed to disk, and are
+then hard-linked to `base.json`: the link fails when `base.json` exists (a link or any other file there counts) and
+never follows one, and a crash leaves no half-written file. It is one JSON line (ASCII only) with these keys in this
+order:
 
 | Key | Value |
 | :--- | :--- |
@@ -125,20 +146,30 @@ replaced or followed. It is one JSON line with these keys in this order:
 | `source` | `startup`, `resume`, `clear`, `compact` or `fork`, as the hook said |
 | `at` | the UTC time the hook ran, `YYYY-MM-DDTHH:MM:SSZ` |
 | `repos` | a list of at most 8 entries; today one, for the repo of `cwd`, or none |
-| `note` | present only when `repos` is empty: why (`cwd is not inside a git work tree`, `the repo has no commits yet`, `git could not be run or failed`, `git is older than the version this needs`, or `repo config can run programs (<key>)`) |
-| `cwd` | the `cwd` from the hook input |
+| `note` | present only when `repos` is empty or a field was dropped: why (`cwd is not inside a git work tree`, `the repo has no commits yet`, `git could not be run or failed`, `git is older than the version this needs`, `git did not finish before the deadline`, `repo config can run programs (<key>)`), then, if fields were dropped, `fields dropped to fit the size cap: <names>` |
+| `cwd` | the `cwd` from the hook input, or `null` when dropped |
 | `transcript_path` | the `transcript_path` from the hook input, or `null` |
 
-Each `repos` entry holds `top` (the real path of `git rev-parse --show-toplevel`), `git_common_dir` (real path), `head`
-(the 40-hex commit id of `HEAD`; never a ref name), `branch` (the branch `HEAD` names, or `null` when detached),
-`reflog_count` (the number of `HEAD` reflog entries then) and `dirty` (any change or untracked file in the work tree;
-submodules are not examined). A `cwd` that is not in a repo still gets a file, with `repos: []` and a `note`, so "the
-hook ran and found no repo" differs from "the hook did not run".
+Each `repos` entry holds `top` (the real path of `git rev-parse --show-toplevel`), `git_common_dir` (real path, or
+`null` when dropped), `head` (the 40-hex commit id of `HEAD`; never a ref name), `branch` (the branch `HEAD` names, or
+`null` when detached), `reflog_count` (the number of `HEAD` reflog entries then) and `dirty` (any change or untracked
+file in the work tree; submodules are not examined). A `cwd` that is not in a repo still gets a file, with `repos: []`
+and a `note`, so "the hook ran and found no repo" differs from "the hook did not run".
 
-Every later firing (`resume`, `clear`, `compact`, `fork`, or a second `startup`) leaves `base.json` byte for byte as it
-was and appends one line to `base-events.jsonl` (`schema`, `session_id`, `source`, `at`, `head`). A first firing that is
-not `startup` writes `base.json` with its own `source`; such a file is late, and covers no work before it. The events
-file is opened without following a link, appended to only when it is a file of yours, and stops growing at 1 MiB.
+**Caps.** `base.json` is at most 64 KiB (`max_base_file_bytes`). A record over it is still written: `transcript_path`,
+then `cwd`, then each entry's `git_common_dir` become `null`, one at a time until it fits, and as a last step `repos`
+is emptied; the `note` names what went. So an over-long path never reads as "the hook did not run". Other caps in
+`data/limits.json`: the input 1 MiB (`max_hook_input_bytes`), a text field 4,096 characters (`max_base_field_chars`),
+`repos` 8 entries (`max_base_repos`), `base-events.jsonl` 1 MiB (`max_base_events_bytes`), the `source` 32 characters.
+A limits file that is missing, broken or short of one of these keys gives the default shown here.
+
+**Later firings.** Every later firing (`resume`, `clear`, `compact`, `fork`, or a second `startup`) leaves `base.json`
+byte for byte as it was and appends one line to `base-events.jsonl` (`schema`, `session_id`, `source`, `at`, `head`). A
+first firing that is not `startup` writes `base.json` with its own `source`; such a file is late, and covers no work
+before it. The events file is opened without following a link and without blocking (a FIFO planted there is skipped,
+not waited on), and is appended to only when it is a plain file with one link, owned by you, under its cap. **A
+`base.json` of zero length, or one that does not parse, is no record**: the recorder does not repair it, and a reader
+treats it as absent.
 
 **What it is.** A file the hook recorded, in a folder the agent's shell can also write: "recorded by the hook", never
 independent. It does not prove the hook wrote it, that it was written before the agent acted, or that it is unchanged.

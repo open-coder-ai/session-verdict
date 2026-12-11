@@ -3,8 +3,10 @@ base-events.jsonl, prints nothing and exits 0 on every path. The input fixtures 
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -68,13 +70,15 @@ def state_dir(tmp_path, sid=SID) -> Path:
     return tmp_path / "state" / "session-verdict" / sid
 
 
-def spawn(tmp_path, payload, extra_env=None, args=("record-base",)) -> subprocess.CompletedProcess:
+def spawn(tmp_path, payload, extra_env=None, args=("record-base",), bin_path=BIN, timeout=120):
+    # type: (...) -> subprocess.CompletedProcess
     """Run bin/session-verdict as the hook would, in its own process, with the test's HOME and state folder."""
     data = payload if isinstance(payload, bytes) else json.dumps(payload).encode("utf-8")
     env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}
     env.update({"HOME": str(tmp_path / "home"), "XDG_STATE_HOME": str(tmp_path / "state"), **(extra_env or {})})
-    return subprocess.run([sys.executable, "-I", str(BIN), *args], input=data, capture_output=True, env=env,
-                          cwd=tmp_path, timeout=120, check=False)
+    env = {k: v for k, v in env.items() if v is not None}  # a None in extra_env removes the variable
+    return subprocess.run([sys.executable, "-I", str(bin_path), *args], input=data, capture_output=True, env=env,
+                          cwd=tmp_path, timeout=timeout, check=False)
 
 
 def silent(done: subprocess.CompletedProcess) -> None:
@@ -419,3 +423,257 @@ def test_check_leaves_base_json_and_the_events_file_untouched(tmp_path, monkeypa
                  for n in names}
         assert after == before
     assert (folder / "report.html").is_file() and (folder / "record.json").is_file()
+
+
+# round 1 review: a FIFO, a hard link or another owner at base-events.jsonl; the deadline; the caps; $HOME as cwd
+
+def started(tmp_path, repo):
+    """base.json written by a startup input, so the next input appends an event."""
+    silent(spawn(tmp_path, hook_input("startup", repo)))
+    return state_dir(tmp_path)
+
+
+def test_a_fifo_at_the_events_file_does_not_block_the_hook(tmp_path):
+    repo = make(tmp_path)
+    folder = started(tmp_path, repo)
+    os.mkfifo(folder / "base-events.jsonl")
+    began = time.monotonic()
+    silent(spawn(tmp_path, hook_input("resume", repo), timeout=30))
+    assert time.monotonic() - began < 20 and stat_is_fifo(folder / "base-events.jsonl")
+
+
+def stat_is_fifo(path) -> bool:
+    """Whether path is still a FIFO."""
+    import stat
+    return stat.S_ISFIFO(os.lstat(path).st_mode)
+
+
+def test_a_fifo_with_a_reader_at_the_events_file_is_not_written_to(tmp_path):
+    repo = make(tmp_path)
+    folder = started(tmp_path, repo)
+    fifo = folder / "base-events.jsonl"
+    os.mkfifo(fifo)
+    reader = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        silent(spawn(tmp_path, hook_input("resume", repo), timeout=30))
+        assert os.read(reader, 100) == b""  # the hook opened it, saw a FIFO, wrote nothing and closed
+    finally:
+        os.close(reader)
+
+
+def test_a_hard_link_at_the_events_file_is_not_appended_to(tmp_path, monkeypatch, capsys):
+    repo = make(tmp_path)
+    record(monkeypatch, capsys, hook_input("startup", repo))
+    other = tmp_path / "other-name.txt"
+    other.write_text("untouched\n")
+    os.link(other, state_dir(tmp_path) / "base-events.jsonl")
+    record(monkeypatch, capsys, hook_input("resume", repo))
+    assert other.read_text() == "untouched\n"
+
+
+def test_an_events_file_that_is_not_the_users_is_not_appended_to(tmp_path, monkeypatch, capsys):
+    repo = make(tmp_path)
+    record(monkeypatch, capsys, hook_input("startup", repo))
+    monkeypatch.setattr(basefile, "_mine", lambda info: False)  # the ownership seam: the file reads as someone else's
+    record(monkeypatch, capsys, hook_input("resume", repo))
+    assert not (state_dir(tmp_path) / "base-events.jsonl").read_text()
+
+
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() != 0, reason="chown to another user needs root")
+def test_an_events_file_owned_by_another_user_is_not_appended_to(tmp_path, monkeypatch, capsys):
+    repo = make(tmp_path)
+    record(monkeypatch, capsys, hook_input("startup", repo))
+    events = state_dir(tmp_path) / "base-events.jsonl"
+    events.write_text("")
+    os.chown(events, 12345, 12345)
+    record(monkeypatch, capsys, hook_input("resume", repo))
+    assert events.read_text() == ""
+
+
+def test_an_empty_base_json_is_left_as_it_is_and_the_firing_is_an_event(tmp_path, monkeypatch, capsys):
+    repo = make(tmp_path)
+    state_dir(tmp_path).mkdir(parents=True)
+    (state_dir(tmp_path) / "base.json").write_bytes(b"")
+    record(monkeypatch, capsys, hook_input("startup", repo))
+    assert (state_dir(tmp_path) / "base.json").read_bytes() == b""
+    assert len((state_dir(tmp_path) / "base-events.jsonl").read_text().splitlines()) == 1
+
+
+def test_a_crash_while_writing_leaves_no_base_json_and_no_temporary_file(tmp_path, monkeypatch, capsys):
+    repo = make(tmp_path)
+
+    def boom(_fd):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(os, "fsync", boom)
+    assert record(monkeypatch, capsys, hook_input("startup", repo)) == 0
+    assert list(state_dir(tmp_path).iterdir()) == []
+
+
+def test_base_json_is_one_file_with_one_link_and_no_temporary_name_left(tmp_path, monkeypatch, capsys):
+    repo = make(tmp_path)
+    record(monkeypatch, capsys, hook_input("startup", repo))
+    assert [p.name for p in state_dir(tmp_path).iterdir()] == ["base.json"]
+    assert (state_dir(tmp_path) / "base.json").stat().st_nlink == 1
+
+
+# the deadline
+
+def test_a_stdin_that_never_closes_ends_at_the_deadline_with_nothing_written(tmp_path):
+    env = {**os.environ, "HOME": str(tmp_path / "home"), "XDG_STATE_HOME": str(tmp_path / "state")}
+    began = time.monotonic()
+    proc = subprocess.Popen([sys.executable, "-I", str(BIN), "record-base"], stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+    try:
+        proc.stdin.write(b'{"session_id": ')  # a start, and then nothing more, with the pipe left open
+        proc.stdin.flush()
+        proc.wait(timeout=30)  # not communicate(): it would close stdin, which is the very thing being withheld
+        took = time.monotonic() - began
+        out, err = proc.stdout.read(), proc.stderr.read()
+    finally:
+        proc.kill()
+        proc.wait()
+        for pipe in (proc.stdin, proc.stdout, proc.stderr):
+            pipe.close()
+    assert (proc.returncode, out, err) == (0, b"", b"")
+    assert basefile.SECONDS - 0.5 < took < basefile.SECONDS + 10
+    assert not (tmp_path / "state").exists()
+
+
+def test_a_git_that_sleeps_ends_at_the_deadline_and_the_file_says_so(tmp_path):
+    repo = make(tmp_path)
+    fake = tmp_path / "fakebin"
+    fake.mkdir()
+    (fake / "git").write_text("#!/bin/sh\nsleep 60\n")
+    (fake / "git").chmod(0o755)
+    began = time.monotonic()
+    silent(spawn(tmp_path, hook_input("startup", repo), {"PATH": f"{fake}{os.pathsep}{os.environ['PATH']}"},
+                 timeout=40))
+    assert time.monotonic() - began < basefile.SECONDS + 15
+    body = json.loads((state_dir(tmp_path) / "base.json").read_text())
+    assert body["repos"] == [] and body["note"] == basefile.NOTE_TIMEOUT
+
+
+# a broken or short limits file
+
+def plugin_copy(tmp_path) -> Path:
+    """A copy of bin/ and src/ the test may damage."""
+    root = tmp_path / "plugin-copy"
+    here = BIN.parent.parent
+    for part in ("bin", "src"):
+        shutil.copytree(here / part, root / part, ignore=shutil.ignore_patterns("__pycache__"))
+    return root
+
+
+@pytest.mark.parametrize("text", ["", "{", "[]", '{"max_base_repos": "x"}', "\u0000"],
+                         ids=["empty", "open-brace", "list", "bad-value", "nul"])
+def test_a_broken_limits_file_is_silent_and_exits_zero(tmp_path, text):
+    root = plugin_copy(tmp_path)
+    (root / "src" / "session_verdict" / "data" / "limits.json").write_text(text)
+    repo = make(tmp_path)
+    silent(spawn(tmp_path, hook_input("startup", repo), bin_path=root / "bin" / "session-verdict"))
+
+
+def test_a_limits_file_without_the_recorders_keys_uses_the_defaults(tmp_path):
+    root = plugin_copy(tmp_path)
+    path = root / "src" / "session_verdict" / "data" / "limits.json"
+    limits = json.loads(path.read_text())
+    for key in [k for k in limits if k.startswith(("max_base", "max_hook", "base_"))]:
+        del limits[key]
+    path.write_text(json.dumps(limits))
+    repo = make(tmp_path)
+    silent(spawn(tmp_path, hook_input("startup", repo), bin_path=root / "bin" / "session-verdict"))
+    body = json.loads((state_dir(tmp_path) / "base.json").read_bytes())
+    assert {**body, "at": AT} == json.loads(expected(repo, "startup"))  # the clock cannot be fixed in a subprocess
+
+
+def test_a_package_that_cannot_be_imported_is_silent_and_exits_zero(tmp_path):
+    root = plugin_copy(tmp_path)
+    (root / "src" / "session_verdict" / "basefile.py").write_text("raise RuntimeError('broken')\n")
+    silent(spawn(tmp_path, hook_input("startup", make(tmp_path)), bin_path=root / "bin" / "session-verdict"))
+
+
+def test_main_is_silent_and_returns_zero_when_basefile_cannot_be_imported(tmp_path, monkeypatch, capsys):
+    monkeypatch.setitem(sys.modules, "session_verdict.basefile", None)  # an import of it now raises ImportError
+    assert main(["record-base"]) == 0
+    out = capsys.readouterr()
+    assert (out.out, out.err) == ("", "")
+
+
+# a record over the cap still gets a file
+
+def nested_emoji_repo(tmp_path) -> Path:
+    """A repo about 2,400 bytes deep whose path is made of 4-byte characters, so its escaped form is long."""
+    path = tmp_path
+    for i in range(10):
+        path = path / (chr(0x1F600 + i) * 60)
+    make_repo(path, {"app.py": "x = 1\n"}, when=WHEN)
+    return path
+
+
+def test_a_record_over_the_cap_is_still_written_with_a_note_and_the_head(tmp_path):
+    repo = nested_emoji_repo(tmp_path)
+    payload = {**hook_input("startup", repo), "transcript_path": "/" + chr(0x1F600) * (basefile.MAX_CHARS - 1)}
+    silent(spawn(tmp_path, payload))
+    data = (state_dir(tmp_path) / "base.json").read_bytes()
+    body = json.loads(data)
+    assert len(data) <= basefile.MAX_FILE
+    assert body["transcript_path"] is None and body["note"] == f"{basefile.NOTE_CUT}: transcript_path"
+    assert body["repos"][0]["head"] == sha(repo) and body["cwd"] == str(repo)
+
+
+def test_a_record_still_over_the_cap_loses_more_fields_in_a_fixed_order(monkeypatch):
+    hook = {"session_id": SID, "source": "startup", "cwd": "/" + "d" * 4000, "transcript_path": "/" + "t" * 4000}
+    entry = {"top": "/" + "a" * 4000, "git_common_dir": "/" + "b" * 4000, "head": "0" * 40, "branch": "main",
+             "reflog_count": 1, "dirty": False}
+    sizes = {}
+    for cap in (14000, 10000, 6000, 3000):
+        monkeypatch.setattr(basefile, "MAX_FILE", cap)
+        data = basefile._base_bytes(hook, [dict(entry)], None, AT)
+        body = json.loads(data)
+        sizes[cap] = (len(data), body.get("note"))
+        assert len(data) <= cap and body["session_id"] == SID
+    assert sizes[14000][1] == f"{basefile.NOTE_CUT}: transcript_path"
+    assert sizes[10000][1] == f"{basefile.NOTE_CUT}: transcript_path, cwd"
+    assert sizes[6000][1] == f"{basefile.NOTE_CUT}: transcript_path, cwd, git_common_dir"
+    assert sizes[3000][1] == f"{basefile.NOTE_CUT}: transcript_path, cwd, git_common_dir, repos"
+
+
+def test_a_record_inside_the_cap_has_no_note(tmp_path, monkeypatch, capsys):
+    repo = make(tmp_path)
+    record(monkeypatch, capsys, hook_input("startup", repo))
+    assert "note" not in json.loads((state_dir(tmp_path) / "base.json").read_text())
+
+
+# a cwd that is a home folder, not a repo
+
+def test_a_non_repo_cwd_that_is_home_still_gets_a_file_under_the_default_state_folder(tmp_path):
+    home = tmp_path / "home"
+    state = home / ".local" / "state" / "session-verdict" / SID / "base.json"
+    silent(spawn(tmp_path, hook_input("startup", home), {"XDG_STATE_HOME": None, "HOME": str(home)}))
+    body = json.loads(state.read_text())
+    assert body["repos"] == [] and body["note"] == basefile.NOTE_NOT_REPO and body["cwd"] == str(home)
+
+
+def test_a_home_that_is_a_repo_still_refuses_a_state_folder_inside_it(tmp_path):
+    home = tmp_path / "home"
+    make_repo(home, {"app.py": "x = 1\n"}, when=WHEN)
+    silent(spawn(tmp_path, hook_input("startup", home), {"XDG_STATE_HOME": None, "HOME": str(home)}))
+    assert not (home / ".local").exists()
+    assert run(home, "status", "--porcelain").strip() == ""
+
+
+def test_a_repo_whose_config_cannot_be_read_safely_still_refuses_a_state_folder_inside_it(tmp_path):
+    home = tmp_path / "home"
+    make_repo(home, {"app.py": "x = 1\n"}, when=WHEN)
+    run(home, "config", "core.fsmonitor", "true")
+    silent(spawn(tmp_path, hook_input("startup", home), {"XDG_STATE_HOME": None, "HOME": str(home)}))
+    assert not (home / ".local").exists()
+
+
+def test_the_recorder_leaves_the_git_timeout_as_it_found_it(tmp_path, monkeypatch, capsys):
+    from session_verdict import gitrepo
+
+    before = gitrepo._TIMEOUT
+    record(monkeypatch, capsys, hook_input("startup", make(tmp_path)))
+    assert gitrepo._TIMEOUT == before

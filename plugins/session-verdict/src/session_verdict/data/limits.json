@@ -17,5 +17,6 @@
   "max_base_field_chars": 4096,
   "max_base_repos": 8,
   "max_base_file_bytes": 65536,
-  "max_base_events_bytes": 1048576
+  "max_base_events_bytes": 1048576,
+  "base_seconds": 5
 }

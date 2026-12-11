@@ -598,10 +598,13 @@ def main(argv: list[str] | None = None) -> int:
     """Run the command line; 0 when a verdict was written, 1 when git failed before one was, 2 for usage errors."""
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["record-base"]:
-        # a hook must exit 0 and print nothing on every path, a bad argument included, so it is not parsed
-        from .basefile import run
+        # a hook must exit 0 and print nothing on every path, a bad argument or a failed import included
+        try:
+            from .basefile import run
 
-        return run()
+            return run()
+        except BaseException:  # noqa: BLE001
+            return 0
     parser = _parser()
     try:
         args = parser.parse_args(argv)

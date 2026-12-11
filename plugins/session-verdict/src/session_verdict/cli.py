@@ -553,23 +553,30 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="session-verdict", description="Judge whether a session's work was done.")
     parser.add_argument("--version", action="version", version=f"session-verdict {__version__}")
     commands = parser.add_subparsers(dest="command")
-    run = commands.add_parser("check", help="check one session's work and write its report")
-    run.add_argument("--session", metavar="ID", help="the session to check: a session id, or the path of a transcript file named <id>.jsonl; "
-                                          "without it, the candidates are listed")
-    run.add_argument("--repo", metavar="DIR", help="the repo to check (default: the current folder)")
+    run = commands.add_parser("check", help="check one session's work and write its report "
+                                            "(inside a session, run `check --in-session`)")
+    run.add_argument("--session", metavar="ID",
+                     help="for auditing another session: a session id, or the path of a transcript file named "
+                          "<id>.jsonl; without it, the candidates are listed")
+    run.add_argument("--repo", metavar="DIR",
+                     help="for auditing another session: the repo to check (default: the current folder)")
     run.add_argument("--base", metavar="SHA",
-                     help="a commit id taken before the session: the only independent base, and it wins over the hook's "
-                          "record. Without it the base the plugin's hook recorded for the session is used, labelled "
-                          "not independent. A ref name or the default origin/HEAD is never read")
+                     help="for auditing another session: a commit id taken before the session: the only independent "
+                          "base, and it wins over the hook's record. Without it the base the plugin's hook recorded "
+                          "for the session is used, labelled not independent. A ref name or the default origin/HEAD "
+                          "is never read")
     run.add_argument("--child", metavar="ID=FILE", action="append", default=[],
-                     help="an exported child-session transcript and the child id it belongs to")
-    run.add_argument("--out", metavar="DIR", help="where the outputs go; never inside the repo")
-    run.add_argument("--config-dir", metavar="DIR", help="the Claude Code config folder (default: ~/.claude)")
+                     help="for auditing another session: an exported child-session transcript and the child id it "
+                          "belongs to")
+    run.add_argument("--out", metavar="DIR",
+                     help="for auditing another session: where the outputs go; never inside the repo")
+    run.add_argument("--config-dir", metavar="DIR",
+                     help="for auditing another session: the Claude Code config folder (default: ~/.claude)")
     run.add_argument("--in-session", action="store_true",
-                     help="check the running session from inside it (it prints the same four lines)")
+                     help="check the running session from inside it, the way to run it (it prints the same four lines)")
     commands.add_parser("record-base", help="for the plugin's SessionStart hook: record the repo's HEAD from the hook "
                                             "input on stdin; prints nothing and exits 0")
-    show = commands.add_parser("list", help="list the sessions recorded for a repo")
+    show = commands.add_parser("list", help="for auditing another session: list the sessions recorded for a repo")
     show.add_argument("--repo", metavar="DIR", help="the repo (default: the current folder)")
     show.add_argument("--config-dir", metavar="DIR", help="the Claude Code config folder (default: ~/.claude)")
     return parser

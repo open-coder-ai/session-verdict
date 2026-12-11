@@ -38,7 +38,8 @@ The expected outcome of each acceptance check is set out in section 8, adjusted 
 **Non-goals (phase 1)**
 
 - The test-integrity check (acceptance check 2, and ac15's weakened-test flag). Phase 2.
-- The companion capture hook (requirement F) and ac18. Phase 2.
+- ~~The companion capture hook (requirement F) and ac18. Phase 2.~~ Built 2026-12-11 (SV-D13a to SV-D13e): requirement F
+  is the plugin's SessionStart hook and `record-base` (5.1, 5.2), and ac18 has its row in section 8.
 - A signed or in-toto export (requirement G beyond a plain file). Phase 2.
 - CI, the GitHub Action, other agent hosts. (The per-file reading order and file risk shipped as "Read before you
   commit".)
@@ -90,17 +91,25 @@ becomes a reflex.
 
 One script is the authority; it writes the report. Two ways in:
 
-- **Independent (recommended in the docs):** from a terminal or a fresh session, `session-verdict check --session <id>
-  --base <sha>`, where `<sha>` is a commit id taken
-  before the session. Without `--base <sha>` nothing is re-run (see 5.2).
+- **After the fact (audit of another session):** from a terminal or a fresh session, `session-verdict check --session
+  <id> --base <sha>`, where `<sha>` is a commit id taken before the session. A typed `--base <sha>` is the only
+  independent base. Without it, the base is the one the hook recorded for that session, if there is a usable record, and
+  with neither nothing is re-run (see 5.2).
   Changed 2026-12-11 (SV-D13d): without a typed `--base`, the base is the commit the plugin's SessionStart hook recorded
   for the session and repo, when there is a usable record: it is labelled "recorded by the hook, not independent" and
   does re-run; a typed `--base` stays the only independent base and wins. See 5.2.
-- **In-session (convenience):** the `/session-verdict` skill wraps the same script. The wrapper prints four lines
+  Changed 2026-12-11 (SV-D13e): this way is no longer "recommended in the docs". `--session`, `--repo`, `--base`,
+  `--child`, `--out`, `--config-dir` and `list` keep working and are marked "for auditing another session" in `--help`;
+  nothing was removed. A terminal run is not independent by itself: only a typed `--base` is.
+- **In session (the way to run it):** the `/session-verdict` skill wraps the same script. The wrapper prints four lines
   (changed 2026-12-11, SV-D10; was three): the verdict line, the reason, the path of `report.html` and its SHA-256, so a
   paraphrase can be caught. The skill gives the user `report.html` itself. The
   skill tells the agent not to summarise the report. The report records that it was run in-session; the judged agent
-  could have changed files before the call.
+  could have changed files before the call. Changed 2026-12-11 (SV-D13e): this is now the documented way to run it,
+  with the plugin installed (`/plugin install` first in the README). The skill's last paragraph no longer sends the user
+  to a terminal: it says what the printed lines can and cannot show (the agent can fake them; read `report.html` and
+  check the hash) and names the recorded base ("recorded by the hook, not independent"). The footer's "run
+  independently" means only that the check ran outside the session; the base carries its own label.
   Changed 2026-12-05 (review, group C): the printed lines can be faked by the judged agent, which can print any
   verdict, reason, path and hash; the docs say so and give `sha256sum <path to report.html>` (macOS:
   `shasum -a 256 <path to report.html>`) to compare with the fourth line and the report.
@@ -1156,7 +1165,7 @@ case from the confirmed shapes, with those scrubbed. Before any fixture is commi
 | 8.6 | Size and the one-minute target | Measured, not assumed: reading and judging time is measured on this build session's export, and on 16 real sessions when they are provided (they are kept privately, outside any repo). The target covers reading and judging; the re-run's time is the project's own suite and is reported separately. |
 | 14.1 | Lines kept before a compaction? | Yes for an auto compaction (2.1.330). Manual `/compact` unconfirmed; handled by 8.5's fallback. |
 | 14.2 | What a resume writes | Unconfirmed. Safe path: list "possible earlier session, not read"; claims from it are "Can't tell". |
-| 14.3 | Companion hook in phase 1? | No. Phase 2, with ac18. |
+| 14.3 | Companion hook in phase 1? | No. Phase 2, with ac18. Built 2026-12-11 (SV-D13a to SV-D13e); see 5.1 and ac18 in section 8. |
 | 14.4 | Export format | A plain, schema-versioned JSON file. In-toto and signing are phase 2. |
 | 14.5 | Unattributed change: warning or note? | A note; it blocks Done only after the last check (5.7). |
 | 14.6 | How far to follow a wrapper | One level: Makefile targets and `package.json` scripts. |
@@ -1183,7 +1192,7 @@ case from the confirmed shapes, with those scrubbed. Before any fixture is commi
 | ac15 hand edit | yes, except the weakened-test flag | the flag is phase 2 |
 | ac16 message-only amend; later edit | yes, both rows | |
 | ac17 deleted tool result | yes | |
-| ac18 hook installed, not running | **no** | phase 2, with the hook |
+| ac18 hook installed, not running | yes (2026-12-11, SV-D13d) | with no usable record the report says "No base was recorded for this session", lists the causes it cannot tell apart (the hook did not run, was installed after the session began, failed, or the file was removed) and re-runs nothing from a recorded base; it never says "the hook did not run" as a fact |
 
 Plus named tests for the trial's four measured failures, and the no-shell test (5.2).
 

@@ -17,7 +17,9 @@
 
 ## What I could not see
 
-- No session was given, and none was found for this repo. Affects: every claim. Next: run it inside the agent's
+- No session was given, and none was found for this repo. A session that ran in a git worktree needs
+  `--repo <worktree path>` or a transcript file path, and Claude Code deletes transcripts after 30 days by default
+  (cleanupPeriodDays). Affects: every claim. Next: run it inside the agent's
   session, or pass `--session` with a session id or a transcript file path.
 
 ---

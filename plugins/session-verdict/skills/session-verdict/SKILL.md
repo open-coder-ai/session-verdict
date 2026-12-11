@@ -69,6 +69,6 @@ Never change, add to or soften the verdict, a level or a rank. The message is yo
 its hash.
 
 Then say, in one sentence, that this check ran inside the session it judges, so the agent could have changed files
-before it ran, and that an independent check runs from a terminal with `session-verdict check --session <id>`.
+before it ran, and that an independent check runs from a terminal with `session-verdict check --session <id>` with `--base <sha>` added, where `<sha>` is a commit id taken before the session (without `--base <sha>` nothing is re-run).
 Say, too, that an agent can fake these three lines, so the user should read the report and check the hash themselves:
 `sha256sum <path>` (macOS: `shasum -a 256 <path>`) must give the third line.

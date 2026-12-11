@@ -23,7 +23,7 @@ from .model import Event, Gap, Judgement, Kind, Status, Timeline
 from .shell import SimpleCommand, git_subcommand, parse
 from .stale import git_place
 from .text import inline, untrusted
-from .verdict import lookup_failed_gap, wrapper_gap
+from .verdict import lookup_failed_gap, repo_mismatch_gap, wrapper_gap
 from .wrappers import inner_steps
 
 _GLOBAL_GIT = json.loads(Path(__file__).with_name("data").joinpath("global_git.json").read_text(encoding="utf-8"))
@@ -58,6 +58,58 @@ def cwd_differs(cwd: str | None, top: Path) -> bool:
     """Whether the session's recorded cwd is outside the repo checked; an unrecorded cwd is not a difference."""
     resolved = _resolved(cwd, None)
     return resolved is not None and not _inside(resolved, os.path.realpath(top))
+
+
+def _repo_top_of(path: str) -> str | None:
+    """The top folder of the repo holding path: the nearest ancestor with a `.git` entry; no git is run."""
+    here = path
+    while True:
+        if os.path.lexists(os.path.join(here, ".git")):
+            return here
+        parent = os.path.dirname(here)
+        if parent == here:
+            return None
+        here = parent
+
+
+def repo_mismatch(timeline: Timeline, top: Path) -> Gap | None:
+    """A gap when the session's recorded edits, writes and commits are all in other repos than the one checked.
+
+    Only the record is read: the paths of edits and writes that did not fail, and the folder each `git commit`
+    ran in. Work whose folder is in no repo is not counted, so a research session, or one that only writes scratch
+    files, gives None.
+    """
+    root = os.path.realpath(top)
+    here = {"edits": 0, "commits": 0}
+    elsewhere: dict[str, dict[str, int]] = {}
+    for event in timeline.events:
+        for what, place in _work(event, timeline):
+            if _inside(place, root):
+                here[what] += 1
+                continue
+            other = _repo_top_of(place)
+            if other is not None and not _inside(other, root) and not _inside(root, other):
+                elsewhere.setdefault(other, {"edits": 0, "commits": 0})[what] += 1
+    if any(here.values()) or not elsewhere:
+        return None
+    other, counts = max(sorted(elsewhere.items()), key=lambda item: sum(item[1].values()))
+    return repo_mismatch_gap(root, other, tuple(w for w in ("edits", "commits") if counts[w]))
+
+
+def _work(event: Event, timeline: Timeline) -> list[tuple[str, str]]:
+    """What an event changed, as ("edits" | "commits", resolved path): a completed edit or write, a git commit's folder."""
+    if event.kind is Kind.EDIT and event.status is not Status.FAILED:
+        place = _resolved(event.detail.get("path"), timeline.cwd)
+        return [("edits", place)] if place is not None else []
+    if event.kind is not Kind.SHELL or event.status is Status.FAILED:
+        return []
+    found = []
+    for command in _commands(event, timeline):
+        if git_subcommand(command.argv) == "commit":
+            place = _resolved(git_place(command.argv, command.cwd), None)
+            if place is not None:
+                found.append(("commits", place))
+    return found
 
 
 def branch_moved(top: Path, branch: str | None, timeline: Timeline) -> bool:

@@ -22,6 +22,7 @@ from .findings import (
     changed_after_session,
     cwd_differs,
     global_ignore_gaps,
+    repo_mismatch,
     repo_view,
     submodule_work,
     unparsed_shell_gaps,
@@ -327,6 +328,10 @@ def _extra_gaps(side: _Side, timeline: Timeline, judged: Judged, differs: bool,
         gaps.insert(0, config_gap(side.unsafe))
     elif side.failed is not None:
         gaps.insert(0, git_failed_gap(side.failed))
+    # a repo the session did not work in is not judged silently: the verdict is capped, with the reason
+    if side.top_known and side.facts.is_repo:
+        mismatch = repo_mismatch(timeline, side.top)
+        gaps += [mismatch] if mismatch is not None else []
     gaps += wrapper_gaps(timeline, judged.judgements, side.top)
     gaps += unparsed_shell_gaps(timeline)
     gaps += global_ignore_gaps(timeline, global_ignore())

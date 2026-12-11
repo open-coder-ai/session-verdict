@@ -286,6 +286,10 @@ checker's own tool calls and everything after the call are left out of the judge
 - **Which repo.** In-session, the session's working directory. In independent mode, the developer's current
   directory or `--repo`, never a path taken from the transcript. If the recorded `cwd` differs from it, the report
   says so, and says if the branch moved after the session ended.
+  When the repo checked holds none of the session's recorded edits, writes or `git commit`s while the record shows
+  such work in another repo (found by walking up from each recorded path or commit folder to a `.git` entry; no git is
+  run there), the verdict is capped at Can't tell and the reason names both repos (SV-D11). A session with no
+  recorded edit or commit anywhere is not affected, and the check never switches to the other repo itself.
 - **What code runs: a copy of the working tree.** Each check starts from a fresh local clone of the head commit in a
   temporary folder, then lays the working tree over it: uncommitted changes to tracked files, deletions, and untracked
   files that git does not ignore. Symlinks are copied as links and never followed out of the repo. The report says
@@ -756,6 +760,7 @@ One line per gap found, with the claims it affects. A gap only moves a claim dow
 - a re-run that could not run, with the reason (setup failed, exit 126 or 127, timeout, no tests collected, no setup
   configured);
 - a recorded `cwd` that differs from the repo checked;
+- a repo checked that holds none of the recorded edits or commits while another repo holds them (caps the verdict at Can't tell);
 - an unlinked or unfinished subagent;
 - a child session whose record was not read: which one, what it was asked, what it reported (5.10);
 - a compaction: "N turns were summarized; the original ask is read from line X", or "only known from the agent's

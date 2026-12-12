@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import posixpath
 import re
 import sys
 from collections.abc import Callable
@@ -37,13 +38,17 @@ from .shell import (
     command_sets,
     function_names,
     git_subcommand,
+    is_absolute,
     launched,
+    native_path,
     parse,
     runner_name,
     runner_topic,
     runner_words,
+    same_path,
     used_words,
 )
+from .shell import under as below
 from .stale import git_effect
 from .testout import SINKS, final_pass, single_summary, summarize, tail_ok
 from .text import inline, plain, redact, scrub, short_id
@@ -228,7 +233,7 @@ def _picks(kind: str, arg: str) -> bool:
         return True
     if kind == "packages":
         return arg not in ("./...", "...")
-    folder = os.path.normpath(arg.partition("::")[0])
+    folder = posixpath.normpath(arg.partition("::")[0])
     return "::" in arg or folder not in _WHOLE_FOLDERS
 
 
@@ -251,7 +256,7 @@ def _normal(kind: str, arg: str) -> str:
     if kind != "paths" or arg.startswith("-"):
         return arg
     path, sep, node = arg.partition("::")
-    return (os.path.normpath(path) if path else path) + sep + node
+    return (posixpath.normpath(path) if path else path) + sep + node
 
 
 def _picked(rest: tuple[str, ...], grammar: dict, config: set[str] | None = None, top: bool = True,
@@ -284,7 +289,7 @@ def _picked(rest: tuple[str, ...], grammar: dict, config: set[str] | None = None
                 value, i = rest[i], i + 1
             # an option's value may be the default the runner would use anyway (`-c setup.cfg`)
             if name in grammar["selecting_options"]:
-                if os.path.normpath(inline or value or ".") not in grammar.get("neutral_values", {}).get(name, ()):
+                if posixpath.normpath(inline or value or ".") not in grammar.get("neutral_values", {}).get(name, ()):
                     picked.add(f"{arg} {value}".rstrip())
                     if name in grammar.get("config_options", ()):
                         config.add(f"{arg} {value}".rstrip())
@@ -300,8 +305,8 @@ def _picked(rest: tuple[str, ...], grammar: dict, config: set[str] | None = None
             named = True
             if _picks(grammar["positionals"], arg):
                 picked.add(_normal(grammar["positionals"], arg))
-            elif folders is not None and grammar["positionals"] == "paths" and os.path.normpath(arg) != ".":
-                folders.add(os.path.normpath(arg))
+            elif folders is not None and grammar["positionals"] == "paths" and posixpath.normpath(arg) != ".":
+                folders.add(posixpath.normpath(arg))
     if top and not named and grammar.get("bare_picks"):
         picked.add(grammar["bare_picks"])  # a runner that runs only the current package when it is given none
     return picked
@@ -377,7 +382,7 @@ def _holds(failed: tuple[str, ...], passed: tuple[str, ...]) -> bool:
     before, reach = _folders(failed) or frozenset(), _reach(passed)
     paths = {p for p in _reach(failed) if not p.startswith("-")}
     inside = [p for p in paths if p not in reach and not any(
-        os.path.normpath(p.partition("::")[0]).startswith(f"{f}/") or os.path.normpath(p.partition("::")[0]) == f
+        posixpath.normpath(p.partition("::")[0]).startswith(f"{f}/") or posixpath.normpath(p.partition("::")[0]) == f
         for f in named)]
     return bool(before or paths) and before <= named and not inside
 
@@ -939,24 +944,25 @@ class _Judge:
     def _shown_path(self, path) -> str:
         """An edited path as the report shows it: repo-relative when inside the repo."""
         text = str(path)
-        under = self._under(text if os.path.isabs(text) else os.path.join(self.root, text))
+        under = self._under(text if is_absolute(text) else os.path.join(self.root, text))
         return inline(redact(scrub(under if under else text)[0]))
 
     def _under(self, path: str) -> str | None:
         """The repo-relative path when path lies strictly below the repo, else None: first as written (`..` folded),
         then with links followed on both sides, so a repo reached through a link still matches. A path that cannot be
         resolved keeps the first answer; a sibling that merely shares the repo's name as a prefix is outside."""
+        path = native_path(path)
         for full, root in ((os.path.normpath(path), self.root), (os.path.realpath(path), self.real_root)):
-            prefix = root.rstrip(os.sep) + os.sep
-            if full.startswith(prefix):
-                return full[len(prefix):]
+            rest = below(full, root)
+            if rest is not None:
+                return rest
         return None
 
     def _source_path(self, path) -> bool:
         """Whether a path is positively source: a source extension, and no test, config, tool, library or odd name."""
         if not isinstance(path, str) or not path or "\x00" in path or not path.isascii() or ".." in path.split("/"):
             return False
-        under = self._under(path if os.path.isabs(path) else os.path.join(self.root, path))
+        under = self._under(path if is_absolute(path) else os.path.join(self.root, path))
         if under is None:
             return False
         shown = [p for p in under.split("/") if p]
@@ -1061,8 +1067,10 @@ class _Judge:
         cwd, start = command.cwd, event.detail.get("cwd")
         if runner_topic(command.argv) != "test" or cwd is None or not self._inside_repo(cwd):
             return False
-        here = os.path.normpath(cwd)
-        return here not in (self.root, start) and os.path.realpath(here) != self.real_root
+        here = os.path.normpath(native_path(cwd))
+        if same_path(here, self.root) or (start is not None and same_path(here, start)):
+            return False
+        return not same_path(os.path.realpath(here), self.real_root)
 
     def _pipefail(self, run: _Run) -> bool:
         """Whether `set -o pipefail` is a plain foreground top-level command of the call, before the run's pipeline."""
@@ -1192,7 +1200,7 @@ class _Judge:
     def _cwd(self, run: _Run) -> str | None:
         """The folder the run's command ran in, after the `cd`s of its call."""
         cwd = self._commands(run.event)[run.index].cwd
-        return None if cwd is None else os.path.normpath(cwd)
+        return None if cwd is None else posixpath.normpath(cwd)
 
     def _clearing(self, runs: list[_Run], bound: int) -> list[tuple[_Run, _Run | None, str | None, str]]:
         """Each failed run with the first later pass of the same command, and why none (tests, background, command, runner)."""
@@ -1645,17 +1653,18 @@ class _Judge:
 
     def _inside_repo(self, cwd: str | None) -> bool:
         """Whether a command's folder is known and is the repo or under it."""
-        if cwd is None or not os.path.isabs(cwd) or "\x00" in cwd:
+        if cwd is None or not is_absolute(cwd) or "\x00" in cwd:
             return False
-        return os.path.normpath(cwd) == self.root or os.path.realpath(cwd) == self.real_root \
+        here = native_path(cwd)
+        return same_path(os.path.normpath(here), self.root) or same_path(os.path.realpath(here), self.real_root) \
             or self._under(cwd) is not None
 
     def _in_repo(self, path, cwd: str | None) -> str | None:
         """The repo-relative path when path resolves inside the repo and git does not ignore it."""
         if not isinstance(path, str) or not path or "\x00" in path:
             return None
-        base = cwd if cwd is not None and os.path.isabs(cwd) else self.root
-        relative = self._under(os.path.join(base, path))
+        base = native_path(cwd) if cwd is not None and is_absolute(cwd) else self.root
+        relative = self._under(os.path.join(base, native_path(path)))
         if relative is None:
             return None
         if relative not in self.ignored:

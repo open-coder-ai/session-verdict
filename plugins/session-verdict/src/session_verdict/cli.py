@@ -665,6 +665,8 @@ def _parser() -> argparse.ArgumentParser:
                           "An agent whose reader is not witnessed is checked without its session: at most Can't tell")
     commands.add_parser("record-base", help="for the plugin's SessionStart hook: record the repo's HEAD from the hook "
                                             "input on stdin; prints nothing and exits 0")
+    commands.add_parser("record-event", help="for another agent's tool hook: record one tool event from the hook input "
+                                             "on stdin; prints nothing and exits 0")
     show = commands.add_parser("list", help="for auditing another session: list the sessions recorded for a repo")
     show.add_argument("--repo", metavar="DIR", help="the repo (default: the current folder)")
     show.add_argument("--config-dir", metavar="DIR", help="the Claude Code config folder (default: ~/.claude)")
@@ -781,6 +783,14 @@ def main(argv: list[str] | None = None) -> int:
             from .basefile import run
 
             return run()
+        except BaseException:  # noqa: BLE001
+            return 0
+    if argv[:1] == ["record-event"]:
+        # the same silent route as record-base: a hook exits 0 and prints nothing on every path
+        try:
+            from .recorder import run as record_event
+
+            return record_event(argv[1:])
         except BaseException:  # noqa: BLE001
             return 0
     parser = _parser()

@@ -52,5 +52,78 @@
       "session_id": ["conversation_id", "session_id"], "cwd": ["workspace_roots", 0], "transcript_path": null,
       "source": {"field": null, "default": "startup"}
     }
+  },
+  "tool_about": "Paths into other agents' tool-event hook payloads, for record-event (recorder.py). Taken from the vendor records named in each basis (V0 codex and gemini, V0c junie, V0d openhands and goose, V0e devin and cursor), never from a payload seen live: nothing here is witnessed. A path is a list of keys (an integer indexes a list); null means the payload has no such field. detect fields must all be present and forbid fields absent for an adapter to apply; a payload that fits no adapter, or more than one, is refused. event_field names the event-name field and events maps each of its values to post, post_failure or pre; an unlisted value is refused. session_id is the one id path. folder lists paths tried in order: the first that is an existing folder is the repo. An empty folder list means the payload carries no folder, so nothing is recorded. exit_code is the only source of an exit number, and only a whole number there counts. failed_flag is a success or failure flag: it is failed when it is true, unless failed_when is false, in which case it is failed when it is false. output lists paths tried in order (the first present one). edited lists paths inside input whose text values are the files the call changed.",
+  "tool_adapters": {
+    "codex_cli": {
+      "basis": "V0 codex: post-tool-use.command.input.schema.json",
+      "detect": ["hook_event_name", "session_id", "tool_input", "turn_id"], "forbid": [],
+      "event_field": ["hook_event_name"], "events": {"PostToolUse": "post", "PreToolUse": "pre"},
+      "session_id": ["session_id"], "tool_name": ["tool_name"], "tool_id": ["tool_use_id"],
+      "input": ["tool_input"], "command": ["command"],
+      "folder": [["tool_input", "workdir"], ["cwd"]],
+      "exit_code": null, "failed_flag": null,
+      "output": [["tool_response"]], "edited": [["path"]]
+    },
+    "gemini_cli": {
+      "basis": "V0 gemini: packages/core/src/hooks/types.ts",
+      "detect": ["hook_event_name", "session_id", "tool_name", "timestamp"], "forbid": ["turn_id"],
+      "event_field": ["hook_event_name"], "events": {"AfterTool": "post", "BeforeTool": "pre"},
+      "session_id": ["session_id"], "tool_name": ["tool_name"], "tool_id": null,
+      "input": ["tool_input"], "command": ["command"],
+      "folder": [["tool_input", "dir_path"], ["cwd"]],
+      "exit_code": null, "failed_flag": null,
+      "output": [["tool_response"]], "edited": [["file_path"], ["path"]]
+    },
+    "junie": {
+      "basis": "V0c junie docs J1",
+      "detect": ["hook_event_name", "session_id", "tool_use_id", "duration_ms"], "forbid": [],
+      "event_field": ["hook_event_name"], "events": {"PostToolUse": "post", "PreToolUse": "pre"},
+      "session_id": ["session_id"], "tool_name": ["tool_name"], "tool_id": ["tool_use_id"],
+      "input": ["tool_input"], "command": ["command"],
+      "folder": [["cwd"]],
+      "exit_code": ["tool_response", "exit_code"], "failed_flag": null,
+      "output": [["tool_response", "output"], ["tool_response"]], "edited": [["path"], ["file_path"]]
+    },
+    "openhands": {
+      "basis": "V0d openhands sdk conversation_hooks.py",
+      "detect": ["event_type", "session_id", "working_dir"], "forbid": [],
+      "event_field": ["event_type"], "events": {"PostToolUse": "post", "PreToolUse": "pre"},
+      "session_id": ["session_id"], "tool_name": ["tool_name"], "tool_id": null,
+      "input": ["tool_input"], "command": ["command"],
+      "folder": [["tool_response", "metadata", "working_dir"], ["working_dir"]],
+      "exit_code": ["tool_response", "exit_code"], "failed_flag": null,
+      "output": [["tool_response", "content"], ["tool_response"]], "edited": [["path"]]
+    },
+    "devin": {
+      "basis": "V0e devin docs lifecycle-hooks",
+      "detect": ["hook_event_name", "tool_name", "tool_input", "tool_response"], "forbid": ["session_id"],
+      "event_field": ["hook_event_name"], "events": {"PostToolUse": "post", "PreToolUse": "pre"},
+      "session_id": null, "tool_name": ["tool_name"], "tool_id": null,
+      "input": ["tool_input"], "command": ["command"],
+      "folder": [],
+      "exit_code": null, "failed_flag": ["tool_response", "success"], "failed_when": false,
+      "output": [["tool_response", "output"], ["tool_response", "error"]], "edited": [["path"], ["file_path"]]
+    },
+    "goose": {
+      "basis": "V0d goose tool_hooks.rs emit_post_tool_use",
+      "detect": ["event", "session_id", "tool_call_id"], "forbid": ["hook_event_name"],
+      "event_field": ["event"], "events": {"PostToolUse": "post", "PostToolUseFailure": "post_failure", "PreToolUse": "pre"},
+      "session_id": ["session_id"], "tool_name": ["tool_name"], "tool_id": ["tool_call_id"],
+      "input": ["tool_input"], "command": ["command"],
+      "folder": [["working_dir"]],
+      "exit_code": null, "failed_flag": null,
+      "output": [["tool_output"]], "edited": [["path"]]
+    },
+    "cursor": {
+      "basis": "V0e cursor docs hooks page",
+      "detect": ["hook_event_name", "tool_use_id", "tool_output", "duration"], "forbid": ["tool_response"],
+      "event_field": ["hook_event_name"], "events": {"postToolUse": "post", "postToolUseFailure": "post_failure", "preToolUse": "pre"},
+      "session_id": ["conversation_id"], "tool_name": ["tool_name"], "tool_id": ["tool_use_id"],
+      "input": ["tool_input"], "command": ["command"],
+      "folder": [["cwd"]],
+      "exit_code": null, "failed_flag": null,
+      "output": [["tool_output"], ["error_message"]], "edited": [["path"], ["file_path"]]
+    }
   }
 }

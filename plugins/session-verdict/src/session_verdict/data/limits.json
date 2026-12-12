@@ -19,6 +19,7 @@
   "max_base_file_bytes": 65536,
   "max_base_events_bytes": 1048576,
   "base_seconds": 5,
+  "record_event_max_bytes": 5242880,
   "max_mcp_input_keys": 64,
   "max_mcp_input_chars": 65536,
   "max_mcp_text_half": 4000,

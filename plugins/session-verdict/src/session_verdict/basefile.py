@@ -383,9 +383,7 @@ def _event_bytes(hook: dict, repos: list[dict], at: str) -> bytes:
 def _mine(info: os.stat_result, fd: int | None = None) -> bool:
     """Whether the user running this owns the file described by info (on Windows, the open file `fd`; when its owner
     cannot be read, it is not mine)."""
-    if os.name == "nt":
-        return fd is not None and fsops.owned_by_me(fd)
-    return not hasattr(os, "getuid") or info.st_uid == os.getuid()
+    return fsops.mine(info, fd)
 
 
 def _create_once(folder: int, data: bytes) -> bool:
@@ -399,14 +397,7 @@ def _append_event(folder: int, line: bytes) -> None:
     The open cannot block: O_NONBLOCK makes a FIFO with no reader fail at once, and a FIFO with a reader, a device, a
     folder, a file with a second hard link or someone else's file is opened and then left alone, judged by fstat.
     """
-    fd = fsops.open_nofollow(EVENTS_NAME, os.O_WRONLY | os.O_APPEND | os.O_CREAT | fsops.NONBLOCK, folder, 0o600)
-    try:
-        info = os.fstat(fd)
-        if stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and _mine(info, fd) and \
-                info.st_size + len(line) <= MAX_EVENTS:
-            os.write(fd, line)
-    finally:
-        os.close(fd)
+    fsops.append_capped(folder, EVENTS_NAME, line, MAX_EVENTS, owner_check=_mine)
 
 
 def _guard_repo(cwd: Path, entry: dict | None) -> Path:

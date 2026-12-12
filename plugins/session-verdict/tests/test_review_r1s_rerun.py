@@ -99,6 +99,6 @@ def test_a_repo_shim_on_a_relative_path_does_not_run(tmp_path, monkeypatch):
     shim.chmod(0o755)
     rr = tmp_path / "run"
     rr.mkdir()
-    monkeypatch.setenv("PATH", os.pathsep.join(["", ".", "/usr/bin", "/bin"]))
+    monkeypatch.setenv("PATH", os.pathsep.join(["", ".", os.path.abspath("/usr/bin"), os.path.abspath("/bin")]))
     raw = run_step(Step("t", ("tool",), 20), shim.parent, rr)
     assert raw.exit_code == 127 and not (shim.parent / "shim-ran").exists()

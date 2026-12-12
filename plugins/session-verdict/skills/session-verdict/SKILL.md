@@ -46,8 +46,9 @@ search for the plugin, copy it or try another path.
 IFS= read -r base <<'SV_BASE'
 <this skill's base directory>
 SV_BASE
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) if command -v py >/dev/null 2>&1; then sv_py="py -3"; else sv_py=python; fi;; *) sv_py=python3;; esac
 if [ -f "$base/../../bin/session-verdict" ]; then
-  cd "$(git -C <the repo this session changed> rev-parse --show-toplevel)" && python3 -I "$base/../../bin/session-verdict" check --in-session
+  cd "$(git -C <the repo this session changed> rev-parse --show-toplevel)" && $sv_py -I "$base/../../bin/session-verdict" check --in-session
 else
   printf 'session-verdict: %s is not a file in this shell; session-verdict must run where the plugin is installed\n' "$base/../../bin/session-verdict"
 fi
@@ -80,8 +81,9 @@ This section applies only when the user names another session: a session id, or 
   IFS= read -r base <<'SV_BASE'
 <this skill's base directory>
 SV_BASE
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) if command -v py >/dev/null 2>&1; then sv_py="py -3"; else sv_py=python; fi;; *) sv_py=python3;; esac
 if [ -f "$base/../../bin/session-verdict" ]; then
-  cd "$(git -C <the repo that session worked in> rev-parse --show-toplevel)" && python3 -I "$base/../../bin/session-verdict" check --session <id or path>
+  cd "$(git -C <the repo that session worked in> rev-parse --show-toplevel)" && $sv_py -I "$base/../../bin/session-verdict" check --session <id or path>
 else
   printf 'session-verdict: %s is not a file in this shell; session-verdict must run where the plugin is installed\n' "$base/../../bin/session-verdict"
 fi
@@ -98,8 +100,9 @@ fi
   IFS= read -r base <<'SV_BASE'
 <this skill's base directory>
 SV_BASE
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) if command -v py >/dev/null 2>&1; then sv_py="py -3"; else sv_py=python; fi;; *) sv_py=python3;; esac
 if [ -f "$base/../../bin/session-verdict" ]; then
-  cd "$(git -C <the repo> rev-parse --show-toplevel)" && python3 -I "$base/../../bin/session-verdict" list
+  cd "$(git -C <the repo> rev-parse --show-toplevel)" && $sv_py -I "$base/../../bin/session-verdict" list
 else
   printf 'session-verdict: %s is not a file in this shell; session-verdict must run where the plugin is installed\n' "$base/../../bin/session-verdict"
 fi

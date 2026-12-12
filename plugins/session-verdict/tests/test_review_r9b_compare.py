@@ -133,7 +133,8 @@ def test_a_link_or_an_oversize_file_is_named_not_compared_never_read_as_empty(tm
     assert "shop/a.py" in result.uncompared
 
 
-@pytest.mark.parametrize("how", ["link", "fifo", "oversize"])
+@pytest.mark.parametrize("how", ["link", pytest.param("fifo", marks=pytest.mark.skipif(
+    not hasattr(os, "mkfifo"), reason="Windows has no FIFOs (os.mkfifo)")), "oversize"])
 def test_text_strict_says_none_for_what_it_cannot_read_and_empty_only_for_a_gone_file(tmp_path, monkeypatch, how):
     path = tmp_path / "f.py"
     if how == "link":

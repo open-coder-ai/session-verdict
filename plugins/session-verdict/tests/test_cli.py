@@ -516,7 +516,7 @@ def test_skill_wraps_the_script_and_holds_no_private_text():
     fields = dict(line.split(": ", 1) for line in head.splitlines())
     assert fields["name"] == "session-verdict"
     assert "verdict" in fields["description"] and "this session" in fields["description"]
-    assert 'python3 -I "$base/../../bin/session-verdict" check --in-session' in body
+    assert '$sv_py -I "$base/../../bin/session-verdict" check --in-session' in body
     assert "<this skill's base directory>\nSV_BASE" in body
     assert "unchanged" in body and "summarise" in body
     assert "recorded by the hook, not independent" in body and "session-verdict check --session" not in body
@@ -544,7 +544,7 @@ def test_the_entry_script_runs_a_check_isolated(tmp_path, plugin_root):
     env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "CLAUDE_"))}
     env.update(HOME=str(tmp_path / "home"), USERPROFILE=str(tmp_path / "home"), XDG_STATE_HOME=str(tmp_path / "state"),
                LOCALAPPDATA=str(tmp_path / "local"), CLAUDE_CONFIG_DIR=str(tmp_path / "config"),
-               CLAUDE_CODE_SESSION_ID=SID, SESSION_VERDICT_TEST_WINDOWS="1")  # the last: test-only, lifted at SV-W8
+               CLAUDE_CODE_SESSION_ID=SID)
     done = subprocess.run([sys.executable, "-I", str(plugin_root / "bin" / "session-verdict"), "check",
                            "--in-session", "--base", sha(repo)], cwd=repo, env=env, stdin=subprocess.DEVNULL,
                           capture_output=True, text=True, timeout=120, check=False)

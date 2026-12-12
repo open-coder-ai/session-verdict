@@ -1,8 +1,7 @@
 """Reading a Windows session: the project folder, the Windows home, the stream encoding, and a check that starts.
 
 The fixture is a slice of a real, redacted Claude Code session on Windows (cwd `C:\\work\\dryrun13`,
-Git Bash commands, `\\r\\n` in tool output). The entry script is started with SESSION_VERDICT_TEST_WINDOWS=1, the
-test-only variable that lets the suite run it on Windows while the refusal stands for users (removed at SV-W8).
+Git Bash commands, `\\r\\n` in tool output).
 """
 from __future__ import annotations
 
@@ -33,7 +32,7 @@ def entry_env(tmp_path, **extra):
     env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "CLAUDE_"))}
     env.update(HOME=str(tmp_path / "home"), USERPROFILE=str(tmp_path / "home"), XDG_STATE_HOME=str(tmp_path / "state"),
                LOCALAPPDATA=str(tmp_path / "local"), CLAUDE_CONFIG_DIR=str(tmp_path / "config"),
-               SESSION_VERDICT_TEST_WINDOWS="1", **extra)
+               **extra)
     return env
 
 

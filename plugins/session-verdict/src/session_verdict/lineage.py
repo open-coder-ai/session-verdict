@@ -8,9 +8,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import records
-from .claude_code import FileEvents, read_file
 from .locate import read_meta, subagent_files
 from .model import RECORD_ONLY, Actor, AgentInfo, Event, Gap, Kind, Status, Timeline
+from .readers import FileEvents, read_source
 from .text import plain, quote, scrub, short_id, untrusted
 
 _MAIN = "main"
@@ -85,9 +85,9 @@ class _Builder:
         """Read one file with the ids its events carry; a child's events carry the child's id as session id."""
         # a transcript's links may not leave its own folder; a child export is a file the developer named
         root = None if actor is Actor.CHILD else self.session_file.parent if actor is Actor.MAIN else self.session_dir
-        read = read_file(path, session_id=session_id or self.session_id, agent_id=agent_id, parent_agent_id=parent,
-                         actor=actor, source_name=source, session_dir=session_dir, root=root,
-                         max_records=self.budget)
+        read = read_source(path, session_id=session_id or self.session_id, agent_id=agent_id, parent_agent_id=parent,
+                           actor=actor, source_name=source, session_dir=session_dir, root=root,
+                           max_records=self.budget)
         self.budget -= len(read.read.records)
         return read
 

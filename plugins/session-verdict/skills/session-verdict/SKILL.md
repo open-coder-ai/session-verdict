@@ -33,11 +33,25 @@ mkdir -p -m 700 "$dir"
 
 Run this one command with the Bash tool, with this skill's base directory in place of the placeholder. Run it from the
 top of the repo this session changed (the one with its edits and commits), which may not be the folder the shell is in
-now: the check judges the folder it runs in. Put the repo's path where `<the repo this session changed>` is. Run it as
-it is: add no options, change nothing in the repo before it runs, and do not run it twice.
+now: the check judges the folder it runs in. Put the repo's path where `<the repo this session changed>` is. Put the base directory on the line
+between `<<'SV_BASE'` and `SV_BASE`, as it is given, with no quotes or escapes. Run it as it is: add no options, change
+nothing in the repo before it runs, and do not run it twice.
+
+The command first tests that `bin/session-verdict` is a file in this shell. If it is not, it prints one line that starts
+`session-verdict:` and runs nothing else (the shell may be a remote one that cannot see the plugin, or the base
+directory may be a path from another machine). Print that line unchanged, say the check did not run, and stop: do not
+search for the plugin, copy it or try another path.
 
 ```
-cd "$(git -C <the repo this session changed> rev-parse --show-toplevel)" && python3 -I "<this skill's base directory>/../../bin/session-verdict" check --in-session
+IFS= read -r base <<'SV_BASE'
+<this skill's base directory>
+SV_BASE
+if [ -f "$base/../../bin/session-verdict" ]; then
+  cd "$(git -C <the repo this session changed> rev-parse --show-toplevel)" && python3 -I "$base/../../bin/session-verdict" check --in-session
+else
+  printf 'session-verdict: %s is not a file in this shell; session-verdict must run where the plugin is installed\n' "$base/../../bin/session-verdict"
+fi
+
 ```
 
 It prints four lines: the verdict, the reason for it (`Why:`), the path of the report, and the SHA-256 of the report
@@ -63,7 +77,15 @@ This section applies only when the user names another session: a session id, or 
   `--in-session` for it:
 
   ```
-  cd "$(git -C <the repo that session worked in> rev-parse --show-toplevel)" && python3 -I "<this skill's base directory>/../../bin/session-verdict" check --session <id or path>
+  IFS= read -r base <<'SV_BASE'
+<this skill's base directory>
+SV_BASE
+if [ -f "$base/../../bin/session-verdict" ]; then
+  cd "$(git -C <the repo that session worked in> rev-parse --show-toplevel)" && python3 -I "$base/../../bin/session-verdict" check --session <id or path>
+else
+  printf 'session-verdict: %s is not a file in this shell; session-verdict must run where the plugin is installed\n' "$base/../../bin/session-verdict"
+fi
+
   ```
 
   Print the four lines and give the user `report.html`, as under "The check". If the command fails, print its output
@@ -73,7 +95,15 @@ This section applies only when the user names another session: a session id, or 
   the user names one.
 
   ```
-  cd "$(git -C <the repo> rev-parse --show-toplevel)" && python3 -I "<this skill's base directory>/../../bin/session-verdict" list
+  IFS= read -r base <<'SV_BASE'
+<this skill's base directory>
+SV_BASE
+if [ -f "$base/../../bin/session-verdict" ]; then
+  cd "$(git -C <the repo> rev-parse --show-toplevel)" && python3 -I "$base/../../bin/session-verdict" list
+else
+  printf 'session-verdict: %s is not a file in this shell; session-verdict must run where the plugin is installed\n' "$base/../../bin/session-verdict"
+fi
+
   ```
 
 - A reopened cloud session comes back under a new id, and the old session's record may be gone. If the check says it

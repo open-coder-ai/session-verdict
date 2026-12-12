@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import ctypes
 import dataclasses
+import json
 import os
+import re
 import shutil
 import signal as signals
 import stat
@@ -33,6 +35,13 @@ _KILL_GRACE = 10
 _OVERLAY_CAP = 1 << 30
 _SWEEP_ROUNDS = 5
 _PR_SET_CHILD_SUBREAPER, _PR_GET_CHILD_SUBREAPER = 36, 37
+_NT = os.name == "nt"
+if _NT:
+    from . import winfs
+# the names of what a step sees on Windows, as data
+_ENV = json.loads(Path(__file__).with_name("data").joinpath("rerun_env.json").read_text(encoding="utf-8"))
+_SHIM = ("{program} is a {suffix} file; the re-run does not run .cmd or .bat files, because they need cmd.exe and its "
+         "argument quoting. Put the python, node or .exe form of the command in .session-verdict.json")
 
 
 @dataclass(frozen=True)
@@ -68,6 +77,20 @@ def _parts(rel: str) -> list[str] | None:
     return parts
 
 
+def _linked(top: Path, parts: list[str]) -> str | None:
+    """On Windows, the first folder on the way to the last part that is a link (a junction, a symlink), as a
+    repo-relative path; None when none is or on another platform."""
+    if not _NT:
+        return None
+    for i in range(1, len(parts)):
+        try:
+            if fsops.is_link(os.lstat(top.joinpath(*parts[:i]))):
+                return "/".join(parts[:i])
+        except OSError:
+            return None
+    return None
+
+
 def _source_dir(top: Path, parts: list[str]) -> int | None:
     """An fd on the source folder holding the last part, opened without following any link; None if it is gone."""
     fd = fsops.open_dir(top)
@@ -80,6 +103,57 @@ def _source_dir(top: Path, parts: list[str]) -> int | None:
         os.close(fd)
         return None
     return fd
+
+
+def _rmtree(path: Path) -> None:
+    """Remove a folder with everything in it. On Windows a read-only file or folder is made writable first, and
+    a link or junction is removed, never entered."""
+    if not _NT:
+        shutil.rmtree(path)
+        return
+    _writable_tree(path)
+    shutil.rmtree(path, onerror=lambda func, where, _exc: _retry(func, where))
+
+
+def _writable_tree(root) -> None:
+    """Clear the read-only flag on every file and folder under root (Windows), never following a link or junction."""
+    for dirpath, dirnames, filenames in os.walk(root):
+        for name in list(dirnames):
+            path = os.path.join(dirpath, name)
+            if _is_link(path):
+                dirnames.remove(name)
+            else:
+                _make_writable(path)
+        for name in filenames:
+            path = os.path.join(dirpath, name)
+            if not _is_link(path):
+                _make_writable(path)
+
+
+def _is_link(path) -> bool:
+    """Whether path is a link or a junction; a path that is gone is not."""
+    try:
+        return fsops.is_link(os.lstat(path))
+    except OSError:
+        return False
+
+
+def _retry(func, path, quietly: bool = False) -> None:
+    """rmtree's error hook on Windows: make the path writable and try the same call once more."""
+    _make_writable(path)
+    try:
+        func(path)
+    except OSError:
+        if not quietly:
+            raise
+
+
+def _make_writable(path) -> None:
+    """Clear the read-only flag of a file or folder; a failure is left for the removal to report."""
+    try:
+        os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
+    except OSError:
+        pass
 
 
 def _dest_dir(root: Path, parts: list[str]) -> int:
@@ -105,15 +179,15 @@ def _remove(fd: int, name: str, where: Path) -> None:
         st = fsops.stat_at(name, fd)
     except FileNotFoundError:
         return
-    if stat.S_ISDIR(st.st_mode):
-        shutil.rmtree(where)
+    if stat.S_ISDIR(st.st_mode) and not (_NT and fsops.is_link(st)):
+        _rmtree(where)
     else:
         fsops.unlink_at(name, fd)
 
 
 def _open_regular(src_fd: int, name: str) -> int | None:
     """An fd on a regular source file, opened without following a link or blocking on a FIFO; None otherwise."""
-    fd = fsops.open_nofollow(name, os.O_RDONLY | os.O_NONBLOCK, src_fd)
+    fd = fsops.open_nofollow(name, os.O_RDONLY | fsops.NONBLOCK, src_fd)
     if stat.S_ISREG(os.fstat(fd).st_mode):
         return fd
     os.close(fd)
@@ -126,7 +200,8 @@ def _write(fd: int, name: str, dst_fd: int) -> None:
         out = fsops.create_new(name, 0o600, dst_fd)
         with os.fdopen(out, "wb") as dst:
             shutil.copyfileobj(src, dst)
-            os.fchmod(dst.fileno(), stat.S_IMODE(os.fstat(src.fileno()).st_mode))
+            if not _NT:  # NTFS has no permission bits to keep
+                os.fchmod(dst.fileno(), stat.S_IMODE(os.fstat(src.fileno()).st_mode))
 
 
 def _shown(rel: str) -> str:
@@ -134,12 +209,20 @@ def _shown(rel: str) -> str:
     return os.fsencode(rel).decode("utf-8", errors="replace")
 
 
-def _overlay(top: Path, copy: Path, letter: str, rel: str, room: int) -> int | None:
-    """Lay one uncommitted path over the copy and return the bytes laid, or None when it is skipped."""
+def _overlay(top: Path, copy: Path, letter: str, rel: str, room: int, skipped: list[str] | None = None) -> int | None:
+    """Lay one uncommitted path over the copy and return the bytes laid, or None when it is skipped.
+
+    On Windows a link or junction is never followed and not recreated (that needs a privilege): its path is added to
+    `skipped`, which prepare_copy lists among the links.
+    """
     parts = _parts(rel)
     if parts is None:
         return None
     name = parts[-1]
+    if (found := _linked(top, parts)) is not None:
+        if skipped is not None:
+            skipped.append(found)
+        return None
     src_fd = _source_dir(top, parts)
     src = None
     try:
@@ -152,6 +235,10 @@ def _overlay(top: Path, copy: Path, letter: str, rel: str, room: int) -> int | N
             if st is None:
                 raise CopyError(f"{_shown(rel)} is listed as changed but cannot be opened")
         link, size = None, 0
+        if st is not None and _NT and fsops.is_link(st):
+            if skipped is not None:
+                skipped.append("/".join(parts))
+            return None
         if st is not None and stat.S_ISLNK(st.st_mode):
             link = fsops.readlink_at(name, src_fd)
         elif st is not None and stat.S_ISREG(st.st_mode):
@@ -190,6 +277,12 @@ def _outside_links(copy: Path) -> tuple[str, ...]:
             dirnames.remove(".git")
         for name in dirnames + filenames:
             path = os.path.join(dirpath, name)
+            if _NT and not os.path.islink(path) and fsops.is_link(os.lstat(path)):
+                # a junction or another reparse point: listed, and the walk does not go into it
+                found.append(Path(os.path.relpath(path, copy)).as_posix())
+                if name in dirnames:
+                    dirnames.remove(name)
+                continue
             if not os.path.islink(path):
                 continue
             rel = os.path.relpath(path, copy)
@@ -214,13 +307,13 @@ def prepare_copy(repo: Path, dest: Path) -> CopyInfo:
         "--", str(top), str(dest), file_transport=True, also=(dest,))
     no_hooks.mkdir()
     git(dest, "checkout", "-q", "-f", "--detach", facts.head, also=(top,))
-    laid, used = [], 0
+    laid, used, skipped = [], 0, []
     for letter, path in uncommitted(top):
-        size = _overlay(top, dest, letter, path, _OVERLAY_CAP - used)
+        size = _overlay(top, dest, letter, path, _OVERLAY_CAP - used, skipped)
         if size is not None:
             laid.append(path)
             used += size
-    return CopyInfo(facts.head, tuple(laid), _outside_links(dest))
+    return CopyInfo(facts.head, tuple(laid), tuple(sorted({*_outside_links(dest), *skipped})))
 
 
 def _env(run_root: Path, repo: Path | None = None, extra: dict[str, str] | None = None) -> dict[str, str]:
@@ -229,13 +322,63 @@ def _env(run_root: Path, repo: Path | None = None, extra: dict[str, str] | None 
     home.mkdir(exist_ok=True)
     tmp.mkdir(exist_ok=True)
     # an empty, relative or repo-internal entry would put a shim of the judged repo ahead of the real program
-    return {
+    env = {
         "PATH": absolute_path(repo, (run_root,), links=True),
         "LANG": os.environ.get("LANG") or "C.UTF-8",
         "HOME": str(home),
         "TMPDIR": str(tmp),
-        **(extra or {}),
     }
+    if _NT:
+        env.update(windows_env(run_root, os.environ))
+    return {**env, **(extra or {})}
+
+
+def windows_env(run_root: Path, parent) -> dict[str, str]:
+    """What a step needs on Windows, from data/rerun_env.json: the system variables copied from the parent (Python
+    does not start without SystemRoot), and the home and temp variables set to the run folder's own, so a step cannot
+    read the real profile."""
+    lower = {k.casefold(): (k, v) for k, v in parent.items()}
+    env = {}
+    for name in _ENV["windows_copy"]:
+        if name.casefold() in lower:
+            env[name] = lower[name.casefold()][1]
+    for name, folder in _ENV["windows_run_folder"].items():
+        env[name] = str(run_root / folder)
+    return env
+
+
+def absolute_entries(path: str) -> list[str]:
+    """The entries of a PATH that name a place: an empty or relative entry (the default PATH on Windows holds ".")
+    would search the checker's own working directory, which may be the judged repo, so it is dropped. On Windows an
+    entry needs a drive or a share."""
+    return [p for p in path.split(os.pathsep) if p and os.path.isabs(p) and (os.name != "nt" or os.path.splitdrive(p)[0])]
+
+
+def find_program(name: str, path: str, pathext: str, workdir: Path) -> str | None:
+    """The file CreateProcess would run for `name`, looked up in `path` only (never the checker's own folder or
+    working directory) with the PATHEXT suffixes; a name with a separator is looked up below workdir. None if none."""
+    exts = [e for e in pathext.split(";") if e]
+    if any(c in name for c in "/\\") or os.path.isabs(name):
+        folders = [os.path.dirname(os.path.join(workdir, name))]
+        name = os.path.basename(name)
+    else:
+        folders = absolute_entries(path)
+    suffix = os.path.splitext(name)[1].casefold()
+    names = [name] if suffix in {e.casefold() for e in exts} else [name + e for e in exts]
+    for folder in folders:
+        for candidate in names:
+            full = os.path.join(folder, candidate)
+            if os.path.isfile(full):
+                return full
+    return None
+
+
+def shim_reason(found: str) -> str | None:
+    """The reason a program is refused when it is a .cmd or .bat shim; None for any other program."""
+    suffix = os.path.splitext(found)[1].casefold()
+    if suffix in _ENV["shim_suffixes"]:
+        return _SHIM.format(program=os.path.basename(found), suffix=suffix)
+    return None
 
 
 def _kill_group(pgid: int) -> None:
@@ -244,6 +387,16 @@ def _kill_group(pgid: int) -> None:
         os.killpg(pgid, signals.SIGKILL)
     except (ProcessLookupError, PermissionError):
         pass
+
+
+def _hide_copy(text: str, run_root: Path) -> str:
+    """text with the run folder's name replaced by <copy>. On Windows the folder also shows doubled backslashes
+    (in a quoted file name) and its sub-paths use backslashes; both become the same text as on POSIX."""
+    shown = text.replace(str(run_root), "<copy>")
+    if _NT:
+        shown = shown.replace(str(run_root).replace("\\", "\\\\"), "<copy>")
+        shown = re.sub(r"<copy>((?:\\{1,2}[^\\\s'\"]+)+)", lambda m: "<copy>" + re.sub(r"\\+", "/", m.group(1)), shown)
+    return shown
 
 
 def _read_kept(f) -> str:
@@ -296,7 +449,7 @@ def _subreaper(on: bool) -> bool | None:
         if libc.prctl(_PR_SET_CHILD_SUBREAPER, int(on), 0, 0, 0) != 0:
             return None
         return bool(flag.value)
-    except (OSError, AttributeError):
+    except (OSError, AttributeError, TypeError):  # TypeError: CDLL(None) on Windows
         return None
 
 
@@ -347,8 +500,52 @@ def _not_started(step: Step, reason: str) -> RawRun:
     return RawRun(None, None, False, "", step.timeout, f"could not start: {reason}")
 
 
+def _run_nt(step: Step, workdir: Path, env: dict[str, str], out) -> RawRun:
+    """The step on Windows: no shell, started suspended, put in a job object, then let go. The job holds every
+    process the step starts, so the timeout and the end of the step both end the whole tree. A .cmd or .bat is not
+    run, and a step that cannot be put in a job is not run at all."""
+    bare = not any(c in step.argv[0] for c in "/\\") and not os.path.isabs(step.argv[0])
+    if bare and not absolute_entries(env["PATH"]):
+        return _not_started(step, "no absolute entry is left on PATH to look for the program in")
+    found = find_program(step.argv[0], env["PATH"], env.get("PATHEXT") or _ENV["windows_default_pathext"], workdir)
+    if found is None:
+        return RawRun(127, None, False, f"{step.argv[0]}: command not found", step.timeout)
+    if (reason := shim_reason(found)) is not None:
+        return _not_started(step, reason)
+    try:
+        job = winfs.Job()
+    except OSError as exc:
+        return _not_started(step, f"could not create a job object: {exc.strerror or exc}")
+    try:
+        try:
+            proc = winfs.start_in_job(job, step.argv, executable=found, cwd=workdir, env=env, stdout=out)
+        except winfs.JobError as exc:
+            return _not_started(step, str(exc.strerror))
+        except OSError as exc:
+            return RawRun(126, None, False, str(exc), step.timeout)
+        timed_out = False
+        try:
+            proc.wait(timeout=step.timeout)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+        finally:
+            job.terminate()
+        try:
+            code = proc.wait(timeout=_KILL_GRACE)
+        except subprocess.TimeoutExpired:
+            return RawRun(None, None, True, _read_kept(out), step.timeout, "the step did not end after it was killed")
+        if not job.wait_empty(_KILL_GRACE):
+            return RawRun(None, None, timed_out, _read_kept(out), step.timeout,
+                          "a process the step started did not end after it was killed")
+        return RawRun(code, None, timed_out, _read_kept(out), step.timeout)
+    finally:
+        job.close()
+
+
 def _run_in(step: Step, workdir: Path, env: dict[str, str], out) -> RawRun:
     """Start the step in its own session writing to out; wait up to its timeout, then kill whatever it left behind."""
+    if _NT:
+        return _run_nt(step, workdir, env, out)
     before = {c for c in _process_tree().get(os.getpid(), [])} if os.path.isdir("/proc") else set()
     earlier = _subreaper(True)
     try:
@@ -470,7 +667,10 @@ def _code_checked(info: CopyInfo) -> str:
 
 def _delete(run_root: Path) -> None:
     """Delete the run folder, first making every real folder in it writable; links are never followed."""
-    if os.path.islink(run_root) or not os.path.isdir(run_root):
+    if os.path.islink(run_root) or (_NT and _is_link(run_root)) or not os.path.isdir(run_root):
+        return
+    if _NT:
+        _delete_nt(run_root)
         return
     os.chmod(run_root, 0o700)
     for dirpath, dirnames, _ in os.walk(run_root):
@@ -482,6 +682,13 @@ def _delete(run_root: Path) -> None:
                 except OSError:
                     pass
     shutil.rmtree(run_root, ignore_errors=True)
+
+
+def _delete_nt(run_root: Path) -> None:
+    """_delete on Windows: read-only files and folders are made writable, links and junctions are never entered."""
+    _make_writable(run_root)
+    _writable_tree(run_root)
+    shutil.rmtree(run_root, onerror=lambda func, path, _exc: _retry(func, path, quietly=True))
 
 
 def _setup(setting: Setting, tree: Path, run_root: Path, checked: str, repo: Path | None = None) -> RerunResult:
@@ -508,7 +715,7 @@ def rerun_all(repo: Path, setting: Setting) -> tuple[tuple[RerunResult, ...], Co
             if isinstance(exc, OSError) and exc.errno is not None:
                 shown = f"[Errno {exc.errno}] {exc.strerror}"
             else:
-                shown = str(exc).replace(str(run_root), "<copy>")
+                shown = _hide_copy(str(exc), run_root)
             reason = f"could not copy the working tree: {shown}"
             names = ([(SETUP, ())] if setting.setup else []) + [(s.name, s.argv) for s in setting.commands]
             return tuple(

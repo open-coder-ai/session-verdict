@@ -23,6 +23,8 @@ import ctypes
 import errno
 import os
 import stat
+import subprocess
+import time
 
 GENERIC_READ = 0x80000000
 GENERIC_WRITE = 0x40000000
@@ -41,6 +43,9 @@ TOKEN_USER, TOKEN_OWNER = 1, 4
 SE_FILE_OBJECT = 1
 OWNER_SECURITY_INFORMATION = 1
 ERROR_INSUFFICIENT_BUFFER = 122
+CREATE_SUSPENDED, CREATE_NEW_PROCESS_GROUP = 0x4, 0x200
+JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
+JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 1, 9
 _ELOOP = getattr(errno, "ELOOP", 40)
 _BINARY = getattr(os, "O_BINARY", 0)  # without it the C runtime turns \n into \r\n and stops reading at 0x1A
 # names Windows treats as devices in any folder, with or without an extension
@@ -90,7 +95,22 @@ def _load():
     adv.GetSecurityInfo.restype = wintypes.DWORD
     adv.GetLengthSid.argtypes = [ptr]
     adv.GetLengthSid.restype = wintypes.DWORD
-    _api = SimpleNamespace(k32=k32, adv=adv, wintypes=wintypes, invalid=ctypes.c_void_p(-1).value)
+    k32.CreateJobObjectW.argtypes = [ptr, wintypes.LPCWSTR]
+    k32.CreateJobObjectW.restype = wintypes.HANDLE
+    k32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ptr, wintypes.DWORD]
+    k32.SetInformationJobObject.restype = wintypes.BOOL
+    k32.QueryInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ptr, wintypes.DWORD, ptr]
+    k32.QueryInformationJobObject.restype = wintypes.BOOL
+    k32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    k32.AssignProcessToJobObject.restype = wintypes.BOOL
+    k32.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    k32.TerminateJobObject.restype = wintypes.BOOL
+    k32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    k32.TerminateProcess.restype = wintypes.BOOL
+    ntdll = ctypes.WinDLL("ntdll")
+    ntdll.NtResumeProcess.argtypes = [wintypes.HANDLE]
+    ntdll.NtResumeProcess.restype = ctypes.c_long
+    _api = SimpleNamespace(k32=k32, adv=adv, ntdll=ntdll, wintypes=wintypes, invalid=ctypes.c_void_p(-1).value)
     return _api
 
 
@@ -335,3 +355,145 @@ def owner_sid(fd: int) -> bytes:
 def owner_is_me(fd: int) -> bool:
     """True when the owner of the open file or folder is one of this process's SIDs. Raises when it cannot tell."""
     return owner_sid(fd) in _token_sids()
+
+
+_END = 10  # seconds a process that was told to end may take
+
+
+class JobError(OSError):
+    """A step could not be put in a job object, so it was not left running (or could not be ended: see `ended`).
+
+    `process` is the Popen that was started suspended, `ended` is whether it is gone."""
+
+    process: subprocess.Popen | None = None
+    ended: bool = True
+
+
+def _limit_information():
+    """JOBOBJECT_EXTENDED_LIMIT_INFORMATION: the structure that sets kill-on-close for a job."""
+    wt = _load().wintypes
+
+    class Basic(ctypes.Structure):
+        _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+                    ("LimitFlags", wt.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                    ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wt.DWORD),
+                    ("Affinity", ctypes.c_size_t), ("PriorityClass", wt.DWORD), ("SchedulingClass", wt.DWORD)]
+
+    class Counters(ctypes.Structure):
+        _fields_ = [(n, ctypes.c_uint64) for n in ("ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
+                                                    "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
+
+    class Extended(ctypes.Structure):
+        _fields_ = [("BasicLimitInformation", Basic), ("IoInfo", Counters), ("ProcessMemoryLimit", ctypes.c_size_t),
+                    ("JobMemoryLimit", ctypes.c_size_t), ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                    ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+    return Extended()
+
+
+def _accounting_information():
+    """JOBOBJECT_BASIC_ACCOUNTING_INFORMATION: the structure that says how many processes are alive in a job."""
+    wt = _load().wintypes
+
+    class Accounting(ctypes.Structure):
+        _fields_ = [("TotalUserTime", ctypes.c_int64), ("TotalKernelTime", ctypes.c_int64),
+                    ("ThisPeriodTotalUserTime", ctypes.c_int64), ("ThisPeriodTotalKernelTime", ctypes.c_int64),
+                    ("TotalPageFaultCount", wt.DWORD), ("TotalProcesses", wt.DWORD),
+                    ("ActiveProcesses", wt.DWORD), ("TotalTerminatedProcesses", wt.DWORD)]
+
+    return Accounting()
+
+
+class Job:
+    """A Job Object that holds a step and every process it starts, whatever happens to their parents.
+
+    Closing the last handle kills what is left (kill-on-close), so a checker that dies takes the step with it.
+    The job holds the step's own process tree: no breakaway flag is set, so a process the step starts with
+    CreateProcess stays in it. A process the step asks another service to start (through WMI or the Task Scheduler)
+    is a child of that service, not of the step, and is outside the job.
+    """
+
+    def __init__(self) -> None:
+        api = _load()
+        handle = api.k32.CreateJobObjectW(None, None)
+        if not handle:
+            raise _fail()
+        self._handle = handle
+        info = _limit_information()
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if not api.k32.SetInformationJobObject(handle, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, ctypes.byref(info),
+                                               ctypes.sizeof(info)):
+            error = _fail()
+            self.close()
+            raise error
+
+    def assign(self, process: int) -> None:
+        """Put a process in the job; raises OSError when the system refuses."""
+        if not _load().k32.AssignProcessToJobObject(self._handle, process):
+            raise _fail()
+
+    def terminate(self, code: int = 1) -> None:
+        """End every process in the job now."""
+        if not _load().k32.TerminateJobObject(self._handle, code):
+            raise _fail()
+
+    def active(self) -> int:
+        """How many processes in the job are still alive."""
+        info = _accounting_information()
+        if not _load().k32.QueryInformationJobObject(self._handle, JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION,
+                                                      ctypes.byref(info), ctypes.sizeof(info), None):
+            raise _fail()
+        return info.ActiveProcesses
+
+    def wait_empty(self, seconds: float) -> bool:
+        """Wait until no process is left in the job; False when some are still alive after `seconds`."""
+        deadline = time.monotonic() + seconds
+        while True:
+            if self.active() == 0:
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.02)
+
+    def close(self) -> None:
+        """Close the handle; anything still in the job is killed by kill-on-close."""
+        handle, self._handle = self._handle, None
+        if handle:
+            _load().k32.CloseHandle(handle)
+
+
+def start_in_job(job: Job, argv, *, executable: str, cwd, env: dict[str, str], stdout) -> subprocess.Popen:
+    """Start a program suspended, put it in the job, and only then let it run: it cannot start a child first.
+
+    No shell. When the process cannot be put in the job it is ended and JobError is raised: a step is never left
+    running outside a job. A program that cannot be started raises the OSError Popen raised.
+    """
+    api = _load()
+    proc = subprocess.Popen(
+        list(argv), executable=executable, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=stdout,
+        stderr=subprocess.STDOUT, shell=False, creationflags=CREATE_SUSPENDED | CREATE_NEW_PROCESS_GROUP,
+    )
+    handle = int(proc._handle)  # Popen holds the only handle it opened, with all access
+    try:
+        job.assign(handle)
+    except OSError as exc:
+        raise _refused(proc, handle, exc.errno, f"could not put the step in a job object: {exc.strerror}") from exc
+    if api.ntdll.NtResumeProcess(handle) != 0:
+        with contextlib.suppress(OSError):
+            job.terminate()
+        raise _refused(proc, handle, errno.EIO, "could not put the step in a job object: it could not be started")
+    return proc
+
+
+def _refused(proc: subprocess.Popen, handle: int, code: int | None, message: str) -> JobError:
+    """End a process that never ran and was not put in a job, and return the error to raise; it never waits without
+    a bound: a process that does not end is said so in the error."""
+    _load().k32.TerminateProcess(handle, 1)
+    error = JobError(code, message)
+    error.process = proc
+    try:
+        proc.wait(timeout=_END)
+    except subprocess.TimeoutExpired:
+        error.ended = False
+        error.strerror = f"{message}; the process did not end"
+    return error

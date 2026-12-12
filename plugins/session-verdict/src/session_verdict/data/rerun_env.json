@@ -1,0 +1,6 @@
+{
+  "windows_copy": ["SystemRoot", "SYSTEMDRIVE", "PATHEXT", "ComSpec"],
+  "windows_run_folder": {"HOME": "home", "USERPROFILE": "home", "TEMP": "tmp", "TMP": "tmp"},
+  "windows_default_pathext": ".COM;.EXE;.BAT;.CMD",
+  "shim_suffixes": [".cmd", ".bat"]
+}

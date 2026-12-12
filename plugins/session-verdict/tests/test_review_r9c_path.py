@@ -85,9 +85,10 @@ def test_the_filtered_path_is_kept_per_repo_and_per_path_value(tmp_path, monkeyp
     for repo in (one, two):
         make_repo(repo, {"a.txt": "a\n"}, when=T1)
         (repo / "bin").mkdir()
-    monkeypatch.setenv("PATH", os.pathsep.join([str(one / "bin"), str(two / "bin"), "/usr/bin"]))
-    assert gitrepo.absolute_path(one) == str(two / "bin") + os.pathsep + "/usr/bin"
-    assert gitrepo.absolute_path(two) == str(one / "bin") + os.pathsep + "/usr/bin"
+    elsewhere = os.path.abspath(os.sep + "usr" + os.sep + "bin")  # absolute on every OS ("/usr/bin" has no drive on Windows)
+    monkeypatch.setenv("PATH", os.pathsep.join([str(one / "bin"), str(two / "bin"), elsewhere]))
+    assert gitrepo.absolute_path(one) == str(two / "bin") + os.pathsep + elsewhere
+    assert gitrepo.absolute_path(two) == str(one / "bin") + os.pathsep + elsewhere
     assert gitrepo.absolute_path() == os.environ["PATH"]
 
 

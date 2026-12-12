@@ -36,7 +36,7 @@ sections it names; read them before starting the task.
 - One-line docstring per module, class and function; comments only where the code is not obvious.
 - Output is deterministic: no clock time or duration in `report.md` or `record.json`; JSON is written with
   `json.dumps(obj, indent=2, sort_keys=True, ensure_ascii=False) + "\n"`.
-- Supported platforms: Linux and macOS.
+- Platforms: Linux and macOS are in the CI matrix, and macOS is not claimed as supported. Windows is tested on CI (`windows-latest`), not witnessed in a real Claude Code session on Windows; WSL runs the Linux path.
 - No raw format characters (Unicode category Cf, such as U+200B, U+202E, U+2066) in any committed file. Tests write
   them as Python escapes (`"\u200b"`), JSON data files as `\uXXXX` escapes, docs as `U+XXXX` or escapes.
   An escape typed through an editing tool can arrive in the file as the raw character: after writing one, run the

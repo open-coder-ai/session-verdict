@@ -357,8 +357,16 @@ def owner_is_me(fd: int) -> bool:
     return owner_sid(fd) in _token_sids()
 
 
+_END = 10  # seconds a process that was told to end may take
+
+
 class JobError(OSError):
-    """A step could not be put in a job object, so it was not left running."""
+    """A step could not be put in a job object, so it was not left running (or could not be ended: see `ended`).
+
+    `process` is the Popen that was started suspended, `ended` is whether it is gone."""
+
+    process: subprocess.Popen | None = None
+    ended: bool = True
 
 
 def _limit_information():
@@ -400,7 +408,9 @@ class Job:
     """A Job Object that holds a step and every process it starts, whatever happens to their parents.
 
     Closing the last handle kills what is left (kill-on-close), so a checker that dies takes the step with it.
-    There is no breakaway flag, so a descendant cannot leave the job.
+    The job holds the step's own process tree: no breakaway flag is set, so a process the step starts with
+    CreateProcess stays in it. A process the step asks another service to start (through WMI or the Task Scheduler)
+    is a child of that service, not of the step, and is outside the job.
     """
 
     def __init__(self) -> None:
@@ -467,12 +477,23 @@ def start_in_job(job: Job, argv, *, executable: str, cwd, env: dict[str, str], s
     try:
         job.assign(handle)
     except OSError as exc:
-        api.k32.TerminateProcess(handle, 1)
-        proc.wait()
-        raise JobError(exc.errno, f"could not put the step in a job object: {exc.strerror}") from exc
+        raise _refused(proc, handle, exc.errno, f"could not put the step in a job object: {exc.strerror}") from exc
     if api.ntdll.NtResumeProcess(handle) != 0:
         with contextlib.suppress(OSError):
             job.terminate()
-        proc.wait()
-        raise JobError(errno.EIO, "could not put the step in a job object: it could not be started")
+        raise _refused(proc, handle, errno.EIO, "could not put the step in a job object: it could not be started")
     return proc
+
+
+def _refused(proc: subprocess.Popen, handle: int, code: int | None, message: str) -> JobError:
+    """End a process that never ran and was not put in a job, and return the error to raise; it never waits without
+    a bound: a process that does not end is said so in the error."""
+    _load().k32.TerminateProcess(handle, 1)
+    error = JobError(code, message)
+    error.process = proc
+    try:
+        proc.wait(timeout=_END)
+    except subprocess.TimeoutExpired:
+        error.ended = False
+        error.strerror = f"{message}; the process did not end"
+    return error

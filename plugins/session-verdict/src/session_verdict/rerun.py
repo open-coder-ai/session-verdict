@@ -347,6 +347,13 @@ def windows_env(run_root: Path, parent) -> dict[str, str]:
     return env
 
 
+def absolute_entries(path: str) -> list[str]:
+    """The entries of a PATH that name a place: an empty or relative entry (the default PATH on Windows holds ".")
+    would search the checker's own working directory, which may be the judged repo, so it is dropped. On Windows an
+    entry needs a drive or a share."""
+    return [p for p in path.split(os.pathsep) if p and os.path.isabs(p) and (os.name != "nt" or os.path.splitdrive(p)[0])]
+
+
 def find_program(name: str, path: str, pathext: str, workdir: Path) -> str | None:
     """The file CreateProcess would run for `name`, looked up in `path` only (never the checker's own folder or
     working directory) with the PATHEXT suffixes; a name with a separator is looked up below workdir. None if none."""
@@ -355,7 +362,7 @@ def find_program(name: str, path: str, pathext: str, workdir: Path) -> str | Non
         folders = [os.path.dirname(os.path.join(workdir, name))]
         name = os.path.basename(name)
     else:
-        folders = [p for p in path.split(os.pathsep) if p]
+        folders = absolute_entries(path)
     suffix = os.path.splitext(name)[1].casefold()
     names = [name] if suffix in {e.casefold() for e in exts} else [name + e for e in exts]
     for folder in folders:
@@ -497,6 +504,9 @@ def _run_nt(step: Step, workdir: Path, env: dict[str, str], out) -> RawRun:
     """The step on Windows: no shell, started suspended, put in a job object, then let go. The job holds every
     process the step starts, so the timeout and the end of the step both end the whole tree. A .cmd or .bat is not
     run, and a step that cannot be put in a job is not run at all."""
+    bare = not any(c in step.argv[0] for c in "/\\") and not os.path.isabs(step.argv[0])
+    if bare and not absolute_entries(env["PATH"]):
+        return _not_started(step, "no absolute entry is left on PATH to look for the program in")
     found = find_program(step.argv[0], env["PATH"], env.get("PATHEXT") or _ENV["windows_default_pathext"], workdir)
     if found is None:
         return RawRun(127, None, False, f"{step.argv[0]}: command not found", step.timeout)
@@ -657,7 +667,7 @@ def _code_checked(info: CopyInfo) -> str:
 
 def _delete(run_root: Path) -> None:
     """Delete the run folder, first making every real folder in it writable; links are never followed."""
-    if os.path.islink(run_root) or not os.path.isdir(run_root):
+    if os.path.islink(run_root) or (_NT and _is_link(run_root)) or not os.path.isdir(run_root):
         return
     if _NT:
         _delete_nt(run_root)

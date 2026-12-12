@@ -477,3 +477,108 @@ def test_a_changed_file_below_a_symlink_is_skipped_not_an_error(tmp_path):
     skipped = []
     assert rerun._overlay(top, copy, "M", "d/f.txt", 1 << 30, skipped) is None
     assert skipped == ["d"] and not os.path.lexists(copy / "d")
+
+
+# review round 1
+
+
+def test_a_path_entry_that_is_empty_or_relative_is_never_searched(tmp_path):
+    here = tmp_path / "judged"
+    here.mkdir()
+    (here / "pytest.exe").write_text("x")
+    assert rerun.absolute_entries(os.pathsep.join(["", ".", "bin", "..", str(tmp_path)])) == [str(tmp_path)]
+    assert rerun.find_program("pytest", os.pathsep.join([".", "judged", ""]), PATHEXT, tmp_path) is None
+
+
+def test_a_planted_program_in_the_working_directory_is_not_found_by_the_default_path(tmp_path, monkeypatch):
+    here = tmp_path / "judged"
+    here.mkdir()
+    (here / "pytest.exe").write_text("x")
+    monkeypatch.chdir(here)
+    assert rerun.find_program("pytest", os.pathsep.join([".", str(tmp_path / "nowhere")]), PATHEXT, here) is None
+
+
+def test_a_step_with_no_absolute_path_entry_left_is_could_not_run_and_not_started(tmp_path, monkeypatch):
+    calls = fake_nt(monkeypatch, tmp_path)
+    wd, _ = dirs(tmp_path)
+    (wd / "pytest.exe").write_text("x")
+    raw = rerun._run_in(Step("t", ("pytest",), 5), wd, {"PATH": os.pathsep.join([".", ""]), "PATHEXT": PATHEXT}, None)
+    outcome, reason = classify(raw, is_setup=False, setup_configured=False)
+    assert calls == [] and outcome == "could_not_run" and "absolute entry" in reason
+
+
+@windows_only
+def test_the_windows_drive_rule_for_a_path_entry():
+    assert rerun.absolute_entries(os.pathsep.join(["\\bin", "C:\\bin", "bin", "\\\\host\\share\\bin"])) == [
+        "C:\\bin", "\\\\host\\share\\bin"]
+
+
+def test_the_walk_that_clears_read_only_never_enters_a_link_or_a_junction(tmp_path, monkeypatch):
+    inside, target = tmp_path / "run" / "j", tmp_path / "run" / "real"
+    inside.mkdir(parents=True)
+    target.mkdir()
+    (inside / "f.txt").write_text("x")
+    (target / "g.txt").write_text("x")
+    os.chmod(inside / "f.txt", stat.S_IREAD)
+    monkeypatch.setattr(rerun, "_is_link", lambda path: os.path.basename(path) == "j")
+    rerun._writable_tree(tmp_path / "run")
+    assert not os.access(inside / "f.txt", os.W_OK) or os.name == "nt" or os.geteuid() == 0
+    assert os.stat(inside / "f.txt").st_mode & stat.S_IWUSR == 0
+
+
+def test_a_process_that_does_not_end_is_said_so_and_not_waited_for_forever(monkeypatch):
+    class Stuck:
+        def wait(self, timeout=None):
+            raise subprocess.TimeoutExpired("x", timeout)
+
+    calls = []
+    k32 = type("K", (), {"TerminateProcess": staticmethod(lambda h, c: calls.append((h, c)))})
+    monkeypatch.setattr(winfs, "_load", lambda: type("A", (), {"k32": k32}))
+    error = winfs._refused(Stuck(), 7, 5, "could not put the step in a job object: Access is denied")
+    assert calls == [(7, 1)] and error.ended is False and "did not end" in error.strerror
+
+
+def test_a_process_that_ends_is_reported_ended(monkeypatch):
+    class Gone:
+        def wait(self, timeout=None):
+            return 1
+
+    k32 = type("K", (), {"TerminateProcess": staticmethod(lambda h, c: None)})
+    monkeypatch.setattr(winfs, "_load", lambda: type("A", (), {"k32": k32}))
+    error = winfs._refused(Gone(), 7, 5, "m")
+    assert error.ended is True and error.process is not None
+
+
+@windows_only
+def test_a_real_assignment_failure_ends_the_suspended_child_and_it_never_runs(tmp_path):
+    marker = tmp_path / "ran"
+    job = winfs.Job()
+    job.close()  # a closed job handle: the system refuses the assignment
+    code = f"open({str(marker)!r}, 'w').write('ran')"
+    with pytest.raises(winfs.JobError) as caught:
+        winfs.start_in_job(job, (PY, "-c", code), executable=PY, cwd=tmp_path, env=dict(os.environ),
+                           stdout=subprocess.DEVNULL)
+    error = caught.value
+    # the child was ended by the terminate call (exit code 1), not left suspended: without that call it would still
+    # be alive here and the bounded wait would say it did not end
+    assert error.ended and error.process.returncode == 1
+    time.sleep(1)
+    assert not marker.exists()
+
+
+@windows_only
+def test_a_step_whose_job_assignment_really_fails_is_could_not_run_and_never_runs(tmp_path, monkeypatch):
+    marker = tmp_path / "ran"
+    wd, rr = dirs(tmp_path)
+
+    class ClosedJob(winfs.Job):
+        def __init__(self):
+            super().__init__()
+            self.close()
+
+    monkeypatch.setattr(winfs, "Job", ClosedJob)
+    code = f"open({str(marker)!r}, 'w').write('ran')"
+    raw = run_step(Step("t", (PY, "-c", code), 30), wd, rr)
+    time.sleep(1)
+    outcome, reason = classify(raw, is_setup=False, setup_configured=False)
+    assert outcome == "could_not_run" and "job object" in reason and not marker.exists()

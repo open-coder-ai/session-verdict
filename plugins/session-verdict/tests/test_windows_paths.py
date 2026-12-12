@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from gitfix import make_repo
 
-from session_verdict import attribution, shell
+from session_verdict import attribution, shell, shell_paths, shell_runners
 from session_verdict.lineage import build_timeline
 from session_verdict.model import Actor, AgentInfo, Capture, Event, Kind, Source, Status, Timeline
 
@@ -23,7 +23,8 @@ REPO = "C:\\Profiles\\user\\Work\\dryrun13"
 def windows(monkeypatch):
     """Read paths and commands as on Windows, whichever OS runs the test (only the text helpers need this)."""
     real = shell._on_windows
-    monkeypatch.setattr(shell, "_on_windows", lambda flag: True if flag is None else real(flag))
+    for module in (shell_paths, shell_runners):
+        monkeypatch.setattr(module, "_on_windows", lambda flag: True if flag is None else real(flag))
 
 
 # -- the spellings ---------------------------------------------------------------------------------------------------

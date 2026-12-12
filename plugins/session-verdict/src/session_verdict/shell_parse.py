@@ -1,0 +1,177 @@
+"""Shell parser: simple commands, their writes and their environment."""
+
+import os
+import posixpath
+from dataclasses import replace
+
+from .shell_data import _ASSIGN, _ENV_MAY_SET, _ENV_SETTERS, _LIMITS, _NULL, _SED_IN_PLACE
+from .shell_lex import _lex, _TooBig
+from .shell_paths import bash_path
+from .shell_tree import SimpleCommand, _flatten, _set_exports, _tree, _unwrap
+
+
+def _operands(args):
+    """Return the non-option arguments, honouring a bare --."""
+    out, opts = [], True
+    for a in args:
+        if opts and a[0] == "--":
+            opts = False
+        elif not opts or not a[0].startswith("-") or a[0] == "-":
+            out.append(a)
+    return out
+
+
+def _write_targets(words):
+    """Return the words that the command writes to, by the command's own semantics."""
+    if not words:
+        return []
+    name, args = os.path.basename(words[0][0]), words[1:]
+    if name in ("tee", "rm"):
+        return _operands(args)
+    if name in ("cp", "mv"):
+        for k, a in enumerate(args):
+            if a[0] == "-t" and k + 1 < len(args):
+                return [args[k + 1]]
+            if a[0].startswith("--target-directory="):
+                return [(a[0].split("=", 1)[1], a[1])]
+        ops = _operands(args)
+        return ops[-1:] if len(ops) >= 2 else []
+    if name == "sed":
+        in_place, script, files, k = False, False, [], 0
+        while k < len(args):
+            a = args[k][0]
+            if a == "--in-place" or a.startswith("--in-place="):
+                in_place = True
+            elif a in ("-e", "-f", "--expression", "--file"):
+                script, k = True, k + 1
+            elif a.startswith("-") and not a.startswith("--") and len(a) > 1:
+                in_place = in_place or bool(_SED_IN_PLACE.match(a))
+                script = script or a[1:2] in ("e", "f") and len(a) > 2
+            elif a.startswith("--"):
+                script = script or a.startswith(("--expression=", "--file="))
+            elif script:
+                files.append(args[k])
+            else:
+                script = True
+            k += 1
+        return files if in_place else []
+    return []
+
+
+def _resolve(target, cwd):
+    """Return the absolute path for a write target, or None when it cannot be resolved."""
+    text, dyn = target
+    if dyn or text.startswith("~") or not text:
+        return None
+    text = bash_path(text)
+    if text.startswith("/"):
+        return posixpath.normpath(text)
+    if cwd is None:
+        return None
+    return posixpath.normpath(posixpath.join(cwd, text))
+
+
+def _substituted(words):
+    """The texts of the $(...) and backtick substitutions in the values of the leading assignments."""
+    out = []
+    for text, dyn in words:
+        if not _ASSIGN.match(text):
+            break
+        value = text.partition("=")[2]
+        if dyn and value.startswith("$(") and value.endswith(")"):
+            out.append(value[2:-1])
+        elif dyn and len(value) > 1 and value[0] == value[-1] == "`":
+            out.append(value[1:-1])
+    return out
+
+
+def _parse(command, cwd, groups=(), depth=0):
+    """Parse text into simple commands; raises ValueError when it cannot be tokenised."""
+    if len(command) > _LIMITS["max_command_chars"] or depth > _LIMITS["max_wrapper_depth"]:
+        raise _TooBig("command too long")
+    result, cur = [], cwd
+    saved, shell_env = [], []
+    for seg in _flatten(_tree(_lex(command), 0, "")[0]):
+        if seg[0] == "push":
+            saved.append((cur, len(result), seg[1]))
+            continue
+        if seg[0] == "pop":
+            outer, start, _ = saved.pop()
+            cur = outer if seg[1] == "(" else cur
+            targets = [r[2] for r in seg[2] if r[1] and r[2][0] != _NULL]
+            paths = [_resolve(t, cur) for t in targets]
+            if len(result) > start and targets:
+                last = result[-1]
+                ok = tuple(p for p in paths if p is not None)
+                lost = last.unresolved_writes + len(paths) - len(ok)
+                result[-1] = replace(last, writes=last.writes + ok, unresolved_writes=lost)
+            continue
+        words, redirs, index, length, solo, link, bg = seg
+        here = (*groups, *(g[2] for g in saved))
+        for inner in _substituted(words):
+            # a substitution runs in a subshell, ahead of the command it sits in
+            for found in _parse(inner, cur, (*here, "("), depth + 1):
+                if len(result) >= _LIMITS["max_segments"]:
+                    raise _TooBig("too many commands")
+                result.append(replace(found, connector=link if found.connector is None else found.connector,
+                                      background=found.background or bg))
+        own = []
+        words = _unwrap(words, own)
+        head = os.path.basename(words[0][0]) if words else ""
+        here_env = (*shell_env, *own)
+        # an assignment or export sets the variable for every later command of the call, wherever it sits in it
+        if not words:
+            shell_env += own
+        elif head in _ENV_SETTERS:
+            shell_env += [w[0] for w in words[1:] if _ASSIGN.match(w[0])]
+            # `export -n` unexports: the run may not see what an earlier call exported
+            if head == "export" and any(w[0].startswith("-") and "n" in w[0] for w in words[1:]):
+                shell_env.append("export=?")
+        elif head in _ENV_MAY_SET or (head == "set" and _set_exports(words[1:])):
+            shell_env.append(f"{head}=?")
+        targets = [r[2] for r in redirs if r[1] and r[2][0] != _NULL] + _write_targets(words)
+        paths = [_resolve(t, cur) for t in targets]
+        writes = tuple(p for p in paths if p is not None)
+        # a ~ target is not resolved here (the session's home may not be this one), but kept as written
+        home = tuple(t[0] for t in targets if not t[1] and (t[0] == "~" or t[0].startswith("~/")))
+        if words or writes or paths:
+            if len(result) >= _LIMITS["max_segments"]:
+                raise _TooBig("too many commands")
+            result.append(
+                SimpleCommand(
+                    tuple(w[0] for w in words), cur, writes, len(paths) - len(writes), index, length, link, bg, home,
+                    groups=here, env=here_env,
+                )
+            )
+        if words and words[0][0] in ("cd", "pushd", "popd") and solo:
+            args = _operands(words[1:])
+            tgt = args[0] if args else ("~", False)
+            if words[0][0] == "popd" or tgt[1] or tgt[0] in ("-", "") or tgt[0].startswith(("~", "+")):
+                cur = None
+            elif bash_path(tgt[0]).startswith("/"):
+                cur = posixpath.normpath(bash_path(tgt[0]))
+            elif cur is not None:
+                cur = posixpath.normpath(posixpath.join(cur, tgt[0]))
+        if cur is not None and len(cur) > _LIMITS["max_cwd_chars"]:
+            cur = None
+    return result
+
+
+def assigned_only(command: str) -> list[str]:
+    """The `NAME=value` words of every statement of the text that is nothing but assignments, at any depth."""
+    try:
+        return [w for seg in _flatten(_tree(_lex(command), 0, "")[0]) if seg[0] not in ("push", "pop")
+                and seg[0] and all(_ASSIGN.match(t) for t, _ in seg[0]) for w, _ in seg[0]]
+    except (ValueError, _TooBig):
+        return []
+
+
+def parse(command: str, cwd: str) -> list[SimpleCommand]:
+    """Split a shell command line into simple commands; never raises. On Windows a drive `cwd` is read as Git Bash
+    names it (`C:\\a` is `/c/a`), and every path of the result is in that spelling: see `native_path`."""
+    try:
+        return _parse(command, bash_path(cwd))
+    except _TooBig:
+        return [SimpleCommand((), None, (), 1, 0, 1, unparsed=True)]
+    except Exception:  # noqa: BLE001 - the parser's contract is to never raise
+        return [SimpleCommand(tuple(str(command).split()), cwd, (), 0, 0, 1)]

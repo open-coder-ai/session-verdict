@@ -6,6 +6,8 @@ line the recorder writes is labelled "recorded by the hook, not independent"."""
 import io
 import json
 import os
+import shutil
+import subprocess
 import sys
 import threading
 from pathlib import Path
@@ -439,3 +441,20 @@ def test_run_prints_nothing_on_any_path(capsys, tmp_path):
     run([], hook("codex_cli", "post", cwd))
     captured = capsys.readouterr()
     assert (captured.out, captured.err) == ("", "")
+
+
+def test_bin_record_event_is_silent_when_the_package_cannot_be_imported(tmp_path):
+    # bin imports session_verdict.cli on this route; recorder is imported inside cli.main, which swallows its errors,
+    # so the package is broken at cli.py to reach the unguarded import
+    root = tmp_path / "plugin-copy"
+    here = Path(__file__).resolve().parent.parent
+    for part in ("bin", "src"):
+        shutil.copytree(here / part, root / part, ignore=shutil.ignore_patterns("__pycache__"))
+    (root / "src" / "session_verdict" / "cli.py").write_text("raise RuntimeError('broken')\n")
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}
+    env.update({"HOME": str(tmp_path / "home"), "USERPROFILE": str(tmp_path / "home"),
+                "XDG_STATE_HOME": str(tmp_path / "state")})
+    done = subprocess.run([sys.executable, "-I", str(root / "bin" / "session-verdict"), "record-event",
+                           "--agent", "codex_cli"], input=b'{"session_id": "x"}', capture_output=True, env=env,
+                          cwd=tmp_path, timeout=120, check=False)
+    assert (done.returncode, done.stdout, done.stderr) == (0, b"", b"")

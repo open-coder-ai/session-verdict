@@ -1,0 +1,84 @@
+"""Judge: the judging pass and its entry points."""
+
+from __future__ import annotations
+
+import os
+import re
+
+from .claims import Admission, Claims, admissions
+from .judge_after import _After
+from .judge_between import _Between
+from .judge_change import _Change
+from .judge_clear import _Clear
+from .judge_data import _NOT_RETRIED, _RETRIED, _SKIPPED
+from .judge_exec import _Exec
+from .judge_scope import _covers_admission
+from .judge_target import _Claimed
+from .judge_types import Admitted, Judged, RepoView, _Target
+from .model import Actor, Gap, RerunResult, Timeline
+from .setting import Setting
+from .shell import TOPICS, SimpleCommand
+from .text import inline, plain, redact
+
+
+class _Judge(_Between, _Exec, _Clear, _After, _Claimed, _Change):
+    """State for one judging pass: the events, the parsed commands and the answers git gave."""
+
+    def __init__(self, timeline: Timeline, setting: Setting | None, reruns: tuple[RerunResult, ...], repo: RepoView):
+        """Index the events and the re-runs."""
+        self.timeline = timeline
+        self.events = sorted(timeline.events, key=lambda e: e.seq)
+        self.by_seq = {e.seq: e for e in self.events}
+        self.steps = setting.commands if setting is not None else ()
+        self.reruns = {r.name: r for r in reruns}
+        self.repo = repo
+        self.root = os.path.normpath(repo.root)
+        self.real_root = os.path.realpath(self.root)
+        self.parsed: dict[int, list[SimpleCommand]] = {}
+        self.defined: dict[int, tuple[str, ...]] = {}
+        self.ignored: dict[str, bool] = {}
+        self.trees: dict[str, str | None] = {}
+        self.could_not_run: dict[str, tuple[str, list[str]]] = {}
+        self.run_gaps: dict[tuple[str, int], tuple[str, list[str]]] = {}
+
+    def run(self, claims: Claims) -> Judged:
+        """Judgements in claim order, then mismatches, the re-run gaps and the last check's time."""
+        judgements, relayed = [], set()
+        for claim in claims.final:
+            judgement, agent = self._claim(claim, claims.reports)
+            judgements.append(judgement)
+            if agent is not None:
+                relayed.add((claim.topic, agent))
+        gaps = tuple(Gap("rerun_could_not_run", f"The `{inline(redact(name))}` re-run could not run "
+                                                f"({plain(redact(reason))}), so the claims it would settle rest on "
+                                                "the record.", tuple(ids), None, f"rerun:{name}")
+                     for name, (reason, ids) in self.could_not_run.items())
+        gaps += tuple(Gap(code, text, tuple(ids), None) for (code, _), (text, ids) in self.run_gaps.items())
+        return Judged(tuple(judgements), self._mismatches(claims.reports, relayed), gaps, self._last_check(),
+                      tuple(self._admitted(a, claims.final_text) for a in admissions(claims.final_text)))
+
+    def _admitted(self, admission: Admission, report: str = "") -> Admitted:
+        """The admission with what answers it: its topic's configured re-runs passing now, and nothing else."""
+        steps = [t.step.name for t in self._targets(admission.topic) if t.step is not None
+                 and _covers_admission(t.step, admission)] \
+            if admission.topic is not None else []
+        passing = bool(steps) and all(self._ran_itself(n) for n in steps)
+        retried = "" if passing else self._retried(admission, report)
+        return Admitted(admission, tuple(steps) if passing else (), retried)
+
+    def _retried(self, admission: Admission, report: str) -> str:
+        """The command a flaky failure the report names failed and then passed again, unchanged; else empty."""
+        flat = " ".join(report.split())
+        at = flat.find(admission.text)
+        after = re.split(r"(?<=[.!?])\s+", flat[at + len(admission.text):].strip(), maxsplit=1)[0] if at >= 0 else ""
+        text = f"{admission.text} {after}"
+        if not _RETRIED.search(text) or _NOT_RETRIED.search(text) or _SKIPPED.search(text):
+            return ""
+        targets = tuple(_Target(None, t) for t in ((admission.topic,) if admission.topic in TOPICS else TOPICS))
+        bound = self.events[-1].seq + 1 if self.events else 0
+        runs = self._runs(targets, bound)
+        cleared = [(f, c) for f, c, _, _ in self._clearing(runs, bound) if f.event.actor is Actor.MAIN]
+        if not cleared or any(c is None or f.narrowed or c.narrowed or self._first_problem(f, c, False) is not None
+                              for f, c in cleared):
+            return ""
+        return self._shown(cleared[-1][0])[0]

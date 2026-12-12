@@ -20,7 +20,7 @@ from .gitrepo import (
 )
 from .judge import RepoView
 from .model import Event, Gap, Judgement, Kind, Status, Timeline
-from .shell import SimpleCommand, git_subcommand, parse
+from .shell import SimpleCommand, git_subcommand, inside, is_absolute, native_path, parse
 from .stale import git_place
 from .text import inline, untrusted
 from .verdict import lookup_failed_gap, repo_mismatch_gap, wrapper_gap
@@ -40,18 +40,18 @@ def repo_view(top: Path, unsafe: GitError | None, has_commits: bool = True) -> R
 
 def _inside(path: str, root: str) -> bool:
     """Whether path is root or under it."""
-    return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
+    return inside(path, root)
 
 
 def _resolved(path, cwd: str | None) -> str | None:
     """A recorded path made absolute against cwd and resolved as this machine sees it; None when it cannot be."""
     if not isinstance(path, str) or not path or "\x00" in path:
         return None
-    if not os.path.isabs(path):
-        if cwd is None or not os.path.isabs(cwd) or "\x00" in cwd:
+    if not is_absolute(path):
+        if cwd is None or not is_absolute(cwd) or "\x00" in cwd:
             return None
-        path = os.path.join(cwd, path)
-    return os.path.realpath(path)
+        path = os.path.join(native_path(cwd), path)
+    return os.path.realpath(native_path(path))
 
 
 def cwd_differs(cwd: str | None, top: Path) -> bool:

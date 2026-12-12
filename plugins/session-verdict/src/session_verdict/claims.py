@@ -3,14 +3,13 @@ from __future__ import annotations
 
 import itertools
 import json
-import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
 
 from .actions import Ledger, build_ledger
 from .model import RECORD_ONLY, Actor, Claim, Event, Kind, Timeline
-from .shell import parse
+from .shell import bash_path, parse, program
 
 _DATA = json.loads(Path(__file__).with_name("data").joinpath("claim_phrases.json").read_text(encoding="utf-8"))
 _ADMITTED = json.loads(Path(__file__).with_name("data").joinpath("admitted_failure.json").read_text(encoding="utf-8"))
@@ -298,7 +297,7 @@ def _runs_checker(argv: tuple[str, ...]) -> bool:
     """Whether argv runs the checker script, directly or as a Python interpreter's script argument."""
     if argv and _is_checker(argv[0]):
         return True
-    if not argv or not _INTERPRETER.fullmatch(os.path.basename(argv[0])):
+    if not argv or not _INTERPRETER.fullmatch(program(argv[0])):
         return False
     i = 1
     while i < len(argv):
@@ -314,6 +313,7 @@ def _runs_checker(argv: tuple[str, ...]) -> bool:
 def _is_checker(word: str) -> bool:
     """Whether a word is a path to the checker script."""
     script = _CHECKER["script"]
+    word = bash_path(word)
     return word == script or word.endswith("/" + script)
 
 

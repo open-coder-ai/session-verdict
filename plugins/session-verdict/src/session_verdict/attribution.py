@@ -34,7 +34,7 @@ from .gitrepo import (
 )
 from .model import RECORD_ONLY, Event, Gap, Kind, Status, Timeline
 from .records import read_repo_file
-from .shell import git_subcommand, parse
+from .shell import bash_path, git_subcommand, inside, is_absolute, native_path, parse, path_key, under
 from .stale import git_place
 
 _MANY = 1 << 30
@@ -631,7 +631,7 @@ def _brings_in(event: Event, timeline: Timeline, root: str) -> str | None:
         place = git_place(c.argv, c.cwd) if cwd else None
         if place is None:
             roles.add("other")
-        elif _inside(os.path.realpath(place), root):
+        elif _inside(os.path.realpath(native_path(place)), root):
             roles.add(_role(c.argv, sub))
     return next((r for r in ("new", "abort", "other") if r in roles), None)
 
@@ -651,7 +651,7 @@ def _after_subcommand(argv: tuple[str, ...]) -> int:
 
 def _inside(path: str, root: str) -> bool:
     """Whether path is the repo root or under it."""
-    return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
+    return inside(path, root)
 
 
 def _linked(timeline: Timeline, event: Event) -> bool:
@@ -664,12 +664,13 @@ def _relative(path: str, root: str, cwd: str | None) -> str | None:
     """The path relative to the repo root, or None when it is outside the repo."""
     if not path:
         return None
-    if not os.path.isabs(path):
+    if not is_absolute(path):
         if cwd is None:
             return None
-        path = os.path.join(cwd, path)
-    rel = os.path.relpath(os.path.realpath(path), root)
-    return None if rel == ".." or rel.startswith(".." + os.sep) else rel
+        path = os.path.join(native_path(cwd), path)
+    # a Git Bash path (`/c/Users/..`) and a drive path name the same place; git names it with `/` either way
+    real = os.path.realpath(native_path(path))
+    return "." if path_key(real) == path_key(root) else under(real, root)
 
 
 def _counted(lines) -> Counter:
@@ -717,11 +718,11 @@ def _moved_paths(argv: tuple[str, ...], cwd: str | None) -> list[tuple[str, str 
         return []
     if cwd is None:
         return []
-    paths = [os.path.normpath(os.path.join(cwd, w)) for w in words]
+    paths = [posixpath.normpath(posixpath.join(cwd, bash_path(w))) for w in words]
     if removal:
         return [(p, None, kept) for p in paths]
     if folder is not None:
-        return [(p, os.path.normpath(os.path.join(cwd, folder)), kept) for p in paths]
+        return [(p, posixpath.normpath(posixpath.join(cwd, bash_path(folder))), kept) for p in paths]
     return [(p, paths[-1], kept) for p in paths[:-1]]
 
 

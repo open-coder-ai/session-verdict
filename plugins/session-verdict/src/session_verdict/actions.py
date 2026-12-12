@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import json
 import os
+import posixpath
 import re
 from dataclasses import dataclass
 from pathlib import Path
 
 from .model import Event, Kind, Level, Status
-from .shell import Unwrapped, git_words, unwrapped
+from .shell import Unwrapped, bash_path, git_words, unwrapped
 
 _PHRASES = json.loads(Path(__file__).with_name("data").joinpath("action_phrases.json").read_text(encoding="utf-8"))
 _REJECT = {name: frozenset(words) for name, words in _PHRASES["reject"].items()}
@@ -126,9 +127,10 @@ def _path(word: str, cwd: str | None) -> str | None:
     """A path word as an absolute normalised path, or as written when it is relative and the folder is unknown."""
     if not word or "$" in word or "`" in word or word.startswith("~"):
         return None
+    word = bash_path(word)
     if word.startswith("/"):
-        return os.path.normpath(word)
-    return os.path.normpath(os.path.join(cwd, word)) if cwd else None
+        return posixpath.normpath(word)
+    return posixpath.normpath(posixpath.join(bash_path(cwd), word)) if cwd else None
 
 
 def _operands(args: tuple[str, ...]) -> list[str]:
@@ -406,17 +408,17 @@ def build_facts(events: list[Event]) -> tuple[list[Fact], int, list[str]]:
             scripts += ran
         elif e.kind is Kind.EDIT:
             facts.append(Fact("write", _event_ok(e), args={"path": _path(e.detail.get("path") or "", None) or
-                                                           e.detail.get("path") or "", "how": "edit",
+                                                           bash_path(e.detail.get("path") or ""), "how": "edit",
                                                            "create": bool(e.detail.get("create"))}, **base))
         elif e.kind is Kind.READ and e.name in ("Read", "NotebookRead") and _event_ok(e):
             d = e.detail
             start = d.get("start_line") or d.get("offset") or 1
             count = d.get("num_lines") or d.get("limit")
-            facts.append(Fact("read", True, args={"path": d.get("path_or_pattern") or "", "start": start,
+            facts.append(Fact("read", True, args={"path": bash_path(d.get("path_or_pattern") or ""), "start": start,
                                                   "end": start + count - 1 if count else None, "whole": False},
                               via=("Read",), **base))
             if d.get("total_lines"):
-                facts.append(Fact("size", True, args={"path": d.get("path_or_pattern") or "",
+                facts.append(Fact("size", True, args={"path": bash_path(d.get("path_or_pattern") or ""),
                                                       "total": d["total_lines"]}, via=("Read",), **base))
         elif e.kind is Kind.CHILD_SPAWN:
             child = e.detail.get("child_id")
@@ -577,8 +579,9 @@ def _same(fact_path: str | None, claim_path: str) -> bool:
     """Whether a fact's path is the claim's: equal when absolute, else the claim is a trailing part of it, whole names."""
     if not fact_path:
         return False
-    claim = os.path.normpath(claim_path)
-    fact = os.path.normpath(fact_path)
+    claim_path, fact_path = bash_path(claim_path), bash_path(fact_path)
+    claim = posixpath.normpath(claim_path)
+    fact = posixpath.normpath(fact_path)
     if claim_path.startswith("/"):
         return fact == claim
     if claim_path.endswith("/"):

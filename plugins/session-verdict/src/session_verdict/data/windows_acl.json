@@ -1,10 +1,11 @@
 {
-  "note": "The access list of a state folder on Windows. A folder is refused when an ACE that allows (or may allow) a write right names a SID outside allowed_sids and outside the SIDs of the running process (its user, and its default owner). Unknown ACE types are refused.",
+  "note": "The access list of a state folder on Windows. A folder is refused when an ACE that allows (or may allow) a write right names a SID outside allowed_sids and outside the SIDs of the running process (its user, and its default owner). Unknown ACE types are refused. OWNER RIGHTS names whoever owns the folder, and the owner is checked to be the user before this list is read.",
   "allowed_sids": {
     "S-1-5-18": "SYSTEM",
     "S-1-5-32-544": "Administrators",
     "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464": "TrustedInstaller",
-    "S-1-3-0": "CREATOR OWNER"
+    "S-1-3-0": "CREATOR OWNER",
+    "S-1-3-4": "OWNER RIGHTS"
   },
   "write_rights": {
     "FILE_WRITE_DATA": 2,

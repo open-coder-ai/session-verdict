@@ -50,9 +50,9 @@ def refusal(*aces: bytes) -> str | None:
 
 # ---- the allow-list is data -------------------------------------------------------------------------------------
 
-def test_the_allow_list_holds_the_four_well_known_sids_as_data():
+def test_the_allow_list_holds_the_five_well_known_sids_as_data():
     assert set(RULES["allowed_sids"]) == {
-        "S-1-5-18", "S-1-5-32-544", "S-1-3-0",
+        "S-1-5-18", "S-1-5-32-544", "S-1-3-0", "S-1-3-4",
         "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"}
 
 
@@ -88,7 +88,7 @@ def test_each_of_the_five_rights_alone_is_refused_for_a_stranger(name):
     assert why and name in why
 
 
-@pytest.mark.parametrize("who", [USER, "S-1-5-18", "S-1-5-32-544", "S-1-3-0",
+@pytest.mark.parametrize("who", [USER, "S-1-5-18", "S-1-5-32-544", "S-1-3-0", "S-1-3-4",
                                  "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"])
 def test_full_control_for_the_user_and_the_allow_list_is_accepted(who):
     assert refusal(ace(0, 0x1F01FF, who)) is None

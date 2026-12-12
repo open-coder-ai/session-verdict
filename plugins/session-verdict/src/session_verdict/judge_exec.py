@@ -12,6 +12,7 @@ from .judge_picks import _runs_no_test
 from .judge_text import _odd_assignment
 from .judge_types import _Run, _Target
 from .model import Capture, Event, Kind
+from .readers import EXIT_EVIDENCE
 from .shell import (
     SimpleCommand,
     command_sets,
@@ -182,6 +183,9 @@ class _Exec:
         if summary.failed or summary.errors or summary.collection_error or summary.bad:
             return "fail", None
         if (summary.passed or summary.ok) and (not self._piped(run) or self._final_pass(run, event.detail.get("output") or "")):
+            # a vendor shell event that carries no exit code (exit_evidence none) never passes on its output text alone
+            if event.detail.get("exit_evidence") == EXIT_EVIDENCE[2]:
+                return "unproven", None
             return "pass", None
         return "unproven", None
 

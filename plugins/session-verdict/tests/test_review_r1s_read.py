@@ -93,7 +93,7 @@ def test_the_working_copy_text_of_a_link_to_dev_zero_or_a_fifo_is_nothing(tmp_pa
 
 def test_the_working_copy_text_of_a_file_over_the_cap_is_nothing(tmp_path, monkeypatch):
     sparse(tmp_path / "big.py", 4096)
-    (tmp_path / "ok.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "ok.py").write_bytes(b"x = 1\n")  # no \n to \r\n on Windows
     monkeypatch.setattr(records, "MAX_REPO_FILE_BYTES", 1024)
     assert _text_now(str(tmp_path), "big.py") == ""
     assert _text_now(str(tmp_path), "ok.py") == "x = 1\n"

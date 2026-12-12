@@ -552,6 +552,8 @@ def test_a_stdin_that_never_closes_ends_at_the_deadline_with_nothing_written(tmp
     assert not (tmp_path / "state").exists()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="the fake git is a #!/bin/sh script, which CreateProcess cannot start; the "
+                    "deadline itself is tested through basefile.run in test_winfs.py")
 def test_a_git_that_sleeps_ends_at_the_deadline_and_the_file_says_so(tmp_path):
     repo = make(tmp_path)
     fake = tmp_path / "fakebin"
@@ -657,8 +659,10 @@ def test_a_record_inside_the_cap_has_no_note(tmp_path, monkeypatch, capsys):
 
 def test_a_non_repo_cwd_that_is_home_still_gets_a_file_under_the_default_state_folder(tmp_path):
     home = tmp_path / "home"
-    state = home / ".local" / "state" / "session-verdict" / SID / "base.json"
-    silent(spawn(tmp_path, hook_input("startup", home), {"XDG_STATE_HOME": None, "HOME": str(home)}))
+    root = home / "AppData" / "Local" if os.name == "nt" else home / ".local" / "state"  # %LOCALAPPDATA% on Windows
+    state = root / "session-verdict" / SID / "base.json"
+    silent(spawn(tmp_path, hook_input("startup", home), {"XDG_STATE_HOME": None, "LOCALAPPDATA": None,
+                                                           "HOME": str(home)}))
     body = json.loads(state.read_text())
     assert body["repos"] == [] and body["note"] == basefile.NOTE_NOT_REPO and body["cwd"] == str(home)
 

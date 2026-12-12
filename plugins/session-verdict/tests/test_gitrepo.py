@@ -440,7 +440,7 @@ def test_global_excludes_from_xdg_config_and_the_home_file_wins(tmp_path, home, 
     monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg))
     _editor_files(tmp_path / "r")
     assert uncommitted(tmp_path / "r") == [("?", ".idea/workspace.xml"), ("?", "b.py")]
-    (home / ".gitconfig").write_text(f"[core]\n\texcludesFile = {xdg}/git/two\n", encoding="utf-8")
+    (home / ".gitconfig").write_text(f"[core]\n\texcludesFile = {xdg.as_posix()}/git/two\n", encoding="utf-8")
     assert uncommitted(tmp_path / "r") == [("?", ".DS_Store"), ("?", "b.py")]
 
 

@@ -355,6 +355,7 @@ def test_a_nul_byte_in_config_is_unsafe(tmp_path, spawned, raw):
     assert spawned == [] and not (tmp_path / "marker").exists()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows removes a trailing space from a folder name, so the case cannot be made (the property is POSIX-only)")
 def test_git_file_path_keeps_trailing_spaces_as_git_does(tmp_path):
     repo = tmp_path / "repo"
     make_repo(repo, {"a.txt": "a\n"}, when=WHEN)
@@ -367,6 +368,7 @@ def test_git_file_path_keeps_trailing_spaces_as_git_does(tmp_path):
     assert config_guard(repo) == "gpg.program"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows removes a trailing space from a folder name, so the case cannot be made (the property is POSIX-only)")
 def test_commondir_path_keeps_trailing_spaces_as_git_does(tmp_path):
     repo = tmp_path / "repo"
     make_repo(repo, {"a.txt": "a\n"}, when=WHEN)

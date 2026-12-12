@@ -414,7 +414,7 @@ def _expand_tilde(value: str) -> str:
     """
     home = _home()
     if os.name == "nt" and home and (value == "~" or value[1] in "/\\"):
-        return home.rstrip("/\\") + value[1:]
+        return os.path.normpath(home + value[1:])
     return os.path.expanduser(value)
 
 

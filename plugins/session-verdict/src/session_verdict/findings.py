@@ -10,6 +10,7 @@ from .gitrepo import (
     GitError,
     GlobalIgnore,
     UnsafeRepoConfig,
+    _expand_tilde,
     commit_hunks,
     commit_time,
     commits_after,
@@ -248,7 +249,7 @@ def _global_write(event: Event, timeline: Timeline, files: set[str]) -> str | No
     if event.kind is not Kind.SHELL:
         return None
     for command in _commands(event, timeline):
-        home = [os.path.expanduser(t) for t in command.home_writes]
+        home = [_expand_tilde(t) for t in command.home_writes]
         if any(_resolved(w, command.cwd) in files for w in (*command.writes, *home)):
             return "a shell write"
         if git_subcommand(command.argv) == "config" and _global_config_write(command.argv):

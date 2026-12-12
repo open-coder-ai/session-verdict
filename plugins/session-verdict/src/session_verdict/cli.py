@@ -6,7 +6,6 @@ import dataclasses
 import hashlib
 import json
 import os
-import stat
 import sys
 import time
 from dataclasses import dataclass
@@ -258,11 +257,18 @@ def without_session(decision: Decision, missing: str, why_not: str | None = None
 
 
 def _out_dir(explicit: Path | None, session_id: str) -> Path:
-    """--out, else $XDG_STATE_HOME (when absolute), else ~/.local/state; under session-verdict/<session-id>/."""
+    """--out, else $XDG_STATE_HOME (when absolute), else ~/.local/state (on Windows %LOCALAPPDATA%, else
+    ~\\AppData\\Local); under session-verdict/<session-id>/."""
     if explicit is not None:
         return Path(explicit).absolute()
     state = os.environ.get("XDG_STATE_HOME")
-    root = Path(state) if state and os.path.isabs(state) else Path.home() / ".local" / "state"
+    if state and os.path.isabs(state):
+        root = Path(state)
+    elif os.name == "nt":
+        local = os.environ.get("LOCALAPPDATA")
+        root = Path(local) if local and os.path.isabs(local) else Path.home() / "AppData" / "Local"
+    else:
+        root = Path.home() / ".local" / "state"
     return root / "session-verdict" / session_id
 
 
@@ -409,11 +415,19 @@ def _vet_state(root: Path, parts: tuple[str, ...]) -> None:
         _vet(info, here)
 
 
-def _vet(info: os.stat_result, path: Path) -> None:
-    """Refuse a folder that is a link or is owned by another user."""
-    if stat.S_ISLNK(info.st_mode):
+def _vet(info: os.stat_result, path: Path, fd: int | None = None) -> None:
+    """Refuse a folder that is a link (on Windows, any reparse point) or is owned by another user.
+
+    On Windows the owner is read from the open descriptor `fd`, or from the path when there is none; when it cannot
+    be read the folder is refused.
+    """
+    if fsops.is_link(info):
         raise UsageError(f"the state folder {path} is a symlink; nothing was written")
-    if hasattr(os, "getuid") and info.st_uid != os.getuid():
+    if os.name == "nt":
+        if not fsops.owned_by_me(path if fd is None else fd):
+            raise UsageError(f"the state folder {path} is not owned by you, or its owner could not be read; "
+                             "nothing was written")
+    elif hasattr(os, "getuid") and info.st_uid != os.getuid():
         raise UsageError(f"the state folder {path} is not owned by you; nothing was written")
 
 
@@ -430,7 +444,7 @@ def _open_state_root(state_home: Path, repo: Path) -> int:
     where = Path(os.path.realpath(state_home.parent)) / name
     _refuse_inside_repo(where, repo)
     try:
-        if stat.S_ISLNK(os.lstat(where).st_mode):
+        if fsops.is_link(os.lstat(where)):
             raise UsageError(f"the state folder {where} is a symlink; nothing was written")
     except FileNotFoundError:
         where.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -450,6 +464,12 @@ def _open_state_root(state_home: Path, repo: Path) -> int:
 def _vet_root(fd: int, where: Path) -> None:
     """Refuse an open root owned by someone else, writable by others, or writable by a group that is not the user's."""
     info = os.fstat(fd)
+    if os.name == "nt":
+        # mode bits mean nothing here. The owner is checked; whether others can write (the access list) is SV-W4.
+        if not fsops.owned_by_me(fd):
+            raise UsageError(f"the state folder {where} is not owned by you, or its owner could not be read; "
+                             "nothing was written")
+        return
     if hasattr(os, "getuid") and info.st_uid != os.getuid():
         raise UsageError(f"the state folder {where} is not owned by you; nothing was written")
     own_group = not hasattr(os, "getgid") or info.st_gid == os.getgid()
@@ -460,6 +480,17 @@ def _vet_root(fd: int, where: Path) -> None:
 
 def _recheck_root(fd: int, where: Path, repo: Path) -> None:
     """Refuse when the open descriptor is no longer the resolved path (a swap between the check and the open)."""
+    if os.name == "nt":
+        try:
+            opened = fsops.final_path(fd)
+        except OSError as exc:
+            raise UsageError(f"the state folder {where} could not be confirmed after it was opened; "
+                             "nothing was written") from exc
+        if os.path.normcase(opened) != os.path.normcase(str(where)):
+            raise UsageError(f"the state folder {where} changed while it was opened (now {opened}); "
+                             "nothing was written")
+        _refuse_inside_repo(Path(opened), repo)
+        return
     proc = f"/proc/self/fd/{fd}"
     if os.path.exists(proc):
         opened = os.path.realpath(proc)
@@ -479,8 +510,10 @@ def _recheck_root(fd: int, where: Path, repo: Path) -> None:
 
 def _refuse_inside_repo(where: Path, repo: Path) -> None:
     """Refuse a resolved state root inside the judged repo or the folder it was given as."""
+    here = os.path.normcase(str(where))
     for root in {str(_repo_root(repo)), os.path.realpath(repo)}:
-        if str(where) == root or str(where).startswith(root.rstrip(os.sep) + os.sep):
+        low = os.path.normcase(root)
+        if here == low or here.startswith(low.rstrip(os.sep) + os.sep):
             raise UsageError(f"the state folder {where} is inside the repo {root}; nothing was written. "
                              "Point XDG_STATE_HOME outside the repo.")
 
@@ -508,7 +541,7 @@ def _open_state(root_fd: int, shown: Path, parts: tuple[str, ...]) -> int:
         os.close(fd)
         fd = nxt
         try:
-            _vet(os.fstat(fd), here)
+            _vet(os.fstat(fd), here, fd)
         except UsageError:
             os.close(fd)
             raise

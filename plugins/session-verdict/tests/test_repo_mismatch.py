@@ -168,4 +168,4 @@ def test_in_session_from_the_wrong_folder_is_capped_and_from_the_right_one_is_no
 def test_the_skill_tells_the_agent_to_run_from_the_repo_it_changed():
     text = flat(Path(__file__).resolve().parent.parent.joinpath("skills/session-verdict/SKILL.md")
                 .read_text(encoding="utf-8"))
-    assert 'cd "$(git -C <the repo this session changed> rev-parse --show-toplevel)" && python3 -I' in text
+    assert 'cd "$(git -C <the repo this session changed> rev-parse --show-toplevel)" && $sv_py -I' in text

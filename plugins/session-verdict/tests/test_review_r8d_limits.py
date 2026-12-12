@@ -61,11 +61,12 @@ def test_a_file_exactly_at_the_cap_is_read_whole(tmp_path, monkeypatch):
     assert result.refused is None and len(result.records) == 100
 
 
-def test_the_timing_helper_does_not_call_a_worker_that_exited_nonzero_a_finish(monkeypatch):
-    def exits(pattern, text):
-        raise SystemExit(7)
+def _exits(pattern, text):  # module level so a spawned child can pickle it (Windows starts children with spawn)
+    raise SystemExit(7)
 
-    monkeypatch.setattr(r4s, "_sub", exits)
+
+def test_the_timing_helper_does_not_call_a_worker_that_exited_nonzero_a_finish(monkeypatch):
+    monkeypatch.setattr(r4s, "_sub", _exits)
     assert r4s._finishes("a", "b", 5.0) is False
 
 

@@ -12,7 +12,7 @@ def test_entry_runs_isolated(plugin_root):
     """The entry script runs under -I and prints the version."""
     out = subprocess.run(
         [sys.executable, "-I", str(plugin_root / "bin" / "session-verdict"), "--version"],
-        env={**os.environ, "SESSION_VERDICT_TEST_WINDOWS": "1"},  # test-only: the entry script refuses Windows until SV-W8
+        env={**os.environ},
         check=False, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30,
     )
     assert out.returncode == 0

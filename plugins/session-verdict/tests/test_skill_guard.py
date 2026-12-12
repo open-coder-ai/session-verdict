@@ -116,7 +116,7 @@ def test_real_base_output_equals_the_unguarded_command(verb, repo, tmp_path):
     old_cmd = _command(verb)
     unguarded = re.search(r"^\s*(cd .*)$", old_cmd, re.MULTILINE).group(1).replace(
         '"$base/../../bin/session-verdict"', f'"{SKILL}/../../bin/session-verdict"'
-    )
+    ).replace("$sv_py", "python3")  # the POSIX interpreter the block would choose
     old = _run(_fill(unguarded, str(SKILL), str(repo)), tmp_path, tmp_path)
     assert new == old
     assert "is not a file in this shell" not in new[0]

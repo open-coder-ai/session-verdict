@@ -77,7 +77,6 @@ def spawn(tmp_path, payload, extra_env=None, args=("record-base",), bin_path=BIN
     env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}
     env.update({"HOME": str(tmp_path / "home"), "USERPROFILE": str(tmp_path / "home"),
                 "XDG_STATE_HOME": str(tmp_path / "state"),
-                "SESSION_VERDICT_TEST_WINDOWS": "1",  # test-only: the entry script refuses Windows until SV-W8
                 **(extra_env or {})})
     env = {k: v for k, v in env.items() if v is not None}  # a None in extra_env removes the variable
     return subprocess.run([sys.executable, "-I", str(bin_path), *args], input=data, capture_output=True, env=env,

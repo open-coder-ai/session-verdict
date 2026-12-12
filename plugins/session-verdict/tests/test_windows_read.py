@@ -1,6 +1,6 @@
 """Reading a Windows session: the project folder, the Windows home, the stream encoding, and a check that starts.
 
-The fixture is a slice of a real, redacted Claude Code session on Windows (cwd `C:\\Users\\user\\Work\\dryrun13`,
+The fixture is a slice of a real, redacted Claude Code session on Windows (cwd `C:\\work\\dryrun13`,
 Git Bash commands, `\\r\\n` in tool output). The entry script is started with SESSION_VERDICT_TEST_WINDOWS=1, the
 test-only variable that lets the suite run it on Windows while the refusal stands for users (removed at SV-W8).
 """
@@ -24,7 +24,7 @@ from session_verdict.records import read_jsonl
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "windows" / "session.jsonl"
 SID = "00000000-0000-4000-8000-000000000002"
-FOLDER = "C--Users-user-Work-dryrun13"  # what Claude Code names the project folder for C:\Users\user\Work\dryrun13
+FOLDER = "C--work-dryrun13"  # what Claude Code names the project folder for C:\work\dryrun13
 WHEN = "2026-12-04T01:00:00Z"
 
 
@@ -47,7 +47,7 @@ def place_fixture(tmp_path) -> Path:
 
 def test_the_fixture_is_a_windows_transcript_and_carries_no_real_identity():
     text = FIXTURE.read_text(encoding="utf-8")
-    assert "C:\\\\Users\\\\user\\\\Work\\\\dryrun13" in text
+    assert "C:\\\\work\\\\dryrun13" in text
     assert not re.search(r"(?i)gmail|@[a-z0-9-]+\.(com|org)|sk-ant|ghp_", text)
 
 
@@ -55,14 +55,14 @@ def test_a_session_is_found_in_a_windows_style_project_folder(tmp_path):
     placed = place_fixture(tmp_path)
     assert find_session(tmp_path / "config", SID) == placed
     records = read_jsonl(placed, root=tmp_path / "config").records
-    assert records and {r.data.get("cwd") for r in records} == {"C:\\Users\\user\\Work\\dryrun13"}
+    assert records and {r.data.get("cwd") for r in records} == {"C:\\work\\dryrun13"}
 
 
 def test_the_builder_names_the_folder_as_claude_code_does(tmp_path):
-    w = SessionWriter(tmp_path / "config", "C:\\Users\\user\\Work\\dry.run13", "0a1b2c3d-0000-4000-8000-00000000000a")
+    w = SessionWriter(tmp_path / "config", "C:\\work\\dry.run13", "0a1b2c3d-0000-4000-8000-00000000000a")
     w.human("go")
     path = w.finish()
-    assert path.parent.name == "C--Users-user-Work-dry-run13"
+    assert path.parent.name == "C--work-dry-run13"
     assert path.parent.parent == tmp_path / "config" / "projects"
 
 

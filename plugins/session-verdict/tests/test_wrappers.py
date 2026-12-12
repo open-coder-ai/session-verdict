@@ -108,6 +108,7 @@ def test_symlinked_files_are_not_followed(tmp_path):
     assert inner_steps(repo, ("npm", "test")) is None
 
 
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="a FIFO has no Windows form: os.mkfifo does not exist there")
 def test_fifo_makefile_does_not_hang(tmp_path):
     os.mkfifo(tmp_path / "Makefile")
     assert inner_steps(tmp_path, ("make", "test")) is None
@@ -138,7 +139,8 @@ def test_long_lines_are_kept_whole_and_fast(tmp_path):
 
 
 def test_many_continuation_lines_are_linear(tmp_path):
-    (tmp_path / "Makefile").write_text("test:\n\ta \\\n" + "\tb \\\n" * 200000 + "\tc\n", encoding="utf-8")
+    # bytes, so Windows does not turn each LF into CRLF: that makes the file longer than the size cap, and no steps
+    (tmp_path / "Makefile").write_bytes(("test:\n\ta \\\n" + "\tb \\\n" * 200000 + "\tc\n").encode("utf-8"))
     start = time.monotonic()
     steps = inner_steps(tmp_path, ("make", "test"))
     assert time.monotonic() - start < 2

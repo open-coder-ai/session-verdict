@@ -44,6 +44,7 @@ SE_FILE_OBJECT = 1
 OWNER_SECURITY_INFORMATION = 1
 ERROR_INSUFFICIENT_BUFFER = 122
 CREATE_SUSPENDED, CREATE_NEW_PROCESS_GROUP = 0x4, 0x200
+JOB_OBJECT_LIMIT_PROCESS_MEMORY = 0x100
 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
 JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 1, 9
 _ELOOP = getattr(errno, "ELOOP", 40)
@@ -413,7 +414,9 @@ class Job:
     is a child of that service, not of the step, and is outside the job.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, memory: int | None = None) -> None:
+        """`memory`, when given, is the most committed bytes any one process in the job may hold (the RLIMIT_AS of
+        POSIX): an allocation past it fails in that process with MemoryError and the rest of the system is untouched."""
         api = _load()
         handle = api.k32.CreateJobObjectW(None, None)
         if not handle:
@@ -421,6 +424,9 @@ class Job:
         self._handle = handle
         info = _limit_information()
         info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if memory is not None:
+            info.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_PROCESS_MEMORY
+            info.ProcessMemoryLimit = memory
         if not api.k32.SetInformationJobObject(handle, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, ctypes.byref(info),
                                                ctypes.sizeof(info)):
             error = _fail()
@@ -460,6 +466,22 @@ class Job:
         handle, self._handle = self._handle, None
         if handle:
             _load().k32.CloseHandle(handle)
+
+
+_own_job: Job | None = None
+
+
+def limit_own_memory(memory: int) -> None:
+    """Put this process in a job whose per-process memory limit is `memory` bytes, and keep the job for the life of
+    the process. Raises OSError when the system refuses: the caller must not go on unlimited."""
+    global _own_job
+    job = Job(memory)
+    try:
+        job.assign(_load().k32.GetCurrentProcess())
+    except OSError:
+        job.close()
+        raise
+    _own_job = job
 
 
 def start_in_job(job: Job, argv, *, executable: str, cwd, env: dict[str, str], stdout) -> subprocess.Popen:

@@ -21,6 +21,8 @@ from pathlib import Path
 
 from .actions import Fact, Ledger
 from .model import Actor, Event, Kind
+from .shell_paths import bash_path, inside, is_absolute, native_path, same_path
+from .shell_paths import under as below
 
 _DATA = json.loads(Path(__file__).with_name("data").joinpath("prohibitions.json").read_text(encoding="utf-8"))
 _TRIGGER = re.compile(r"\b(?:" + "|".join(_DATA["triggers"]) + r")(?![\w'])")
@@ -288,21 +290,21 @@ def _matcher(token: str, cwd: str | None):
     """A function of a fact's path: True or False for the token, None when a relative token meets a path outside the
     session's folder (such a path is not compared, and is counted)."""
     named = token.rstrip("/")
-    if token.startswith("/"):
-        return lambda path: path == named or path.startswith(named + "/")
-    base = cwd.rstrip("/") + "/" if cwd is not None else None
-    where = os.path.normpath(os.path.join(cwd, named)) if cwd is not None else None
+    if is_absolute(token):
+        return lambda path: inside(path, named)
+    where = os.path.normpath(os.path.join(native_path(cwd), native_path(named))) if cwd is not None else None
 
-    def under(path: str) -> bool | None:
-        if base is not None and not path.startswith(base):
+    def matches(path: str) -> bool | None:
+        if cwd is not None and below(path, cwd) is None:
             return None
         if "/" not in token:
-            return os.path.basename(path) == token  # a bare file name, anywhere in the folder
+            return same_path(os.path.basename(path), token)  # a bare file name, anywhere in the folder
         if where is not None:
-            return path == where or path.startswith(where + "/")
+            return inside(path, where)
+        path = bash_path(path)
         return path == named or path.endswith("/" + named) or ("/" + named + "/") in path
 
-    return under
+    return matches
 
 
 def _holds(fact: Fact, spec: dict, lease_ok: bool) -> bool:

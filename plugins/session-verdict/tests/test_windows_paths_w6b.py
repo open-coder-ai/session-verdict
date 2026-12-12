@@ -5,6 +5,7 @@ every platform, and on Windows they also run for real. The code under test build
 """
 import ntpath
 import os
+import posixpath
 
 import pytest
 
@@ -51,7 +52,15 @@ def test_rel_reads_a_windows_path_in_any_spelling(windows, path, want):
     assert _rel(path, ROOTS) == want
 
 
-def test_rel_off_windows_is_the_posix_reading():
+@pytest.fixture
+def posix(monkeypatch):
+    """POSIX as the code under test sees it, whatever runs the tests."""
+    monkeypatch.setattr(os, "name", "posix")
+    monkeypatch.setattr(os, "path", posixpath)
+    monkeypatch.setattr(os, "sep", "/")
+
+
+def test_rel_off_windows_is_the_posix_reading(posix):
     assert _rel("/r/repo/src/a.py", ("/r/repo",)) == "src/a.py"
     assert _rel("/r/repo/../x.py", ("/r/repo",)) is None
     assert _rel("C:\\dev\\me\\repo\\a.py", ("/r/repo",)) == "C:\\dev\\me\\repo\\a.py"  # a name, relative to the repo

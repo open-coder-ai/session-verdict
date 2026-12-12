@@ -28,6 +28,8 @@ def entry_for(form, tmp_path, repo):
              "symlinked_dir": repo / "bin", "git_dir": repo / ".git" / "tools"}[form]
     inner.mkdir(parents=True, exist_ok=True)
     if form == "dotdot":
+        if os.name == "nt":  # a drive path cannot follow "/usr/bin/../.."; climb out of the repo and back in
+            return inner, os.path.join(str(repo), "..", repo.name, "bin")
         return inner, "/usr/bin/../.." + str(inner)
     if form == "symlinked_dir":
         link = tmp_path / "linked"

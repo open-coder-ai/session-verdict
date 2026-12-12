@@ -128,3 +128,13 @@ def test_a_sendmessage_input_is_kept_and_redacted_like_an_mcp_input(tmp_path):
     assert send_message == mcp
     assert secret not in send_message and "[REDACTED]" in send_message
     assert "to" not in next(e for e in events if e.name == "mcp__claude-code-remote__send_message").detail["input"]
+
+
+def test_child_rows_fail_closed_to_no_rows(monkeypatch):
+    from session_verdict import actions
+
+    def boom(events):
+        raise RuntimeError("fault")
+
+    monkeypatch.setattr(actions, "build_facts", boom)
+    assert actions.child_rows([create(1, CHILD)]) == []

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import records
-from .actions import ChildRow, build_facts, fan_out
+from .actions import ChildRow, child_rows
 from .locate import read_meta, subagent_files
 from .model import RECORD_ONLY, Actor, AgentInfo, Event, Gap, Kind, Status, Timeline
 from .readers import FileEvents, read_source
@@ -68,7 +68,7 @@ class _Builder:
         missing = self._records_missing()
         self._children(children)
         events, seq_of = _merge(f.read.events for f in self.files)
-        unreachable = self._unreachable(children, fan_out(build_facts(events)[0], events))
+        unreachable = self._unreachable(children, child_rows(events))
         agents = {f.agent_id: AgentInfo(f.agent_id, f.parent, f.actor, f.linked, f.finished,
                                         seq_of.get(id(f.spawn)) if f.spawn is not None else None, f.description,
                                         f.source)

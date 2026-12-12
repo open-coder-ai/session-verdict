@@ -805,6 +805,14 @@ def fan_out(facts: list[Fact], events: list[Event]) -> list[ChildRow]:
     return list(rows.values())
 
 
+def child_rows(events: list[Event]) -> list[ChildRow]:
+    """The fan-out rows of the events, or none when they cannot be built: like the ledger, they must never stop a check."""
+    try:
+        return fan_out(build_facts(events)[0], events)
+    except Exception:  # noqa: BLE001 - fail closed: no rows rather than a failed check
+        return []
+
+
 def _ledger(events: list[Event], final: list[Event], earlier: list[Event], reports: list[Event]) -> Ledger:
     """The facts of the events and a row for each strict action claim in the final report, the earlier main-agent
     text and every agent report (those are relayed, and judged against that agent's own record)."""

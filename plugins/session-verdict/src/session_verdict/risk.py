@@ -17,7 +17,7 @@ from pathlib import Path, PurePosixPath
 
 from .gitrepo import GitError, Hunk, UnsafeRepoConfig, _parse_diff, git, hunks_since, indexed, show_file
 from .records import read_repo_file
-from .shell import _on_windows, under
+from .shell_paths import _on_windows, under
 from .text import untrusted
 
 _DATA = json.loads(Path(__file__).with_name("data").joinpath("risk.json").read_text(encoding="utf-8"))

@@ -1,4 +1,4 @@
-"""SV-W6b: asks and risk read Windows paths and line endings through the shell.py helpers.
+"""SV-W6b: asks, prohibitions and risk read Windows paths and line endings through the shell_paths helpers.
 
 The helpers read os.name when they are not told, so these tests set it to "nt" (and os.path to ntpath): they run on
 every platform, and on Windows they also run for real. The code under test builds no Path while the name is set.
@@ -10,6 +10,7 @@ import posixpath
 import pytest
 
 from session_verdict.asks import _rel, _test_function
+from session_verdict.prohibitions import _matcher
 from session_verdict.risk import _keep_real_edits
 
 ROOT = "C:\\dev\\me\\repo"
@@ -111,3 +112,41 @@ def test_a_changed_line_is_still_an_edit_on_windows():
 def test_line_endings_are_not_read_off_windows():
     added, removed = [("a\r", 1)], ["a"]
     assert _keep_real_edits(added, removed, windows=False) == (added, removed)
+
+
+CWD = "C:\\w\\repo"
+
+
+@pytest.mark.parametrize("token, path, want", [
+    ("docs/reference.md", "C:\\w\\repo\\docs\\reference.md", True),
+    ("docs/reference.md", "/c/w/repo/docs/reference.md", True),
+    ("docs/reference.md", "C:/w/repo/DOCS/Reference.md", True),
+    ("docs/reference.md", "C:\\w\\repo\\docs\\other.md", False),
+    ("src/", "C:\\w\\repo\\src\\a\\b.py", True),
+    ("src/", "C:\\w\\repo\\srcx\\a.py", False),
+    ("src/", "C:\\w\\repo\\..\\repo\\src\\a.py", True),
+    ("src/", "C:\\w\\other\\src\\a.py", None),  # outside the session's folder: not compared
+    ("src/", "D:\\w\\repo\\src\\a.py", None),
+    ("src/", "\\\\srv\\share\\w\\repo\\src\\a.py", None),
+    ("chock.lock", "C:\\w\\repo\\sub\\CHOCK.LOCK", True),
+    ("chock.lock", "C:\\w\\repo\\sub\\chock.lock.bak", False),
+    ("C:/w/repo/src", "C:\\w\\repo\\src\\a.py", True),  # an absolute token
+    ("/c/w/repo/src", "C:\\w\\repo\\src\\a.py", True),
+    ("C:/w/repo/src", "C:\\w\\repo\\srcx\\a.py", False),
+])
+def test_a_named_path_is_matched_in_any_spelling_of_it(windows, token, path, want):
+    assert _matcher(token, CWD)(path) is want
+
+
+def test_a_relative_token_with_no_folder_matches_a_trailing_part_of_a_windows_path(windows):
+    match = _matcher("docs/reference.md", None)
+    assert match("C:\\w\\repo\\docs\\reference.md") is True
+    assert match("C:\\w\\repo\\docs\\other.md") is False
+
+
+def test_a_matcher_off_windows_is_unchanged(posix):
+    match = _matcher("docs/reference.md", "/w/repo")
+    assert match("/w/repo/docs/reference.md") is True
+    assert match("/w/repo/docs/other.md") is False
+    assert match("/elsewhere/docs/reference.md") is None
+    assert _matcher("/w/repo/src", "/w/repo")("/w/repo/src/a.py") is True

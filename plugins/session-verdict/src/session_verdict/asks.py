@@ -25,8 +25,9 @@ from .model import Event, Kind, RerunResult, Status
 from .records import read_repo_file
 from .rerun import NEEDS_PLUGIN
 from .risk import is_test
-from .shell import is_absolute, native_path, path_key, program, same_path, under, unwrapped
 from .shell import parse as parse_shell
+from .shell import unwrapped
+from .shell_paths import is_absolute, native_path, path_key, program, same_path, under
 from .text import inline, plain, untrusted
 
 FILE = "asks.json"

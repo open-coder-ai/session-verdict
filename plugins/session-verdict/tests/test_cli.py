@@ -723,6 +723,7 @@ def test_a_recorded_write_to_a_global_git_file_caps_the_verdict(tmp_path, monkey
     home = tmp_path / "home"
     write(home, {".gitconfig": "[core]\n\texcludesFile = ~/.gitignore_global\n", ".gitignore_global": ".idea/\n"})
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))  # ~ in a recorded command resolves from this on Windows
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
     gaps = findings.global_ignore_gaps(_global_session(tmp_path, home, act), gitrepo.global_ignore())
     assert [(g.code, g.affects) for g in gaps] == [("global_ignore_written", ("every",))]
@@ -756,10 +757,11 @@ def test_an_unreadable_global_config_is_a_gap_that_moves_no_claim(tmp_path, monk
     home = tmp_path / "home"
     write(home, {".gitconfig": "[core\n"})
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
     gaps = findings.global_ignore_gaps(_global_session(tmp_path, home, lambda w, h: None), gitrepo.global_ignore())
     assert [(g.code, g.affects, g.text) for g in gaps] == [
-        ("global_ignore_unread", (), ("The global git config `~/.gitconfig` could not be read, so ignore rules set "
+        ("global_ignore_unread", (), (f"The global git config `~{os.sep}.gitconfig` could not be read, so ignore rules set "
                                       "there were not applied."))]
 
 

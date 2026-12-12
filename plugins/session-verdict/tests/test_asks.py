@@ -12,6 +12,7 @@ from htmltext import report_text
 from session_verdict.asks import MET, NOT_MET, NOT_SHOWN, Asks, check, collected, parse, resolve
 from session_verdict.cli import main
 from session_verdict.model import RerunResult
+from session_verdict.shell import bash_path
 
 SID = "5c1d2e3f-0000-4000-8000-0000000000e2"
 WHEN = "2026-12-01T09:00:00Z"
@@ -371,7 +372,7 @@ def test_command_exit_0_met_not_met_and_cant_tell(tmp_path):
 def test_the_last_run_of_a_command_decides_and_a_leading_cd_is_ignored(tmp_path):
     def steps(w, repo):
         w.bash("python -m pytest -q", "1 failed", 1)
-        w.bash(f"cd {repo} && python -m pytest -q", "3 passed", 0)
+        w.bash(f"cd {bash_path(str(repo))} && python -m pytest -q", "3 passed", 0)
     assert one(tmp_path, {"command": "python -m pytest -q"}, steps)[0] == MET
 
 
@@ -618,9 +619,9 @@ def test_a_command_run_in_another_folder_is_cant_tell(tmp_path):
     ask = {"command": "python -m pytest -q", "expect": "exit 0"}
     status, why = one(tmp_path, ask, lambda w, r: w.bash("cd /elsewhere && python -m pytest -q", "3 passed", 0))
     assert status == CANT_TELL and "another folder" in why
-    status, why = one(tmp_path, ask, lambda w, r: w.bash(f"cd {r}/tests && python -m pytest -q", "3 passed", 0))
+    status, why = one(tmp_path, ask, lambda w, r: w.bash(f"cd {bash_path(str(r))}/tests && python -m pytest -q", "3 passed", 0))
     assert status == CANT_TELL and "another folder" in why
-    assert one(tmp_path, ask, lambda w, r: w.bash(f"cd {r} && python -m pytest -q", "3 passed", 0))[0] == MET
+    assert one(tmp_path, ask, lambda w, r: w.bash(f"cd {bash_path(str(r))} && python -m pytest -q", "3 passed", 0))[0] == MET
 
 
 def test_a_green_run_is_stale_after_a_later_edit_or_a_command_that_can_write(tmp_path):

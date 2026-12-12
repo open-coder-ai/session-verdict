@@ -492,6 +492,15 @@ def _no(reason: str, note: str | None = None) -> RecordRead:
     return RecordRead("refused", reason, note=note)
 
 
+def _is_folder_at(name: str, folder: int) -> bool:
+    """Whether a name below the open folder is a folder itself (not a link to one); False when it cannot be looked at."""
+    try:
+        info = fsops.stat_at(name, folder)
+    except OSError:
+        return False
+    return stat.S_ISDIR(info.st_mode) and not fsops.is_link(info)
+
+
 def _pairs(items: list) -> dict:
     """A JSON object that repeats a key is refused, so two readers cannot disagree on it."""
     out: dict = {}
@@ -603,6 +612,9 @@ def read_record(session_id: str, top: Path, repo: Path) -> RecordRead:
         except FileNotFoundError:
             return RecordRead("absent")
         except OSError:
+            # Windows refuses to open a folder as a file (with the error a link gets): a folder is named as one
+            if _is_folder_at(BASE_NAME, folder):
+                return _no(f"{BASE_NAME} is not a plain file")
             return _no(f"{BASE_NAME} is a link or cannot be opened")
         finally:
             os.close(folder)

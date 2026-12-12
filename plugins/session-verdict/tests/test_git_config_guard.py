@@ -72,7 +72,7 @@ def repo_with_config(tmp_path, section, key, value):
     """A committed repo whose .git/config ends with one extra section and key."""
     repo = tmp_path / "repo"
     make_repo(repo, {"a.txt": "a\n"}, when=WHEN)
-    value = value.replace("__M__", str(tmp_path / "marker"))
+    value = value.replace("__M__", (tmp_path / "marker").as_posix())
     with (repo / ".git" / "config").open("a", encoding="utf-8") as f:
         f.write(f"[{section}]\n\t{key} = {value}\n")
     return repo

@@ -50,7 +50,7 @@ def run_scenario(tmp_path: Path, name: str, commands: dict, said: tuple[str, str
     config = tmp_path / "config"
     session_id = meta["session_id"]
     if session_id is not None:
-        slug = re.sub(r"[/.]", "-", str(repo))
+        slug = re.sub(r"[/\\:.]", "-", str(repo))
         target = config / "projects" / slug / f"{session_id}.jsonl"
         target.parent.mkdir(parents=True)
         text = (folder / "session.jsonl").read_text(encoding="utf-8").replace("__REPO__", str(repo))

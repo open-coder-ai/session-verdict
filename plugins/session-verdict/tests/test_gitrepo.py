@@ -161,6 +161,8 @@ def test_hunks_since_includes_untracked(tmp_path):
     ]
 
 
+@pytest.mark.skipif(os.name == "nt", reason='Windows refuses a double quote in a file name (not fixable; the quoting '
+                    'of git paths with a quote is POSIX-only)')
 def test_hunks_since_reads_odd_paths_and_dash_lines(tmp_path):
     repo = tmp_path / "r"
     name = "spé \"q\".txt"
@@ -250,6 +252,12 @@ def _non_utf8_name_allowed():
         pytest.skip(f"this filesystem refuses a file name that is not UTF-8 (errno {errno.EILSEQ}, EILSEQ)")
 
 
+NO_NON_UTF8_NAMES = pytest.mark.skipif(
+    os.name == "nt", reason="Windows file names are UTF-16: a name with the byte 0xff cannot be made (not fixable; "
+                            "the property is POSIX-only)")
+
+
+@NO_NON_UTF8_NAMES
 def test_uncommitted_paths_round_trip_bytes_that_are_not_utf8(tmp_path):
     repo = tmp_path / "r"
     make_repo(repo, {"a.txt": "a\n"}, when=T1)
@@ -269,12 +277,14 @@ def _odd(repo, text):
     return b"odd\xff.txt".decode("utf-8", errors="surrogateescape")
 
 
+@NO_NON_UTF8_NAMES
 def test_hunks_since_untracked_non_utf8_name(tmp_path):
     head = make_repo(tmp_path, {"a.txt": "a\n"}, when=T1)
     name = _odd(tmp_path, "z\n")
     assert Hunk(name, 0, 0, 1, 1, (), ("z",)) in hunks_since(tmp_path, head)
 
 
+@NO_NON_UTF8_NAMES
 def test_hunks_since_tracked_non_utf8_name(tmp_path):
     make_repo(tmp_path, {"a.txt": "a\n"}, when=T1)
     name = _odd(tmp_path, "z\n")

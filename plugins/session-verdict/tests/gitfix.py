@@ -48,7 +48,8 @@ def write(path: Path, files: dict[str, str]) -> None:
     for name, text in files.items():
         target = path / name
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text, encoding="utf-8")
+        with target.open("w", encoding="utf-8", newline="") as f:  # no \n to \r\n on Windows
+            f.write(text)
 
 
 def commit_all(path: Path, message: str, when: str) -> str:

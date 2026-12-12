@@ -537,8 +537,9 @@ def test_the_entry_script_runs_a_check_isolated(tmp_path, plugin_root):
     repo = repo_with(tmp_path)
     done_session(tmp_path, repo)
     env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "CLAUDE_"))}
-    env.update(HOME=str(tmp_path / "home"), XDG_STATE_HOME=str(tmp_path / "state"),
-               CLAUDE_CONFIG_DIR=str(tmp_path / "config"), CLAUDE_CODE_SESSION_ID=SID)
+    env.update(HOME=str(tmp_path / "home"), USERPROFILE=str(tmp_path / "home"), XDG_STATE_HOME=str(tmp_path / "state"),
+               LOCALAPPDATA=str(tmp_path / "local"), CLAUDE_CONFIG_DIR=str(tmp_path / "config"),
+               CLAUDE_CODE_SESSION_ID=SID, SESSION_VERDICT_TEST_WINDOWS="1")  # the last: test-only, lifted at SV-W8
     done = subprocess.run([sys.executable, "-I", str(plugin_root / "bin" / "session-verdict"), "check",
                            "--in-session", "--base", sha(repo)], cwd=repo, env=env, stdin=subprocess.DEVNULL,
                           capture_output=True, text=True, timeout=120, check=False)
@@ -991,6 +992,8 @@ def test_a_stale_in_session_id_is_still_a_usage_error(tmp_path, capsys, monkeypa
     assert not (tmp_path / "state").exists()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows refuses < and > in a file name (not fixable; a name with them "
+                    "cannot exist there, so there is nothing to escape)")
 def test_untrusted_changed_file_names_are_escaped_in_the_no_session_report(tmp_path):
     repo = repo_with(tmp_path)
     write(repo, {"we<b>ird.py": "1\n", "tick`s.py": "1\n"})

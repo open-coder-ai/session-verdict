@@ -386,9 +386,17 @@ def _stamp(path: str) -> tuple | None:
     return st.st_size, st.st_mtime_ns
 
 
+def _home() -> str:
+    """The home folder git reads its global config from: $HOME, and on Windows %USERPROFILE% when HOME is unset."""
+    home = os.environ.get("HOME")
+    if not home and os.name == "nt":
+        home = os.environ.get("USERPROFILE")
+    return home or ""
+
+
 def global_ignore() -> GlobalIgnore:
     """core.excludesFile from the global config files, read as plain text with no include followed; else git's default."""
-    home = os.environ.get("HOME") or ""
+    home = _home()
     xdg = os.environ.get("XDG_CONFIG_HOME") or (os.path.join(home, ".config") if home else "")
     files = tuple(f for f in (os.path.join(xdg, "git", "config") if xdg else "",
                               os.path.join(home, ".gitconfig") if home else "") if f)
@@ -400,7 +408,7 @@ def global_ignore() -> GlobalIgnore:
 
 def _tilde(path: str) -> str:
     """A path under the home folder shown from ~, as the report shows paths there."""
-    home = (os.environ.get("HOME") or "").rstrip(os.sep)
+    home = _home().rstrip(os.sep)
     return "~" + path[len(home):] if home and path.startswith(home + os.sep) else untrusted(path)
 
 

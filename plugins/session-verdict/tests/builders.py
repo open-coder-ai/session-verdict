@@ -35,7 +35,7 @@ class _Shared:
         """Fix the case name, folder and clock."""
         self.cwd = cwd
         self.session_id = session_id
-        self.project = Path(config) / "projects" / re.sub(r"[/.]", "-", cwd)
+        self.project = Path(config) / "projects" / re.sub(r"[/\\:.]", "-", cwd)
         self.counter = 0
         self.clock = datetime.strptime(start, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
         self.files: dict[Path, str] = {}

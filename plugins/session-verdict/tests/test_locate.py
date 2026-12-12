@@ -68,6 +68,7 @@ def test_find_session_no_match_and_two_matches(tmp_path):
 
 def test_config_dir_order(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))  # Path.home() reads this on Windows
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "env"))
     assert config_dir(str(tmp_path / "given")) == tmp_path / "given"
     assert config_dir(None) == tmp_path / "env"

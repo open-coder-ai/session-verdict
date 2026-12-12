@@ -141,5 +141,6 @@ def test_the_step_path_excludes_the_copy_too(tmp_path, monkeypatch):
     from session_verdict import rerun
     run_root = tmp_path / "run"
     (run_root / "tree" / "bin").mkdir(parents=True)
-    monkeypatch.setenv("PATH", os.pathsep.join([str(run_root / "tree" / "bin"), "/usr/bin"]))
-    assert rerun._env(run_root, tmp_path)["PATH"] == "/usr/bin"
+    usr = os.path.abspath("/usr/bin")  # an absolute entry on any platform
+    monkeypatch.setenv("PATH", os.pathsep.join([str(run_root / "tree" / "bin"), usr]))
+    assert rerun._env(run_root, tmp_path)["PATH"] == usr

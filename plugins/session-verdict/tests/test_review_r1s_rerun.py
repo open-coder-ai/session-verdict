@@ -81,9 +81,10 @@ def test_the_subreaper_flag_is_put_back_after_a_step(tmp_path):
 
 
 def test_empty_and_relative_path_entries_are_dropped(tmp_path, monkeypatch):
-    monkeypatch.setenv("PATH", os.pathsep.join(["", ".", "bin", "/usr/bin", "../x", "/bin"]))
+    usr, bin_ = os.path.abspath("/usr/bin"), os.path.abspath("/bin")  # absolute entries on any platform
+    monkeypatch.setenv("PATH", os.pathsep.join(["", ".", "bin", usr, "../x", bin_]))
     env = rerun._env(tmp_path)
-    assert env["PATH"] == "/usr/bin" + os.pathsep + "/bin"
+    assert env["PATH"] == usr + os.pathsep + bin_
 
 
 def test_a_path_of_only_relative_entries_falls_back_to_the_default(tmp_path, monkeypatch):

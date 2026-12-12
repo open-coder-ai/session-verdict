@@ -5,6 +5,7 @@ import ctypes
 import dataclasses
 import json
 import os
+import re
 import shutil
 import signal as signals
 import stat
@@ -381,6 +382,16 @@ def _kill_group(pgid: int) -> None:
         pass
 
 
+def _hide_copy(text: str, run_root: Path) -> str:
+    """text with the run folder's name replaced by <copy>. On Windows the folder also shows doubled backslashes
+    (in a quoted file name) and its sub-paths use backslashes; both become the same text as on POSIX."""
+    shown = text.replace(str(run_root), "<copy>")
+    if _NT:
+        shown = shown.replace(str(run_root).replace("\\", "\\\\"), "<copy>")
+        shown = re.sub(r"<copy>((?:\\{1,2}[^\\\s'\"]+)+)", lambda m: "<copy>" + re.sub(r"\\+", "/", m.group(1)), shown)
+    return shown
+
+
 def _read_kept(f) -> str:
     """The output as text, keeping only its first and last _KEEP characters."""
     size = os.fstat(f.fileno()).st_size
@@ -431,7 +442,7 @@ def _subreaper(on: bool) -> bool | None:
         if libc.prctl(_PR_SET_CHILD_SUBREAPER, int(on), 0, 0, 0) != 0:
             return None
         return bool(flag.value)
-    except (OSError, AttributeError):
+    except (OSError, AttributeError, TypeError):  # TypeError: CDLL(None) on Windows
         return None
 
 
@@ -694,7 +705,7 @@ def rerun_all(repo: Path, setting: Setting) -> tuple[tuple[RerunResult, ...], Co
             if isinstance(exc, OSError) and exc.errno is not None:
                 shown = f"[Errno {exc.errno}] {exc.strerror}"
             else:
-                shown = str(exc).replace(str(run_root), "<copy>")
+                shown = _hide_copy(str(exc), run_root)
             reason = f"could not copy the working tree: {shown}"
             names = ([(SETUP, ())] if setting.setup else []) + [(s.name, s.argv) for s in setting.commands]
             return tuple(

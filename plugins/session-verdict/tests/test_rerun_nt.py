@@ -419,3 +419,60 @@ def test_a_whole_re_run_on_a_repo_with_a_read_only_file_leaves_no_folder(tmp_pat
 
 def test_raw_run_keeps_its_shape():
     assert RawRun(0, None, False, "").error is None
+
+
+def test_a_copy_error_names_no_temporary_folder_on_windows(monkeypatch):
+    monkeypatch.setattr(rerun, "_NT", True)
+    root = Path("C:\\t\\session-verdict-ab12")
+    text = "fatal: dir 'C:\\\\t\\\\session-verdict-ab12\\\\tree' and C:\\t\\session-verdict-ab12\\tree\\a.py"
+    assert rerun._hide_copy(text, root) == "fatal: dir '<copy>/tree' and <copy>/tree/a.py"
+
+
+def test_a_copy_error_is_unchanged_on_posix(monkeypatch):
+    monkeypatch.setattr(rerun, "_NT", False)
+    assert rerun._hide_copy("x /tmp/r/tree y", Path("/tmp/r")) == "x <copy>/tree y"
+
+
+def test_the_subreaper_call_does_not_raise_where_cdll_none_is_a_type_error(monkeypatch):
+    def refuse(*_a, **_k):
+        raise TypeError("LoadLibrary() argument 1 must be str, not None")
+
+    monkeypatch.setattr(rerun.ctypes, "CDLL", refuse)
+    assert rerun._subreaper(False) is None
+
+
+@windows_only
+def test_a_file_that_is_not_a_program_exits_126(tmp_path):
+    wd, rr = dirs(tmp_path)
+    (wd / "tool.exe").write_text("not a program\n")
+    raw = run_step(Step("t", (str(wd / "tool.exe"),), 30), wd, rr)
+    assert raw.exit_code == 126 and classify(raw, is_setup=False, setup_configured=True)[1].startswith("exited 126")
+
+
+@windows_only
+def test_a_symlink_in_the_working_tree_is_listed_and_not_recreated(tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    repo = tmp_path / "repo"
+    make_repo(repo, {"a.txt": "a\n"}, when=WHEN)
+    try:
+        os.symlink(str(outside), repo / "d", target_is_directory=True)
+    except OSError as exc:
+        pytest.skip(f"this runner cannot make a symlink: {exc}")
+    info = prepare_copy(repo, tmp_path / "copy")
+    assert "d" in info.outside_links and not os.path.lexists(tmp_path / "copy" / "d")
+
+
+@windows_only
+def test_a_changed_file_below_a_symlink_is_skipped_not_an_error(tmp_path):
+    top, copy, outside = tmp_path / "top", tmp_path / "copy", tmp_path / "outside"
+    write(outside, {"f.txt": "secret\n"})
+    top.mkdir()
+    copy.mkdir()
+    try:
+        os.symlink(str(outside), top / "d", target_is_directory=True)
+    except OSError as exc:
+        pytest.skip(f"this runner cannot make a symlink: {exc}")
+    skipped = []
+    assert rerun._overlay(top, copy, "M", "d/f.txt", 1 << 30, skipped) is None
+    assert skipped == ["d"] and not os.path.lexists(copy / "d")

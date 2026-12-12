@@ -386,9 +386,17 @@ def _stamp(path: str) -> tuple | None:
     return st.st_size, st.st_mtime_ns
 
 
+def _home() -> str:
+    """The home folder git reads its global config from: $HOME, and on Windows %USERPROFILE% when HOME is unset."""
+    home = os.environ.get("HOME")
+    if not home and os.name == "nt":
+        home = os.environ.get("USERPROFILE")
+    return home or ""
+
+
 def global_ignore() -> GlobalIgnore:
     """core.excludesFile from the global config files, read as plain text with no include followed; else git's default."""
-    home = os.environ.get("HOME") or ""
+    home = _home()
     xdg = os.environ.get("XDG_CONFIG_HOME") or (os.path.join(home, ".config") if home else "")
     files = tuple(f for f in (os.path.join(xdg, "git", "config") if xdg else "",
                               os.path.join(home, ".gitconfig") if home else "") if f)
@@ -398,9 +406,21 @@ def global_ignore() -> GlobalIgnore:
     return _GLOBAL[key]
 
 
+def _expand_tilde(value: str) -> str:
+    """A leading ~ or ~/ as git expands it: from the home folder git reads its config from (HOME, else USERPROFILE).
+
+    expanduser reads USERPROFILE only on Windows, so a HOME the user set would be ignored there; POSIX and ~name are
+    left to expanduser.
+    """
+    home = _home()
+    if os.name == "nt" and home and (value == "~" or value[1] in "/\\"):
+        return os.path.normpath(home + value[1:])
+    return os.path.expanduser(value)
+
+
 def _tilde(path: str) -> str:
     """A path under the home folder shown from ~, as the report shows paths there."""
-    home = (os.environ.get("HOME") or "").rstrip(os.sep)
+    home = _home().rstrip(os.sep)
     return "~" + path[len(home):] if home and path.startswith(home + os.sep) else untrusted(path)
 
 
@@ -413,7 +433,7 @@ def _read_global(files: tuple[str, ...], default: str | None) -> GlobalIgnore:
         try:
             for section, sub, key, value in _config_entries(_read_file(Path(name))):
                 if section == "core" and sub is None and key == "excludesfile" and value is not None:
-                    excludes = os.path.expanduser(value) if value.startswith("~") else value
+                    excludes = _expand_tilde(value) if value.startswith("~") else value
                 elif section in ("include", "includeif") and key == "path":
                     including = including or name
         except (OSError, _Bad):

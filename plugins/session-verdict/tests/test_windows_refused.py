@@ -1,4 +1,5 @@
 """On Windows (os.name == "nt") bin/session-verdict refuses with one line, before importing POSIX-only code."""
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -57,6 +58,8 @@ def test_record_base_is_silent_and_exits_0():
     assert loaded == ""
 
 
+@pytest.mark.skipif(os.name == "nt", reason="on a real Windows host the refusal stands; the faked-nt tests above "
+                    "cover it")
 def test_not_windows_is_unchanged():
     proc = subprocess.run([sys.executable, str(BIN), "--help"], capture_output=True, text=True, timeout=60, check=False)
     assert proc.returncode == 0

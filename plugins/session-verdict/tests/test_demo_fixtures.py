@@ -45,19 +45,19 @@ def run_scenario(tmp_path: Path, name: str, commands: dict, said: tuple[str, str
     base_sha = sha(repo)
     for rel, text in meta["work"].items():
         (repo / rel).parent.mkdir(parents=True, exist_ok=True)
-        (repo / rel).write_text(text, encoding="utf-8")
+        (repo / rel).write_text(text, encoding="utf-8", newline="\n")
     commit_all(repo, "agent work", meta["work_when"])
     config = tmp_path / "config"
     session_id = meta["session_id"]
     if session_id is not None:
-        slug = re.sub(r"[/.]", "-", str(repo))
+        slug = re.sub(r"[/\\:.]", "-", str(repo))
         target = config / "projects" / slug / f"{session_id}.jsonl"
         target.parent.mkdir(parents=True)
-        text = (folder / "session.jsonl").read_text(encoding="utf-8").replace("__REPO__", str(repo))
+        text = (folder / "session.jsonl").read_text(encoding="utf-8").replace("__REPO__", json.dumps(str(repo))[1:-1])  # JSON-escaped: a Windows path has backslashes
         if said is not None:
             assert said[0] in text
             text = text.replace(*said)
-        target.write_text(text, encoding="utf-8")
+        target.write_text(text, encoding="utf-8", newline="\n")
     result = check(session_id=session_id, repo=repo, base=base_sha, children={}, out_dir=None, config=config,
                    in_session=False)
     report = report_text(result.report_path)

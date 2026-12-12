@@ -47,7 +47,7 @@ def test_the_git_process_is_started_by_an_absolute_path_under_a_filtered_path(tm
     monkeypatch.setenv("PATH", f".{os.pathsep}{os.pathsep}bin{os.pathsep}{os.environ['PATH']}")
     git(repo, "status")
     exe, path = seen[0]
-    assert os.path.isabs(exe) and os.path.basename(exe) == "git"
+    assert os.path.isabs(exe) and os.path.splitext(os.path.basename(exe))[0].lower() == "git"  # git.EXE on Windows
     assert path and all(os.path.isabs(p) for p in path.split(os.pathsep))
 
 
@@ -63,8 +63,8 @@ def signed_repo(tmp_path):
     head, _, body = raw.partition("\n\n")
     sig = "gpgsig -----BEGIN PGP SIGNATURE-----\n \n abcdef\n -----END PGP SIGNATURE-----"
     forged = f"{head}\n{sig}\n\n{body}"
-    made = subprocess.run(["git", "hash-object", "-t", "commit", "-w", "--stdin"], cwd=repo, input=forged, text=True,
-                          capture_output=True, check=True, env=fixture_env(None)).stdout.strip()
+    made = subprocess.run(["git", "hash-object", "-t", "commit", "-w", "--stdin"], cwd=repo, input=forged.encode("utf-8"),
+                          capture_output=True, check=True, env=fixture_env(None)).stdout.decode("utf-8").strip()
     run(repo, "update-ref", "refs/heads/main", made)
     return repo
 

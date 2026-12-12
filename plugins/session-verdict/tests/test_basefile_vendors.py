@@ -62,7 +62,9 @@ def spawn(tmp_path, payload) -> subprocess.CompletedProcess:
     """Run bin/session-verdict record-base as the hook would, with the test's HOME and state folder."""
     data = payload if isinstance(payload, bytes) else json.dumps(payload).encode("utf-8")
     env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}
-    env.update({"HOME": str(tmp_path / "home"), "XDG_STATE_HOME": str(tmp_path / "state")})
+    env.update({"HOME": str(tmp_path / "home"), "USERPROFILE": str(tmp_path / "home"),
+                "XDG_STATE_HOME": str(tmp_path / "state"),
+                "SESSION_VERDICT_TEST_WINDOWS": "1"})  # test-only: the entry script refuses Windows until SV-W8
     return subprocess.run([sys.executable, "-I", str(BIN), "record-base"], input=data, capture_output=True, env=env,
                           cwd=tmp_path, timeout=120, check=False)
 

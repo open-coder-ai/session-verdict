@@ -670,9 +670,24 @@ def _run_check(args: argparse.Namespace) -> int:
     return 0
 
 
+def _utf8_streams() -> None:
+    """On Windows, print as UTF-8 when a stream uses another code page (a pipe does), replacing what it cannot hold.
+
+    A report holds text from the transcript and the repo, which can be any Unicode; a cp1252 pipe would otherwise stop
+    the run with UnicodeEncodeError after the verdict was written. POSIX streams are left as they are.
+    """
+    if os.name != "nt":
+        return
+    for stream in (sys.stdout, sys.stderr):
+        encoding = (getattr(stream, "encoding", None) or "").lower().replace("_", "-")
+        if encoding != "utf-8" and hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the command line; 0 when a verdict was written, 1 when git failed before one was, 2 for usage errors."""
     argv = sys.argv[1:] if argv is None else argv
+    _utf8_streams()
     if argv[:1] == ["record-base"]:
         # a hook must exit 0 and print nothing on every path, a bad argument or a failed import included
         try:

@@ -3,8 +3,10 @@
 import os
 import sys
 
-if os.name == "nt":
-    # Windows is not supported yet (the modules below use POSIX-only calls), so stop before importing them.
+# SESSION_VERDICT_TEST_WINDOWS is for the test suite only, so the Windows work can be measured while the refusal
+# stands for users; it is removed when the refusal is lifted (SV-W8).
+if os.name == "nt" and os.environ.get("SESSION_VERDICT_TEST_WINDOWS") != "1":
+    # Windows is not supported yet, so stop before importing the modules below.
     # record-base is a SessionStart hook whose output enters the agent's context: it stays silent.
     if sys.argv[1:2] != ["record-base"]:
         sys.stderr.write("session-verdict: not supported on Windows yet; use WSL or a cloud session\n")

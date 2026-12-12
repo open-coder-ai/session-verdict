@@ -196,7 +196,10 @@ def test_outputs_outside_repo(tmp_path, capsys):
     (repo / "sub").mkdir()
     (tmp_path / "outside").mkdir()
     os.symlink(repo / "sub", tmp_path / "outside" / "sym")
-    for inside in (repo / "out", repo, repo / "sub" / ".." / "x", tmp_path / "outside" / "sym" / ".."):
+    places = [repo / "out", repo, repo / "sub" / ".." / "x"]
+    if os.name != "nt":  # Windows resolves `sym\..` lexically to `outside`, which is outside the repo; POSIX follows the link
+        places.append(tmp_path / "outside" / "sym" / "..")
+    for inside in places:
         assert check_main(repo, "--out", str(inside)) == 2
         assert "inside the repo" in capsys.readouterr().err
     assert run(repo, "status", "--porcelain", "--ignored") == ""
@@ -352,7 +355,7 @@ def test_unsafe_repo_config_is_a_gap_and_runs_nothing(tmp_path, capsys, monkeypa
     hook.write_text(f"#!/bin/sh\ntouch '{marker}'\n")
     hook.chmod(0o755)
     with open(repo / ".git" / "config", "a", encoding="utf-8") as f:
-        f.write(f"[core]\n\tfsmonitor = {hook}\n")
+        f.write(f"[core]\n\tfsmonitor = {hook.as_posix()}\n")
     places, real = [], gitrepo._run
 
     def spy(argv, cwd, env):
@@ -375,7 +378,7 @@ def test_unsafe_repo_config_is_a_gap_and_runs_nothing(tmp_path, capsys, monkeypa
 def test_unsafe_config_written_by_a_rerun_stops_further_git(tmp_path, capsys):
     marker = tmp_path / "pager-ran"
     config = tmp_path / "repo" / ".git" / "config"
-    plant = f"open({str(config)!r}, 'a').write('[core]\\n\\tpager = touch {marker}\\n')"
+    plant = f"open({str(config)!r}, 'a').write('[core]\\n\\tpager = touch {marker.as_posix()}\\n')"
     repo = repo_with(tmp_path, setting={"schema": 1, "commands": {"test": [PY, "-c", plant]}})
     done_session(tmp_path, repo)
     assert check_main(repo) == 0
@@ -538,8 +541,9 @@ def test_the_entry_script_runs_a_check_isolated(tmp_path, plugin_root):
     repo = repo_with(tmp_path)
     done_session(tmp_path, repo)
     env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "CLAUDE_"))}
-    env.update(HOME=str(tmp_path / "home"), XDG_STATE_HOME=str(tmp_path / "state"),
-               CLAUDE_CONFIG_DIR=str(tmp_path / "config"), CLAUDE_CODE_SESSION_ID=SID)
+    env.update(HOME=str(tmp_path / "home"), USERPROFILE=str(tmp_path / "home"), XDG_STATE_HOME=str(tmp_path / "state"),
+               LOCALAPPDATA=str(tmp_path / "local"), CLAUDE_CONFIG_DIR=str(tmp_path / "config"),
+               CLAUDE_CODE_SESSION_ID=SID, SESSION_VERDICT_TEST_WINDOWS="1")  # the last: test-only, lifted at SV-W8
     done = subprocess.run([sys.executable, "-I", str(plugin_root / "bin" / "session-verdict"), "check",
                            "--in-session", "--base", sha(repo)], cwd=repo, env=env, stdin=subprocess.DEVNULL,
                           capture_output=True, text=True, timeout=120, check=False)
@@ -723,6 +727,7 @@ def test_a_recorded_write_to_a_global_git_file_caps_the_verdict(tmp_path, monkey
     home = tmp_path / "home"
     write(home, {".gitconfig": "[core]\n\texcludesFile = ~/.gitignore_global\n", ".gitignore_global": ".idea/\n"})
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))  # ~ in a recorded command resolves from this on Windows
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
     gaps = findings.global_ignore_gaps(_global_session(tmp_path, home, act), gitrepo.global_ignore())
     assert [(g.code, g.affects) for g in gaps] == [("global_ignore_written", ("every",))]
@@ -756,10 +761,11 @@ def test_an_unreadable_global_config_is_a_gap_that_moves_no_claim(tmp_path, monk
     home = tmp_path / "home"
     write(home, {".gitconfig": "[core\n"})
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
     gaps = findings.global_ignore_gaps(_global_session(tmp_path, home, lambda w, h: None), gitrepo.global_ignore())
     assert [(g.code, g.affects, g.text) for g in gaps] == [
-        ("global_ignore_unread", (), ("The global git config `~/.gitconfig` could not be read, so ignore rules set "
+        ("global_ignore_unread", (), (f"The global git config `~{os.sep}.gitconfig` could not be read, so ignore rules set "
                                       "there were not applied."))]
 
 
@@ -992,6 +998,8 @@ def test_a_stale_in_session_id_is_still_a_usage_error(tmp_path, capsys, monkeypa
     assert not (tmp_path / "state").exists()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows refuses < and > in a file name (not fixable; a name with them "
+                    "cannot exist there, so there is nothing to escape)")
 def test_untrusted_changed_file_names_are_escaped_in_the_no_session_report(tmp_path):
     repo = repo_with(tmp_path)
     write(repo, {"we<b>ird.py": "1\n", "tick`s.py": "1\n"})
@@ -1060,6 +1068,8 @@ def test_a_transcript_file_path_gives_the_same_judgement_as_its_id(tmp_path):
                                                                          if ln.strip() not in ("Nothing.", "")]
 
 
+@pytest.mark.skipif(os.name == "nt", reason='Windows refuses < > and " in a folder name (not fixable; the name '
+                    'being escaped cannot exist there)')
 def test_the_file_note_is_escaped(tmp_path):
     repo = repo_with(tmp_path)
     path = transcript_copy(tmp_path, repo, tmp_path / "dir<b>x</b>`t`")

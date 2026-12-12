@@ -1,11 +1,11 @@
 """Review group B, item 6: redaction of the secret shapes the first set missed."""
 import json
-import multiprocessing
 import re
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from childrun import finishes
 from test_export import all_claims, outcome
 from test_report import timeline
 
@@ -110,14 +110,7 @@ def _sub(pattern: str, text: str) -> None:
 
 def _finishes(pattern: str, text: str, seconds: float = 1.0) -> bool:
     """Whether pattern.sub(text) returns within seconds; a child that overruns is terminated."""
-    child = multiprocessing.get_context("fork").Process(target=_sub, args=(pattern, text))
-    child.start()
-    child.join(seconds)
-    alive = child.is_alive()
-    if alive:
-        child.terminate()
-        child.join()
-    return not alive
+    return finishes(_sub, (pattern, text), seconds)[0]
 
 
 _MB = 1_000_000

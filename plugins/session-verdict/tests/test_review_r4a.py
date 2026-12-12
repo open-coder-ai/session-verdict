@@ -27,7 +27,7 @@ def test_a_formatter_run_does_not_explain_a_tuple(tmp_path, case):
     c = Case(tmp_path, TEST_SETTING, files={"shop/legacy.py": before})
     c.implement()
     c.w.bash("ruff format .", "1 file reformatted")
-    (c.repo / "shop/legacy.py").write_text(after, encoding="utf-8")
+    (c.repo / "shop/legacy.py").write_text(after, encoding="utf-8", newline="\n")
     c.w.bash(PYTEST, PASS_OUT)
     c.commit("format")
     c.w.say("Added bulk_discount and committed it. Ran pytest: All 12 tests pass.")

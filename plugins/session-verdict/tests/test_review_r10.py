@@ -60,6 +60,8 @@ def test_the_rerun_copy_never_runs_a_git_from_the_judged_repo(tmp_path, monkeypa
     assert not marker.exists()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="the fake git is a #!/bin/sh file with no extension, which shutil.which does not "
+                    "find on Windows (PATHEXT); no Windows shim is planned")
 def test_git_exe_excludes_the_roots_of_every_repo_it_is_given(tmp_path, monkeypatch, fresh):
     repo, other = tmp_path / "repo", tmp_path / "other"
     make_repo(repo, {"a.txt": "a\n"}, when=T1)

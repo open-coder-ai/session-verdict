@@ -32,6 +32,7 @@ def isolated(tmp_path, monkeypatch):
 
 # item 8: regular files only, inside the session folder, under a size cap
 
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no FIFO on Windows (os.mkfifo does not exist; the property is POSIX-only)")
 def test_a_fifo_is_refused_not_read(tmp_path):
     fifo = tmp_path / "s.jsonl"
     os.mkfifo(fifo)
@@ -62,6 +63,7 @@ def test_a_file_over_the_size_cap_is_refused(tmp_path, monkeypatch):
     assert read.records == [] and read.refused and "100" in read.refused
 
 
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no FIFO on Windows (os.mkfifo does not exist; the property is POSIX-only)")
 def test_meta_that_is_a_fifo_or_a_link_out_is_none(tmp_path, monkeypatch):
     sub = tmp_path / "agent-abc.jsonl"
     sub.write_text("")
@@ -91,6 +93,7 @@ def test_a_main_transcript_linked_out_of_its_folder_is_not_found(tmp_path):
         find_session(tmp_path / "config", SID)
 
 
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no FIFO on Windows (os.mkfifo does not exist; the property is POSIX-only)")
 def test_a_subagent_file_that_is_a_fifo_or_linked_out_is_a_gap(tmp_path):
     w = SessionWriter(tmp_path / "config", "/work/repo", SID)
     w.human("run the tests in a subagent")

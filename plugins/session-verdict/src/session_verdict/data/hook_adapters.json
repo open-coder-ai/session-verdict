@@ -1,0 +1,56 @@
+{
+  "schema": 1,
+  "about": "Field names of other agents' session-start hook payloads, for record-base. Each adapter is taken from the vendor record named in `basis` (the 2026-12-12 vendor research records V0 to V0f), never from a payload seen live: nothing here is witnessed. `detect` fields must all be present and `forbid` fields absent for an adapter to apply; a payload that fits no adapter or more than one is refused. `event.fields` are the only event-name fields the adapter accepts, each with the value that names a session start and the `source` that value implies (null: use `source.field`, else `source.default`). `event` null: the record names no event field, so any event-name field present must read SessionStart. `session_id` lists accepted id fields, all of which must agree. `cwd` is a path into the payload (an integer indexes a list); null means the payload carries none, so nothing is recorded. Claude Code's own payload (hook_event_name, session_id, source, cwd) is handled in basefile.py and is not listed.",
+  "adapters": {
+    "goose": {
+      "basis": "V0d, source: agents/session_hooks.rs emit_session_start; payload is event and session_id only",
+      "detect": ["event", "session_id"], "forbid": ["hook_event_name"],
+      "event": {"fields": {"event": {"SessionStart": null}}},
+      "session_id": ["session_id"], "cwd": null, "transcript_path": null,
+      "source": {"field": null, "default": "startup"}
+    },
+    "openhands": {
+      "basis": "V0d, source: sdk hooks/types.py; fields event_type, session_id, working_dir",
+      "detect": ["event_type", "session_id", "working_dir"], "forbid": [],
+      "event": {"fields": {"event_type": {"SessionStart": null}}},
+      "session_id": ["session_id"], "cwd": ["working_dir"], "transcript_path": null,
+      "source": {"field": null, "default": "startup"}
+    },
+    "grok": {
+      "basis": "V0e, docs 10-hooks.md; hookEventName and hook_event_name both present, sessionId, cwd",
+      "detect": ["hookEventName", "sessionId"], "forbid": [],
+      "event": {"fields": {"hookEventName": {"SessionStart": null}, "hook_event_name": {"SessionStart": null}}},
+      "session_id": ["sessionId"], "cwd": ["cwd"], "transcript_path": null,
+      "source": {"field": null, "default": "startup"}
+    },
+    "copilot": {
+      "basis": "V0c, docs G1; sessionStart fields sessionId, timestamp, cwd, source; no event-name field is named",
+      "detect": ["sessionId"], "forbid": ["hookEventName", "hook_event_name", "conversationId"],
+      "event": null,
+      "session_id": ["sessionId"], "cwd": ["cwd"], "transcript_path": null,
+      "source": {"field": "source", "default": "startup"}
+    },
+    "antigravity": {
+      "basis": "V0b, docs; common input conversationId, cwd, hookEventName; SessionStart extras unseen",
+      "detect": ["conversationId", "hookEventName"], "forbid": [],
+      "event": {"fields": {"hookEventName": {"SessionStart": null}}},
+      "session_id": ["conversationId"], "cwd": ["cwd"], "transcript_path": null,
+      "source": {"field": null, "default": "startup"}
+    },
+    "cline": {
+      "basis": "V0d, README; input hookName, taskId, workspaceRoots[]; the repo is workspaceRoots[0]",
+      "detect": ["hookName", "taskId"], "forbid": [],
+      "event": {"fields": {"hookName": {"TaskStart": "startup", "TaskResume": "resume", "agent_start": "startup",
+                                          "agent_resume": "resume"}}},
+      "session_id": ["taskId"], "cwd": ["workspaceRoots", 0], "transcript_path": null,
+      "source": {"field": null, "default": "startup"}
+    },
+    "cursor": {
+      "basis": "V0, docs; conversation_id (same as session_id in sessionStart), workspace_roots[]; no event-name field is named",
+      "detect": ["conversation_id"], "forbid": [],
+      "event": null,
+      "session_id": ["conversation_id", "session_id"], "cwd": ["workspace_roots", 0], "transcript_path": null,
+      "source": {"field": null, "default": "startup"}
+    }
+  }
+}

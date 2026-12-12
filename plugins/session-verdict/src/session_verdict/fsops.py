@@ -174,3 +174,58 @@ def owned_by_me(target) -> bool:
 def final_path(fd: int) -> str:
     """Windows only: where the open descriptor is now, as an ordinary path."""
     return winfs.final_path(fd)
+
+
+def mine(info: os.stat_result, fd: int | None = None) -> bool:
+    """Whether the user running this owns the file described by info (on Windows, the open file `fd`; when its owner
+    cannot be read, it is not mine)."""
+    if _NT:
+        return fd is not None and owned_by_me(fd)
+    return not hasattr(os, "getuid") or info.st_uid == os.getuid()
+
+
+def append_capped(folder: int, name: str, data: bytes, cap: int, owner_check=None) -> bool:
+    """Append `data` to `name` below the open folder, only to a plain file of the user's own with one link, within
+    `cap` bytes; True when written.
+
+    The open cannot block: O_NONBLOCK makes a FIFO with no reader fail at once, and a FIFO with a reader, a device, a
+    folder, a file with a second hard link or someone else's file is opened and then left alone, judged by fstat.
+    `owner_check(info, fd)` is the ownership test; by default it is mine.
+    """
+    return _append(folder, name, lambda lines: data, cap, False, owner_check)
+
+
+def append_counted(folder: int, name: str, make, cap: int, owner_check=None) -> bool:
+    """append_capped for a line that numbers itself: `make(lines)` gives the bytes, where `lines` is the number of
+    newlines already in the file, counted through the same descriptor (opened read-write), at most `cap` bytes."""
+    return _append(folder, name, make, cap, True, owner_check)
+
+
+def _append(folder: int, name: str, make, cap: int, counted: bool, owner_check) -> bool:
+    """The shared body of append_capped and append_counted; True when a line was written."""
+    flags = (os.O_RDWR if counted else os.O_WRONLY) | os.O_APPEND | os.O_CREAT | NONBLOCK
+    fd = open_nofollow(name, flags, folder, 0o600)
+    try:
+        info = os.fstat(fd)
+        if not (stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and (owner_check or mine)(info, fd)):
+            return False
+        data = make(_count_lines(fd, info.st_size, cap) if counted else 0)
+        if info.st_size + len(data) > cap:
+            return False
+        os.write(fd, data)
+        return True
+    finally:
+        os.close(fd)
+
+
+def _count_lines(fd: int, size: int, cap: int) -> int:
+    """The newlines in the first min(size, cap) bytes of fd, read from its start."""
+    left, count = min(size, cap), 0
+    os.lseek(fd, 0, os.SEEK_SET)
+    while left > 0:
+        chunk = os.read(fd, min(65536, left))
+        if not chunk:
+            break
+        count += chunk.count(b"\n")
+        left -= len(chunk)
+    return count

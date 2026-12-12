@@ -10,6 +10,7 @@ from session_verdict.judge import RepoView, judge
 from session_verdict.lineage import build_timeline
 from session_verdict.model import Level
 from session_verdict.setting import Setting, Step
+from session_verdict.shell import bash_path, parse
 
 SID = "0a1b2c3d-0000-4000-8000-000000000021"
 PYTEST = ("python3", "-m", "pytest", "-q")
@@ -62,8 +63,17 @@ def test_edit_through_a_symlink_makes_the_claim_stale(tmp_path):
 
 def test_shell_write_and_writer_command_through_a_symlink_make_the_claim_stale(tmp_path):
     real, link, _ = layout(tmp_path)
-    assert level(tmp_path / "a", link, None, real, f"echo x > {link}/src/app.py").level is Level.STALE
+    # a real Windows bash session records the path in its Git Bash spelling; raw backslashes would be eaten by the shell
+    assert level(tmp_path / "a", link, None, real, f"echo x > {bash_path(str(link))}/src/app.py").level is Level.STALE
     assert level(tmp_path / "b", link / "src", None, real, "ruff format .").level is Level.STALE
+
+
+def test_a_raw_backslash_windows_path_in_a_command_does_not_name_the_link():
+    """Shell text drops backslashes, so a command must carry the Git Bash spelling (bash_path) of a Windows path."""
+    raw = r"C:\work\tree\link/src/app.py"
+    written = parse(f"echo x > {raw}", "/anywhere")[0].writes
+    assert written == ("/anywhere/C:worktreelink/src/app.py",)
+    assert bash_path(r"C:\work\tree\link", True) == "/c/work/tree/link"
 
 
 def test_git_command_through_a_symlink_makes_the_claim_stale(tmp_path):

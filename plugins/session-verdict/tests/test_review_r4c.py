@@ -51,7 +51,7 @@ def test_n5b_a_packed_refs_rewrite_runs_nothing_and_gives_done_with_the_unshown_
     run(work, "pack-refs", "--all")
     packed = work / ".git" / "packed-refs"
     old = run(work, "rev-parse", REF).strip()
-    packed.write_text(packed.read_text().replace(old, evil), encoding="utf-8")
+    packed.write_bytes(packed.read_bytes().replace(old.encode(), evil.encode()))
     own_log(work).unlink(missing_ok=True)
     assert resolve_base(work, None, START).commit == evil
     refused(tmp_path, work, marker)

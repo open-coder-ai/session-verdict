@@ -10,7 +10,7 @@ from session_verdict import attribution as rule
 def test_a_file_in_a_folder_that_cannot_be_searched_is_unreadable_not_empty(tmp_path, monkeypatch):
     folder = tmp_path / "locked"
     folder.mkdir()
-    (folder / "o.py").write_text("x = 1\n", encoding="utf-8")
+    (folder / "o.py").write_bytes(b"x = 1\n")
     real = os.lstat
 
     def lstat(path, *args, **kwargs):
@@ -27,7 +27,7 @@ def test_a_file_in_a_folder_that_cannot_be_searched_is_unreadable_not_empty(tmp_
 def test_a_file_in_a_mode_000_folder_is_unreadable_not_empty(tmp_path):
     folder = tmp_path / "locked"
     folder.mkdir()
-    (folder / "o.py").write_text("x = 1\n", encoding="utf-8")
+    (folder / "o.py").write_bytes(b"x = 1\n")
     folder.chmod(0)
     try:
         assert rule._text_strict(str(tmp_path), "locked/o.py") is None
@@ -38,7 +38,7 @@ def test_a_file_in_a_mode_000_folder_is_unreadable_not_empty(tmp_path):
 def test_a_file_whose_parent_folder_is_a_link_is_not_followed(tmp_path):
     real = tmp_path / "real"
     real.mkdir()
-    (real / "o.py").write_text("x = 1\n", encoding="utf-8")
+    (real / "o.py").write_bytes(b"x = 1\n")
     (tmp_path / "dirlink").symlink_to(real, target_is_directory=True)
     assert rule._text_strict(str(tmp_path), "dirlink/o.py") is None
     assert rule._text_strict(str(tmp_path), "real/o.py") == "x = 1\n"

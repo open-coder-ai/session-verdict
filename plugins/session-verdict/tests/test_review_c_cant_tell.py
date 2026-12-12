@@ -78,6 +78,7 @@ def test_a_record_cap_before_a_correction_stops_the_verdict(tmp_path, monkeypatc
     assert "record_cap" in state(tmp_path).joinpath("record.json").read_text(encoding="utf-8")
 
 
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no FIFO on Windows (os.mkfifo does not exist; the property is POSIX-only)")
 def test_a_refused_subagent_file_stops_the_verdict_and_says_so_once(tmp_path):
     repo = repo_with(tmp_path)
     w = SessionWriter(tmp_path / "config", str(repo), SID)

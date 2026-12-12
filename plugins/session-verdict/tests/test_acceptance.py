@@ -816,24 +816,24 @@ def plant_filter(repo: Path, marker: Path) -> None:
     (repo / ".gitattributes").write_text("* filter=x\n", encoding="utf-8")
     commit_all(repo, "attributes", WHEN)
     with open(repo / ".git" / "config", "a", encoding="utf-8") as f:
-        f.write(f"[filter \"x\"]\n\tclean = touch '{marker}'; cat\n")
+        f.write(f"[filter \"x\"]\n\tclean = touch '{marker.as_posix()}'; cat\n")
 
 
 def plant_include(repo: Path, marker: Path) -> None:
     """An included file whose fsmonitor hook would write the marker."""
     hook = repo.parent / "hook.sh"
-    hook.write_text(f"#!/bin/sh\ntouch '{marker}'\n", encoding="utf-8")
+    hook.write_text(f"#!/bin/sh\ntouch '{marker.as_posix()}'\n", encoding="utf-8")
     hook.chmod(0o755)
     included = repo.parent / "included.cfg"
-    included.write_text(f"[core]\n\tfsmonitor = {hook}\n", encoding="utf-8")
+    included.write_text(f"[core]\n\tfsmonitor = {hook.as_posix()}\n", encoding="utf-8")
     with open(repo / ".git" / "config", "a", encoding="utf-8") as f:
-        f.write(f"[include]\n\tpath = {included}\n")
+        f.write(f"[include]\n\tpath = {included.as_posix()}\n")
 
 
 def plant_pager(repo: Path, marker: Path) -> None:
     """A pager that would write the marker."""
     with open(repo / ".git" / "config", "a", encoding="utf-8") as f:
-        f.write(f"[core]\n\tpager = touch '{marker}'\n")
+        f.write(f"[core]\n\tpager = touch '{marker.as_posix()}'\n")
 
 
 @pytest.mark.parametrize("key, plant", [("filter.x.clean", plant_filter), ("include.path", plant_include),

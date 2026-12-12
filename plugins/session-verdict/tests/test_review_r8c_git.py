@@ -29,7 +29,9 @@ def missing_base_blob_clone(tmp_path):
     commit_all(work, "edit with no agent record", T3)
     run(work, "config", "remote.origin.promisor", "true")
     run(work, "config", "extensions.partialClone", "origin")
-    (work / ".git" / "objects" / blob[:2] / blob[2:]).unlink()
+    gone = work / ".git" / "objects" / blob[:2] / blob[2:]
+    gone.chmod(0o600)  # git writes objects read-only, which Windows will not unlink
+    gone.unlink()
     return work
 
 

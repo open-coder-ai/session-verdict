@@ -369,7 +369,7 @@ def test_a_pure_rename_is_one_low_row(repo):
 def test_a_rename_with_edits_is_not_hidden(repo):
     top, base = repo
     (top / "src" / "widget.py").rename(top / "src" / "gadget.py")
-    (top / "src" / "gadget.py").write_text("x = 1\ny = 2\n", encoding="utf-8")
+    (top / "src" / "gadget.py").write_bytes(b"x = 1\ny = 2\n")  # no \n to \r\n on Windows
     assert len(read_first(top, base, True).rows) == 2
 
 
@@ -394,7 +394,7 @@ def renamed(tmp_path):
 def test_a_staged_rename_with_an_edit_is_one_row_that_keeps_its_defs(renamed):
     top, base = renamed
     run(top, "mv", "src/old.py", "src/new.py")
-    (top / "src" / "new.py").write_text(DEFS + "#x\n", encoding="utf-8")
+    (top / "src" / "new.py").write_bytes((DEFS + "#x\n").encode("utf-8"))  # no \n to \r\n on Windows
     rows = read_first(top, base, True).rows
     assert [(r.level, r.path) for r in rows] == [(LOW, "src/new.py")]
     assert rows[0].reason == "Renamed from src/old.py, +1 -0"
@@ -403,7 +403,7 @@ def test_a_staged_rename_with_an_edit_is_one_row_that_keeps_its_defs(renamed):
 def test_a_rename_that_also_drops_a_def_still_says_so(renamed):
     top, base = renamed
     run(top, "mv", "src/old.py", "src/new.py")
-    (top / "src" / "new.py").write_text(DEFS.replace("def f3(x):\n    return x\n\n\n", ""), encoding="utf-8")
+    (top / "src" / "new.py").write_bytes((DEFS.replace("def f3(x):\n    return x\n\n\n", "")).encode("utf-8"))  # no \n to \r\n on Windows
     rows = read_first(top, base, True).rows
     assert [(r.level, r.path, r.reason) for r in rows] == [(MEDIUM, "src/new.py", "Public interface removed: f3")]
 
@@ -411,7 +411,7 @@ def test_a_rename_that_also_drops_a_def_still_says_so(renamed):
 def test_an_unstaged_rename_with_an_edit_is_not_paired_so_nothing_is_hidden(renamed):
     top, base = renamed
     (top / "src" / "old.py").rename(top / "src" / "new.py")
-    (top / "src" / "new.py").write_text(DEFS + "#x\n", encoding="utf-8")
+    (top / "src" / "new.py").write_bytes((DEFS + "#x\n").encode("utf-8"))  # no \n to \r\n on Windows
     rows = read_first(top, base, True).rows
     assert [r.reason for r in rows if r.path == "src/old.py"] == [
         "Public interface removed: f0, f1, f2 and 1 more"]
@@ -532,7 +532,7 @@ def entry_repo(tmp_path):
 def test_a_staged_rename_does_not_hide_an_entry_removal(entry_repo):
     top, base = entry_repo
     run(top, "mv", "bin/cli.py", "src_other.py")
-    (top / "src_other.py").write_text(ENTRY.replace("def main", "def helper"), encoding="utf-8")
+    (top / "src_other.py").write_bytes((ENTRY.replace("def main", "def helper")).encode("utf-8"))  # no \n to \r\n on Windows
     rows = read_first(top, base, True).rows
     assert [(r.level, r.path) for r in rows] == [(HIGH, "src_other.py")]
     assert rows[0].reason == "Public interface removed: main (from bin/cli.py)"
@@ -585,7 +585,7 @@ def moved_rows(tmp_path, old, new, content="x = 1\n", edit=None):
     (tmp_path / new).parent.mkdir(parents=True, exist_ok=True)
     run(tmp_path, "mv", old, new)
     if edit is not None:
-        (tmp_path / new).write_text(edit, encoding="utf-8")
+        (tmp_path / new).write_bytes((edit).encode("utf-8"))  # no \n to \r\n on Windows
     return read_first(tmp_path, base, True).rows
 
 

@@ -1,0 +1,5 @@
+{
+  "suffixes": [".exe"],
+  "aliases": {"py": "python"},
+  "launcher_selector": "-(?:[23](?:\\.\\d+)?(?:-\\d+)?|V:\\S+)"
+}

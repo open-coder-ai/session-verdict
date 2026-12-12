@@ -163,7 +163,7 @@ def owned_by_me(target) -> bool:
             return winfs.owner_is_me(target)
         fd = winfs.open_nofollow(target, os.O_RDONLY, None, directory=True)
         return winfs.owner_is_me(fd)
-    except (OSError, AttributeError, ValueError, TypeError):
+    except Exception:  # noqa: BLE001  anything that stops the owner being read is a refusal, never a pass
         return False
     finally:
         if fd is not None:

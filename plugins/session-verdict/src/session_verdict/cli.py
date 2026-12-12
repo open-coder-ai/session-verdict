@@ -483,10 +483,15 @@ def _recheck_root(fd: int, where: Path, repo: Path) -> None:
     if os.name == "nt":
         try:
             opened = fsops.final_path(fd)
+            again = fsops.open_dir(where)  # the final path of the name too, so a short 8.3 name still matches
+            try:
+                expected = fsops.final_path(again)
+            finally:
+                os.close(again)
         except OSError as exc:
             raise UsageError(f"the state folder {where} could not be confirmed after it was opened; "
                              "nothing was written") from exc
-        if os.path.normcase(opened) != os.path.normcase(str(where)):
+        if os.path.normcase(opened) != os.path.normcase(expected):
             raise UsageError(f"the state folder {where} changed while it was opened (now {opened}); "
                              "nothing was written")
         _refuse_inside_repo(Path(opened), repo)

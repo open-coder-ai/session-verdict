@@ -42,6 +42,11 @@ SE_FILE_OBJECT = 1
 OWNER_SECURITY_INFORMATION = 1
 ERROR_INSUFFICIENT_BUFFER = 122
 _ELOOP = getattr(errno, "ELOOP", 40)
+_BINARY = getattr(os, "O_BINARY", 0)  # without it the C runtime turns \n into \r\n and stops reading at 0x1A
+# names Windows treats as devices in any folder, with or without an extension
+_DIGITS = "123456789\u00b9\u00b2\u00b3"
+_DEVICES = frozenset({"con", "prn", "aux", "nul", "conin$", "conout$"}
+                     | {f"com{i}" for i in _DIGITS} | {f"lpt{i}" for i in _DIGITS})
 _PREFIX = "\\\\?\\"
 _UNC = "\\\\?\\UNC\\"
 
@@ -94,11 +99,19 @@ def _fail(code: int | None = None) -> OSError:
     return ctypes.WinError(ctypes.get_last_error() if code is None else code)
 
 
+def _device(part: str) -> bool:
+    """Whether a path component is a reserved device name (NUL, CON, COM1, ... with or without an extension)."""
+    return part.split(".", 1)[0].rstrip(" ").casefold() in _DEVICES
+
+
 def _leaf(name) -> str:
-    """name when it is one plain path component; anything else (a separator, a stream, a dot) is refused."""
+    """name when it is one plain path component; anything else (a separator, a stream, a dot, a device name) is
+    refused."""
     text = os.fspath(name)
     if (not text or text in (".", "..") or any(c in text for c in '\\/:\0') or text[-1] in ". "):
         raise OSError(errno.EINVAL, f"not a plain name: {text!r}")
+    if _device(text):
+        raise OSError(errno.EINVAL, f"a device name is refused: {text!r}")
     return text
 
 
@@ -107,9 +120,13 @@ def extended(path) -> str:
     text = os.fspath(path)
     if text.startswith(_PREFIX):
         return text
-    if text.startswith("\\\\.\\"):
+    if text.startswith(("\\\\.\\", "//./")):
         raise OSError(errno.EINVAL, f"a device path is refused: {text!r}")
+    if any(_device(part) for part in text.replace("/", "\\").split("\\")):
+        raise OSError(errno.EINVAL, f"a device name in the path is refused: {text!r}")
     text = os.path.abspath(text)
+    if text.startswith(("\\\\.\\", "\\\\?\\")):  # abspath turns a bare NUL into \\.\NUL
+        raise OSError(errno.EINVAL, f"a device path is refused: {text!r}")
     return _UNC + text[2:] if text.startswith("\\\\") else _PREFIX + text
 
 
@@ -211,7 +228,7 @@ def open_nofollow(path, flags: int = os.O_RDONLY, folder: int | None = None, *, 
     if handle in (None, 0, api.invalid):
         raise _fail()
     try:
-        fd = msvcrt.open_osfhandle(handle, os.O_APPEND if flags & os.O_APPEND else os.O_RDONLY)
+        fd = msvcrt.open_osfhandle(handle, (os.O_APPEND if flags & os.O_APPEND else os.O_RDONLY) | _BINARY)
     except OSError:
         api.k32.CloseHandle(handle)
         raise

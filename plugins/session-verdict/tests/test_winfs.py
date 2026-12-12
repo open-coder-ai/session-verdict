@@ -186,12 +186,48 @@ def test_a_name_that_is_not_one_plain_component_is_refused(tmp_path, winfs, name
 
 
 @windows_only
-def test_a_device_path_is_refused_and_a_device_name_below_a_folder_is_a_plain_name(tmp_path, winfs):
-    with pytest.raises(OSError):
-        fsops.open_nofollow("\\\\.\\NUL")
+@pytest.mark.parametrize("path", ["\\\\.\\NUL", "//./NUL", "NUL", "nul", "CON", "com1", "LPT9", "nul.txt", "sub\\NUL",
+                                  "C:\\x\\AUX", "\\\\.\\pipe\\x"])
+def test_a_device_path_or_device_name_is_refused_with_a_reason(winfs, path):
+    with pytest.raises(OSError, match="device"):
+        fsops.open_nofollow(path)
+    with pytest.raises(OSError, match="device"):
+        winfs.extended(path)
+
+
+@windows_only
+@pytest.mark.parametrize("name", ["NUL", "con", "COM3", "lpt1", "aux.txt"])
+def test_a_device_name_below_a_folder_is_refused_with_a_reason(tmp_path, winfs, name):
     root = fsops.open_dir(tmp_path)
-    with pytest.raises(FileNotFoundError):  # a file called NUL, not the device
-        fsops.open_nofollow("NUL", os.O_RDONLY, root)
+    with pytest.raises(OSError, match="device name"):
+        fsops.open_nofollow(name, os.O_RDONLY, root)
+    with pytest.raises(OSError, match="device name"):
+        fsops.create_new(name, 0o600, root)
+    os.close(root)
+
+
+@windows_only
+def test_bytes_with_newlines_crlf_and_ctrl_z_are_written_and_read_back_unchanged(tmp_path, winfs):
+    data = b"a\nb\r\nc\x1ad\n" * 3
+    root = fsops.open_dir(tmp_path)
+    fd = fsops.create_new("bin", 0o600, root)
+    assert os.write(fd, data) == len(data)
+    os.close(fd)
+    assert (tmp_path / "bin").read_bytes() == data  # no \n turned into \r\n
+    fd = fsops.open_nofollow("bin", os.O_RDONLY, root)
+    got = b""
+    while chunk := os.read(fd, 4096):
+        got += chunk
+    os.close(fd)
+    assert got == data  # no CRLF folded, no stop at 0x1A
+    assert fsops.create_once(root, "once.json", data) is True
+    assert (tmp_path / "once.json").read_bytes() == data
+    fd = fsops.open_nofollow("app", os.O_WRONLY | os.O_APPEND | os.O_CREAT, root, 0o600)
+    os.write(fd, b"x\n")
+    os.write(fd, b"y\r\n")
+    assert os.fstat(fd).st_size == 5
+    os.close(fd)
+    assert (tmp_path / "app").read_bytes() == b"x\ny\r\n"
     os.close(root)
 
 
@@ -277,6 +313,23 @@ def test_a_folder_owned_by_another_sid_is_refused_with_a_stub_token(tmp_path, wi
 
 
 @windows_only
+def test_a_bad_argument_to_the_owner_check_is_a_refusal_not_a_crash(tmp_path, winfs, monkeypatch):
+    import ctypes
+
+    root = fsops.open_dir(tmp_path)
+
+    def bad(fd):
+        raise ctypes.ArgumentError("argument 1: wrong type")
+
+    monkeypatch.setattr(winfs, "owner_sid", bad)
+    assert fsops.owned_by_me(root) is False
+    monkeypatch.undo()
+    assert fsops.owned_by_me(2**80) is False
+    assert fsops.owned_by_me(-5) is False
+    os.close(root)
+
+
+@windows_only
 def test_when_the_owner_cannot_be_read_the_folder_is_refused_not_passed(tmp_path, winfs, monkeypatch):
     def broken():
         raise OSError("no token")
@@ -302,6 +355,20 @@ def test_a_state_root_that_is_a_junction_is_refused(tmp_path, winfs):
     junction(tmp_path / "state", tmp_path / "real")
     with pytest.raises(UsageError):
         _open_state_root(tmp_path / "state", tmp_path / "repo")
+
+
+@windows_only
+def test_a_state_root_named_by_its_8_3_short_name_is_accepted_not_refused_as_changed(tmp_path, winfs):
+    import ctypes
+
+    long = tmp_path / "a-long-state-folder-name"
+    long.mkdir()
+    buf = ctypes.create_unicode_buffer(520)
+    if not ctypes.windll.kernel32.GetShortPathNameW(str(long), buf, 520) or buf.value.lower() == str(long).lower():
+        pytest.skip("this volume has no 8.3 short names (they are turned off)")
+    root = _open_state_root(Path(buf.value), tmp_path / "repo")
+    assert os.path.normcase(winfs.final_path(root)) == os.path.normcase(str(long))
+    os.close(root)
 
 
 @windows_only

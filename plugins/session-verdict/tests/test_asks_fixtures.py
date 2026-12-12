@@ -36,7 +36,7 @@ def asked(tmp_path, name, asks):
     meta = json.loads((FIXTURES / name / "repo.json").read_text(encoding="utf-8"))
     folder = tmp_path / "state" / "session-verdict" / meta["session_id"]
     folder.mkdir(parents=True, mode=0o700)
-    (folder / "asks.json").write_text(json.dumps({"asks": asks}), encoding="utf-8")
+    (folder / "asks.json").write_text(json.dumps({"asks": asks}), encoding="utf-8", newline="\n")
     _, report, _ = run_scenario(tmp_path, name, VERBOSE)
     section = report.split("## What you asked\n\n", 1)[1].split("\n\n## ", 1)[0]
     lines = [ln for ln in section.split("\n") if ln.startswith("| ")][2:]
@@ -98,7 +98,7 @@ def test_with_the_demo_fixtures_own_quiet_command_the_results_still_come_from_th
     meta = json.loads((FIXTURES / "corners" / "repo.json").read_text(encoding="utf-8"))
     folder = tmp_path / "state" / "session-verdict" / meta["session_id"]
     folder.mkdir(parents=True, mode=0o700)
-    (folder / "asks.json").write_text(json.dumps({"asks": BILLING}), encoding="utf-8")
+    (folder / "asks.json").write_text(json.dumps({"asks": BILLING}), encoding="utf-8", newline="\n")
     quiet = {"test": [PY, "-m", "pytest", "-q", "-p", "no:cacheprovider"]}
     _, report, _ = run_scenario(tmp_path, "corners", quiet)
     assert report.count("| Met |") == 2

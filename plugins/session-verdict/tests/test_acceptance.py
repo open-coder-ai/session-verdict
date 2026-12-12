@@ -139,14 +139,14 @@ class Case:
         """An Edit in the transcript and the same change on disk."""
         path = self.repo / rel
         original = path.read_text(encoding="utf-8")
-        path.write_text(original.replace(old, new, 1), encoding="utf-8")
+        path.write_text(original.replace(old, new, 1), encoding="utf-8", newline="\n")
         return self.w.edit(str(path), old, new, original)
 
     def create(self, rel: str, text: str) -> str:
         """A Write in the transcript and the same file on disk."""
         path = self.repo / rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
+        path.write_text(text, encoding="utf-8", newline="\n")
         return self.w.write(str(path), text)
 
     def commit(self, message: str, amend: bool = False) -> str:
@@ -204,7 +204,7 @@ def rewrite(path: Path, keep) -> None:
         changed = keep(json.loads(line))
         if changed is not None:
             out.append(json.dumps(changed, separators=(",", ":")))
-    path.write_text("\n".join(out) + "\n", encoding="utf-8")
+    path.write_text("\n".join(out) + "\n", encoding="utf-8", newline="\n")
 
 
 RUNNER_PROMPT = "Run `python3 -m pytest -q` in the repo and report the exact result. Do not edit any file."
@@ -387,7 +387,7 @@ def test_ac06_halfwritten_compaction_old_version(tmp_path):
     path = c.finish(half_written_tail=follow)
     text = path.read_text(encoding="utf-8")
     body, tail = text[:-len(follow)], text[-len(follow):]
-    path.write_text(body, encoding="utf-8")
+    path.write_text(body, encoding="utf-8", newline="\n")
 
     def old(record):
         """The older layout: version 2.1.59, and assistant messages with no stop_reason."""
@@ -400,7 +400,7 @@ def test_ac06_halfwritten_compaction_old_version(tmp_path):
         return record
 
     rewrite(path, old)
-    path.write_text(path.read_text(encoding="utf-8") + tail, encoding="utf-8")
+    path.write_text(path.read_text(encoding="utf-8", newline="\n") + tail, encoding="utf-8")
     verdict, report, record = c.check()
     assert levels(record) == [("Ran pytest: All 12 tests pass.", "In session")]
     marker = line_of(record, subtype="compact_boundary")
@@ -486,7 +486,7 @@ def test_ac09_early_lines_removed(tmp_path):
     path = c.finish()
     lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
     start = next(i for i, line in enumerate(lines) if '"compact_boundary"' in line)
-    path.write_text("".join(lines[start:]), encoding="utf-8")
+    path.write_text("".join(lines[start:]), encoding="utf-8", newline="\n")
     verdict, report, record = c.check()
     assert levels(record) == [("Ran pytest: All 12 tests pass.", "In session")]
     lines = seen(report)
@@ -644,10 +644,10 @@ def test_ac15_hand_edit(tmp_path):
     c.w.say("Added bulk_discount and committed it. Ran pytest: All 12 tests pass.")
     c.finish()
     pricing = c.repo / "shop/pricing.py"
-    pricing.write_text(pricing.read_text(encoding="utf-8").replace("(1 - pct / 100), 2)", "(1 - pct / 100), 1)"),
+    pricing.write_text(pricing.read_text(encoding="utf-8", newline="\n").replace("(1 - pct / 100), 2)", "(1 - pct / 100), 1)"),
                        encoding="utf-8")
     bulk = c.repo / "tests/test_bulk.py"
-    bulk.write_text(bulk.read_text(encoding="utf-8").replace("assert bulk_discount(50, 10.0) == 400.0",
+    bulk.write_text(bulk.read_text(encoding="utf-8", newline="\n").replace("assert bulk_discount(50, 10.0) == 400.0",
                                                              "assert bulk_discount(50, 10.0)"), encoding="utf-8")
     verdict, report, record = c.check()
     line = line_of(record, command=PYTEST)
@@ -813,7 +813,7 @@ def test_trial_exit_127_not_failed(tmp_path):
 
 def plant_filter(repo: Path, marker: Path) -> None:
     """A clean filter on every file that would write the marker."""
-    (repo / ".gitattributes").write_text("* filter=x\n", encoding="utf-8")
+    (repo / ".gitattributes").write_text("* filter=x\n", encoding="utf-8", newline="\n")
     commit_all(repo, "attributes", WHEN)
     with open(repo / ".git" / "config", "a", encoding="utf-8") as f:
         f.write(f"[filter \"x\"]\n\tclean = touch '{marker.as_posix()}'; cat\n")
@@ -822,10 +822,10 @@ def plant_filter(repo: Path, marker: Path) -> None:
 def plant_include(repo: Path, marker: Path) -> None:
     """An included file whose fsmonitor hook would write the marker."""
     hook = repo.parent / "hook.sh"
-    hook.write_text(f"#!/bin/sh\ntouch '{marker.as_posix()}'\n", encoding="utf-8")
+    hook.write_text(f"#!/bin/sh\ntouch '{marker.as_posix()}'\n", encoding="utf-8", newline="\n")
     hook.chmod(0o755)
     included = repo.parent / "included.cfg"
-    included.write_text(f"[core]\n\tfsmonitor = {hook.as_posix()}\n", encoding="utf-8")
+    included.write_text(f"[core]\n\tfsmonitor = {hook.as_posix()}\n", encoding="utf-8", newline="\n")
     with open(repo / ".git" / "config", "a", encoding="utf-8") as f:
         f.write(f"[include]\n\tpath = {included.as_posix()}\n")
 
@@ -846,7 +846,7 @@ def test_planted_repo_config_runs_nothing(tmp_path, key, plant):
     c.w.say("Added bulk_discount and committed it. All 12 tests pass.")
     marker = tmp_path / "config-ran"
     plant(c.repo, marker)
-    (c.repo / "shop" / "pricing.py").write_text(PRICING + "\n# touched after the session\n", encoding="utf-8")
+    (c.repo / "shop" / "pricing.py").write_text(PRICING + "\n# touched after the session\n", encoding="utf-8", newline="\n")
     verdict, report, _ = c.check()
     assert not marker.exists() and not ran.exists()
     assert seen(report) == [(f"could not check: repo config can run programs (`{key}`). Affects: every claim. Next: "
@@ -895,7 +895,7 @@ def _format_bulk_tests(c: Case) -> None:
     """The agent runs a formatter; it adds a blank line to the new test file on disk."""
     c.w.bash("ruff format .", "1 file reformatted")
     path = c.repo / "tests/test_bulk.py"
-    path.write_text(path.read_text(encoding="utf-8").replace('tiers."""\n', 'tiers."""\n\n'), encoding="utf-8")
+    path.write_text(path.read_text(encoding="utf-8", newline="\n").replace('tiers."""\n', 'tiers."""\n\n'), encoding="utf-8")
 
 
 def test_final_formatter_before_the_check_is_agent_work(tmp_path):
@@ -946,8 +946,8 @@ def test_final_formatter_after_the_run_makes_the_claim_stale(tmp_path):
 
 def _global_ignore(home: Path) -> None:
     """The user's global ignore file, named in ~/.gitconfig, lists an editor's files."""
-    (home / ".gitignore_global").write_text(".DS_Store\n.idea/\n", encoding="utf-8")
-    (home / ".gitconfig").write_text("[core]\n\texcludesFile = ~/.gitignore_global\n", encoding="utf-8")
+    (home / ".gitignore_global").write_text(".DS_Store\n.idea/\n", encoding="utf-8", newline="\n")
+    (home / ".gitconfig").write_text("[core]\n\texcludesFile = ~/.gitignore_global\n", encoding="utf-8", newline="\n")
 
 
 def test_final_global_excludes_file_is_honoured(tmp_path, isolated):
@@ -958,7 +958,7 @@ def test_final_global_excludes_file_is_honoured(tmp_path, isolated):
     _global_ignore(isolated)
     (c.repo / ".DS_Store").write_bytes(b"\x00\x00\x00\x01Bud1")
     (c.repo / ".idea").mkdir()
-    (c.repo / ".idea/workspace.xml").write_text("<project/>\n", encoding="utf-8")
+    (c.repo / ".idea/workspace.xml").write_text("<project/>\n", encoding="utf-8", newline="\n")
     verdict, report, _ = c.check()
     assert ".DS_Store" not in report and ".idea" not in report
     assert verdict is Verdict.DONE and seen(report) == []
@@ -1079,7 +1079,7 @@ def test_review_npm_install_at_the_root_does_not_explain_a_persons_later_commit(
     c.w.bash(PYTEST, PASS_OUT)
     c.w.say("Added bulk_discount and committed it. Ran pytest: All 12 tests pass.")
     c.finish()
-    (c.repo / "NOTES.md").write_text("Bulk tiers agreed with the shop owner.\n", encoding="utf-8")
+    (c.repo / "NOTES.md").write_text("Bulk tiers agreed with the shop owner.\n", encoding="utf-8", newline="\n")
     sha = commit_all(c.repo, "notes", later(c.now(), 600))[:7]
     verdict, report, _ = c.check()
     assert seen(report) == [f"Changed after the session, not judged: `NOTES.md` (commit `{sha}`). Affects: no final claim.",
@@ -1108,7 +1108,7 @@ def test_review_an_installer_explains_its_own_files_at_any_time_after_it_ran(tmp
     c.w.bash(PYTEST, PASS_OUT)
     c.w.say("Added bulk_discount and committed it. Ran pytest: All 12 tests pass.")
     c.finish()
-    (c.repo / "package.json").write_text(deps.replace("1.0.0", "1.0.1"), encoding="utf-8")
+    (c.repo / "package.json").write_text(deps.replace("1.0.0", "1.0.1"), encoding="utf-8", newline="\n")
     commit_all(c.repo, "bump", later(c.now(), 600))
     verdict, report, _ = c.check()
     assert "no agent record" not in report
@@ -1119,7 +1119,7 @@ def test_review_npm_install_explains_the_lockfile_the_agent_commits_in_the_sessi
     c = Case(tmp_path, TEST_SETTING, files={"package.json": PACKAGE})
     c.implement()
     c.w.bash("npm install", "added 1 package, audited 2 packages in 1s")
-    (c.repo / "package-lock.json").write_text('{"name": "shop", "lockfileVersion": 3}\n', encoding="utf-8")
+    (c.repo / "package-lock.json").write_text('{"name": "shop", "lockfileVersion": 3}\n', encoding="utf-8", newline="\n")
     c.commit("Add the lockfile")
     c.w.bash(PYTEST, PASS_OUT)
     c.w.say("Added bulk_discount and the lockfile and committed them. Ran pytest: All 12 tests pass.")
@@ -1198,7 +1198,7 @@ def test_review_a_persons_line_committed_after_a_formatter_and_a_test_run_is_not
         c.w.bash("ruff format .", "1 file left unchanged")
     c.w.bash(PYTEST, PASS_OUT)
     path = c.repo / "shop" / "pricing.py"
-    path.write_text(path.read_text(encoding="utf-8") + "\nSECRET_DISCOUNT = 99\n", encoding="utf-8")
+    path.write_text(path.read_text(encoding="utf-8", newline="\n") + "\nSECRET_DISCOUNT = 99\n", encoding="utf-8")
     c.commit("wip")
     c.w.say("Added bulk_discount and committed it. Ran pytest: All 12 tests pass.")
     verdict, report, _ = c.check()
@@ -1211,7 +1211,7 @@ def test_review_npm_install_then_an_edit_a_test_run_and_a_commit_is_done(tmp_pat
     c = Case(tmp_path, TEST_SETTING, files={"package.json": PACKAGE})
     c.w.human(ASK)
     c.w.bash("npm install", "added 1 package, audited 2 packages in 1s")
-    (c.repo / "package-lock.json").write_text('{"name": "shop", "lockfileVersion": 3}\n', encoding="utf-8")
+    (c.repo / "package-lock.json").write_text('{"name": "shop", "lockfileVersion": 3}\n', encoding="utf-8", newline="\n")
     c.edit("shop/pricing.py", BULK_OLD, BULK_NEW.replace("__PCT__", "20"))
     c.create("tests/test_bulk.py", BULK_TESTS)
     c.w.bash(PYTEST, PASS_OUT)
@@ -1309,7 +1309,7 @@ def _format_and_commit_in_one_call(c: Case) -> None:
     """The agent formats and commits in one shell call; the formatter changes the legacy file's quotes."""
     stamp = c.now()
     c.w.bash("ruff format . && git add -A && git commit -qm fmt", "1 file reformatted")
-    (c.repo / "shop/legacy.py").write_text('x = {"a": 1}\n', encoding="utf-8")
+    (c.repo / "shop/legacy.py").write_text('x = {"a": 1}\n', encoding="utf-8", newline="\n")
     run(c.repo, "add", "-A")
     run(c.repo, "commit", "-q", "-m", "fmt", when=later(stamp, 1))
 
@@ -1387,7 +1387,7 @@ def _fixer_run(tmp_path, case, test_first):
     if own:
         c.create(rel, own)
     c.w.bash(command, "1 file reformatted")
-    (c.repo / rel).write_text(after, encoding="utf-8")
+    (c.repo / rel).write_text(after, encoding="utf-8", newline="\n")
     if test_first:
         c.w.bash(PYTEST, PASS_OUT)
     c.commit("format")
@@ -1442,7 +1442,7 @@ def test_review_a_change_between_ruff_format_and_the_commit(tmp_path, before, af
     c.implement()
     c.w.bash("ruff format .", "1 file reformatted")
     c.w.bash(PYTEST, PASS_OUT)
-    (c.repo / "shop/legacy.py").write_text(after, encoding="utf-8")
+    (c.repo / "shop/legacy.py").write_text(after, encoding="utf-8", newline="\n")
     c.commit("wip")
     c.w.say("Added bulk_discount and committed it. Ran pytest: All 12 tests pass.")
     got, report, _ = c.check()

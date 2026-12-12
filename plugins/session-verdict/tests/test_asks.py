@@ -82,9 +82,9 @@ def scenario(tmp_path, base, work, prompt, asks=None, raw=None, prompts=()):
     folder = state(tmp_path)
     folder.mkdir(parents=True, mode=0o700)
     if raw is not None:
-        (folder / "asks.json").write_text(raw, encoding="utf-8")
+        (folder / "asks.json").write_text(raw, encoding="utf-8", newline="\n")
     elif asks is not None:
-        (folder / "asks.json").write_text(json.dumps({"asks": asks}), encoding="utf-8")
+        (folder / "asks.json").write_text(json.dumps({"asks": asks}), encoding="utf-8", newline="\n")
     return repo, start
 
 
@@ -289,7 +289,7 @@ def shaped(tmp_path, asks=None, steps=None, seed=None, instr=None, work=BILLING_
     folder = tmp_path / "state" / "session-verdict" / sid
     folder.mkdir(parents=True, mode=0o700)
     if asks is not None:
-        (folder / "asks.json").write_text(json.dumps({"asks": asks}), encoding="utf-8")
+        (folder / "asks.json").write_text(json.dumps({"asks": asks}), encoding="utf-8", newline="\n")
     return repo, start
 
 

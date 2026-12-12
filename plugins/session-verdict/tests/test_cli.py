@@ -18,6 +18,7 @@ from session_verdict.cli import check, main
 from session_verdict.judge import judge
 from session_verdict.lineage import build_timeline
 from session_verdict.model import Verdict
+from session_verdict.shell import bash_path
 
 SID = "7b1e5a6f-0000-4000-8000-000000000015"
 SID2 = "4c2a9d0e-0000-4000-8000-000000000015"
@@ -719,7 +720,7 @@ def _global_session(tmp_path, home, act):
 @pytest.mark.parametrize("act", [
     lambda w, home: w.bash("echo '.idea/' >> ~/.gitignore_global", ""),
     lambda w, home: w.bash("printf '[core]\\n' | tee -a ~/.gitconfig", ""),
-    lambda w, home: w.bash(f"echo x > {home}/.config/git/config", ""),
+    lambda w, home: w.bash(f"echo x > {bash_path(str(home))}/.config/git/config", ""),
     lambda w, home: w.write(str(home / ".gitignore_global"), "work/\n"),
     lambda w, home: w.bash("git config --global core.excludesFile ~/.other", ""),
 ])

@@ -364,10 +364,10 @@ path, because a failing `SessionStart` hook is only a non-blocking error: that h
 - The resolved root must not lie inside the repo that holds `cwd`. This applies only when `cwd` is in a repo (or git
   cannot say but a `.git` entry is there): a `cwd` in no repo, a home folder for one, does not stop the usual state
   folder below it from being used.
-- On Windows (not enabled yet) the owner test accepts the user's own SID and the process token's default owner, which is
+- On Windows the owner test accepts the user's own SID and the process token's default owner, which is
   the Administrators group when the process is elevated. **A stated limit:** an elevated run therefore trusts a state
-  folder owned by Administrators, including one made by another elevated user. Whether others can write to the folder is
-  not yet checked there.
+  folder owned by Administrators, including one made by another elevated user. Whether others can write to the folder
+  is checked with the folder's access list instead (see [Windows](#windows)).
 - A refusal writes nothing.
 
 **What makes it write nothing.** An input that is not a JSON object, is over 1 MiB, or lacks a valid `session_id`, a
@@ -968,12 +968,70 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
   `test_review_r6.py::test_redaction_of_four_megabytes_stays_near_the_floor_of_plain_text` and
   `test_review_r8f.py::test_four_megabytes_of_a_command_shape_redact_near_the_floor_of_plain_text` (named `..._in_under_two_seconds` at 582a0c9); both passed on the macOS 3.x run of
   cd1bcb3 (6001 passed, 8 skipped, 3 xfailed). Since SV-D12 both compare with a plain-text baseline timed in the same run (fastest of 3, bound 1.6 times plain text; measured ratios on Linux 0.19 to 0.37); the macOS ratio is unmeasured. The non-UTF-8 file-name tests skip on macOS because APFS refuses
-  such names (EILSEQ). Windows is not supported yet: on Windows `bin/session-verdict` prints
-  `session-verdict: not supported on Windows yet; use WSL or a cloud session` to stderr and exits 2 for `check`, `list` and
-  every command but `record-base`, before importing any module that uses POSIX-only calls; `record-base` exits 0 and prints
-  nothing. WSL (Linux) works.
+  such names (EILSEQ). Windows runs, tested on CI and not yet witnessed in a real session (see [Windows](#windows)). On
+  Windows `bin/session-verdict` prints `session-verdict: this Python has no ctypes or msvcrt, which Windows needs` to
+  stderr and exits 2 for `check`, `list` and every command but `record-base`, only when the Python lacks ctypes or msvcrt;
+  `record-base` exits 0 and prints nothing in that case. WSL runs the Linux path.
+- **Windows, as measured on CI.** The `windows-latest` runner of the CI run of PR #44 (head a74866b, merged as e1eeec8),
+  Python 3.10 and 3.x: 7127 passed, 119 skipped, 3 xfailed, 0 failed on each. The same run on ubuntu: 7162 passed, 84
+  skipped, 3 xfailed, on each Python. On macOS: 7154 passed, 92 skipped, 3 xfailed, on each Python.
 - **How long a check takes,** measured on one session only (2,516 events, no re-run): 10.6 to 11.3 s for reading and
   judging, over three runs. The time a re-run adds is unmeasured.
+
+## Windows
+
+Windows runs the checker and the re-run. It is tested on a Windows CI runner. It has not been seen working in a real
+Claude Code session on Windows. WSL runs the Linux path, not the Windows one.
+
+**How it starts.** The skill picks the launcher from the shell: on MINGW, MSYS and CYGWIN it uses `py -3` when `py`
+exists and `python` otherwise, and `python3` elsewhere. The hook runs `python3 -I … record-base`, then `py -3 -I …`, then
+`python -I …`, the first one that starts.
+
+**Where the state folder is.** `%LOCALAPPDATA%\session-verdict\<session-id>\`. When `LOCALAPPDATA` is unset or is not an
+absolute path, it is `%USERPROFILE%\AppData\Local\session-verdict\<session-id>\`. An absolute `XDG_STATE_HOME` is used
+first, as on Linux.
+
+**What is checked on it.** The owner test and the link test are the ones described for the state folder earlier in this file. "Not writable by others" is an
+access-list check: the folder is refused when an entry in its access list allows a write right to a SID that is not
+SYSTEM, Administrators, TrustedInstaller, CREATOR OWNER, OWNER RIGHTS, your user or the process's default owner. An entry
+of a type the check does not know, and a folder with no access list at all, are refused.
+
+**What is weaker than on Linux and macOS, in plain words.**
+
+1. *Who may write.* The access-list check is coarser than the POSIX mode test. It refuses a folder when a harmless group,
+   such as Users, has a write right. When it cannot read the list, it refuses with a reason; it never passes.
+2. *The no-hooks folder.* The empty folder that `core.hooksPath` points to is made in your own `%TEMP%`. Windows does not
+   make a folder read-only with `chmod`, so another process running as you could put a file in it.
+3. *`.cmd` and `.bat` steps are refused, not run.* A re-run step whose program is a `.cmd` or `.bat` file (for example
+   `npm test`, which runs `npm.cmd`) is reported as could not run. The reason says to put the python, node or `.exe` form
+   of the command in `.session-verdict.json`. `python -m pytest`, `py -m pytest` and `pytest.exe` run.
+4. *The memory cap is a commit limit.* The compare child's cap is a Job object's limit on the memory one process may
+   commit. It is not an address-space limit.
+5. *Links are not recreated.* On Windows a link or junction in the judged repo is never recreated in the copy, because
+   creating one needs a privilege. It is listed as a link and left out of the copy.
+
+**Stronger on Windows.** A Job object holds every process a re-run step starts, and ends them all when the step ends,
+including processes whose parent has already exited.
+
+**Not claimed for Windows.** Windows on ARM. State folders on FAT32, exFAT or a network share. Case-sensitive NTFS
+folders. A PowerShell command reader.
+
+**Unmeasured, or tested, on Windows.** Each item below is either tested, with the test named, on the `windows-latest` run
+of PR #44 (test files are under `plugins/session-verdict/tests/`), or it is unmeasured.
+
+a. The store stub's exit code and output, and `python3` being absent on a python.org install: unmeasured.
+b. A held folder cannot be renamed or removed while its CreateFileW chain is open: tested,
+   `test_winfs.py::test_a_held_folder_cannot_be_renamed_or_removed_while_the_chain_is_open`.
+c. Nested Job assignment under the runner's own Job: unmeasured.
+d. CreateFileW on OneDrive and on network paths: unmeasured. No runner has either.
+e. `os.rename` create-once and `st_nlink` on Windows: create-once is tested,
+   `test_winfs.py::test_create_once_creates_the_file_once_and_a_second_call_does_not_overwrite_it`; `st_nlink` is unmeasured.
+f. The default access list of `%LOCALAPPDATA%`: tested on the runner's own profile only,
+   `test_winfs_acl.py::test_the_localappdata_default_is_accepted`. A user's machine is unmeasured.
+g. Whether Claude Code in the desktop app finds Git Bash, and what shell the hook runs in: unmeasured. It needs a real session.
+h. The `--in-session` skill path in a PowerShell tool session: unmeasured.
+
+The items under "Not claimed for Windows" are not measured at all.
 
 ## Not in phase 1
 

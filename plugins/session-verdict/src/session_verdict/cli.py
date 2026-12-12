@@ -56,6 +56,7 @@ from .locate import (
 )
 from .model import Actor, Gap, RerunResult, Timeline, Verdict
 from .prohibitions import build as build_prohibitions
+from .readers import CLAUDE, agent_info, agents
 from .records import read_repo_file
 from .report import Outcome, RunFacts
 from .rerun import CopyInfo, rerun_all
@@ -134,15 +135,19 @@ class _Clock:
 
 
 def check(*, session_id: str | None, repo: Path, base: str | None, children: dict[str, Path], out_dir: Path | None,
-          config: Path, in_session: bool) -> CheckResult:
-    """Judge one session's work in repo and write report.html, record.json and run-info.json outside the repo."""
+          config: Path, in_session: bool, agent: str = CLAUDE) -> CheckResult:
+    """Judge one session's work in repo and write report.html, record.json and run-info.json outside the repo.
+
+    Only Claude Code's transcripts are located and read; for any other agent no session file is found, so the check
+    is the no-session one, shaped by that agent's allow-list entry (see _no_session_text).
+    """
     clock = _Clock()
     repo = Path(repo).absolute()
     require_git(repo)
     if not repo.is_dir():
         raise UsageError(f"the repo is not a folder: {repo}")
     session_file, file_note, folder = None, None, NO_SESSION
-    if session_id is not None:
+    if session_id is not None and agent == CLAUDE:
         session_file = find_session_or_file(Path(config), session_id,
                                             tuple({str(_repo_root(repo)), os.path.realpath(repo), str(repo)}))
         folder = session_file.stem
@@ -158,14 +163,15 @@ def check(*, session_id: str | None, repo: Path, base: str | None, children: dic
     if out_dir is None:
         root_fd = _open_state_root(target.parent.parent, repo)
     try:
-        return _check_in(root_fd, target, session_id, repo, base, children, session_file, in_session, clock, file_note)
+        return _check_in(root_fd, target, session_id, repo, base, children, session_file, in_session, clock, file_note,
+                         agent)
     finally:
         if root_fd is not None:
             os.close(root_fd)
 
 
 def _check_in(root_fd, target, session_id, repo, base, children, session_file, in_session, clock,
-              file_note=None) -> CheckResult:
+              file_note=None, agent: str = CLAUDE) -> CheckResult:
     """The check proper; root_fd is the state root opened once, or None for an explicit --out."""
     if root_fd is not None:
         _vet_state(target.parent.parent, target.parts[-2:])
@@ -197,8 +203,9 @@ def _check_in(root_fd, target, session_id, repo, base, children, session_file, i
     if session_file is not None:
         outcome = dataclasses.replace(outcome, asks=_asks(side, out, timeline, claims.ledger))
     if session_file is None:
+        missing, nxt = _no_session_text(agent)
         outcome = dataclasses.replace(outcome, decision=without_session(
-            outcome.decision, _NO_SESSION_SEEN, outcome.read_first.unlisted if outcome.read_first else None))
+            outcome.decision, missing, outcome.read_first.unlisted if outcome.read_first else None, nxt))
     elif file_note is not None:
         outcome = dataclasses.replace(outcome, facts=dataclasses.replace(outcome.facts, read_from=file_note))
     text, kept, total = bounded_record(outcome, timeline, claims, MAX_ARTIFACT_BYTES)
@@ -241,13 +248,27 @@ def _empty_timeline() -> Timeline:
     return Timeline(NO_SESSION, None, None, [], {}, [], {}, None, 0)
 
 
-def without_session(decision: Decision, missing: str, why_not: str | None = None) -> Decision:
+def _no_session_text(agent: str) -> tuple[str, str]:
+    """What the no-session decision says it could not see, and what to do next, for the agent checked.
+
+    Claude Code's texts are unchanged. For another agent the reader is not witnessed (data/agents.json), so no
+    session of it is read at all: the basis is named, and nothing about the session is judged.
+    """
+    if agent == CLAUDE:
+        return _NO_SESSION_SEEN, _NO_SESSION_NEXT
+    missing = (f"No {agent} session was read: the reader for {agent} is not witnessed (basis: reader not witnessed), "
+               "so its session format is unverified and nothing in its sessions was judged.")
+    return missing, f"use a {agent} reader once a real session has been read; this check reports the repo only"
+
+
+def without_session(decision: Decision, missing: str, why_not: str | None = None,
+                    nxt: str = _NO_SESSION_NEXT) -> Decision:
     """The decision when no session was read: at most Can't tell, with what was not seen said first.
 
     What the agent was asked and what it said are unknown, so Done and Partly done are refused. A configured re-run
     that fails is still Not done: that needs no session. why_not says why the changed files could not be listed.
     """
-    seen = [f"{missing} Affects: every claim. Next: {_NO_SESSION_NEXT}."]
+    seen = [f"{missing} Affects: every claim. Next: {nxt}."]
     if why_not is not None:
         seen.append(f"The changed files could not be listed: {inline(why_not)}. Affects: every claim.")
     lines = (*seen, *decision.could_not_see)
@@ -639,6 +660,9 @@ def _parser() -> argparse.ArgumentParser:
                      help="for auditing another session: the Claude Code config folder (default: ~/.claude)")
     run.add_argument("--in-session", action="store_true",
                      help="check the running session from inside it, the way to run it (it prints the same four lines)")
+    run.add_argument("--agent", metavar="NAME", default=CLAUDE,
+                     help="the agent whose session is checked: a name from data/agents.json (default claude_code). "
+                          "An agent whose reader is not witnessed is checked without its session: at most Can't tell")
     commands.add_parser("record-base", help="for the plugin's SessionStart hook: record the repo's HEAD from the hook "
                                             "input on stdin; prints nothing and exits 0")
     show = commands.add_parser("list", help="for auditing another session: list the sessions recorded for a repo")
@@ -647,28 +671,85 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _agent_record(name: str) -> dict:
+    """The agent's record in data/agents.json; a name the list does not hold is refused in one line."""
+    if name not in agents():
+        raise UsageError(f'agent "{_terminal(str(name)[:40])}" is not supported')
+    return agent_info(name)
+
+
+def _in_session_id(agent: str, info: dict, repo: Path) -> str:
+    """The session --in-session checks. The env var the agent's record names; for an agent with none, the one
+    session whose recorded base (in the state folder) holds this repo. Zero or several is refused, never picked."""
+    env = info["session_id_env"]
+    if env is not None:
+        session_id = os.environ.get(env)
+        if not session_id:
+            who = "Claude Code" if agent == CLAUDE else agent
+            raise UsageError(f"--in-session needs {env}, which {who} sets in a session")
+        if agent != CLAUDE and not valid_session_id(session_id):
+            raise UsageError("not a valid session id")
+        return session_id
+    found = _recorded_sessions(repo)
+    shown = _terminal(str(_repo_root(repo)))
+    if not found:
+        raise UsageError(f"--in-session found no {agent} session recorded for {shown}; nothing was checked")
+    if len(found) > 1:
+        raise UsageError(f"--in-session found {len(found)} {agent} sessions recorded for {shown}; nothing was "
+                         "checked. Pass one with --session <id>")
+    return found[0]
+
+
+def _recorded_sessions(repo: Path) -> list[str]:
+    """The session ids whose base.json in the state folder holds an entry for repo. Each is vetted by basefile's
+    read_record (a plain file of the user's own, the fixed shape, the repo's top); nothing is made or changed."""
+    from .basefile import read_record
+
+    folder = _out_dir(None, NO_SESSION).parent
+    try:
+        if fsops.is_link(os.lstat(folder)):
+            return []
+        names = sorted(os.listdir(folder))
+    except OSError:
+        return []
+    top = _repo_root(repo)
+    return [name for name in names if valid_session_id(name) and read_record(name, top, repo).state == "found"]
+
+
 def _run_check(args: argparse.Namespace) -> int:
     """The check command: resolve the session and the repo, check, and print the result."""
+    info = _agent_record(args.agent)
     config = config_dir(args.config_dir)
+    repo = Path(args.repo) if args.repo is not None else Path.cwd()
     session_id = args.session
     if args.in_session:
         if args.session is not None or args.repo is not None:
             raise UsageError("--in-session checks the running session in the current folder; it takes no "
                              "--session or --repo")
-        session_id = os.environ.get("CLAUDE_CODE_SESSION_ID")
-        if not session_id:
-            raise UsageError("--in-session needs CLAUDE_CODE_SESSION_ID, which Claude Code sets in a session")
+        session_id = _in_session_id(args.agent, info, repo)
     children = _children(args.child)
-    repo = Path(args.repo) if args.repo is not None else Path.cwd()
     if not repo.is_dir():
         raise UsageError(f"the repo is not a folder: {repo}")
+    out_dir = Path(args.out) if args.out is not None else None
+    if args.agent != CLAUDE:
+        if session_id is not None and not valid_session_id(session_id):
+            raise UsageError("not a valid session id")
+        if info["witnessed"]:
+            raise UsageError(f'no session reader is built for agent "{args.agent}" yet; nothing was checked')
+        result = check(session_id=session_id, repo=repo, base=args.base, children=children, out_dir=out_dir,
+                       config=config, in_session=args.in_session, agent=args.agent)
+        return _print_result(result)
     if session_id is None and list_candidates(config, repo.absolute()):
         _list(config, repo.absolute())
         print("No session was checked: pass one with --session <id>.")
         return 2
-    result = check(session_id=session_id, repo=repo, base=args.base, children=children,
-                   out_dir=Path(args.out) if args.out is not None else None, config=config,
-                   in_session=args.in_session)
+    result = check(session_id=session_id, repo=repo, base=args.base, children=children, out_dir=out_dir,
+                   config=config, in_session=args.in_session)
+    return _print_result(result)
+
+
+def _print_result(result: CheckResult) -> int:
+    """The four lines a check prints."""
     print(f"Session verdict: {result.verdict.value}")
     print(f"Why: {_why_line(result.why)}")
     print(f"Report: {result.report_path}")

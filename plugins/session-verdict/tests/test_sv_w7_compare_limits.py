@@ -9,10 +9,18 @@ import os
 import subprocess
 import sys
 import time
+import warnings
 
 import pytest
 
 from session_verdict import attribution as rule
+
+
+def _report(text):
+    """A measurement, shown in the CI log (a warning summary prints for passing tests; stdout does not)."""
+    print(text)
+    warnings.warn(text, UserWarning, stacklevel=2)
+
 
 windows_only = pytest.mark.skipif(os.name != "nt", reason="needs Windows: a job object")
 
@@ -29,7 +37,7 @@ def _no_alarm_script(tmp_path):
     wrapper = tmp_path / "no_alarm.py"
     wrapper.write_text(
         "import runpy, signal, sys\n"
-        "del signal.setitimer\n"
+        "if hasattr(signal, 'setitimer'):\n    del signal.setitimer\n"
         f"runpy.run_path({str(rule._COMPARE_SCRIPT)!r}, run_name='__main__')\n", encoding="utf-8")
     return wrapper
 
@@ -52,7 +60,7 @@ def test_a_looping_pair_is_skipped_within_its_budget_and_the_next_pairs_are_answ
     wall = time.monotonic() - started
     assert answers == ["same", "same", "same", "skip", "differ", "differ"]
     # the loop alone took the budget; the other five pairs take milliseconds; the child start-up is interpreter start
-    print(f"\nSV-W7 [{child}] looping pair + 5 others: {wall:.2f} s wall for the child, per-pair budget {BUDGET} s")
+    _report(f"SV-W7 [{child}] looping pair + 5 others: {wall:.2f} s wall for the child, per-pair budget {BUDGET} s")
     assert wall < BUDGET + 3.0, f"{wall:.2f} s"
 
 
@@ -60,7 +68,7 @@ def test_the_looping_pair_alone_ends_at_its_budget_not_at_the_parent_timeout(chi
     started = time.monotonic()
     assert rule._child([[LOOP, LOOP + "\n"]]) == ["skip"]
     wall = time.monotonic() - started
-    print(f"\nSV-W7 [{child}] one looping pair: {wall:.2f} s wall, per-pair budget {BUDGET} s, parent timeout {rule.COMPARE_SECONDS} s")
+    _report(f"SV-W7 [{child}] one looping pair: {wall:.2f} s wall, per-pair budget {BUDGET} s, parent timeout {rule.COMPARE_SECONDS} s")
     assert wall < rule.COMPARE_SECONDS
 
 
@@ -75,7 +83,7 @@ def test_a_source_that_needs_more_than_the_cap_fails_in_the_child_and_the_checke
     wall = time.monotonic() - started
     # the child itself met the cap: its answer is skip (MemoryError caught in judge) or it exited non-zero
     failed = done.returncode != 0 or json.loads(done.stdout) == ["skip"]
-    print(f"\nSV-W7 [{child}] over-cap source: child exit {done.returncode}, stdout {done.stdout.strip()[:40]!r}, "
+    _report(f"SV-W7 [{child}] over-cap source: child exit {done.returncode}, stdout {done.stdout.strip()[:40]!r}, "
           f"stderr {done.stderr.strip()[-120:]!r}, {wall:.2f} s")
     assert failed
     # this process is alive and the next ask is answered, with the same cap
@@ -88,7 +96,7 @@ def test_a_child_with_a_budget_and_no_way_to_keep_it_ends_with_an_error(tmp_path
     wrapper = tmp_path / "bare.py"
     wrapper.write_text(
         "import ctypes, runpy, signal\n"
-        "del signal.setitimer\n"
+        "if hasattr(signal, 'setitimer'):\n    del signal.setitimer\n"
         "del ctypes.pythonapi\n"
         f"runpy.run_path({str(rule._COMPARE_SCRIPT)!r}, run_name='__main__')\n", encoding="utf-8")
     done = subprocess.run([sys.executable, "-I", "-S", str(wrapper), "1", "2"], input=json.dumps(SAME),
@@ -122,5 +130,5 @@ def test_the_job_memory_limit_is_set_on_the_child_process():
             "try:\n    bytearray(int(sys.argv[2]) * 2)\nexcept MemoryError:\n    print('MemoryError')\n")
     src = os.path.join(os.path.dirname(__file__), "..", "src")
     done = subprocess.run([sys.executable, "-c", code, src, str(CAP)], capture_output=True, text=True, check=False)
-    print(f"\nSV-W7 job memory limit: exit {done.returncode}, stdout {done.stdout.strip()!r}, stderr {done.stderr.strip()[-120:]!r}")
+    _report(f"SV-W7 job memory limit: exit {done.returncode}, stdout {done.stdout.strip()!r}, stderr {done.stderr.strip()[-120:]!r}")
     assert done.stdout.strip() == "MemoryError"

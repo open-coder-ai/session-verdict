@@ -46,7 +46,7 @@ def make(tmp_path, name="repo") -> Path:
 
 def hook_input(source: str, cwd: Path | str) -> dict:
     """The fixture for a source, with @CWD@ replaced; the `_provenance` key stays (the hook never sends it)."""
-    text = (FIXTURES / f"session_start_{source}.json").read_text(encoding="utf-8").replace("@CWD@", str(cwd))
+    text = (FIXTURES / f"session_start_{source}.json").read_text(encoding="utf-8").replace("@CWD@", json.dumps(str(cwd))[1:-1])
     return json.loads(text)
 
 
@@ -103,7 +103,8 @@ def test_a_startup_input_writes_the_exact_file(tmp_path, monkeypatch, capsys):
     assert record(monkeypatch, capsys, hook_input("startup", repo)) == 0
     target = state_dir(tmp_path) / "base.json"
     assert target.read_bytes() == expected(repo, "startup")
-    assert oct(target.stat().st_mode & 0o777) == "0o600"
+    if os.name != "nt":  # mode bits mean nothing on Windows: the file inherits the folder's access list
+        assert oct(target.stat().st_mode & 0o777) == "0o600"
     assert not (state_dir(tmp_path) / "base-events.jsonl").exists()
 
 
@@ -249,6 +250,8 @@ def test_a_link_in_an_ancestor_of_the_state_root_is_fine_as_the_check_allows_it(
     assert (real / ".local" / "session-verdict" / SID / "base.json").is_file()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="stubs os.getuid, which has no meaning on Windows; the owner SID check "
+                    "is tested with a stub token in test_winfs.py")
 def test_a_folder_owned_by_another_user_writes_nothing_and_exits_zero(tmp_path, monkeypatch, capsys):
     repo = make(tmp_path)
     state_dir(tmp_path).mkdir(parents=True)
@@ -266,6 +269,8 @@ def test_a_state_root_inside_the_repo_writes_nothing_and_exits_zero(tmp_path):
     assert run(repo, "status", "--porcelain").strip() == ""
 
 
+@pytest.mark.skipif(os.name == "nt", reason="the access-list check of 'writable by others' is SV-W4; mode bits mean "
+                    "nothing on Windows")
 def test_a_session_folder_that_others_can_write_is_refused(tmp_path):
     repo = make(tmp_path)
     root = tmp_path / "state" / "session-verdict"
@@ -433,6 +438,7 @@ def started(tmp_path, repo):
     return state_dir(tmp_path)
 
 
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="Windows has no FIFO: a pipe has no file-system name")
 def test_a_fifo_at_the_events_file_does_not_block_the_hook(tmp_path):
     repo = make(tmp_path)
     folder = started(tmp_path, repo)
@@ -448,6 +454,7 @@ def stat_is_fifo(path) -> bool:
     return stat.S_ISFIFO(os.lstat(path).st_mode)
 
 
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="Windows has no FIFO: a pipe has no file-system name")
 def test_a_fifo_with_a_reader_at_the_events_file_is_not_written_to(tmp_path):
     repo = make(tmp_path)
     folder = started(tmp_path, repo)
@@ -519,6 +526,8 @@ def test_base_json_is_one_file_with_one_link_and_no_temporary_name_left(tmp_path
 
 # the deadline
 
+@pytest.mark.skipif(os.name == "nt", reason="runs bin/session-verdict, which refuses Windows until SV-W8; the "
+                    "deadline is tested through basefile.run in test_winfs.py")
 def test_a_stdin_that_never_closes_ends_at_the_deadline_with_nothing_written(tmp_path):
     env = {**os.environ, "HOME": str(tmp_path / "home"), "XDG_STATE_HOME": str(tmp_path / "state")}
     began = time.monotonic()

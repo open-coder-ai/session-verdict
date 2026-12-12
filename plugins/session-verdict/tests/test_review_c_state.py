@@ -51,6 +51,7 @@ def test_a_symlinked_session_folder_is_refused(tmp_path, capsys):
     assert "symlink" in capsys.readouterr().err and list(elsewhere.iterdir()) == []
 
 
+@pytest.mark.skipif(os.name == "nt", reason="stubs os.getuid, which has no meaning on Windows; the owner SID check is tested with a stub token in test_winfs.py")
 def test_a_state_folder_owned_by_someone_else_is_refused(tmp_path, capsys, monkeypatch):
     repo = repo_with(tmp_path)
     done_session(tmp_path, repo)

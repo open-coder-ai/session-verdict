@@ -372,6 +372,22 @@ def test_a_state_root_named_by_its_8_3_short_name_is_accepted_not_refused_as_cha
 
 
 @windows_only
+def test_the_open_state_root_cannot_be_swapped_for_a_link_after_the_check(tmp_path, winfs):
+    (tmp_path / "elsewhere").mkdir()
+    root = tmp_path / "state"
+    fd = _open_state_root(root, tmp_path / "repo")
+    try:
+        with pytest.raises(OSError):  # NTFS refuses to rename a folder that is held open
+            os.rename(root, tmp_path / "moved")
+        folder = _open_state(fd, root, ("session-verdict", SID))
+        os.close(folder)
+    finally:
+        os.close(fd)
+    assert list((tmp_path / "elsewhere").iterdir()) == []
+    assert (root / "session-verdict" / SID).is_dir()
+
+
+@windows_only
 def test_the_state_folder_opens_below_the_root_and_a_session_folder_that_is_a_junction_is_refused(tmp_path, winfs):
     (tmp_path / "other").mkdir()
     root = _open_state_root(tmp_path / "state", tmp_path / "repo")

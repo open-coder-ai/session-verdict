@@ -72,6 +72,7 @@ def test_a_state_root_that_resolves_inside_the_repo_is_refused(tmp_path, monkeyp
     assert "inside the repo" in capsys.readouterr().err and not (repo / "state").exists()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="stubs os.getuid, which has no meaning on Windows; the owner SID check is tested with a stub token in test_winfs.py")
 def test_a_state_root_owned_by_someone_else_is_refused(tmp_path, monkeypatch, capsys):
     repo = ready(tmp_path)
     (tmp_path / "state").mkdir(mode=0o700)
@@ -80,6 +81,7 @@ def test_a_state_root_owned_by_someone_else_is_refused(tmp_path, monkeypatch, ca
     assert "not owned" in capsys.readouterr().err and list((tmp_path / "state").iterdir()) == []
 
 
+@pytest.mark.skipif(os.name == "nt", reason="the access-list check of 'writable by others' is SV-W4; mode bits mean nothing on Windows")
 @pytest.mark.parametrize("mode", [0o707, 0o777, 0o702])
 def test_a_state_root_writable_by_others_is_refused(tmp_path, capsys, mode):
     repo = ready(tmp_path)
@@ -89,6 +91,7 @@ def test_a_state_root_writable_by_others_is_refused(tmp_path, capsys, mode):
     assert "by others" in capsys.readouterr().err and list((tmp_path / "state").iterdir()) == []
 
 
+@pytest.mark.skipif(os.name == "nt", reason="renames the open root, which Windows refuses while it is held; tested in test_winfs.py")
 def test_a_swap_of_the_state_root_after_the_check_does_nothing(tmp_path):
     repo = tmp_path / "repo"
     repo.mkdir()

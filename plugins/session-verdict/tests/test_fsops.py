@@ -9,6 +9,12 @@ import pytest
 from session_verdict import fsops
 
 CLOEXEC = getattr(os, "O_CLOEXEC", 0)
+posix_args = pytest.mark.skipif(os.name == "nt", reason="pins the os.open arguments of the POSIX bodies (O_NOFOLLOW, "
+                                "O_NONBLOCK, modes); the Windows bodies are tested in test_winfs.py")
+posix_link = pytest.mark.skipif(os.name == "nt", reason="the hard-link fallback is POSIX-only; Windows creates once "
+                                "by os.rename, tested in test_winfs.py")
+no_fifo = pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="Windows has no FIFO: a pipe has no file-system name")
+
 
 
 @pytest.fixture
@@ -29,16 +35,19 @@ def _close(fd):
     os.close(fd)
 
 
+@posix_args
 def test_open_nofollow_adds_nofollow_and_keeps_the_other_flags_and_mode(seen):
     _close(fsops.open_nofollow("n", os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NONBLOCK, 7, 0o600))
     assert seen == [("n", os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NONBLOCK | os.O_NOFOLLOW, 0o600, 7)]
 
 
+@posix_args
 def test_open_nofollow_defaults_are_read_only_mode_0777_and_no_folder(seen):
     _close(fsops.open_nofollow("n"))
     assert seen == [("n", os.O_RDONLY | os.O_NOFOLLOW, 0o777, None)]
 
 
+@posix_args
 def test_open_dir_is_read_only_directory_nofollow_and_nothing_else(seen):
     _close(fsops.open_dir("d"))
     _close(fsops.open_dir("d", 5))
@@ -47,6 +56,7 @@ def test_open_dir_is_read_only_directory_nofollow_and_nothing_else(seen):
     assert fsops.DIR_FLAGS == want
 
 
+@posix_args
 def test_open_regular_adds_nonblock_nofollow_and_cloexec_without_a_folder(seen):
     _close(fsops.open_regular("r"))
     _close(fsops.open_regular("r", os.O_RDONLY | os.O_WRONLY))
@@ -54,6 +64,7 @@ def test_open_regular_adds_nonblock_nofollow_and_cloexec_without_a_folder(seen):
     assert seen == [("r", os.O_RDONLY | base, 0o777, None), ("r", os.O_RDONLY | os.O_WRONLY | base, 0o777, None)]
 
 
+@posix_args
 def test_create_new_is_write_create_excl_nofollow_mode_0600_by_default(seen):
     _close(fsops.create_new("c"))
     _close(fsops.create_new("c", 0o644, 9))
@@ -94,6 +105,7 @@ def test_open_nofollow_refuses_a_final_link(tmp_path):
     os.close(fsops.open_nofollow(tmp_path / "f"))
 
 
+@no_fifo
 def test_open_regular_refuses_a_final_link_and_does_not_wait_on_a_fifo(tmp_path):
     (tmp_path / "f").write_text("x")
     (tmp_path / "l").symlink_to(tmp_path / "f")
@@ -120,7 +132,8 @@ def test_create_new_refuses_an_existing_name_and_a_dangling_link(tmp_path):
         with pytest.raises(FileExistsError):
             fsops.create_new("dangling", 0o600, folder)
         assert not (tmp_path / "nowhere").exists()
-        assert stat.S_IMODE(os.stat(tmp_path / "a").st_mode) == 0o600
+        if os.name != "nt":  # mode bits mean nothing on Windows: the file inherits the folder's access list
+            assert stat.S_IMODE(os.stat(tmp_path / "a").st_mode) == 0o600
     finally:
         os.close(folder)
 
@@ -131,7 +144,8 @@ def test_folder_calls_work_below_the_open_folder_and_do_not_follow_links(tmp_pat
         fsops.mkdir_at("sub", 0o700, folder)
         with pytest.raises(FileExistsError):
             fsops.mkdir_at("sub", 0o700, folder)
-        assert stat.S_IMODE(os.stat(tmp_path / "sub").st_mode) == 0o700
+        if os.name != "nt":  # mode bits mean nothing on Windows: the file inherits the folder's access list
+            assert stat.S_IMODE(os.stat(tmp_path / "sub").st_mode) == 0o700
         fsops.symlink_at("sub", "ln", folder)
         assert fsops.readlink_at("ln", folder) == "sub"
         assert stat.S_ISLNK(fsops.stat_at("ln", folder).st_mode)
@@ -152,7 +166,8 @@ def test_create_once_writes_once_and_a_second_call_leaves_the_first(tmp_path):
         assert fsops.create_once(folder, "base.json", b"first") is True
         assert fsops.create_once(folder, "base.json", b"second") is False
         assert (tmp_path / "base.json").read_bytes() == b"first"
-        assert stat.S_IMODE(os.stat(tmp_path / "base.json").st_mode) == 0o600
+        if os.name != "nt":  # mode bits mean nothing on Windows: the file inherits the folder's access list
+            assert stat.S_IMODE(os.stat(tmp_path / "base.json").st_mode) == 0o600
         assert sorted(p.name for p in tmp_path.iterdir()) == ["base.json"]  # the temporary file is gone
     finally:
         os.close(folder)
@@ -199,6 +214,7 @@ def test_create_once_falls_back_to_a_direct_exclusive_create_when_hard_links_are
         os.close(folder)
 
 
+@posix_link
 def test_create_once_raises_any_other_link_error_and_removes_its_temporary_file(tmp_path, monkeypatch):
     def refuse(*args, **kwargs):
         raise OSError(errno.EIO, "disk")

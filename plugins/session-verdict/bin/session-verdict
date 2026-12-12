@@ -8,8 +8,8 @@ if os.name == "nt":
     try:
         import ctypes, msvcrt  # noqa: E401,F401
     except ImportError:
-        # record-base is a SessionStart hook whose output enters the agent's context: it stays silent.
-        if sys.argv[1:2] == ["record-base"]:
+        # record-base and record-event are hooks whose output enters the agent's context: they stay silent.
+        if sys.argv[1:2] in (["record-base"], ["record-event"]):
             raise SystemExit(0)
         sys.stderr.write("session-verdict: this Python has no ctypes or msvcrt, which Windows needs\n")
         raise SystemExit(2)
@@ -24,6 +24,15 @@ if sys.argv[1:2] == ["record-base"]:
         from session_verdict.basefile import run
 
         raise SystemExit(run())
+    except Exception:  # noqa: BLE001
+        raise SystemExit(0)
+
+if sys.argv[1:2] == ["record-event"]:
+    # a tool hook: exit 0 and print nothing on every path, even when the package cannot be imported
+    try:
+        from session_verdict.recorder import run as record_event
+
+        raise SystemExit(record_event(sys.argv[2:]))
     except Exception:  # noqa: BLE001
         raise SystemExit(0)
 

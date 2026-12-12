@@ -80,6 +80,15 @@ def test_without_msvcrt_record_base_is_silent_and_exits_0():
     assert loaded == ""
 
 
+@pytest.mark.parametrize("argv", [["record-event"], ["record-event", "--agent", "codex_cli"]])
+def test_without_msvcrt_record_event_is_silent_and_exits_0(argv):
+    code, out, err, loaded = run_as_windows("none", *argv)
+    assert code == "0"
+    assert out == ""
+    assert err == ""
+    assert loaded == ""
+
+
 @pytest.mark.skipif(os.name == "nt", reason="on a real Windows host ctypes and msvcrt are present; the faked-nt tests "
                     "above cover the guard")
 def test_not_windows_is_unchanged():

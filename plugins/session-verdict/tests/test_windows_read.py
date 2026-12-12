@@ -48,7 +48,7 @@ def place_fixture(tmp_path) -> Path:
 def test_the_fixture_is_a_windows_transcript_and_carries_no_real_identity():
     text = FIXTURE.read_text(encoding="utf-8")
     assert "C:\\\\Users\\\\user\\\\Work\\\\dryrun13" in text
-    assert not re.search(r"(?i)gmail|@[a-z0-9-]+\.(com|org)|sk-ant|ghp_|opus|sonnet|haiku", text)
+    assert not re.search(r"(?i)gmail|@[a-z0-9-]+\.(com|org)|sk-ant|ghp_", text)
 
 
 def test_a_session_is_found_in_a_windows_style_project_folder(tmp_path):

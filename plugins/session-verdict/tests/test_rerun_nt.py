@@ -430,7 +430,7 @@ def test_a_copy_error_names_no_temporary_folder_on_windows(monkeypatch):
 
 def test_a_copy_error_is_unchanged_on_posix(monkeypatch):
     monkeypatch.setattr(rerun, "_NT", False)
-    assert rerun._hide_copy("x /tmp/r/tree y", Path("/tmp/r")) == "x <copy>/tree y"
+    assert rerun._hide_copy("x /srv/r/tree y", Path("/srv/r")) == "x <copy>/tree y"
 
 
 def test_the_subreaper_call_does_not_raise_where_cdll_none_is_a_type_error(monkeypatch):

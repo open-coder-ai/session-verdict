@@ -82,6 +82,11 @@ def _shorten(text: str, tmp: Path, raw: Path | None = None) -> str:
     for path in sorted({str(tmp), str(tmp.resolve()), str(raw or tmp)}, key=len, reverse=True):
         for form in _forms(path):
             text = text.replace(form, "\u2026")
+    if os.name == "nt":
+        # Windows spells the same folder several ways (the 8.3 short name RUNNER~1, other case, `/` for `\\`): drop any
+        # drive path that ends in the throwaway folder's name
+        for name in _forms(tmp.name):
+            text = re.sub(r"[A-Za-z]:[^\s\"'<>&]*?" + re.escape(name), "\u2026", text)
     if tmp.name in text or html.escape(tmp.name) in text:
         raise SystemExit(f"build_demo: a temporary path survived shortening ({tmp.name!r}); not writing it")
     return text

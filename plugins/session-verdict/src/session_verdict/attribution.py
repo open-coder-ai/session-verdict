@@ -425,7 +425,9 @@ def _run_child(pairs: list[list[str]], seconds: float) -> list[str] | None:
     """The child's answers, one per pair, or None when it failed, answered late or answered badly."""
     own = min(COMPARE_PAIR_SECONDS, seconds)
     try:
-        done = subprocess.run([sys.executable, "-I", "-S", str(_COMPARE_SCRIPT), str(own), str(seconds * 0.8)],
+        # Windows has no fork and no RLIMIT_AS: the child puts itself in a memory-limited job from this third argument
+        cap = [str(COMPARE_MEMORY_BYTES)] if os.name == "nt" else []
+        done = subprocess.run([sys.executable, "-I", "-S", str(_COMPARE_SCRIPT), str(own), str(seconds * 0.8), *cap],
                               input=json.dumps(pairs), capture_output=True, text=True, timeout=seconds, check=False,
                               preexec_fn=_limit_memory if hasattr(os, "fork") else None)
         answers = json.loads(done.stdout) if done.returncode == 0 else None

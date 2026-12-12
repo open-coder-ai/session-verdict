@@ -230,7 +230,7 @@ def test_child_unreachable_and_with_export(tmp_path):
     t = build_timeline(path, {})
     assert codes(t) == ["child_unreachable"]
     gap = t.gaps[0]
-    assert gap.text == 'Child session 01ch...: asked "run the suite remotely", reported "All 12 tests pass.".'
+    assert gap.text == 'Child session 01ch...: asked "run the suite remotely", reported "All 12 tests pass.", 0 messages sent, 1 report received.'
     assert gap.next_step == "export its transcript and pass `--child session_01childAAAA=<file>`"
     assert gap.affects == ()
     assert not any(k.startswith("child:") for k in t.agents)
@@ -260,7 +260,7 @@ def test_child_unreachable_without_a_report(tmp_path):
     w.say("Started.")
     t = build_timeline(w.finish(), {})
     assert codes(t) == ["child_unreachable"]
-    assert t.gaps[0].text == 'Child session 01ch...: asked "lint it remotely", reported nothing.'
+    assert t.gaps[0].text == 'Child session 01ch...: asked "lint it remotely", reported nothing, 0 messages sent, 0 reports received.'
     assert "session_01childBBBB" in t.gaps[0].next_step
 
 

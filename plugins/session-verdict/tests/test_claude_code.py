@@ -659,6 +659,7 @@ TOOL_INPUTS = {
     "subagent_spawn": ({"description": "d", "prompt": "p", "subagent_type": "t"}, Kind.SPAWN, "prompt", "p"),
     "child_spawn": ({"title": "t", "prompt": "p"}, Kind.CHILD_SPAWN, "prompt", "p"),
     "notifications": ({}, Kind.TOOL, "input_keys", []),
+    "message": ({"to": "aadf8d93ed7fd6724", "message": "hi"}, Kind.TOOL, "input_keys", ["message", "to"]),
     "skill": ({"skill": "session-verdict"}, Kind.TOOL, "skill", "session-verdict"),
 }
 EDIT_INPUTS = {

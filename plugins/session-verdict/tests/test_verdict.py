@@ -400,7 +400,7 @@ def test_child_session_line_as_in_example_3(tmp_path):
     t = build_timeline(w.finish(), {})
     d = run(judged=judged(judgement("c1", "Unit tests pass"), CHILD), timeline=t)
     assert d.verdict is Verdict.PARTLY
-    assert d.could_not_see == (('Child session 01KX...: asked "run the deploy dry-run", reported "works". Affects: '
+    assert d.could_not_see == (('Child session 01KX...: asked "run the deploy dry-run", reported "works", 0 messages sent, 1 report received. Affects: '
                                 '"The deploy script works". Next: export its transcript and pass '
                                 '`--child session_01KXdeploy=<file>`.'),)
 
@@ -707,9 +707,9 @@ def test_two_children_sharing_an_id_prefix_affect_only_their_own_claims(tmp_path
     d = run(judged=jd, timeline=t, reruns=(), copy=None, setting=None, setting_gap=NO_SETTING)
     child_lines = [line for line in d.could_not_see if line.startswith("Child session")]
     assert child_lines == [
-        ('Child session 01KX...: asked "run the tests remotely", reported "All 12 tests pass.". Affects: "All 12 '
+        ('Child session 01KX...: asked "run the tests remotely", reported "All 12 tests pass.", 0 messages sent, 1 report received. Affects: "All 12 '
          'tests pass". Next: export its transcript and pass `--child session_01KXAAAA=<file>`.'),
-        ('Child session 01KX...: asked "lint it remotely", reported "Lint is clean.". Affects: "Lint is clean". '
+        ('Child session 01KX...: asked "lint it remotely", reported "Lint is clean.", 0 messages sent, 1 report received. Affects: "Lint is clean". '
          'Next: export its transcript and pass `--child session_01KXBBBB=<file>`.'),
     ]
 

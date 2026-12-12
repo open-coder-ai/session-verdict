@@ -20,6 +20,7 @@ _GROUP_KIND = {"shell": Kind.SHELL, "edit": Kind.EDIT, "read": Kind.READ, "web":
                "subagent_spawn": Kind.SPAWN, "child_spawn": Kind.CHILD_SPAWN}
 _TOOL_KIND = {name: _GROUP_KIND[group] for group, names in _TOOLS.items() if group in _GROUP_KIND for name in names}
 _NOTIFY_TOOLS = frozenset(_TOOLS["notifications"])
+_MESSAGE_TOOLS = frozenset(_TOOLS["message"])  # the built-in SendMessage: its input is kept as an MCP call's is
 _SKILL_TOOLS = frozenset(_TOOLS["skill"])
 _IGNORED = frozenset(json.loads((_DATA / "record_types.json").read_text(encoding="utf-8")))
 _HANDLED = frozenset({"user", "assistant", "system", "attachment", "queue-operation"})
@@ -394,7 +395,7 @@ class _Reader:
                       "read_only_hint": hint if isinstance(hint, str) else None}
             if name in _SKILL_TOOLS:
                 detail["skill"] = _first_str(tool_input.get("skill")) or ""
-            if name.startswith(_MCP_PREFIX):
+            if name.startswith(_MCP_PREFIX) or name in _MESSAGE_TOOLS:
                 detail.update(self._mcp_evidence(use, outcome))
         return [self._event(call, kind, detail, status=outcome.status, tool_use_id=use["id"], name=name)]
 

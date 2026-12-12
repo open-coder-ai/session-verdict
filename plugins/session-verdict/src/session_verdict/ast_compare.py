@@ -2,9 +2,11 @@
 import ast
 import io
 import json
+import os
 import re
 import signal
 import sys
+import threading
 import time
 import tokenize
 
@@ -120,11 +122,85 @@ def _alarm(_signum, _frame) -> None:
     raise _Late
 
 
+_GRACE = 1.0  # seconds a pair that was told to stop may take before the child ends itself
+
+
+class _Watch:
+    """The per-pair budget where there is no SIGALRM (Windows): a thread that raises _Late in the judging thread when
+    the budget is spent, and ends the whole child when that thread does not stop within the grace (it is inside one
+    long C call, which no exception can reach). The parent reads a child that ends so as not compared, never as same."""
+
+    def __init__(self, seconds: float) -> None:
+        import ctypes  # the async exception is the only way to stop a Python loop from another thread
+        self._raise = ctypes.pythonapi.PyThreadState_SetAsyncExc
+        self._py_object = ctypes.py_object  # no argtypes: None is then a NULL, which clears
+        self._target = ctypes.c_ulong(threading.get_ident())
+        self._lock, self._over, self._fired = threading.Lock(), threading.Event(), False
+        self._seconds = seconds
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self) -> None:
+        if self._over.wait(self._seconds):
+            return
+        with self._lock:
+            if self._over.is_set():
+                return
+            self._fired = True
+            self._raise(self._target, self._py_object(_Late))
+        if not self._over.wait(_GRACE):
+            sys.stderr.write("ast_compare: a pair did not stop in time\n")
+            sys.stderr.flush()
+            os._exit(70)
+
+    def stop(self) -> None:
+        """The pair is done: no more raising, and a _Late that was raised and not yet seen is taken back."""
+        with self._lock:
+            self._over.set()
+            if self._fired:
+                self._raise(self._target, None)
+
+
+def _limit_memory(nbytes: int) -> None:
+    """Windows: cap this process's memory with a job object, or end the child (it never runs unlimited)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("winfs_for_compare", os.path.join(os.path.dirname(__file__), "winfs.py"))
+    winfs = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = winfs
+    try:
+        spec.loader.exec_module(winfs)
+        winfs.limit_own_memory(nbytes)
+    except OSError as exc:
+        sys.stderr.write(f"ast_compare: could not limit memory to {nbytes} bytes: {exc}\n")
+        sys.exit(71)
+
+
+def _judge_timed(before: str, after: str, seconds: float) -> str:
+    """judge() under a _Watch."""
+    watch = _Watch(seconds)
+    try:
+        try:
+            return judge(before, after)
+        finally:
+            watch.stop()
+    except _Late:
+        watch.stop()
+        return "skip"
+
+
 def main() -> None:
-    """Print the JSON list of judge answers for the JSON list of [before, after] pairs on stdin; argv: seconds per pair, seconds in all."""
+    """Print the JSON list of judge answers for the JSON list of [before, after] pairs on stdin.
+
+    argv: seconds per pair, seconds in all, and (Windows only) the memory cap in bytes. The budget is SIGALRM where
+    there is one and a timer thread where there is not; with a budget and neither, the child ends with an error."""
     pair_s, total_s = (float(x) for x in sys.argv[1:3]) if len(sys.argv) > 2 else (0.0, 0.0)
-    timed = pair_s > 0 and hasattr(signal, "setitimer")
-    if timed:
+    if len(sys.argv) > 3:
+        _limit_memory(int(sys.argv[3]))
+    timed = pair_s > 0
+    alarm = timed and hasattr(signal, "setitimer")
+    if timed and not alarm and not hasattr(__import__("ctypes"), "pythonapi"):
+        sys.stderr.write("ast_compare: no way to limit the time of a pair here\n")
+        sys.exit(72)
+    if alarm:
         signal.signal(signal.SIGALRM, _alarm)
     started, answers = time.monotonic(), []
     for before, after in json.loads(sys.stdin.read()):
@@ -132,15 +208,16 @@ def main() -> None:
         if left <= 0:
             answers.append("skip")
             continue
-        if timed:
-            signal.setitimer(signal.ITIMER_REAL, min(pair_s, left))
+        if not alarm:
+            answers.append(_judge_timed(before, after, min(pair_s, left)) if timed else judge(before, after))
+            continue
+        signal.setitimer(signal.ITIMER_REAL, min(pair_s, left))
         try:
             answers.append(judge(before, after))
         except _Late:
             answers.append("skip")
         finally:
-            if timed:
-                signal.setitimer(signal.ITIMER_REAL, 0)
+            signal.setitimer(signal.ITIMER_REAL, 0)
     print(json.dumps(answers))
 
 

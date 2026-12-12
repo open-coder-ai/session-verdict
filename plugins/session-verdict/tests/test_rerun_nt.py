@@ -67,7 +67,7 @@ def gone(pid: int) -> bool:
 
 def test_windows_env_copies_the_system_variables_and_sets_the_profile_to_the_run_folder(tmp_path):
     parent = {"SystemRoot": r"C:\Windows", "SYSTEMDRIVE": "C:", "PATHEXT": PATHEXT, "ComSpec": r"C:\Windows\cmd.exe",
-              "USERPROFILE": r"C:\Users\me", "APPDATA": r"C:\Users\me\AppData", "SECRET": "x"}
+              "USERPROFILE": r"D:\profile", "APPDATA": r"D:\profile\roaming", "SECRET": "x"}
     env = rerun.windows_env(tmp_path, parent)
     assert env["SystemRoot"] == r"C:\Windows" and env["SYSTEMDRIVE"] == "C:" and env["PATHEXT"] == PATHEXT
     assert env["ComSpec"] == r"C:\Windows\cmd.exe"

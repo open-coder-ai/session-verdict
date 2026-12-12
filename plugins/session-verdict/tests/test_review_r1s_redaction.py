@@ -1,11 +1,11 @@
 """PR 11 security, redaction: base64, wrapped secrets, key: values, more token shapes and option forms. Samples built here."""
 import base64
 import json
-import multiprocessing
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from childrun import finishes
 from test_export import all_claims, outcome
 from test_report import timeline
 from test_review_b_redaction import _MB, ADVERSARIAL, _finishes
@@ -164,14 +164,7 @@ def _redact(text: str) -> None:
 @pytest.mark.parametrize("name", [*ADVERSARIAL, *EXTRA])
 def test_redact_as_a_whole_is_linear_on_a_one_megabyte_string(name):
     text = {**ADVERSARIAL, **EXTRA}[name]
-    child = multiprocessing.get_context("fork").Process(target=_redact, args=(text,))
-    child.start()
-    child.join(20)
-    alive = child.is_alive()
-    if alive:
-        child.terminate()
-        child.join()
-    assert not alive
+    assert finishes(_redact, (text,), 20)[0]
 
 
 @pytest.mark.parametrize("entry", json.loads((DATA / "redaction.json").read_text())["patterns"], ids=lambda e: e["name"])

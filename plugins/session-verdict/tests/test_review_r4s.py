@@ -1,9 +1,9 @@
 """Review PR 11 round 4 security: bundled-flag redaction is linear (S-A); more credentials per command (S-B)."""
 import json
-import multiprocessing
 from pathlib import Path
 
 import pytest
+from childrun import finishes
 from test_review_b_redaction import _MB
 
 from session_verdict.text import redact
@@ -25,14 +25,8 @@ def _sub(pattern, text):
 
 def _finishes(pattern: str, text: str, seconds: float) -> bool:
     """Whether the pattern's sub over text returns within seconds; a child that overruns is terminated."""
-    child = multiprocessing.get_context("fork").Process(target=_sub, args=(pattern, text))
-    child.start()
-    child.join(seconds)
-    alive = child.is_alive()
-    if alive:
-        child.terminate()
-        child.join()
-    return not alive and child.exitcode == 0
+    done, code = finishes(_sub, (pattern, text), seconds)
+    return done and code == 0
 
 
 def _runs(size: int) -> dict[str, str]:

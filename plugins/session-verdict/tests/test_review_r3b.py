@@ -1,9 +1,9 @@
 """PR 11 review round 3, redaction leaks: continuations, bundled flags, long commands, curl -u shapes, quoted mysql -p, more options."""
 import json
-import multiprocessing
 from pathlib import Path
 
 import pytest
+from childrun import finishes
 from test_review_b_redaction import _MB, _finishes
 
 from session_verdict.text import redact
@@ -158,14 +158,7 @@ def _redact(text: str) -> None:
 
 @pytest.mark.parametrize("name", list(SHAPES))
 def test_redact_as_a_whole_is_linear_on_the_new_shapes(name):
-    child = multiprocessing.get_context("fork").Process(target=_redact, args=(SHAPES[name],))
-    child.start()
-    child.join(30)
-    alive = child.is_alive()
-    if alive:
-        child.terminate()
-        child.join()
-    assert not alive
+    assert finishes(_redact, (SHAPES[name],), 30)[0]
 
 
 def test_a_hundred_commands_each_with_its_own_secret_are_all_redacted():

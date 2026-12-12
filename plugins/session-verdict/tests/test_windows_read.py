@@ -136,3 +136,22 @@ def test_check_in_session_prints_a_report_for_the_windows_transcript(tmp_path):
     assert lines[0].startswith("Session verdict: ") and lines[1].startswith("Why: ")
     assert lines[2].startswith("Report: ") and lines[3].startswith("SHA-256: ")
     assert Path(lines[2][len("Report: "):]).is_file()
+
+
+def _nothing() -> None:
+    """A child that returns at once."""
+
+
+def _sleeps() -> None:
+    """A child that overruns any limit."""
+    import time
+
+    time.sleep(60)
+
+
+def test_a_child_with_a_time_limit_runs_on_fork_or_spawn():
+    from childrun import finishes
+
+    assert finishes(_nothing, (), 20) == (True, 0)
+    done, _ = finishes(_sleeps, (), 1)
+    assert done is False

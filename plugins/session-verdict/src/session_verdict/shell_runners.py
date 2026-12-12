@@ -7,7 +7,6 @@ from .shell_data import (
     _ALIASES,
     _GIT_VALUE_OPTS,
     _INERT,
-    _LAUNCHER_SELECTOR,
     _LAUNCHERS,
     _MAKE,
     _PREFIXES,
@@ -17,7 +16,7 @@ from .shell_data import (
     MAKE_KEPT,
 )
 from .shell_lex import _TooBig
-from .shell_paths import _on_windows, program
+from .shell_paths import _LAUNCHER_SELECTOR, _on_windows, program
 from .shell_tree import _unwrap
 
 

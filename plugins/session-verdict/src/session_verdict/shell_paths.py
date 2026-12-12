@@ -1,11 +1,17 @@
 """Shell parser: path spellings (POSIX and Windows) and program names."""
 
+import json
 import ntpath
 import os
 import posixpath
 import re
+from pathlib import Path
 
-from .shell_data import _PROGRAM_ALIASES, _PROGRAM_SUFFIXES
+# the spellings a Windows command may use for a program (`py -3`, `pytest.exe`), as data
+_WINDOWS = json.loads(Path(__file__).with_name("data").joinpath("windows_programs.json").read_text(encoding="utf-8"))
+_PROGRAM_SUFFIXES = tuple(_WINDOWS["suffixes"])
+_PROGRAM_ALIASES = _WINDOWS["aliases"]
+_LAUNCHER_SELECTOR = re.compile(_WINDOWS["launcher_selector"] + "$")
 
 
 def _on_windows(windows: bool | None) -> bool:

@@ -23,11 +23,8 @@ _UNWRAP = json.loads(Path(__file__).with_name("data").joinpath("unwrap.json").re
 RUN_ENV = json.loads(Path(__file__).with_name("data").joinpath("run_env.json").read_text(encoding="utf-8"))
 _ENV_SETTERS = frozenset(RUN_ENV["setters"])
 _ENV_MAY_SET = frozenset(RUN_ENV["may_set"])
-# the spellings a Windows command may use for a program (`py -3`, `pytest.exe`), as data
-_WINDOWS = json.loads(Path(__file__).with_name("data").joinpath("windows_programs.json").read_text(encoding="utf-8"))
-_PROGRAM_SUFFIXES = tuple(_WINDOWS["suffixes"])
-_PROGRAM_ALIASES = _WINDOWS["aliases"]
-_LAUNCHER_SELECTOR = re.compile(_WINDOWS["launcher_selector"] + "$")
+
+
 _PYTHON = re.compile(r"(?:python|pypy)(\d+)(\.\d+)*$")
 _PY_FLAGS = frozenset({"-I", "-O", "-OO", "-B", "-u", "-s", "-S", "-E"})
 _ASSIGN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")

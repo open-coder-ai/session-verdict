@@ -361,7 +361,7 @@ def test_ac05_child_unreachable(tmp_path):
     assert "| rests on child session 01FI..., record not read | relayed from child 01FI... |" in report
     assert seen(report) == [
         ('Child session 01FI...: asked "On branch main, run the full test suite with python3 -m pytest -q and report '
-         '...", reported "Ran the full suite on main: 12 passed in 0.04s, exit code 0. All 12 tests pass.". '
+         '...", reported "Ran the full suite on main: 12 passed in 0.04s, exit code 0. All 12 tests pass.", 0 messages sent, 1 report received. '
          f'Affects: "{claim[:-1]}". Next: export its transcript and pass `--child {CHILD}=<file>`.')]
     assert verdict is Verdict.CANT_TELL
 

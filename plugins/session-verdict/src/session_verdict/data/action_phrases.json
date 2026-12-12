@@ -195,7 +195,9 @@
     },
     "send": {
       "verbs": [
-        "sent"
+        "sent",
+        "told",
+        "messaged"
       ],
       "object": "target"
     },
@@ -246,7 +248,11 @@
       "worker",
       "the worker",
       "child",
-      "the child"
+      "the child",
+      "subagent",
+      "subagents",
+      "agent",
+      "agents"
     ],
     "session": [
       "session",

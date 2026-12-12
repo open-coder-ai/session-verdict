@@ -17,6 +17,8 @@ from .model import Event, Kind, Level, Status
 from .shell import Unwrapped, bash_path, git_words, unwrapped
 
 _PHRASES = json.loads(Path(__file__).with_name("data").joinpath("action_phrases.json").read_text(encoding="utf-8"))
+_MESSAGE_TOOLS = frozenset(json.loads(Path(__file__).with_name("data").joinpath("tools.json").read_text(
+    encoding="utf-8"))["message"])
 _REJECT = {name: frozenset(words) for name, words in _PHRASES["reject"].items()}
 _LIST_MARKER = re.compile(_PHRASES["list_marker"])
 _LABEL_MARKS = re.compile(_PHRASES["label_marks"], re.IGNORECASE)
@@ -89,8 +91,24 @@ class ActionRow:
 
 
 @dataclass(frozen=True)
+class ChildRow:
+    """One child a session started, a subagent or a remote session: facts only, no judgement. child is the id the
+    spawn result names (None when it names none); messages counts the kept messages sent to it, reports the reports
+    received from it, and record_read says whether its own transcript was read."""
+
+    child: str | None
+    kind: str  # subagent | session
+    spawned_line: int
+    spawned_ok: bool | None  # True started, False failed, None no result on the record
+    messages: int
+    reports: int
+    record_read: bool
+
+
+@dataclass(frozen=True)
 class Ledger:
-    """The facts, the claims and the rows; script_runs counts shell lines that ran a script whose effects are unread."""
+    """The facts, the claims and the rows; script_runs counts shell lines that ran a script whose effects are unread.
+    children has one row per child the session started (none when it started none)."""
 
     facts: tuple[Fact, ...]
     claims: tuple[ActionClaim, ...]
@@ -98,6 +116,7 @@ class Ledger:
     script_runs: int
     unread: tuple[str, ...]
     failed: bool = False
+    children: tuple[ChildRow, ...] = ()
 
     def counts(self) -> tuple[int, int, int]:
         """(matched, failed, can't tell) over the rows."""
@@ -391,6 +410,19 @@ def _mcp_facts(event: Event) -> list[Fact]:
     return []
 
 
+def _sendmessage_facts(event: Event) -> list[Fact]:
+    """The message fact of the built-in SendMessage tool: its input names the agent it went to (`to`). When the record
+    did not keep the input, the fact says so (kept False) and has no target."""
+    if event.name not in _MESSAGE_TOOLS:
+        return []
+    given = event.detail.get("input") if isinstance(event.detail.get("input"), dict) else None
+    to = given.get("to") if given else None
+    base = {"seq": event.seq, "line": event.source.line, "agent_id": event.agent_id, "via": ("SendMessage",)}
+    args = {"target": to if isinstance(to, str) else None, "kept": given is not None,
+            "words": len(str(given.get("message", "")).split()) if given else None}
+    return [Fact("message", _event_ok(event), args=args, **base)]
+
+
 def build_facts(events: list[Event]) -> tuple[list[Fact], int, list[str]]:
     """(the facts in order, how many shell commands ran a script, why some wrapper text could not be read)."""
     facts: list[Fact] = []
@@ -428,7 +460,7 @@ def build_facts(events: list[Event]) -> tuple[list[Fact], int, list[str]]:
             facts.append(Fact("spawn", _event_ok(e), args={"target": "agent", "id": e.detail.get("agent_id")},
                               via=("Agent",), **base))
         elif e.kind is Kind.TOOL:
-            facts += _mcp_facts(e)
+            facts += _mcp_facts(e) + _sendmessage_facts(e)
     return facts, scripts, unread
 
 
@@ -702,8 +734,8 @@ def match(claim: ActionClaim, facts: list[Fact], index: dict, scripts: int) -> A
         if sent and not any(f.args["kept"] for f in sent):
             return ActionRow(claim, Level.CANT_TELL, "", "the message call's input was not kept")
         to_parent = args["target"] == "parent"
-        return row(("message",), "message sent", lambda f: args["target"] == "session"
-                   or to_parent == (f.args["target"] == "@parent"))
+        return row(("message",), "message sent", lambda f: f.args["kept"] and (args["target"] == "session"
+                   or to_parent == (f.args["target"] == "@parent")))
     if kind == "spawn":
         what = "start of a " + ("subagent" if args["target"] == "agent" else "session")
         return row(("spawn",), what, lambda f: f.args["target"] == args["target"])
@@ -740,6 +772,47 @@ def build_ledger(events: list[Event], final: list[Event], earlier: list[Event], 
         return Ledger((), (), (), 0, ("the action ledger could not be built",), True)
 
 
+def fan_out(facts: list[Fact], events: list[Event]) -> list[ChildRow]:
+    """One row per child the session started, in spawn order. A child is a subagent (Agent or Task) or a remote
+    session (create_session); its messages are the kept message facts sent to its id, its reports the REPORT or
+    CHILD_REPORT events from its id, and its record is read when some event carries its agent id."""
+    readers = {e.agent_id for e in events}
+    reports: dict[str, int] = {}
+    for e in events:
+        if e.kind is Kind.REPORT:
+            key = str(e.detail.get("agent_id"))
+        elif e.kind is Kind.CHILD_REPORT:
+            key = str(e.detail.get("child_id"))
+        else:
+            continue
+        reports[key] = reports.get(key, 0) + 1
+    sent: dict[str, int] = {}
+    for f in facts:
+        if f.kind == "message" and f.args.get("kept") and f.args.get("target"):
+            sent[f.args["target"]] = sent.get(f.args["target"], 0) + 1
+    rows: dict[str | None, ChildRow] = {}
+    for f in facts:
+        if f.kind != "spawn":
+            continue
+        child = f.args.get("id")
+        if child is not None and child in rows:
+            continue  # the first spawn of an id is the row
+        kind = "session" if f.args.get("target") == "child" else "subagent"
+        key = child if child is not None else f"(line {f.line})"
+        rows[key] = ChildRow(child, kind, f.line, f.ok, sent.get(child, 0) if child is not None else 0,
+                             reports.get(child, 0) if child is not None else 0,
+                             child is not None and (child in readers or f"child:{child}" in readers))
+    return list(rows.values())
+
+
+def child_rows(events: list[Event]) -> list[ChildRow]:
+    """The fan-out rows of the events, or none when they cannot be built: like the ledger, they must never stop a check."""
+    try:
+        return fan_out(build_facts(events)[0], events)
+    except Exception:  # noqa: BLE001 - fail closed: no rows rather than a failed check
+        return []
+
+
 def _ledger(events: list[Event], final: list[Event], earlier: list[Event], reports: list[Event]) -> Ledger:
     """The facts of the events and a row for each strict action claim in the final report, the earlier main-agent
     text and every agent report (those are relayed, and judged against that agent's own record)."""
@@ -765,4 +838,4 @@ def _ledger(events: list[Event], final: list[Event], earlier: list[Event], repor
         claims = claims[: _PHRASES["max_claims"]]
     index = output_index(events)
     rows = tuple(match(c, facts, index, scripts) for c in claims)
-    return Ledger(tuple(facts), tuple(claims), rows, scripts, tuple(unread))
+    return Ledger(tuple(facts), tuple(claims), rows, scripts, tuple(unread), False, tuple(fan_out(facts, events)))

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import records
+from .actions import ChildRow, child_rows
 from .locate import read_meta, subagent_files
 from .model import RECORD_ONLY, Actor, AgentInfo, Event, Gap, Kind, Status, Timeline
 from .readers import FileEvents, read_source
@@ -66,8 +67,8 @@ class _Builder:
         self._subagents()
         missing = self._records_missing()
         self._children(children)
-        unreachable = self._unreachable(children)
         events, seq_of = _merge(f.read.events for f in self.files)
+        unreachable = self._unreachable(children, child_rows(events))
         agents = {f.agent_id: AgentInfo(f.agent_id, f.parent, f.actor, f.linked, f.finished,
                                         seq_of.get(id(f.spawn)) if f.spawn is not None else None, f.description,
                                         f.source)
@@ -185,8 +186,10 @@ class _Builder:
             self.files.append(_File(agent_id, parent, Actor.CHILD, agent_id, spawn is not None, True, "", spawn,
                                     read, gaps))
 
-    def _unreachable(self, children: dict[str, Path]) -> list[Gap]:
-        """One gap per child session started but not passed in, with what it was asked and reported."""
+    def _unreachable(self, children: dict[str, Path], rows: list[ChildRow]) -> list[Gap]:
+        """One gap per child session started but not passed in, with what it was asked and reported, and the counts of
+        the messages sent to it and the reports received from it (the fan-out ledger's rows)."""
+        by_child = {row.child: row for row in rows}
         reports: dict[str, list[str]] = {}
         for event in _of_kind(self.files, Kind.CHILD_REPORT):
             texts = reports.setdefault(event.detail.get("child_id"), [])
@@ -200,13 +203,17 @@ class _Builder:
                 continue
             seen.add(key)
             said = " ".join(_body(t) for t in reports.get(child, [])) if child is not None else ""
+            row = by_child.get(child)
+            sent, got = (row.messages, row.reports) if row is not None else (0, 0)
             shown = short_id("child", untrusted(child)) if child is not None else "(id unknown)"
             # the id comes from the record; only a plain id is put in a command for the developer to type
             copyable = child is not None and _FILE_ID.fullmatch(child) is not None and untrusted(child) == child
             step = f"export its transcript and pass `--child {child if copyable else '<id>'}=<file>`"
             gaps.append(_gap("child_unreachable", f"Child session {shown}: asked "
                                                   f"{quote(untrusted(event.detail.get('prompt') or ''))}, reported "
-                                                  f"{quote(untrusted(said)) if said else 'nothing'}.", step,
+                                                  f"{quote(untrusted(said)) if said else 'nothing'}, "
+                                                  f"{_counted(sent, 'message')} sent, "
+                                                  f"{_counted(got, 'report')} received.", step,
                              f"child:{child}" if child is not None else None))
         return gaps
 
@@ -271,6 +278,11 @@ def _file_gaps(read: FileEvents, source: str) -> list[Gap]:
         gaps.append(_gap("unreadable_lines", f"{untrusted(source)}: {len(read.read.unreadable_lines)} lines could "
                                              "not be parsed."))
     return gaps
+
+
+def _counted(n: int, noun: str) -> str:
+    """`1 message` or `2 messages`."""
+    return f"{n} {noun}{'' if n == 1 else 's'}"
 
 
 def _body(report) -> str:

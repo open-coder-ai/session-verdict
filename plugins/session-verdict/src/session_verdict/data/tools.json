@@ -1,6 +1,7 @@
 {
   "subagent_spawn": ["Agent", "Task"],
   "child_spawn": ["mcp__claude-code-remote__create_session"],
+  "message": ["SendMessage"],
   "notifications": ["ReadNotifications"],
   "shell": ["Bash"],
   "edit": ["Edit", "Write", "MultiEdit", "NotebookEdit"],

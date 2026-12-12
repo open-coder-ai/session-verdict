@@ -83,10 +83,14 @@ def _shorten(text: str, tmp: Path, raw: Path | None = None) -> str:
         for form in _forms(path):
             text = text.replace(form, "\u2026")
     if os.name == "nt":
-        # Windows spells the same folder several ways (the 8.3 short name RUNNER~1, other case, `/` for `\\`): drop any
-        # drive path that ends in the throwaway folder's name
+        # Windows spells the same folder several ways (the 8.3 short name RUNNER~1, any case, `/` for `\\`, the home folder
+        # as `~`): drop any path that ends in the throwaway folder's name, starting at a drive, a `~` or the start of a word
+        piece = r"(?:[^\s\"'<>&]|&#95;|&amp;)"
+        start = r"(?:[A-Za-z]:|~|(?:^|(?<=[\s>;\"'])))"
         for name in _forms(tmp.name):
-            text = re.sub(r"[A-Za-z]:[^\s\"'<>&]*?" + re.escape(name), "\u2026", text)
+            text = re.sub(start + piece + "*?" + re.escape(name), "\u2026", text, flags=re.IGNORECASE | re.MULTILINE)
+        # what follows the dropped folder is a path too; print it with `/` as POSIX does, so the pages are the same bytes
+        text = re.sub("\u2026(" + piece + "*)", lambda m: "\u2026" + re.sub(r"\\+", "/", m.group(1)), text)
     for form in (tmp.name, html.escape(tmp.name)):
         if form in text:
             at = text.index(form)
@@ -124,6 +128,8 @@ def _scenario(name: str, out: Path) -> None:
                 json.dumps({"asks": ASKS[fixture]}), encoding="utf-8")
         saved = dict(os.environ)
         os.environ.update(HOME=str(tmp / "home"), XDG_STATE_HOME=str(tmp / "state"), CLAUDE_CONFIG_DIR=str(config))
+        if os.name == "nt":  # Windows reads the home folder from USERPROFILE; without this the report prints the temp folder as ~\\...
+            os.environ["USERPROFILE"] = str(tmp / "home")
         os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
         try:
             with contextlib.redirect_stdout(io.StringIO()):

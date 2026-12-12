@@ -10,6 +10,7 @@ from session_verdict.gitrepo import git, require_git
 from session_verdict.rerun import rerun_all, run_step
 from session_verdict.setting import Setting, Step
 
+USR_BIN, BIN = os.path.abspath("/usr/bin"), os.path.abspath("/bin")  # absolute entries on any platform
 T1 = "2026-12-01T09:00:00Z"
 FORMS = ["repo_bin", "repo_venv_bin", "dotdot", "symlinked_dir", "git_dir"]
 
@@ -27,6 +28,8 @@ def entry_for(form, tmp_path, repo):
              "symlinked_dir": repo / "bin", "git_dir": repo / ".git" / "tools"}[form]
     inner.mkdir(parents=True, exist_ok=True)
     if form == "dotdot":
+        if os.name == "nt":  # a drive path cannot follow "/usr/bin/../.."; climb out of the repo and back in
+            return inner, os.path.join(str(repo), "..", repo.name, "bin")
         return inner, "/usr/bin/../.." + str(inner)
     if form == "symlinked_dir":
         link = tmp_path / "linked"
@@ -85,10 +88,9 @@ def test_the_filtered_path_is_kept_per_repo_and_per_path_value(tmp_path, monkeyp
     for repo in (one, two):
         make_repo(repo, {"a.txt": "a\n"}, when=T1)
         (repo / "bin").mkdir()
-    elsewhere = os.path.abspath(os.sep + "usr" + os.sep + "bin")  # absolute on every OS ("/usr/bin" has no drive on Windows)
-    monkeypatch.setenv("PATH", os.pathsep.join([str(one / "bin"), str(two / "bin"), elsewhere]))
-    assert gitrepo.absolute_path(one) == str(two / "bin") + os.pathsep + elsewhere
-    assert gitrepo.absolute_path(two) == str(one / "bin") + os.pathsep + elsewhere
+    monkeypatch.setenv("PATH", os.pathsep.join([str(one / "bin"), str(two / "bin"), USR_BIN]))
+    assert gitrepo.absolute_path(one) == str(two / "bin") + os.pathsep + USR_BIN
+    assert gitrepo.absolute_path(two) == str(one / "bin") + os.pathsep + USR_BIN
     assert gitrepo.absolute_path() == os.environ["PATH"]
 
 
@@ -97,10 +99,10 @@ def test_the_rerun_env_drops_a_path_entry_inside_the_repo(tmp_path, monkeypatch,
     repo = tmp_path / "repo"
     make_repo(repo, {"a.txt": "a\n"}, when=T1)
     _, entry = entry_for(form, tmp_path, repo)
-    monkeypatch.setenv("PATH", os.pathsep.join([entry, "/usr/bin", "/bin"]))
+    monkeypatch.setenv("PATH", os.pathsep.join([entry, USR_BIN, BIN]))
     run_root = tmp_path / "run"
     run_root.mkdir()
-    assert rerun._env(run_root, repo)["PATH"] == "/usr/bin" + os.pathsep + "/bin"
+    assert rerun._env(run_root, repo)["PATH"] == USR_BIN + os.pathsep + BIN
 
 
 @pytest.mark.parametrize("form", FORMS)
@@ -135,7 +137,7 @@ def test_the_rerun_path_is_checked_again_on_every_call(tmp_path, monkeypatch, fr
     outside.mkdir()
     link = tmp_path / "tools"
     link.symlink_to(outside, target_is_directory=True)
-    monkeypatch.setenv("PATH", os.pathsep.join([str(link), "/usr/bin"]))
+    monkeypatch.setenv("PATH", os.pathsep.join([str(link), USR_BIN]))
     run_root = tmp_path / "run"
     run_root.mkdir()
     assert str(link) in rerun._env(run_root, repo)["PATH"].split(os.pathsep)

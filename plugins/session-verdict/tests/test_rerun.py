@@ -20,6 +20,13 @@ from session_verdict.setting import Setting, Step
 
 WHEN = "2026-12-01T09:00:00Z"
 PY = sys.executable
+
+
+def posix_only(reason: str):
+    """Skip on Windows a test that pins a POSIX-only behaviour; tests/test_rerun_nt.py has the Windows side."""
+    return pytest.mark.skipif(os.name == "nt", reason=reason)
+
+
 # Variables the OS itself puts into every process's environment, whatever the parent passed.
 OS_INJECTED = {"__CF_USER_TEXT_ENCODING"}  # macOS
 
@@ -52,9 +59,35 @@ def snapshot(root: Path):
     return out
 
 
+def _alive_nt(pid: int) -> bool:
+    """Whether a Windows process is still running after a short grace (os.kill(pid, 0) would end it there)."""
+    import ctypes
+    from ctypes import wintypes
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    k32.WaitForSingleObject.restype = wintypes.DWORD
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    for _ in range(100):
+        handle = k32.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
+        if not handle:
+            return False
+        try:
+            if k32.WaitForSingleObject(handle, 0) != 0x102:  # not WAIT_TIMEOUT: it has ended
+                return False
+        finally:
+            k32.CloseHandle(handle)
+        time.sleep(0.05)
+    return True
+
+
 def child_pid_alive(pid_text: str) -> bool:
     """Whether a process is still running (a zombie counts as dead), after a short grace for SIGKILL to land."""
     pid = int(pid_text)
+    if os.name == "nt":
+        return _alive_nt(pid)
     for _ in range(50):
         try:
             os.kill(pid, 0)
@@ -83,6 +116,7 @@ def test_no_shell_is_involved(tmp_path):
     assert raw.exit_code == 0 and raw.signal is None and not raw.timed_out
 
 
+@posix_only("the Windows copy does not recreate links; it lists them (design 3.1), tested in test_rerun_nt")
 def test_copy_includes_uncommitted_and_untracked_and_keeps_links(tmp_path):
     repo = base_repo(tmp_path)
     dest = tmp_path / "copy"
@@ -103,6 +137,7 @@ def test_copy_is_detached_at_head(tmp_path):
         run(dest, "symbolic-ref", "-q", "HEAD")
 
 
+@posix_only("needs os.mkfifo, symlink recreation and permission bits, none of which exist on Windows")
 def test_copy_deletions_links_modes_and_special_files(tmp_path):
     repo = tmp_path / "repo"
     make_repo(repo, {"gone.py": "x\n", "fifo.txt": "x\n", "dir/keep.txt": "k\n", "run.sh": "#!/bin/sh\n"}, when=WHEN)
@@ -148,11 +183,12 @@ def test_overlay_replaces_a_link_in_the_copy_rather_than_writing_through_it(tmp_
     copy.mkdir()
     escape.mkdir()
     os.symlink(str(escape), copy / "d")
-    assert rerun._overlay(top, copy, "?", "d/f.txt", 1 << 30) == 2
+    assert rerun._overlay(top, copy, "?", "d/f.txt", 1 << 30) == (top / "d" / "f.txt").stat().st_size
     assert not (copy / "d").is_symlink() and (copy / "d" / "f.txt").read_text() == "f\n"
     assert list(escape.iterdir()) == []
 
 
+@posix_only("on Windows a link in the source is skipped and listed, not an error; tested in test_rerun_nt")
 def test_overlay_never_follows_a_link_in_the_source(tmp_path):
     top, copy, outside = tmp_path / "top", tmp_path / "copy", tmp_path / "outside"
     write(outside, {"f.txt": "secret\n"})
@@ -188,7 +224,7 @@ def test_hooks_never_run_in_copy(tmp_path, monkeypatch):
         os.chmod(hooks / name, 0o755)
     home = tmp_path / "home"
     home.mkdir()
-    (home / ".gitconfig").write_text(f"[core]\n\thooksPath = {hooks}\n")
+    (home / ".gitconfig").write_text(f"[core]\n\thooksPath = {hooks.as_posix()}\n")  # a backslash is an escape here
 
     def plain_env():
         """A git that reads HOME/.gitconfig, whatever GIT_CONFIG_GLOBAL says, and has no fixed config."""
@@ -272,6 +308,8 @@ def test_exit_127_could_not_run(tmp_path):
 def test_exit_126_could_not_run(tmp_path):
     assert classify(RawRun(126, None, False, ""), is_setup=False, setup_configured=True) == (
         "could_not_run", "exited 126 (not executable); never ran")
+    if os.name == "nt":  # no execute bit; tests/test_rerun_nt.py has the Windows case (not a valid program)
+        return
     wd, rr = dirs(tmp_path)
     (wd / "tool").write_text("#!/bin/sh\n")
     os.chmod(wd / "tool", 0o644)
@@ -281,6 +319,8 @@ def test_exit_126_could_not_run(tmp_path):
 
 def test_signal_named(tmp_path):
     assert classify(RawRun(None, 9, False, ""), is_setup=False, setup_configured=True) == ("failed", "killed by signal 9")
+    if os.name == "nt":  # a Windows process has no signal exit; it ends with a code
+        return
     wd, rr = dirs(tmp_path)
     raw = run_step(Step("t", (PY, "-c", "import os, signal; os.kill(os.getpid(), signal.SIGTERM)"), 30), wd, rr)
     assert (raw.exit_code, raw.signal, raw.timed_out) == (None, signal.SIGTERM, False)
@@ -337,11 +377,16 @@ def test_children_left_behind_are_killed(tmp_path):
 def test_minimal_env(tmp_path):
     wd, rr = dirs(tmp_path)
     env = rerun._env(rr)
-    assert set(env) == {"PATH", "LANG", "HOME", "TMPDIR"}
+    # on Windows the list in data/rerun_env.json is added (names compared in upper case there)
+    names = {"PATH", "LANG", "HOME", "TMPDIR"}
+    if os.name == "nt":
+        names |= {"SYSTEMROOT", "SYSTEMDRIVE", "PATHEXT", "COMSPEC", "USERPROFILE", "TEMP", "TMP"}
+    assert {k.upper() for k in env} == names
     assert env["HOME"] == str(rr / "home") and env["TMPDIR"] == str(rr / "tmp")
-    raw = run_step(Step("env", ("env",), 30), wd, rr)
+    show = "import os; print(*[k + '=' + v for k, v in os.environ.items()], sep='\\n')"
+    raw = run_step(Step("env", (PY, "-c", show) if os.name == "nt" else ("env",), 30), wd, rr)
     env_seen = dict(line.split("=", 1) for line in raw.output.splitlines())
-    assert set(env_seen) - OS_INJECTED == {"PATH", "LANG", "HOME", "TMPDIR"}
+    assert {k.upper() for k in env_seen} - OS_INJECTED == names
     assert env_seen["HOME"] == str(rr / "home") and Path(env_seen["HOME"]).is_dir()
     assert env_seen["TMPDIR"] == str(rr / "tmp") and Path(env_seen["TMPDIR"]).is_dir()
 
@@ -417,6 +462,7 @@ def test_setsid_descendant_is_swept(tmp_path):
     assert raw.exit_code == 0 and not child_pid_alive(pid_file.read_text())
 
 
+@posix_only("on Windows every link in the working tree is listed, not only those that climb out; tested in test_rerun_nt")
 def test_chained_in_repo_links_that_climb_out_are_outside(tmp_path):
     repo = tmp_path / "repo"
     make_repo(repo, {"dir1/a.txt": "a\n"}, when=WHEN)
@@ -437,6 +483,7 @@ def _non_utf8_name_allowed():
         pytest.skip(f"this filesystem refuses a file name that is not UTF-8 (errno {errno.EILSEQ}, EILSEQ)")
 
 
+@posix_only("Windows file names are not bytes: a name that is not UTF-8 cannot exist")
 def test_non_utf8_name_round_trips(tmp_path):
     repo = tmp_path / "repo"
     name = os.fsdecode(b"bad\xff.txt")
@@ -462,12 +509,13 @@ def test_changed_entry_that_cannot_be_opened_fails_the_copy(tmp_path, monkeypatc
 
 def test_overlay_is_capped(tmp_path, monkeypatch):
     repo = base_repo(tmp_path)
-    monkeypatch.setattr(rerun, "_OVERLAY_CAP", 12)  # changed.py is 4 bytes, new.py 9
+    total = sum((repo / name).stat().st_size for name in ("changed.py", "new.py"))  # 13 where \n is one byte
+    monkeypatch.setattr(rerun, "_OVERLAY_CAP", total - 1)
     with pytest.raises(rerun.CopyError):
         prepare_copy(repo, tmp_path / "copy")
     results, info = rerun_all(repo, Setting((), (Step("t", (PY, "-c", "pass"), 30),)))
     assert info is None and results[0].reason == "could not copy the working tree: uncommitted files exceed 1 GiB"
-    monkeypatch.setattr(rerun, "_OVERLAY_CAP", 13)
+    monkeypatch.setattr(rerun, "_OVERLAY_CAP", total)
     assert prepare_copy(repo, tmp_path / "copy2").uncommitted == ("changed.py", "new.py")
 
 
@@ -479,6 +527,7 @@ def test_sparse_file_counts_by_size(tmp_path, monkeypatch):
     assert info is None and results[0].reason == "could not copy the working tree: uncommitted files exceed 1 GiB"
 
 
+@posix_only("Windows refuses to delete the folder a running step sits in")
 def test_a_step_deleting_the_run_folder_does_not_crash_the_run(tmp_path):
     repo = base_repo(tmp_path)
     wipe = "import os, shutil; shutil.rmtree(os.path.dirname(os.environ['HOME']))"
@@ -488,6 +537,7 @@ def test_a_step_deleting_the_run_folder_does_not_crash_the_run(tmp_path):
         "could_not_run", "could not start: the copy of the working tree is gone")
 
 
+@posix_only("Windows refuses to delete the folder a running step sits in")
 def test_a_step_deleting_the_tree_is_not_command_not_found(tmp_path):
     repo = base_repo(tmp_path)
     wipe = "import os, shutil; shutil.rmtree(os.getcwd())"
@@ -530,6 +580,7 @@ def test_no_setup_configured_gives_no_setup_row(tmp_path):
     assert [r.name for r in results] == ["t"]
 
 
+@posix_only("the step ends itself with SIGKILL; a Windows process has exit codes, not signals")
 def test_setup_row_stops_at_the_first_failing_step(tmp_path):
     repo = tmp_path / "repo"
     make_repo(repo, {"a.txt": "a\n"}, when=WHEN)

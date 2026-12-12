@@ -21,10 +21,12 @@ from __future__ import annotations
 import contextlib
 import ctypes
 import errno
+import json
 import os
 import stat
 import subprocess
 import time
+from pathlib import Path
 
 GENERIC_READ = 0x80000000
 GENERIC_WRITE = 0x40000000
@@ -42,6 +44,8 @@ TOKEN_QUERY = 0x0008
 TOKEN_USER, TOKEN_OWNER = 1, 4
 SE_FILE_OBJECT = 1
 OWNER_SECURITY_INFORMATION = 1
+DACL_SECURITY_INFORMATION = 4
+ACL_SIZE_INFORMATION = 2
 ERROR_INSUFFICIENT_BUFFER = 122
 CREATE_SUSPENDED, CREATE_NEW_PROCESS_GROUP = 0x4, 0x200
 JOB_OBJECT_LIMIT_PROCESS_MEMORY = 0x100
@@ -94,6 +98,10 @@ def _load():
                                     ctypes.POINTER(ptr), ctypes.POINTER(ptr), ctypes.POINTER(ptr),
                                     ctypes.POINTER(ptr)]
     adv.GetSecurityInfo.restype = wintypes.DWORD
+    adv.GetAclInformation.argtypes = [ptr, ptr, wintypes.DWORD, ctypes.c_int]
+    adv.GetAclInformation.restype = wintypes.BOOL
+    adv.GetAce.argtypes = [ptr, wintypes.DWORD, ctypes.POINTER(ptr)]
+    adv.GetAce.restype = wintypes.BOOL
     adv.GetLengthSid.argtypes = [ptr]
     adv.GetLengthSid.restype = wintypes.DWORD
     k32.CreateJobObjectW.argtypes = [ptr, wintypes.LPCWSTR]
@@ -356,6 +364,88 @@ def owner_sid(fd: int) -> bytes:
 def owner_is_me(fd: int) -> bool:
     """True when the owner of the open file or folder is one of this process's SIDs. Raises when it cannot tell."""
     return owner_sid(fd) in _token_sids()
+
+
+# ---- who may write: the access list (DACL) of an open folder ------------------------------------------------------
+
+_ACL_DATA = Path(__file__).with_name("data").joinpath("windows_acl.json")
+
+
+def sid_text(raw: bytes) -> str:
+    """A binary SID as S-1-..., or raises ValueError when the bytes are not a whole SID."""
+    if len(raw) < 8 or raw[0] != 1 or len(raw) < 8 + 4 * raw[1]:
+        raise ValueError("not a SID")
+    parts = [str(raw[0]), str(int.from_bytes(raw[2:8], "big"))]
+    parts += [str(int.from_bytes(raw[8 + 4 * i:12 + 4 * i], "little")) for i in range(raw[1])]
+    return "S-" + "-".join(parts)
+
+
+def acl_aces(fd: int) -> list[bytes]:
+    """The ACEs of the open folder's access list, each as its raw bytes. Raises when the list cannot be read, and
+    when the folder has no access list at all (a null DACL gives everyone full access)."""
+    api = _load()
+    dacl, descriptor = ctypes.c_void_p(), ctypes.c_void_p()
+    code = api.adv.GetSecurityInfo(_handle(fd), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, None, None,
+                                   ctypes.byref(dacl), None, ctypes.byref(descriptor))
+    if code != 0:
+        raise _fail(code)
+    try:
+        if not dacl.value:
+            raise OSError(errno.EACCES, "the folder has no access list, so everyone can write to it")
+        info = (ctypes.c_uint32 * 3)()  # AceCount, AclBytesInUse, AclBytesFree
+        if not api.adv.GetAclInformation(dacl, info, ctypes.sizeof(info), ACL_SIZE_INFORMATION):
+            raise _fail()
+        aces = []
+        for index in range(info[0]):
+            pace = ctypes.c_void_p()
+            if not api.adv.GetAce(dacl, index, ctypes.byref(pace)) or not pace.value:
+                raise _fail()
+            size = int.from_bytes(ctypes.string_at(pace.value + 2, 2), "little")  # the size is in the ACE header
+            if size < 8:
+                raise OSError(errno.EINVAL, "an access list entry is too short to read")
+            aces.append(ctypes.string_at(pace.value, size))
+        return aces
+    finally:
+        api.k32.LocalFree(descriptor)
+
+
+def ace_refusal(ace: bytes, mine: frozenset[str], rules: dict) -> str | None:
+    """Why one ACE makes a folder writable by someone else; None when it does not. An unknown type, or an ACE that
+    cannot be read, is a reason too: nothing is skipped."""
+    kind = ace[0]
+    types = rules["ace_types"]
+    if str(kind) in types["deny"]:
+        return None  # a deny grants nothing
+    if str(kind) not in types["grant"]:
+        return f"an access list entry of unknown type {kind}"
+    try:
+        mask = int.from_bytes(ace[4:8], "little")
+        at = 8
+        if str(kind) in types["object"]:
+            flags = int.from_bytes(ace[8:12], "little")
+            at = 12 + 16 * bool(flags & 1) + 16 * bool(flags & 2)
+        who = sid_text(ace[at:])
+    except ValueError:
+        return f"an access list entry of type {types['grant'][str(kind)]} whose SID cannot be read"
+    if who in mine or who in rules["allowed_sids"]:
+        return None
+    rights = [name for name, bit in rules["write_rights"].items() if mask & bit]
+    return f"{who} may write ({', '.join(rights)})" if rights else None
+
+
+def writable_by_others(fd: int) -> str | None:
+    """None when no SID outside the user, the allow-list and the process token can write to the open folder; else the
+    reason. Any failure to read the list is a reason, never a pass. A test replaces _token_sids with a stub."""
+    try:
+        rules = json.loads(_ACL_DATA.read_text(encoding="utf-8"))
+        mine = frozenset(sid_text(raw) for raw in _token_sids())
+        for ace in acl_aces(fd):
+            why = ace_refusal(ace, mine, rules)
+            if why:
+                return why
+    except Exception as exc:  # noqa: BLE001  anything that stops the list being read is a refusal, never a pass
+        return f"its access list could not be read ({exc})"
+    return None
 
 
 _END = 10  # seconds a process that was told to end may take

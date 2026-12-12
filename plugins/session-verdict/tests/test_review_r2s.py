@@ -1,5 +1,6 @@
 """PR 11 security round 2: state root group rule and swap, linear redaction and scrub, new secret shapes."""
 import os
+import subprocess
 import time
 from dataclasses import replace
 
@@ -25,6 +26,11 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
 
 
+def grant(folder, sid):
+    """Windows: give the SID (Everyone S-1-1-0, Users S-1-5-32-545) write on the folder: the form of chmod o+w / g+w."""
+    subprocess.run(["icacls", str(folder), "/grant", f"*{sid}:W"], check=True, capture_output=True)
+
+
 # T1: the state root group rule
 
 @pytest.mark.parametrize("mode", [0o700, 0o755, 0o775, 0o770])
@@ -41,8 +47,11 @@ def test_a_group_writable_state_root_of_a_foreign_group_is_refused(isolated, tmp
     repo = repo_with(tmp_path)
     done_session(tmp_path, repo)
     (tmp_path / "state").mkdir()
-    os.chmod(tmp_path / "state", 0o775)
-    monkeypatch.setattr(os, "getgid", lambda: os.stat(tmp_path / "state").st_gid + 1)
+    if os.name == "nt":  # a group that is not the user's: Users, given write
+        grant(tmp_path / "state", "S-1-5-32-545")
+    else:
+        os.chmod(tmp_path / "state", 0o775)
+        monkeypatch.setattr(os, "getgid", lambda: os.stat(tmp_path / "state").st_gid + 1)
     assert check_main(repo) == 2
     assert "not yours" in capsys.readouterr().err and list((tmp_path / "state").iterdir()) == []
 
@@ -52,9 +61,21 @@ def test_a_world_writable_state_root_is_refused(isolated, tmp_path, capsys, mode
     repo = repo_with(tmp_path)
     done_session(tmp_path, repo)
     (tmp_path / "state").mkdir()
-    os.chmod(tmp_path / "state", mode)
+    if os.name == "nt":  # mode bits mean nothing on Windows: the same state is write given to Everyone
+        grant(tmp_path / "state", "S-1-1-0")
+    else:
+        os.chmod(tmp_path / "state", mode)
     assert check_main(repo) == 2
     assert "by others" in capsys.readouterr().err and list((tmp_path / "state").iterdir()) == []
+
+
+def _held_root_cannot_be_swapped(root, repo):
+    """Windows form of "a swap after the open is refused": the swap itself fails, because a folder that is held open
+    cannot be renamed (an OSError), and the folder is still where it was."""
+    with pytest.raises(OSError):
+        fd = cli._open_state_root(root, repo)  # the patched _vet_root tries the swap and its rename fails
+        os.close(fd)
+    assert root.is_dir() and not root.is_symlink()
 
 
 # T7: a swap between the check and the open
@@ -73,6 +94,10 @@ def test_a_state_root_swapped_after_it_was_opened_is_refused(tmp_path, monkeypat
         os.symlink(elsewhere, root)
 
     monkeypatch.setattr(cli, "_vet_root", swap)
+    if os.name == "nt":  # the same property: NTFS refuses to rename the held folder, so no swap can happen
+        _held_root_cannot_be_swapped(root, repo)
+        assert list(elsewhere.iterdir()) == []
+        return
     with pytest.raises(UsageError, match="changed while it was opened"):
         cli._open_state_root(root, repo)
     assert list(elsewhere.iterdir()) == []
@@ -91,6 +116,9 @@ def test_a_swap_is_caught_without_proc_by_comparing_the_folder_with_the_path(tmp
 
     monkeypatch.setattr(cli, "_vet_root", swap)
     monkeypatch.setattr(os.path, "exists", lambda p: False)
+    if os.name == "nt":
+        _held_root_cannot_be_swapped(root, repo)
+        return
     with pytest.raises(UsageError, match="changed while it was opened"):
         cli._open_state_root(root, repo)
 
@@ -107,6 +135,10 @@ def test_a_root_that_was_moved_into_the_repo_is_refused(tmp_path, monkeypatch):
         root.mkdir(mode=0o700)
 
     monkeypatch.setattr(cli, "_vet_root", swap)
+    if os.name == "nt":
+        _held_root_cannot_be_swapped(root, repo)
+        assert not (repo / "state").exists()
+        return
     with pytest.raises(UsageError):
         cli._open_state_root(root, repo)
 

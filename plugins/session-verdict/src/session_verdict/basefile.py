@@ -155,16 +155,117 @@ def _read_input(stream: BinaryIO, clock: _Clock) -> dict | None:
     return value if isinstance(value, dict) else None
 
 
+_EVENT_KEYS = ("hook_event_name", "hookEventName", "event", "event_type", "hookName")
+_AGENT = re.compile(r"[a-z_]{1,32}")
+CLAUDE = "claude_code"
+
+
+def _adapters() -> dict:
+    """The adapters in data/hook_adapters.json; empty when the file is missing or broken, so only Claude Code's own
+    payload is then accepted."""
+    with contextlib.suppress(OSError, ValueError, RecursionError):
+        loaded = json.loads(Path(__file__).with_name("data").joinpath("hook_adapters.json").read_text(encoding="utf-8"))
+        found = loaded.get("adapters") if isinstance(loaded, dict) else None
+        if isinstance(found, dict):
+            return {k: v for k, v in found.items() if isinstance(k, str) and _AGENT.fullmatch(k) and isinstance(v, dict)}
+    return {}
+
+
+_ADAPTERS = _adapters()
+
+
+def _dig(raw: dict, path):
+    """The value at path (names and list positions) in raw, or None."""
+    if not isinstance(path, list) or not path:
+        return None
+    value = raw
+    for step in path:
+        if isinstance(step, str) and isinstance(value, dict):
+            value = value.get(step)
+        elif isinstance(step, int) and not isinstance(step, bool) and isinstance(value, list) and 0 <= step < len(value):
+            value = value[step]
+        else:
+            return None
+    return value
+
+
+def _which(raw: dict) -> str | None:
+    """The one agent whose payload shape raw has: Claude Code's when it has hook_event_name and session_id and no
+    other agent's tell-tale field, else the one adapter whose `detect` fields are all there and `forbid` fields are
+    not; None when none or more than one fits."""
+    tells = {k for a in _ADAPTERS.values() for k in a.get("detect", []) if isinstance(k, str)} - {"session_id"}
+    fits = [CLAUDE] if "hook_event_name" in raw and "session_id" in raw and not tells.intersection(raw) else []
+    for name, spec in _ADAPTERS.items():
+        detect, forbid = spec.get("detect"), spec.get("forbid", [])
+        if isinstance(detect, list) and isinstance(forbid, list) and detect and all(k in raw for k in detect) \
+                and not any(k in raw for k in forbid):
+            fits.append(name)
+    return fits[0] if len(fits) == 1 else None
+
+
+def _vendor(raw: dict, agent: str) -> dict | None:
+    """The hook fields of a non-Claude payload, mapped by the adapter; None when anything does not fit.
+
+    It refuses a payload with an event-name field the adapter does not list, event-name fields that disagree, a
+    session id that two id fields give differently, and a cwd that is missing, not text, not absolute or a link.
+    """
+    spec = _ADAPTERS[agent]
+    present = [k for k in _EVENT_KEYS if k in raw]
+    events = spec.get("event")
+    implied = None
+    if events is None:
+        if any(not isinstance(raw[k], str) or raw[k].casefold() != "sessionstart" for k in present):
+            return None
+    else:
+        fields = events.get("fields") if isinstance(events, dict) else None
+        if not isinstance(fields, dict) or not present or any(k not in fields for k in present):
+            return None
+        seen = set()
+        for k in present:
+            value = raw[k]
+            if not isinstance(value, str) or value not in fields[k]:
+                return None
+            seen.add(fields[k][value])
+        if len(seen) != 1:
+            return None
+        implied = seen.pop()
+    ids = {raw[k] for k in spec.get("session_id", []) if k in raw}
+    if len(ids) != 1:
+        return None
+    session_id = ids.pop()
+    src = spec.get("source") or {}
+    source = implied or (raw.get(src["field"]) if src.get("field") else None) or src.get("default")
+    cwd = _text(_dig(raw, spec.get("cwd")))
+    if cwd is None or not os.path.isabs(cwd) or os.path.islink(cwd):
+        return None
+    return {"session_id": session_id, "source": source, "cwd": cwd, "transcript_path": None, "agent": agent}
+
+
 def _hook(raw: dict) -> dict | None:
-    """The fields the recorder uses, each checked; None when any required one is missing or unusable."""
+    """The fields the recorder uses, each checked; None when any required one is missing or unusable.
+
+    Claude Code's payload is read as it always was. Another agent's payload is mapped by its adapter first, then its
+    id, source and cwd get the same checks.
+    """
     from .locate import valid_session_id
 
-    session_id, source, cwd = raw.get("session_id"), raw.get("source"), _text(raw.get("cwd"))
-    if raw.get("hook_event_name") != "SessionStart" or not isinstance(session_id, str) or not valid_session_id(session_id):
+    agent = _which(raw)
+    if agent is None:
         return None
-    if not isinstance(source, str) or not _SOURCE.fullmatch(source) or cwd is None or not os.path.isabs(cwd):
+    if agent == CLAUDE:
+        session_id, source, cwd = raw.get("session_id"), raw.get("source"), _text(raw.get("cwd"))
+        if raw.get("hook_event_name") != "SessionStart" or not isinstance(session_id, str) \
+                or not valid_session_id(session_id):
+            return None
+        if not isinstance(source, str) or not _SOURCE.fullmatch(source) or cwd is None or not os.path.isabs(cwd):
+            return None
+        return {"session_id": session_id, "source": source, "cwd": cwd, "transcript_path": _text(raw.get("transcript_path")),
+                "agent": CLAUDE}
+    hook = _vendor(raw, agent)
+    if hook is None or not isinstance(hook["session_id"], str) or not valid_session_id(hook["session_id"]) \
+            or not isinstance(hook["source"], str) or not _SOURCE.fullmatch(hook["source"]):
         return None
-    return {"session_id": session_id, "source": source, "cwd": cwd, "transcript_path": _text(raw.get("transcript_path"))}
+    return hook
 
 
 def _repo_entry(cwd: Path, clock: _Clock) -> tuple[dict | None, str | None]:
@@ -243,6 +344,8 @@ def _base_bytes(hook: dict, repos: list[dict], note: str | None, at: str) -> byt
             parts.append(f"{NOTE_CUT}: {', '.join(dropped)}")
         body: dict = {"schema": SCHEMA, "session_id": hook["session_id"], "source": hook["source"], "at": at,
                       "repos": repos}
+        if hook.get("agent", CLAUDE) != CLAUDE:  # a Claude Code file is byte-for-byte what it always was
+            body["agent"] = hook["agent"]
         if parts:
             body["note"] = "; ".join(parts)
         body["cwd"], body["transcript_path"] = fields["cwd"], fields["transcript_path"]
@@ -271,8 +374,10 @@ def _base_bytes(hook: dict, repos: list[dict], note: str | None, at: str) -> byt
 def _event_bytes(hook: dict, repos: list[dict], at: str) -> bytes:
     """One line for base-events.jsonl: the later firing's source, time and head."""
     head = repos[0]["head"] if repos else None
-    return _dump({"schema": SCHEMA, "session_id": hook["session_id"], "source": hook["source"], "at": at,
-                  "head": head})
+    body = {"schema": SCHEMA, "session_id": hook["session_id"], "source": hook["source"], "at": at, "head": head}
+    if hook.get("agent", CLAUDE) != CLAUDE:
+        body["agent"] = hook["agent"]
+    return _dump(body)
 
 
 def _mine(info: os.stat_result, fd: int | None = None) -> bool:
@@ -359,7 +464,7 @@ def run(stream: BinaryIO | None = None) -> int:
 
 # ---- reading: what `check` takes from base.json -------------------------------------------------------------------
 
-_TOP_KEYS = frozenset({"schema", "session_id", "source", "at", "repos", "note", "cwd", "transcript_path"})
+_TOP_KEYS = frozenset({"schema", "session_id", "source", "at", "repos", "note", "cwd", "transcript_path", "agent"})
 _REPO_KEYS = frozenset({"top", "git_common_dir", "head", "branch", "reflog_count", "dirty"})
 
 
@@ -473,6 +578,8 @@ def _parse(data: bytes, session_id: str) -> tuple[dict | None, str | None]:
             not all(isinstance(r, dict) and _REPO_KEYS.issuperset(r) and isinstance(r.get("top"), str) and
                     isinstance(r.get("head"), str) for r in body["repos"]):
         return None, "the file's repos are not of the fixed shape"
+    if "agent" in body and (not isinstance(body["agent"], str) or not _AGENT.fullmatch(body["agent"])):
+        return None, "the file has a field of the wrong type"
     if body["session_id"] != session_id:
         return None, "the file is for another session"
     return body, None

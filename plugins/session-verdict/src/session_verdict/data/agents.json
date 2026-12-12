@@ -1,0 +1,78 @@
+{
+  "schema": 1,
+  "note": "the agents a reader may be loaded for; witnessed is true only where the format was seen in a real session",
+  "agents": {
+    "claude_code": {
+      "witnessed": true,
+      "session_id_env": "CLAUDE_CODE_SESSION_ID"
+    },
+    "opencode": {
+      "witnessed": false,
+      "session_id_env": null
+    },
+    "cursor": {
+      "witnessed": false,
+      "session_id_env": null
+    },
+    "devin": {
+      "witnessed": false,
+      "session_id_env": null
+    },
+    "codex_cli": {
+      "witnessed": false,
+      "session_id_env": null
+    },
+    "gemini_cli": {
+      "witnessed": false,
+      "session_id_env": null
+    },
+    "antigravity": {
+      "witnessed": false,
+      "session_id_env": null
+    },
+    "copilot": {
+      "witnessed": false,
+      "session_id_env": null
+    },
+    "windsurf": {
+      "witnessed": false,
+      "session_id_env": null
+    },
+    "junie": {
+      "witnessed": false,
+      "session_id_env": null
+    },
+    "cline": {
+      "witnessed": false,
+      "session_id_env": null
+    },
+    "goose": {
+      "witnessed": false,
+      "session_id_env": null
+    },
+    "openhands": {
+      "witnessed": false,
+      "session_id_env": null
+    },
+    "factory_droid": {
+      "witnessed": false,
+      "session_id_env": null
+    },
+    "grok": {
+      "witnessed": false,
+      "session_id_env": null
+    },
+    "kimi_code": {
+      "witnessed": false,
+      "session_id_env": "KIMI_CODE_SESSION_ID"
+    },
+    "mistral_vibe": {
+      "witnessed": false,
+      "session_id_env": null
+    },
+    "tabnine": {
+      "witnessed": false,
+      "session_id_env": null
+    }
+  }
+}

@@ -71,7 +71,7 @@ def test_the_three_commands_are_found():
 @pytest.mark.parametrize("verb", list(VERBS))
 @pytest.mark.parametrize(
     "base",
-    ["C:/Users/u/.cursor/plugins/cache/x/skills/session-verdict", "/no/such/folder/skills/session-verdict"],
+    ["C:/Work/u/.cursor/plugins/cache/x/skills/session-verdict", "/no/such/folder/skills/session-verdict"],
 )
 def test_missing_base_prints_one_line_and_the_shell_survives(verb, base, repo, tmp_path):
     out, _ = _run(_fill(_command(verb), base, str(repo)), tmp_path, tmp_path)

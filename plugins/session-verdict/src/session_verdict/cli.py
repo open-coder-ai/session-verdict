@@ -465,10 +465,16 @@ def _vet_root(fd: int, where: Path) -> None:
     """Refuse an open root owned by someone else, writable by others, or writable by a group that is not the user's."""
     info = os.fstat(fd)
     if os.name == "nt":
-        # mode bits mean nothing here. The owner is checked; whether others can write (the access list) is SV-W4.
+        # mode bits mean nothing here: the owner is checked, then the access list for a write right given to a SID
+        # outside the user and the allow-list (data/windows_acl.json)
         if not fsops.owned_by_me(fd):
             raise UsageError(f"the state folder {where} is not owned by you, or its owner could not be read; "
                              "nothing was written")
+        from . import winfs
+        why = winfs.writable_by_others(fd)
+        if why:
+            raise UsageError(f"the state folder {where} can be written by others or by a group that is not yours "
+                             f"({why}); nothing was written")
         return
     if hasattr(os, "getuid") and info.st_uid != os.getuid():
         raise UsageError(f"the state folder {where} is not owned by you; nothing was written")

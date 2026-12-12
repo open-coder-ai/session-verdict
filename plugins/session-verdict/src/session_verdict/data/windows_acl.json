@@ -1,0 +1,26 @@
+{
+  "note": "The access list of a state folder on Windows. A folder is refused when an ACE that allows (or may allow) a write right names a SID outside allowed_sids and outside the SIDs of the running process (its user, and its default owner). Unknown ACE types are refused.",
+  "allowed_sids": {
+    "S-1-5-18": "SYSTEM",
+    "S-1-5-32-544": "Administrators",
+    "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464": "TrustedInstaller",
+    "S-1-3-0": "CREATOR OWNER"
+  },
+  "write_rights": {
+    "FILE_WRITE_DATA": 2,
+    "FILE_APPEND_DATA": 4,
+    "FILE_DELETE_CHILD": 64,
+    "DELETE": 65536,
+    "WRITE_DAC": 262144,
+    "WRITE_OWNER": 524288,
+    "GENERIC_ALL": 268435456,
+    "GENERIC_WRITE": 1073741824
+  },
+  "ace_types": {
+    "grant": {"0": "ACCESS_ALLOWED", "5": "ACCESS_ALLOWED_OBJECT", "9": "ACCESS_ALLOWED_CALLBACK",
+              "11": "ACCESS_ALLOWED_CALLBACK_OBJECT"},
+    "deny": {"1": "ACCESS_DENIED", "6": "ACCESS_DENIED_OBJECT", "10": "ACCESS_DENIED_CALLBACK",
+             "12": "ACCESS_DENIED_CALLBACK_OBJECT"},
+    "object": ["5", "6", "11", "12"]
+  }
+}

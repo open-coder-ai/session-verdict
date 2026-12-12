@@ -512,7 +512,8 @@ def test_skill_wraps_the_script_and_holds_no_private_text():
     fields = dict(line.split(": ", 1) for line in head.splitlines())
     assert fields["name"] == "session-verdict"
     assert "verdict" in fields["description"] and "this session" in fields["description"]
-    assert 'python3 -I "<this skill\'s base directory>/../../bin/session-verdict" check --in-session' in body
+    assert 'python3 -I "$base/../../bin/session-verdict" check --in-session' in body
+    assert "<this skill's base directory>\nSV_BASE" in body
     assert "unchanged" in body and "summarise" in body
     assert "recorded by the hook, not independent" in body and "session-verdict check --session" not in body
     # written in pieces so this file holds none of the strings it looks for

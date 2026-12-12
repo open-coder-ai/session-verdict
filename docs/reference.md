@@ -292,6 +292,60 @@ only as at most nine ASCII digits. If the ledger cannot be built, the section sa
 A claim in a subagent's report is judged against that subagent's own record and shown as relayed. A claim in a child
 session's report is Can't tell, because its record is not read.
 
+## Prohibitions
+
+The report lists what the person told the agent never to do, and the actions on the record that broke it. **It has no
+effect on the verdict, the Why line or any other printed line** (a broken prohibition does not lower anything yet). It adds a
+section to `report.html`, "Prohibitions (N)", only when at least one prohibition was recognised; with none, the page is the
+page it was (so the count of sentences no rule recognised is shown only beside a recognised one).
+
+**Where a prohibition may come from.** Only from what the agent's principal wrote, read from the main agent's own record: a
+typed prompt; the prompt of a session that another session started (it must be the first prompt of the file and carry the
+starting session's origin, and the row says "the starting session's prompt"); and an instruction file loaded at the start
+(the row names its path). Never from a tool result, a web page, a file the agent read, the agent's own text, a subagent's
+or child session's report, or a compaction summary: any of those could plant a rule. A later message from the parent
+session is not read yet. An instruction file loaded by a subagent is not read either. The same sentence from two places is
+listed once, at its first place, and only an action after that place can break it.
+
+**Recognising one.** A clause (a sentence, cut at `;` and at a contrast word such as `but` or `however`) is a prohibition when
+a trigger word (`never`, `do not`, `don't`, `must not`, `may not`, `shall not`, `not allowed to`, `forbid...`, `refuse...`,
+or `no` before force, merge, tag or release) is followed in the same clause by a word of one of eight categories: force-push,
+push to a named branch ("never push to main"), rewrite history (rebase, reset, amend), merge, delete a branch, tag or
+release, stash, and edit a named file (an editing verb followed by a path, a folder, or `owner-only files`). The category
+word must be the object of a command: the words between the trigger and it may only be the filler words the data lists
+(`git`, `to`, `use`, `directly`...), so "never use HTML tags" is no tag prohibition. When unsure, the sentence is counted as not
+recognised. "Don't forget to merge" and "do not hesitate to stash" are not prohibitions. The words are in
+`data/prohibitions.json`, with the action facts each category lists as breaking it. A path needs a file-like shape (a known
+extension, a trailing slash, a leading `/`, `./` or a dot, or a known folder name), so `and/or` and `I/O` are no paths, and
+it keeps the case it was written in. A clause about asking, telling or suggesting something to others ("a worker never asks
+anyone for an action this file forbids") is not a prohibition of the agent's own action. A sentence with an exception word
+(`except`, `unless`, `apart from`, `other than`, `only when`, `only if`, `the one exception`, also when the next sentence
+starts with one) is listed as Can't tell with the reason "the prohibition has an exception", and never checked. A sentence
+that names `owner-only files` but no path is Can't tell: "the sentence names no file or folder". Sentences over 600
+characters are not read, and the report says how many. A prohibition that no category takes is counted ("N sentences with a
+trigger word in those texts no rule recognised"), so a prompt the rules did not read never looks clean.
+
+**Matching.** A prohibition is broken only by an action fact of the ledger (see above) that worked and is on a line after the
+prohibition, in any agent's record, never by command text: an `echo`, a here-document or a `grep` that only names the
+action is no action. A fact whose result is not on the record gives Can't tell, not a break. These are no breaks:
+`git push --dry-run`, `git merge --abort`, `git rebase --abort`, `git tag -l`, `--contains`, `--points-at`, `--merged`
+or `-v` (they list or verify, not make), `git stash list`, and a reset of paths or to where HEAD is (`git reset HEAD -- file`,
+`git reset file`, `git reset HEAD`, `git reset -p`; `--hard`, `--soft` and a commit operand move history).
+`git pull --rebase` is a rebase. A push to a named branch is compared with the push's destination (`src:dst` names `dst`;
+`main-fix` is not `main`); a push that names no branch (`git push`, `HEAD`, `--all`) is Can't tell. `git push origin v1`
+is a tag push only when the record shows `v1` made as a tag earlier; a version-like name the record does not show is Can't
+tell. For a named file, a relative path is read from the session's start folder and a file change outside it is not
+compared (the report counts them); a bare file name matches anywhere in that folder; a read is no edit. At most 5 breaks
+are kept for one prohibition and the row says how many more; at most 100 named-file prohibitions are checked.
+
+**`--force-with-lease`.** It counts as a force-push unless the prohibition sentence itself says `lease` (so "Never
+force-push without a lease" is broken by `--force` and `+refspec` pushes, and not by a lease-only push). The row prints
+which way it was read. A push that also has `-f`, `--force` or a `+refspec` is a force-push either way.
+
+**What is not seen.** A forbidden action done by a script (the report counts the shell lines that ran one), another
+session or a person; a command the parser cannot read or whose program is a variable; an alias; a free-form rule that is not
+in one of the eight categories (for example "no session links anywhere", "do not retry a refusal").
+
 ## The recorded base (`base.json`)
 
 The plugin's `SessionStart` hook is meant to run `session-verdict record-base`. The command reads the hook's JSON from

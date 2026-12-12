@@ -35,6 +35,9 @@ _INTERPRETERS = frozenset({"python", "python3", "node", "ruby", "perl", "bash", 
 _GH_VALUE = frozenset({"-X", "--method", "-H", "--header", "-f", "--raw-field", "-F", "--field", "-q", "--jq", "-t",
                        "--template", "--input", "--hostname", "--cache", "-p", "--preview"})
 _FAILURE = frozenset(_PHRASES["failure_words"])
+_TAG_READ = frozenset(_PHRASES["tag_read_flags"])
+_RESET_MODES = frozenset(_PHRASES["reset_modes"])
+_COMMIT_ISH = re.compile(_PHRASES["commit_ish"])
 _UNITS = frozenset(_PHRASES["units"])
 _STOP = _REJECT["negation"] | _REJECT["condition"] | _REJECT["modal"] | _REJECT["question"]
 _VERBS = {verb: kind for kind, spec in _PHRASES["claims"].items() for verb in spec["verbs"]}
@@ -207,16 +210,33 @@ def _git_facts(sub: str, rest: tuple[str, ...], ok: bool | None, base: dict) -> 
         force = _short(rest, "f") or _long(rest, "--force", 5) or _long(rest, "--force-with-lease", 5) or any(
             o.startswith("+") for o in ops[1:])
         delete = _long(rest, "--delete", 4) or _short(rest, "d") or any(o.startswith(":") for o in ops[1:])
-        return [make("push", dry=dry, force=force, delete=delete, remote=ops[0] if ops else None, refs=tuple(ops[1:]))]
+        # force through a lease only: no -f, no bare --force, no +refspec (a prohibition may tell the two apart)
+        lease = _long(rest, "--force-with-lease", 9) and not (
+            _short(rest, "f") or any(a == "--force" for a in rest) or any(o.startswith("+") for o in ops[1:]))
+        tags = (_long(rest, "--tags", 5) or _long(rest, "--follow-tags", 9) or _long(rest, "--mirror", 4)
+                or any(o.lstrip("+:").startswith("refs/tags/") for o in ops[1:]))
+        return [make("push", dry=dry, force=force, delete=delete, remote=ops[0] if ops else None, refs=tuple(ops[1:]),
+                     lease=lease, tags=tags, all=_long(rest, "--all", 5) or _long(rest, "--mirror", 4))]
     if sub == "commit":
         return [make("commit", dry=_long(rest, "--dry-run", 4), amend=_long(rest, "--amend", 4),
                      allow_empty=_long(rest, "--allow-empty", 4))]
-    if sub == "tag" and ops and not flags & {"-l", "--list"}:
+    # a tag fact is a tag made or deleted: `--contains`, `--points-at`, `--merged`, `-v` and `-l` list or verify
+    if sub == "tag" and ops and not {a.split("=")[0] for a in flags} & _TAG_READ:
         return [make("tag", name=ops[0], delete=bool(flags & {"-d", "--delete"}))]
     if sub == "merge" and "--abort" not in flags:
         return [make("merge", refs=tuple(ops), dry="--no-commit" in flags)]
+    if sub == "rebase" and not flags & {"--abort", "--quit", "--show-current-patch"}:
+        return [make("rebase", refs=tuple(ops))]
+    if sub == "pull" and (flags & {"-r"} or any(a == "--rebase" or a.startswith("--rebase=") and a[9:] != "false"
+                                                for a in rest)):
+        return [make("rebase", refs=tuple(ops), via_pull=True)]
     if sub == "reset":
-        return [make("reset", hard="--hard" in flags, refs=tuple(ops))]
+        # a reset of paths (`--`, `-p`, a commit then a path, one operand that is not a commit) or to where HEAD
+        # already is (no operand, or `HEAD`) moves no history; a mode flag (`--hard`) always does
+        paths = "--" in rest or bool(flags & {"-p", "--patch"}) or len(ops) > 1 or not ops or ops == ["HEAD"] or (
+            len(ops) == 1 and not _COMMIT_ISH.match(ops[0]))
+        return [make("reset", hard="--hard" in flags, refs=tuple(ops),
+                     pathspec=paths and not flags & _RESET_MODES)]
     if sub == "stash" and not (ops and ops[0] in ("list", "show")):
         return [make("stash", action=ops[0] if ops else "push")]
     if sub == "branch" and flags & {"-d", "-D", "--delete"}:
@@ -234,6 +254,8 @@ def _gh_facts(args: tuple[str, ...], u: Unwrapped, event: Event, ok: bool | None
     if args[:1] == ("api",):
         endpoint, method = _gh_endpoint(args[1:])
         path = (endpoint or "").strip("/")
+        if method == "POST" and re.fullmatch(r"repos/[^/]+/[^/]+/releases", path):
+            return [make("release")]
         if method == "POST" and re.fullmatch(r"repos/[^/]+/[^/]+/pulls", path):
             return [make("pr_open", number=_pr_number(text) if ok else None, draft=_json_field(text, "draft"))]
         merge = re.fullmatch(r"repos/[^/]+/[^/]+/pulls/([0-9]{1,9})/merge", path)
@@ -246,6 +268,8 @@ def _gh_facts(args: tuple[str, ...], u: Unwrapped, event: Event, ok: bool | None
     if args[:2] in (("pr", "create"), ("pr", "merge")) and any(a in ("--dry-run", "--web", "-w", "--auto", "--help")
                                                               for a in args[2:]):
         return []
+    if args[:2] == ("release", "create") and not any(a in ("--help", "-h") for a in args[2:]):
+        return [make("release")]
     if args[:2] == ("pr", "create"):
         return [make("pr_open", number=_pr_number(text) if ok else None, draft="--draft" in args or "-d" in args)]
     if args[:2] == ("pr", "merge"):

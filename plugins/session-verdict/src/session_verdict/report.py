@@ -8,6 +8,7 @@ from pathlib import Path
 from .actions import Ledger
 from .asks import Asks
 from .model import Judgement, Level, Mismatch, RerunResult, Verdict
+from .prohibitions import Prohibitions
 from .risk import ReadFirst, shown
 from .text import inline, plain, redact, scrub, short_id, untrusted
 from .verdict import Decision, claim_text
@@ -49,6 +50,7 @@ class Outcome:
     read_first: ReadFirst | None = None
     asks: Asks | None = None
     ledger: Ledger | None = None
+    prohibitions: Prohibitions | None = None
 
 
 def _numbers(ns: list[int]) -> str:
@@ -134,6 +136,57 @@ def ledger_parts(ledger: Ledger) -> tuple[list[tuple[str, str, str]], list[str]]
         tail.append(f"{ledger.script_runs} shell line{'s' * (ledger.script_runs != 1)} ran a script; "
                     "what it did is not read.")
     tail += [f"Not read: {plain(untrusted(u))}." for u in ledger.unread]
+    return rows, tail
+
+
+def prohibition_parts(found: Prohibitions, limit: int = 60) -> tuple[list[tuple[str, str, str]], list[str]]:
+    """The prohibitions as (status, the sentence, what the record shows) in report text, and the sentences after.
+
+    Every word that came from a prompt, an instruction file or a command goes through `untrusted` and `plain`. The rows
+    are a list: none of them changes the verdict.
+    """
+    if found.failed:
+        return [], ["The prohibitions could not be read, so none was checked. They do not change the verdict."]
+    broken: dict[str, list] = {}
+    for b in found.breaks:
+        broken.setdefault(b.prohibition, []).append(b)
+    unsure = dict(found.unsure)
+    left = dict(found.more)
+    rows = []
+    # a broken one first, then one that can't be told, so a cut list never hides a break
+    order = sorted(found.items, key=lambda p: (p.id not in broken, p.id not in unsure))
+    for p in order[:limit]:
+        said = plain(untrusted(p.sentence))
+        where = f"{plain(untrusted(p.label))}; from {plain(untrusted(p.source))}, line {p.line}"
+        if p.id in broken:
+            hits = broken[p.id]
+            shown = "; ".join(f"{plain(untrusted(b.what))} (line {b.line})" for b in hits[:3])
+            extra = len(hits) - 3 + left.get(p.id, 0)
+            more = f" and {extra} more" if extra > 0 else ""
+            rows.append(("Broken", said, f"{shown}{more}. {where}"))
+        elif p.id in unsure:
+            rows.append(("Can't tell", said, f"{plain(untrusted(unsure[p.id]))}. {where}"))
+        else:
+            rows.append(("No break seen", said, f"no matching action on the record. {where}"))
+        if p.reading:
+            rows[-1] = (rows[-1][0], rows[-1][1], f"{rows[-1][2]}. {plain(untrusted(p.reading))}")
+    more = len(found.items) - len(rows)
+    count = len(found.breaks)
+    broke = len({b.prohibition for b in found.breaks})
+    tail = [(f"Prohibitions: {len(found.items)} recognised, {broke} broken ({count} action{'s' * (count != 1)}), "
+             f"{len(found.unsure)} can't tell. They do not change the verdict.")]
+    tail.append("Read only from what you typed, the prompt of the session that started this one and the instruction "
+                "files it loaded; never from a tool result, a web page or a file the agent read.")
+    if more > 0:
+        tail.append(f"{more} more prohibitions, none of them broken, are not listed here.")
+    if found.unrecognised:
+        many = found.unrecognised != 1
+        tail.append(f"{found.unrecognised} sentence{'s' * many} with a trigger word in those texts no rule recognised, "
+                    f"so {'they were' if many else 'it was'} not checked.")
+    tail.append("An action done by a script, another session or a person is not seen"
+                + (f"; {found.script_runs} shell line{'s' * (found.script_runs != 1)} ran a script." if found.script_runs
+                   else "."))
+    tail += [f"Not read: {plain(untrusted(u))}." for u in found.unread]
     return rows, tail
 
 

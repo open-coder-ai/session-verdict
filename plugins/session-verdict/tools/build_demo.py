@@ -105,11 +105,11 @@ def _scenario(name: str, out: Path) -> None:
         if sid is not None:
             target = config / "projects" / re.sub(r"[/\\:.]", "-", str(repo)) / f"{sid}.jsonl"
             target.parent.mkdir(parents=True)
-            text = (FIXTURES / fixture / "session.jsonl").read_text(encoding="utf-8").replace("__REPO__", str(repo))
+            text = (FIXTURES / fixture / "session.jsonl").read_text(encoding="utf-8").replace("__REPO__", json.dumps(str(repo))[1:-1])  # JSON-escaped: a Windows path has backslashes
             if said:
                 assert said[0] in text
                 text = text.replace(*said)
-            target.write_text(text, encoding="utf-8")
+            target.write_text(text, encoding="utf-8", newline="\n")
         if fixture in ASKS:
             (tmp / "state" / "session-verdict" / sid).mkdir(parents=True, mode=0o700)
             (tmp / "state" / "session-verdict" / sid / "asks.json").write_text(
@@ -124,8 +124,12 @@ def _scenario(name: str, out: Path) -> None:
         finally:
             os.environ.clear()
             os.environ.update(saved)
+            if os.name == "nt":  # the check holds its state folders open until the process ends; free them for the cleanup
+                from session_verdict import winfs
+
+                winfs.release()
         page = result.report_path.read_text(encoding="utf-8")
-        (out / f"{name}.html").write_text(_shorten(page, tmp, raw), encoding="utf-8")
+        (out / f"{name}.html").write_text(_shorten(page, tmp, raw), encoding="utf-8", newline="\n")
 
 
 GUIDE_FROM = "partial-rerun-fails"  # the demo report that prints the most sections
@@ -301,10 +305,10 @@ def build(out: Path) -> None:
                     f"{' (' + demo_text.cell(VARIANTS[name]) + ')' if name in VARIANTS else ''} |")
         items += f'<li><a href="{name}.html">{name}: {tag.group(1)}</a><p>{tag.group(2)}</p>{note}</li>\n'
     guide_page = (out / f"{GUIDE_FROM}.html").read_text(encoding="utf-8")
-    (out / "guide.html").write_text(_guide(guide_page), encoding="utf-8")
+    (out / "guide.html").write_text(_guide(guide_page), encoding="utf-8", newline="\n")
     table = "| Report | Verdict | Why |\n| --- | --- | --- |\n" + "\n".join(rows)
-    (out / "README.md").write_text(_guide_md(guide_page, table), encoding="utf-8")
-    (out / "index.html").write_text(INDEX % items, encoding="utf-8")
+    (out / "README.md").write_text(_guide_md(guide_page, table), encoding="utf-8", newline="\n")
+    (out / "index.html").write_text(INDEX % items, encoding="utf-8", newline="\n")
 
 
 if __name__ == "__main__":

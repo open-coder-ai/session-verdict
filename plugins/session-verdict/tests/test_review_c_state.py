@@ -62,6 +62,7 @@ def test_a_state_folder_owned_by_someone_else_is_refused(tmp_path, capsys, monke
     assert not state(tmp_path).exists()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX mode bits; on Windows the owner check is the property (test_winfs.py)")
 def test_state_folders_are_made_0700_and_files_0600(tmp_path):
     repo = repo_with(tmp_path)
     done_session(tmp_path, repo)

@@ -196,7 +196,10 @@ def test_outputs_outside_repo(tmp_path, capsys):
     (repo / "sub").mkdir()
     (tmp_path / "outside").mkdir()
     os.symlink(repo / "sub", tmp_path / "outside" / "sym")
-    for inside in (repo / "out", repo, repo / "sub" / ".." / "x", tmp_path / "outside" / "sym" / ".."):
+    places = [repo / "out", repo, repo / "sub" / ".." / "x"]
+    if os.name != "nt":  # Windows resolves `sym\..` lexically to `outside`, which is outside the repo; POSIX follows the link
+        places.append(tmp_path / "outside" / "sym" / "..")
+    for inside in places:
         assert check_main(repo, "--out", str(inside)) == 2
         assert "inside the repo" in capsys.readouterr().err
     assert run(repo, "status", "--porcelain", "--ignored") == ""

@@ -65,9 +65,14 @@ def test_git_exe_excludes_the_roots_of_every_repo_it_is_given(tmp_path, monkeypa
     make_repo(repo, {"a.txt": "a\n"}, when=T1)
     make_repo(other, {"a.txt": "a\n"}, when=T1)
     marker = tmp_path / "ran"
-    fake_git(repo / "bin" / "git", marker)
+    planted = repo / "bin" / ("git.exe" if os.name == "nt" else "git")
+    if os.name == "nt":  # a program there is a .exe; a copy of the real one stands in for the planted git
+        planted.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(shutil.which("git"), planted)
+    else:
+        fake_git(planted, marker)
     monkeypatch.setenv("PATH", str(repo / "bin") + os.pathsep + os.environ["PATH"])
-    assert os.path.realpath(gitrepo.git_exe(other)) == os.path.realpath(str(repo / "bin" / "git"))
+    assert os.path.realpath(gitrepo.git_exe(other)) == os.path.realpath(str(planted))
     monkeypatch.setattr(gitrepo, "_EXE", {})
     exe = gitrepo.git_exe(other, also=(repo,))
     assert not gitrepo._inside(os.path.realpath(exe), gitrepo._roots(repo))

@@ -224,7 +224,7 @@ def test_hooks_never_run_in_copy(tmp_path, monkeypatch):
         os.chmod(hooks / name, 0o755)
     home = tmp_path / "home"
     home.mkdir()
-    (home / ".gitconfig").write_text(f"[core]\n\thooksPath = {hooks}\n")
+    (home / ".gitconfig").write_text(f"[core]\n\thooksPath = {hooks.as_posix()}\n")  # a backslash is an escape here
 
     def plain_env():
         """A git that reads HOME/.gitconfig, whatever GIT_CONFIG_GLOBAL says, and has no fixed config."""

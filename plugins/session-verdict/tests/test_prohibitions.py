@@ -1,4 +1,5 @@
 """Prohibitions: what the person's own words forbid, and the successful actions that broke it (no verdict effect)."""
+import os
 import re
 from pathlib import Path
 
@@ -555,7 +556,9 @@ def test_a_filler_before_the_category_word_is_allowed(text):
 
 def test_a_path_keeps_the_case_it_was_written_in():
     found = run(human(1, "Never edit README.md."), edit(2, "/w/repo/README.md"), edit(3, "/w/repo/readme.md"))
-    assert [what for _, what in broken(found)] == ["wrote /w/repo/README.md"]
+    # a path is shown as it was written; on Windows readme.md is the same file as README.md, so both break it there
+    same_file = ["wrote /w/repo/README.md", "wrote /w/repo/readme.md"] if os.name == "nt" else ["wrote /w/repo/README.md"]
+    assert [what for _, what in broken(found)] == same_file
 
 
 @pytest.mark.parametrize("word", ["and/or", "I/O", "yes/no", "client/server"])

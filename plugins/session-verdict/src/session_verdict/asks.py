@@ -25,8 +25,8 @@ from .model import Event, Kind, RerunResult, Status
 from .records import read_repo_file
 from .rerun import NEEDS_PLUGIN
 from .risk import is_test
+from .shell import is_absolute, native_path, path_key, program, same_path, under, unwrapped
 from .shell import parse as parse_shell
-from .shell import unwrapped
 from .text import inline, plain, untrusted
 
 FILE = "asks.json"
@@ -309,8 +309,8 @@ def _test_function(top: Path, test_id: str):
     """(path, tree, function) for a cited pytest id in a Python test file, or None when it is not exactly one."""
     parts = test_id.split("::")
     path = parts[0]
-    if len(parts) < 2 or not path.endswith(".py") or ".." in PurePosixPath(path).parts or path.startswith("/") or \
-            not is_test(path):
+    if len(parts) < 2 or not path.endswith(".py") or ".." in PurePosixPath(path).parts or is_absolute(path) or \
+            not is_test(path) or under(os.path.join(str(top), path), str(top)) is None:
         return None
     tree = _tree(top, path)
     if tree is None:
@@ -432,19 +432,28 @@ def _shape_of(item: dict) -> tuple[str, object] | None:
 # -- paths and globs, in the repo that was checked ----------------------------------------------------------------
 
 def _rel(path, roots: tuple[str, ...]) -> str | None:
-    """A path as relative to the repo top: None when it is outside every root, or is not a usable path."""
+    """A path as relative to the repo top, `/`-separated: None when it is outside every root, or is not a usable path.
+    A Windows path may be a drive path, a Git Bash `/c/...` path, or use either slash (see shell.under)."""
     if not isinstance(path, str) or not path or "\0" in path:
         return None
-    norm = os.path.normpath(path)
-    if path.startswith("/"):
-        for root in roots:
-            base = root.rstrip("/")
-            if norm == base:
-                return "."
-            if norm.startswith(base + "/"):
-                return norm[len(base) + 1:]
-        return None
-    return None if norm == ".." or norm.startswith("../") else norm
+    if is_absolute(path):
+        norm, tops = os.path.normpath(native_path(path)), roots
+    else:
+        if os.path.splitdrive(path)[0]:  # a drive with no root (`C:a`) is relative to a folder this does not know
+            return None
+        norm = os.path.normpath(path)
+        if norm == ".":
+            return "."
+        if norm == ".." or norm.startswith(".." + os.sep):
+            return None
+        norm, tops = os.path.join(roots[0], norm), roots[:1]
+    for root in tops:
+        if same_path(norm, root):
+            return "."
+        below = under(norm, root)
+        if below is not None:
+            return below
+    return None
 
 
 def _glob_ok(pattern: list[str], parts: list[str]) -> bool:
@@ -502,7 +511,7 @@ def _writer_lines(ctx: _Ctx) -> list[tuple[int, int]]:
                 continue
             for u in unwrapped(e.detail.get("command") or "", e.detail.get("cwd")):
                 c = u.command
-                head = os.path.basename(c.argv[0]) if c.argv else ""
+                head = program(c.argv[0]) if c.argv else ""
                 tree = head == "git" and any(w in _TREE_CHANGERS for w in c.argv[1:3])
                 if u.unreadable or u.dynamic or c.unparsed or c.writes or c.unresolved_writes or c.home_writes or \
                         tree or _runs_script(head, c.argv[1:]) or _inline_code(head, c.argv[1:]):
@@ -607,7 +616,7 @@ def _line_key(command: str, cwd: str | None):
         if c.argv[0] == "cd":
             target = c.argv[1] if len(c.argv) == 2 else None
             ok = target is not None and where is not None and not any(ch in target for ch in "$`~*?") and target != "-"
-            where = os.path.normpath(os.path.join(where, target)) if ok else None
+            where = os.path.normpath(os.path.join(native_path(where), native_path(target))) if ok else None
     key = tuple((c.argv, c.connector) for c in cmds if c.argv[0] != "cd")
     return (key, where) if key else None
 
@@ -633,10 +642,10 @@ def _ask_command(ask: str, spec: dict, ctx: _Ctx) -> AskRow:
         return _row(CANT_TELL, ask, _W["bad_shape"].format(shape="command"))
     want = wanted[0]
     shown = _code(spec["command"])
-    here = set(ctx.roots)
+    here = {path_key(r) for r in ctx.roots}
     first = next((e.detail.get("cwd") for e in ctx.events or () if e.kind is Kind.SHELL and e.detail.get("cwd")), None)
     if first:
-        here.add(os.path.normpath(first))
+        here.add(path_key(first))
     runs, elsewhere = [], []
     for e in ctx.events or ():
         if e.kind is not Kind.SHELL:
@@ -645,7 +654,7 @@ def _ask_command(ask: str, spec: dict, ctx: _Ctx) -> AskRow:
             ctx.keys[e.seq] = _line_key(e.detail.get("command") or "", e.detail.get("cwd"))
         got = ctx.keys.get(e.seq)
         if got is not None and got[0] == want:
-            (runs if got[1] is not None and os.path.normpath(got[1]) in here else elsewhere).append(e)
+            (runs if got[1] is not None and path_key(got[1]) in here else elsewhere).append(e)
     # a run came back when it has a code, or no error flag and no code (Claude Code reports a grep that found nothing
     # that way: the exit was not zero and no code is given)
     settled = [e for e in runs if not e.detail.get("background") and (

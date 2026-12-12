@@ -87,8 +87,11 @@ def _shorten(text: str, tmp: Path, raw: Path | None = None) -> str:
         # drive path that ends in the throwaway folder's name
         for name in _forms(tmp.name):
             text = re.sub(r"[A-Za-z]:[^\s\"'<>&]*?" + re.escape(name), "\u2026", text)
-    if tmp.name in text or html.escape(tmp.name) in text:
-        raise SystemExit(f"build_demo: a temporary path survived shortening ({tmp.name!r}); not writing it")
+    for form in (tmp.name, html.escape(tmp.name)):
+        if form in text:
+            at = text.index(form)
+            raise SystemExit(f"build_demo: a temporary path survived shortening ({tmp.name!r}, in "
+                             f"{text[max(0, at - 80):at + len(form) + 40]!r}); not writing it")
     return text
 
 

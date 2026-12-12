@@ -208,20 +208,30 @@ def test_outputs_outside_repo(tmp_path, capsys):
 
 # the outputs
 
+def default_state(home, monkeypatch) -> tuple[Path, str]:
+    """The state root that applies with no XDG_STATE_HOME, and how the report shows it below the home folder."""
+    if os.name == "nt":
+        monkeypatch.delenv("LOCALAPPDATA", raising=False)
+        monkeypatch.setenv("USERPROFILE", str(home))
+        return home / "AppData" / "Local", "~\\AppData\\Local\\session-verdict\\7b1e...\\record.json"
+    return home / ".local" / "state", "~/.local/state/session-verdict/7b1e.../record.json"
+
+
 def test_report_path_display_and_independent_output(tmp_path, capsys, monkeypatch, isolated):
     repo = repo_with(tmp_path)
     done_session(tmp_path, repo)
     monkeypatch.delenv("XDG_STATE_HOME")
+    root, shown = default_state(isolated, monkeypatch)
     assert check_main(repo) == 0
     out = capsys.readouterr().out
-    folder = isolated / ".local" / "state" / "session-verdict" / SID
+    folder = root / "session-verdict" / SID
     report = report_text(folder / "report.html")
     digest = hashlib.sha256((folder / "report.html").read_bytes()).hexdigest()
     # four lines, and the same four in or out of a session: the verdict, its reason, the page and its hash
     why = report.split("\n")[2].removeprefix("**Why:** ")
     assert out == f"Session verdict: Done\nWhy: {why}\nReport: {folder / 'report.html'}\nSHA-256: {digest}\n"
     assert why and "\n" not in why
-    assert report.endswith("Report schema 1 | record: ~/.local/state/session-verdict/7b1e.../record.json\n")
+    assert report.endswith(f"Report schema 1 | record: {shown}\n")
     assert "| setup | exit 0 | head " in report and "| test | exit 0, 3 passed | head " in report
     assert "run independently" in report
 
@@ -231,9 +241,19 @@ def test_relative_state_home_is_ignored(tmp_path, capsys, monkeypatch, isolated)
     done_session(tmp_path, repo)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("XDG_STATE_HOME", "relative/state")
+    root, _ = default_state(isolated, monkeypatch)
     assert check_main(repo) == 0
-    assert (isolated / ".local" / "state" / "session-verdict" / SID / "report.html").is_file()
+    assert (root / "session-verdict" / SID / "report.html").is_file()
     assert not (tmp_path / "relative").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="LOCALAPPDATA is the Windows default; test_winfs.py covers it there")
+def test_localappdata_is_not_the_state_folder_off_windows(monkeypatch, isolated):
+    from session_verdict.cli import _out_dir
+
+    monkeypatch.delenv("XDG_STATE_HOME")
+    monkeypatch.setenv("LOCALAPPDATA", str(isolated / "elsewhere"))
+    assert _out_dir(None, SID) == Path.home() / ".local" / "state" / "session-verdict" / SID
 
 
 def test_outputs_replace_a_planted_link_without_following_it(tmp_path, capsys):

@@ -364,6 +364,10 @@ path, because a failing `SessionStart` hook is only a non-blocking error: that h
 - The resolved root must not lie inside the repo that holds `cwd`. This applies only when `cwd` is in a repo (or git
   cannot say but a `.git` entry is there): a `cwd` in no repo, a home folder for one, does not stop the usual state
   folder below it from being used.
+- On Windows (not enabled yet) the owner test accepts the user's own SID and the process token's default owner, which is
+  the Administrators group when the process is elevated. **A stated limit:** an elevated run therefore trusts a state
+  folder owned by Administrators, including one made by another elevated user. Whether others can write to the folder is
+  not yet checked there.
 - A refusal writes nothing.
 
 **What makes it write nothing.** An input that is not a JSON object, is over 1 MiB, or lacks a valid `session_id`, a

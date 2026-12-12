@@ -1,0 +1,337 @@
+"""The Windows file layer: the calls fsops makes on Windows, built on ctypes (standard library only).
+
+The properties are the POSIX ones:
+- a final link is never followed: every open passes FILE_FLAG_OPEN_REPARSE_POINT, so a symlink, a junction or any
+  other reparse point is opened as itself, and the open handle is then checked for the reparse attribute. The check
+  is on the handle that is used, so there is no gap between checking and using;
+- a folder is opened and held, and what is made below it is made below that handle's path: a folder opened below
+  another keeps the other open (share mode without FILE_SHARE_DELETE), so NTFS refuses to rename or remove the chain
+  while it is in use;
+- a file is created once: CREATE_NEW is the O_EXCL, and a file is put in place by os.rename, which fails when the
+  target exists, links included;
+- the owner of an open folder is read from its security descriptor and compared with the SIDs of the process token.
+  Any call that fails raises, and fsops turns that into a refusal: nothing is skipped when a call fails.
+
+Nothing here runs on another platform: the DLLs load on first use and raise OSError(ENOSYS) when os.name is not "nt".
+Every Windows behaviour here is unmeasured until a windows-latest run exists.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import ctypes
+import errno
+import os
+import stat
+
+GENERIC_READ = 0x80000000
+GENERIC_WRITE = 0x40000000
+FILE_APPEND_DATA = 0x00000004
+FILE_READ_ATTRIBUTES = 0x00000080
+READ_CONTROL = 0x00020000
+FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_SHARE_DELETE = 1, 2, 4
+CREATE_NEW, OPEN_EXISTING, OPEN_ALWAYS = 1, 3, 4
+FILE_ATTRIBUTE_DIRECTORY = 0x10
+FILE_ATTRIBUTE_REPARSE_POINT = 0x400
+FILE_ATTRIBUTE_NORMAL = 0x80
+FILE_FLAG_BACKUP_SEMANTICS = 0x02000000
+FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
+TOKEN_QUERY = 0x0008
+TOKEN_USER, TOKEN_OWNER = 1, 4
+SE_FILE_OBJECT = 1
+OWNER_SECURITY_INFORMATION = 1
+ERROR_INSUFFICIENT_BUFFER = 122
+_ELOOP = getattr(errno, "ELOOP", 40)
+_BINARY = getattr(os, "O_BINARY", 0)  # without it the C runtime turns \n into \r\n and stops reading at 0x1A
+# names Windows treats as devices in any folder, with or without an extension
+_DIGITS = "123456789\u00b9\u00b2\u00b3"
+_DEVICES = frozenset({"con", "prn", "aux", "nul", "conin$", "conout$"}
+                     | {f"com{i}" for i in _DIGITS} | {f"lpt{i}" for i in _DIGITS})
+_PREFIX = "\\\\?\\"
+_UNC = "\\\\?\\UNC\\"
+
+_api = None
+# child descriptor -> (its handle, a duplicate of the descriptor of the folder it was opened below)
+_held: dict[int, tuple[int, int]] = {}
+
+
+def _load():
+    """The Win32 functions with their argument types, loaded once; OSError(ENOSYS) when this is not Windows."""
+    global _api
+    if _api is not None:
+        return _api
+    if os.name != "nt":
+        raise OSError(errno.ENOSYS, "the Windows file layer runs on Windows only")
+    from ctypes import wintypes
+    from types import SimpleNamespace
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    adv = ctypes.WinDLL("advapi32", use_last_error=True)
+    ptr = ctypes.c_void_p
+    k32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ptr, wintypes.DWORD,
+                                wintypes.DWORD, wintypes.HANDLE]
+    k32.CreateFileW.restype = wintypes.HANDLE
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    k32.CloseHandle.restype = wintypes.BOOL
+    k32.GetFinalPathNameByHandleW.argtypes = [wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD]
+    k32.GetFinalPathNameByHandleW.restype = wintypes.DWORD
+    k32.GetCurrentProcess.argtypes = []
+    k32.GetCurrentProcess.restype = wintypes.HANDLE
+    k32.LocalFree.argtypes = [ptr]
+    k32.LocalFree.restype = ptr
+    adv.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+    adv.OpenProcessToken.restype = wintypes.BOOL
+    adv.GetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ptr, wintypes.DWORD,
+                                        ctypes.POINTER(wintypes.DWORD)]
+    adv.GetTokenInformation.restype = wintypes.BOOL
+    adv.GetSecurityInfo.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.DWORD, ctypes.POINTER(ptr),
+                                    ctypes.POINTER(ptr), ctypes.POINTER(ptr), ctypes.POINTER(ptr),
+                                    ctypes.POINTER(ptr)]
+    adv.GetSecurityInfo.restype = wintypes.DWORD
+    adv.GetLengthSid.argtypes = [ptr]
+    adv.GetLengthSid.restype = wintypes.DWORD
+    _api = SimpleNamespace(k32=k32, adv=adv, wintypes=wintypes, invalid=ctypes.c_void_p(-1).value)
+    return _api
+
+
+def _fail(code: int | None = None) -> OSError:
+    """The OSError for a Win32 error code (the last one when none is given); ctypes picks the matching subclass."""
+    return ctypes.WinError(ctypes.get_last_error() if code is None else code)
+
+
+def _device(part: str) -> bool:
+    """Whether a path component is a reserved device name (NUL, CON, COM1, ... with or without an extension)."""
+    return part.split(".", 1)[0].rstrip(" ").casefold() in _DEVICES
+
+
+def _leaf(name) -> str:
+    """name when it is one plain path component; anything else (a separator, a stream, a dot, a device name) is
+    refused."""
+    text = os.fspath(name)
+    if (not text or text in (".", "..") or any(c in text for c in '\\/:\0') or text[-1] in ". "):
+        raise OSError(errno.EINVAL, f"not a plain name: {text!r}")
+    if _device(text):
+        raise OSError(errno.EINVAL, f"a device name is refused: {text!r}")
+    return text
+
+
+def extended(path) -> str:
+    """path as an absolute \\\\?\\ path: no DOS device names (NUL, CON), no stripped dots, no / separators."""
+    text = os.fspath(path)
+    if text.startswith(_PREFIX):
+        return text
+    if text.startswith(("\\\\.\\", "//./")):
+        raise OSError(errno.EINVAL, f"a device path is refused: {text!r}")
+    if any(_device(part) for part in text.replace("/", "\\").split("\\")):
+        raise OSError(errno.EINVAL, f"a device name in the path is refused: {text!r}")
+    text = os.path.abspath(text)
+    if text.startswith(("\\\\.\\", "\\\\?\\")):  # abspath turns a bare NUL into \\.\NUL
+        raise OSError(errno.EINVAL, f"a device path is refused: {text!r}")
+    return _UNC + text[2:] if text.startswith("\\\\") else _PREFIX + text
+
+
+def _handle(fd: int) -> int:
+    """The Win32 handle behind a descriptor."""
+    import msvcrt
+
+    return msvcrt.get_osfhandle(fd)
+
+
+def _final_raw(fd: int) -> str:
+    """The final path of an open descriptor, with the \\\\?\\ prefix, as the system resolves it now."""
+    api = _load()
+    handle = _handle(fd)
+    size = 512
+    while True:
+        buf = ctypes.create_unicode_buffer(size)
+        got = api.k32.GetFinalPathNameByHandleW(handle, buf, size, 0)
+        if got == 0:
+            raise _fail()
+        if got < size:
+            return buf.value
+        size = got + 1
+
+
+def strip_prefix(text: str) -> str:
+    """A \\\\?\\ path as the ordinary path it names."""
+    if text.startswith(_UNC):
+        return "\\\\" + text[len(_UNC):]
+    return text.removeprefix(_PREFIX)
+
+
+def final_path(fd: int) -> str:
+    """Where an open file or folder is now, as an ordinary path: the analogue of /proc/self/fd/<fd>."""
+    return strip_prefix(_final_raw(fd))
+
+
+def path_at(folder: int, name) -> str:
+    """The path of `name` directly below the open folder."""
+    return _final_raw(folder).rstrip("\\") + "\\" + _leaf(name)
+
+
+def _sweep() -> None:
+    """Drop the held folder of every descriptor that has been closed since (its handle is gone or is another one)."""
+    for child, (handle, parent) in list(_held.items()):
+        try:
+            alive = _handle(child) == handle
+        except OSError:
+            alive = False
+        if not alive:
+            del _held[child]
+            with contextlib.suppress(OSError):
+                os.close(parent)
+
+
+def release() -> None:
+    """Close every held folder now. For the end of a test; a command that ends does this by ending."""
+    for child, (_, parent) in list(_held.items()):
+        del _held[child]
+        with contextlib.suppress(OSError):
+            os.close(parent)
+
+
+def _access(flags: int, directory: bool) -> int:
+    """The access mask for POSIX-style open flags; always enough to read attributes and the owner."""
+    base = FILE_READ_ATTRIBUTES | READ_CONTROL
+    if directory:
+        return base | GENERIC_READ
+    mode = flags & (os.O_WRONLY | os.O_RDWR)
+    access = base
+    if mode in (os.O_RDONLY, os.O_RDWR):
+        access |= GENERIC_READ
+    if mode in (os.O_WRONLY, os.O_RDWR):
+        access |= GENERIC_WRITE
+    if flags & os.O_APPEND:
+        access = (access & ~GENERIC_WRITE) | FILE_APPEND_DATA  # append only: no right to rewrite what is there
+    return access
+
+
+def open_nofollow(path, flags: int = os.O_RDONLY, folder: int | None = None, *, directory: bool = False) -> int:
+    """A descriptor on `path` (below the open `folder` when given), never through a reparse point.
+
+    Raises FileNotFoundError, FileExistsError and the like as os.open does, OSError(ELOOP) when what is there is a
+    reparse point (a symlink, a junction, a mount point), and NotADirectoryError when a folder was asked for and a file
+    is there. A folder opened below another keeps the other open until the next sweep finds it closed.
+    """
+    import msvcrt
+
+    api = _load()
+    if flags & os.O_TRUNC:
+        raise OSError(errno.EINVAL, "O_TRUNC is not supported")
+    full = path_at(folder, path) if folder is not None else extended(path)
+    creating = bool(flags & os.O_CREAT) and not directory
+    disposition = (CREATE_NEW if flags & os.O_EXCL else OPEN_ALWAYS) if creating else OPEN_EXISTING
+    share = FILE_SHARE_READ | FILE_SHARE_WRITE | (0 if directory else FILE_SHARE_DELETE)
+    extra = FILE_FLAG_OPEN_REPARSE_POINT | (FILE_FLAG_BACKUP_SEMANTICS if directory else 0)
+    handle = api.k32.CreateFileW(full, _access(flags, directory), share, None, disposition,
+                                 extra | (FILE_ATTRIBUTE_NORMAL if creating else 0), None)
+    if handle in (None, 0, api.invalid):
+        raise _fail()
+    try:
+        fd = msvcrt.open_osfhandle(handle, (os.O_APPEND if flags & os.O_APPEND else os.O_RDONLY) | _BINARY)
+    except OSError:
+        api.k32.CloseHandle(handle)
+        raise
+    try:
+        attrs = os.fstat(fd).st_file_attributes
+        if attrs & FILE_ATTRIBUTE_REPARSE_POINT:
+            raise OSError(_ELOOP, f"{strip_prefix(full)} is a link or another reparse point")
+        if directory and not attrs & FILE_ATTRIBUTE_DIRECTORY:
+            raise NotADirectoryError(errno.ENOTDIR, f"{strip_prefix(full)} is not a folder")
+        if directory and folder is not None:
+            _sweep()
+            _held[fd] = (handle, os.dup(folder))
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def open_regular(path, flags: int = os.O_RDONLY) -> int:
+    """open_nofollow for a file by path, refusing anything that is not a disk file or folder (a pipe, a device)."""
+    fd = open_nofollow(path, flags)
+    mode = os.fstat(fd).st_mode
+    if not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
+        os.close(fd)
+        raise OSError(errno.EINVAL, f"{os.fspath(path)} is not a disk file")
+    return fd
+
+
+def mkdir_at(name, folder: int) -> None:
+    """Make a folder directly below the open folder; the mode is the folder's own inheritance (no mode applies)."""
+    os.mkdir(path_at(folder, name))
+
+
+def unlink_at(name, folder: int) -> None:
+    """Remove a name below the open folder: a file, or a link or junction (removed, not followed). Never a real folder."""
+    full = path_at(folder, name)
+    try:
+        os.unlink(full)
+    except PermissionError:
+        info = os.lstat(full)
+        if info.st_file_attributes & FILE_ATTRIBUTE_REPARSE_POINT and info.st_file_attributes & FILE_ATTRIBUTE_DIRECTORY:
+            os.rmdir(full)
+        else:
+            raise
+
+
+def rename_new(folder: int, source: str, target: str) -> bool:
+    """Rename `source` to `target` in the open folder; False when `target` exists (a link counts). os.rename on
+    Windows never replaces an existing target."""
+    try:
+        os.rename(path_at(folder, source), path_at(folder, target))
+    except FileExistsError:
+        return False
+    return True
+
+
+def _sid_bytes(psid) -> bytes:
+    """A SID as bytes, to compare two of them."""
+    api = _load()
+    return ctypes.string_at(psid, api.adv.GetLengthSid(psid))
+
+
+def _token_sids() -> frozenset[bytes]:
+    """The SIDs this process counts as itself: the token's user, and the token's default owner (Administrators when
+    the process is elevated, which is who owns what an elevated process makes). A test replaces this with a stub."""
+    api = _load()
+    wt = api.wintypes
+    token = wt.HANDLE()
+    if not api.adv.OpenProcessToken(api.k32.GetCurrentProcess(), TOKEN_QUERY, ctypes.byref(token)):
+        raise _fail()
+    try:
+        found = set()
+        for kind in (TOKEN_USER, TOKEN_OWNER):
+            need = wt.DWORD(0)
+            api.adv.GetTokenInformation(token, kind, None, 0, ctypes.byref(need))
+            if ctypes.get_last_error() != ERROR_INSUFFICIENT_BUFFER or need.value == 0:
+                raise _fail()
+            buf = ctypes.create_string_buffer(need.value)
+            if not api.adv.GetTokenInformation(token, kind, buf, need.value, ctypes.byref(need)):
+                raise _fail()
+            # TOKEN_USER and TOKEN_OWNER both start with a pointer to the SID
+            found.add(_sid_bytes(ctypes.cast(buf, ctypes.POINTER(ctypes.c_void_p))[0]))
+        return frozenset(found)
+    finally:
+        api.k32.CloseHandle(token)
+
+
+def owner_sid(fd: int) -> bytes:
+    """The owner SID of an open file or folder, from its security descriptor."""
+    api = _load()
+    owner, descriptor = ctypes.c_void_p(), ctypes.c_void_p()
+    code = api.adv.GetSecurityInfo(_handle(fd), SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, ctypes.byref(owner),
+                                   None, None, None, ctypes.byref(descriptor))
+    if code != 0:
+        raise _fail(code)
+    try:
+        if not owner.value:
+            raise OSError(errno.EACCES, "the object has no owner")
+        return _sid_bytes(owner)
+    finally:
+        api.k32.LocalFree(descriptor)
+
+
+def owner_is_me(fd: int) -> bool:
+    """True when the owner of the open file or folder is one of this process's SIDs. Raises when it cannot tell."""
+    return owner_sid(fd) in _token_sids()

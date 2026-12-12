@@ -20,6 +20,7 @@ import select
 import stat
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import BinaryIO
@@ -93,12 +94,15 @@ def _text(value, limit: int | None = None) -> str | None:
 def _read_all(stream: BinaryIO, clock: _Clock) -> bytes | None:
     """Up to MAX_INPUT + 1 bytes from stream before the deadline; None when the deadline passes first.
 
-    A stream with a descriptor is read with select, so a stdin that is held open and never closed cannot block past it.
+    A stream with a descriptor is read with select (on Windows by a reader thread, because select takes sockets only
+    there), so a stdin that is held open and never closed cannot block past the deadline.
     """
     try:
         fd = stream.fileno()
     except (OSError, ValueError, AttributeError):
         return stream.read(MAX_INPUT + 1)
+    if os.name == "nt":
+        return _read_threaded(fd, clock)
     chunks, size = [], 0
     while size <= MAX_INPUT:
         ready, _, _ = select.select([fd], [], [], clock.left())
@@ -109,6 +113,33 @@ def _read_all(stream: BinaryIO, clock: _Clock) -> bytes | None:
             break
         chunks.append(data)
         size += len(data)
+    return b"".join(chunks)
+
+
+def _read_threaded(fd: int, clock: _Clock) -> bytes | None:
+    """Up to MAX_INPUT + 1 bytes from fd before the deadline, read by a daemon thread; None when the deadline passes
+    first or the read fails. The thread is left behind when the deadline passes: the hook is a one-shot process, and
+    a daemon thread does not keep it alive."""
+    chunks: list[bytes] = []
+    state = {"size": 0, "failed": False}
+    done = threading.Event()
+
+    def pump() -> None:
+        try:
+            while state["size"] <= MAX_INPUT:
+                data = os.read(fd, 65536)
+                if not data:
+                    break
+                chunks.append(data)
+                state["size"] += len(data)
+        except OSError:
+            state["failed"] = True
+        finally:
+            done.set()
+
+    threading.Thread(target=pump, daemon=True).start()
+    if not done.wait(clock.left()) or state["failed"]:
+        return None
     return b"".join(chunks)
 
 
@@ -244,8 +275,11 @@ def _event_bytes(hook: dict, repos: list[dict], at: str) -> bytes:
                   "head": head})
 
 
-def _mine(info: os.stat_result) -> bool:
-    """Whether the user running this owns the file described by info."""
+def _mine(info: os.stat_result, fd: int | None = None) -> bool:
+    """Whether the user running this owns the file described by info (on Windows, the open file `fd`; when its owner
+    cannot be read, it is not mine)."""
+    if os.name == "nt":
+        return fd is not None and fsops.owned_by_me(fd)
     return not hasattr(os, "getuid") or info.st_uid == os.getuid()
 
 
@@ -260,10 +294,11 @@ def _append_event(folder: int, line: bytes) -> None:
     The open cannot block: O_NONBLOCK makes a FIFO with no reader fail at once, and a FIFO with a reader, a device, a
     folder, a file with a second hard link or someone else's file is opened and then left alone, judged by fstat.
     """
-    fd = fsops.open_nofollow(EVENTS_NAME, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NONBLOCK, folder, 0o600)
+    fd = fsops.open_nofollow(EVENTS_NAME, os.O_WRONLY | os.O_APPEND | os.O_CREAT | fsops.NONBLOCK, folder, 0o600)
     try:
         info = os.fstat(fd)
-        if stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and _mine(info) and info.st_size + len(line) <= MAX_EVENTS:
+        if stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and _mine(info, fd) and \
+                info.st_size + len(line) <= MAX_EVENTS:
             os.write(fd, line)
     finally:
         os.close(fd)
@@ -371,7 +406,11 @@ def _step(fd: int, name: str, shown: str) -> tuple[int | None, str | None]:
         return None, None
     except OSError:
         return None, f"the state folder {shown} is a link or cannot be opened"
-    if hasattr(os, "getuid") and os.fstat(nxt).st_uid != os.getuid():
+    if os.name == "nt":
+        theirs = not fsops.owned_by_me(nxt)
+    else:
+        theirs = hasattr(os, "getuid") and os.fstat(nxt).st_uid != os.getuid()
+    if theirs:
         os.close(nxt)
         return None, f"the state folder {shown} belongs to another user"
     return nxt, None
@@ -386,7 +425,7 @@ def _open_record(session_id: str, repo: Path) -> tuple[int | None, str | None, P
     shown = target.parent.parent
     where = Path(os.path.realpath(shown.parent)) / shown.name
     try:
-        if stat.S_ISLNK(os.lstat(where).st_mode):
+        if fsops.is_link(os.lstat(where)):
             return None, f"the state folder {where} is a link", target
         fd = fsops.open_dir(where)
     except FileNotFoundError:
@@ -453,7 +492,7 @@ def read_record(session_id: str, top: Path, repo: Path) -> RecordRead:
         if folder is None:
             return _no(why) if why else RecordRead("absent")
         try:
-            fd = fsops.open_nofollow(BASE_NAME, os.O_RDONLY | os.O_NONBLOCK, folder)
+            fd = fsops.open_nofollow(BASE_NAME, os.O_RDONLY | fsops.NONBLOCK, folder)
         except FileNotFoundError:
             return RecordRead("absent")
         except OSError:
@@ -466,7 +505,7 @@ def read_record(session_id: str, top: Path, repo: Path) -> RecordRead:
                 return _no(f"{BASE_NAME} is not a plain file")
             if info.st_nlink != 1:
                 return _no(f"{BASE_NAME} has more than one link")
-            if not _mine(info):
+            if not _mine(info, fd):
                 return _no(f"{BASE_NAME} belongs to another user")
             if info.st_size == 0:
                 return _no(f"{BASE_NAME} is empty")

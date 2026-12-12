@@ -11,11 +11,13 @@ import hashlib
 import json
 import os
 import re
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from .gitrepo import GitError, Hunk, UnsafeRepoConfig, _parse_diff, git, hunks_since, indexed, show_file
 from .records import read_repo_file
+from .shell_paths import _on_windows, under
 from .text import untrusted
 
 _DATA = json.loads(Path(__file__).with_name("data").joinpath("risk.json").read_text(encoding="utf-8"))
@@ -526,7 +528,7 @@ def _inside(top: Path, path: str) -> Path | None:
     """top/path when it stays inside the repo after links are followed; else None."""
     real_top = os.path.realpath(top)
     real = os.path.realpath(top / path)
-    return Path(top / path) if real.startswith(real_top.rstrip(os.sep) + os.sep) else None
+    return Path(top / path) if under(real, real_top) is not None else None
 
 
 def _read(top: Path, path: str, cap: int) -> str | None:
@@ -569,9 +571,33 @@ def _renamed_change(top: Path, start: str, old: str, new: str) -> Change | None:
         return None
     if not hunks:
         return None
-    return Change(new, sum(len(h.added) for h in hunks), sum(len(h.removed) for h in hunks),
-                  tuple(x for h in hunks for x in h.added), tuple(x for h in hunks for x in h.removed), old,
-                  tuple(h.new_start + k for h in hunks for k in range(len(h.added))))
+    added = [(x, h.new_start + k) for h in hunks for k, x in enumerate(h.added)]
+    removed = [x for h in hunks for x in h.removed]
+    added, removed = _keep_real_edits(added, removed)
+    return Change(new, len(added), len(removed), tuple(x for x, _ in added), tuple(removed), old,
+                  tuple(n for _, n in added))
+
+
+def _keep_real_edits(added: list[tuple[str, int]], removed: list[str],
+                     windows: bool | None = None) -> tuple[list[tuple[str, int]], list[str]]:
+    """The edits that remain once a line that differs only by a `\\r` at its end is no edit. On Windows a file checked
+    out with CRLF lines meets a base with LF lines; git then reports every line as edited. Unchanged off Windows."""
+    if not _on_windows(windows):
+        return added, removed
+    gone, came = Counter(x.rstrip("\r") for x in removed), Counter(x.rstrip("\r") for x, _ in added)
+    keep_added = []
+    for text, number in added:
+        if gone[text.rstrip("\r")] > 0:
+            gone[text.rstrip("\r")] -= 1
+        else:
+            keep_added.append((text, number))
+    keep_removed = []
+    for text in removed:
+        if came[text.rstrip("\r")] > 0:
+            came[text.rstrip("\r")] -= 1
+        else:
+            keep_removed.append(text)
+    return keep_added, keep_removed
 
 
 def _split_renames(top: Path, start: str, changes: list[Change]) -> tuple[list[Change], tuple[Row, ...]]:

@@ -406,6 +406,18 @@ def global_ignore() -> GlobalIgnore:
     return _GLOBAL[key]
 
 
+def _expand_tilde(value: str) -> str:
+    """A leading ~ or ~/ as git expands it: from the home folder git reads its config from (HOME, else USERPROFILE).
+
+    expanduser reads USERPROFILE only on Windows, so a HOME the user set would be ignored there; POSIX and ~name are
+    left to expanduser.
+    """
+    home = _home()
+    if os.name == "nt" and home and (value == "~" or value[1] in "/\\"):
+        return home.rstrip("/\\") + value[1:]
+    return os.path.expanduser(value)
+
+
 def _tilde(path: str) -> str:
     """A path under the home folder shown from ~, as the report shows paths there."""
     home = _home().rstrip(os.sep)
@@ -421,7 +433,7 @@ def _read_global(files: tuple[str, ...], default: str | None) -> GlobalIgnore:
         try:
             for section, sub, key, value in _config_entries(_read_file(Path(name))):
                 if section == "core" and sub is None and key == "excludesfile" and value is not None:
-                    excludes = os.path.expanduser(value) if value.startswith("~") else value
+                    excludes = _expand_tilde(value) if value.startswith("~") else value
                 elif section in ("include", "includeif") and key == "path":
                     including = including or name
         except (OSError, _Bad):

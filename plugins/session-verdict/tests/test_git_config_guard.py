@@ -218,6 +218,7 @@ def test_unreadable_config_file_is_unsafe(tmp_path):
 
 
 @pytest.mark.parametrize("name", ["config", "commondir"])
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no FIFO on Windows (os.mkfifo does not exist; the property is POSIX-only)")
 def test_a_fifo_in_the_git_dir_is_unsafe_not_a_hang(tmp_path, name):
     repo = tmp_path / "repo"
     make_repo(repo, {"a.txt": "a\n"}, when=WHEN)
@@ -226,6 +227,7 @@ def test_a_fifo_in_the_git_dir_is_unsafe_not_a_hang(tmp_path, name):
     assert config_guard(repo) == "<unreadable config>"
 
 
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no FIFO on Windows (os.mkfifo does not exist; the property is POSIX-only)")
 def test_a_fifo_as_the_git_file_is_unsafe_not_a_hang(tmp_path):
     os.mkfifo(tmp_path / ".git")
     assert config_guard(tmp_path) == "<unreadable config>"
@@ -249,7 +251,7 @@ def test_worktree_git_file_followed_without_includes(tmp_path):
     assert (wt / ".git").is_file()
     assert config_guard(wt) is None
     (tmp_path / "other.cfg").write_text("[core]\n\tpager = touch marker\n", encoding="utf-8")
-    append_config(main, f"[include]\n\tpath = {tmp_path / 'other.cfg'}\n")
+    append_config(main, f"[include]\n\tpath = {(tmp_path / 'other.cfg').as_posix()}\n")
     assert config_guard(wt) == "include.path"
 
 
@@ -400,7 +402,8 @@ def test_user_and_system_config_are_not_read(tmp_path, monkeypatch):
     marker = tmp_path / "marker"
     home = tmp_path / "home"
     (home / "xdg" / "git").mkdir(parents=True)
-    planted = f'[filter "x"]\n\tclean = touch {marker}\n\tsmudge = touch {marker}\n[alias]\n\tst = !touch {marker}\n'
+    m = marker.as_posix()  # a backslash in a config value would be read as an escape
+    planted = f'[filter "x"]\n\tclean = touch {m}\n\tsmudge = touch {m}\n[alias]\n\tst = !touch {m}\n'
     (home / ".gitconfig").write_text(planted, encoding="utf-8")
     (home / "xdg" / "git" / "config").write_text(planted, encoding="utf-8")
     monkeypatch.setenv("HOME", str(home))

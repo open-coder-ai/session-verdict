@@ -17,8 +17,8 @@ UNREADABLE = "<unreadable config>"
 @pytest.fixture(autouse=True)
 def alarm():
     """Fail a read that blocks (a FIFO with no writer) after 20 s instead of hanging the suite."""
-    if threading.current_thread() is not threading.main_thread():
-        yield
+    if threading.current_thread() is not threading.main_thread() or not hasattr(signal, "SIGALRM"):
+        yield  # no SIGALRM on Windows; the reads that could block there (FIFOs) do not exist on it
         return
 
     def fire(*_):
@@ -74,6 +74,7 @@ def test_a_symlink_to_dev_zero_is_unreadable(tmp_path):
     assert records.read_repo_file(tmp_path / "z") is None
 
 
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no FIFO on Windows (os.mkfifo does not exist; the property is POSIX-only)")
 def test_a_fifo_and_a_symlink_to_a_fifo_are_unreadable_and_do_not_hang(tmp_path):
     os.mkfifo(tmp_path / "fifo")
     os.symlink("fifo", tmp_path / "link")
@@ -81,6 +82,7 @@ def test_a_fifo_and_a_symlink_to_a_fifo_are_unreadable_and_do_not_hang(tmp_path)
     assert records.read_repo_file(tmp_path / "link") is None
 
 
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no FIFO on Windows (os.mkfifo does not exist; the property is POSIX-only)")
 def test_the_working_copy_text_of_a_link_to_dev_zero_or_a_fifo_is_nothing(tmp_path):
     os.symlink("/dev/zero", tmp_path / "z.py")
     os.mkfifo(tmp_path / "fifo")
@@ -108,6 +110,7 @@ def test_an_untracked_file_over_the_cap_is_a_changed_file_with_no_lines_and_no_c
     assert hunks["small.txt"].added == ("s",)
 
 
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no FIFO on Windows (os.mkfifo does not exist; the property is POSIX-only)")
 def test_an_untracked_link_to_dev_zero_or_a_fifo_is_its_target_text_never_followed(tmp_path):
     repo = tmp_path / "repo"
     head = make_repo(repo, {"a.txt": "a\n"}, when=WHEN)

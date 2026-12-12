@@ -103,7 +103,7 @@ def _scenario(name: str, out: Path) -> None:
         commit_all(repo, "agent work", meta["work_when"])
         sid = meta["session_id"]
         if sid is not None:
-            target = config / "projects" / re.sub(r"[/.]", "-", str(repo)) / f"{sid}.jsonl"
+            target = config / "projects" / re.sub(r"[/\\:.]", "-", str(repo)) / f"{sid}.jsonl"
             target.parent.mkdir(parents=True)
             text = (FIXTURES / fixture / "session.jsonl").read_text(encoding="utf-8").replace("__REPO__", str(repo))
             if said:

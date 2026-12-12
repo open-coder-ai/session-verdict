@@ -88,6 +88,9 @@ def test_an_explicit_out_folder_writes_no_file_through_a_link(tmp_path):
 
 def fake_git(tmp_path, monkeypatch, version):
     """A git on PATH that only answers --version, and logs each call."""
+    if os.name == "nt":
+        pytest.skip("a #!/bin/sh script named git cannot be started by CreateProcess; the version rule is read from "
+                    "git's own output and is tested on POSIX (no Windows shim is planned)")
     bin_dir = tmp_path / "fakebin"
     bin_dir.mkdir()
     log = tmp_path / "git-calls.log"

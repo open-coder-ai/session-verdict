@@ -1,9 +1,11 @@
 """PR 11 security review S3: lines that are not objects are dropped at once and the unparseable ones are capped."""
+import os
 import subprocess
 import sys
 import textwrap
 from pathlib import Path
 
+import pytest
 from builders import SessionWriter
 from htmltext import report_text
 from review_c import SID, check_main, repo_with, state
@@ -55,6 +57,7 @@ def test_fewer_unparseable_lines_than_the_cap_stop_nothing(tmp_path):
     assert len(read.records) == 2 and read.unreadable_lines == [2, 3] and read.unreadable_stopped_at is None
 
 
+@pytest.mark.skipif(os.name == "nt", reason="measures peak memory with the POSIX resource module (no Windows equivalent in the\nstandard library)")
 def test_reading_many_short_non_object_lines_stays_small(tmp_path):
     p = tmp_path / "s.jsonl"
     p.write_bytes(b"[]\n" * 8_000_000)

@@ -213,7 +213,7 @@ def test_status_and_diff_never_start_git_in_a_submodule(tmp_path):
     make_repo(inner, {".gitattributes": "* filter=x\n", "i.txt": "i\n"}, when=T1)
     marker = tmp_path / "marker"
     with (inner / ".git" / "config").open("a", encoding="utf-8") as f:
-        f.write(f'[filter "x"]\n\tclean = touch {marker}\n')
+        f.write(f'[filter "x"]\n\tclean = touch {marker.as_posix()}\n')
     run(repo, "add", "inner")
     commit_all(repo, "add gitlink", T2)
     write(inner, {"i.txt": "changed\n"})
@@ -435,7 +435,7 @@ def test_global_excludes_file_from_the_home_gitconfig(tmp_path, home):
 
 def test_global_excludes_from_xdg_config_and_the_home_file_wins(tmp_path, home, monkeypatch):
     xdg = tmp_path / "xdg"
-    write(xdg, {"git/config": f"[core]\n\texcludesfile = {xdg}/git/one\n", "git/one": ".DS_Store\n",
+    write(xdg, {"git/config": f"[core]\n\texcludesfile = {xdg.as_posix()}/git/one\n", "git/one": ".DS_Store\n",
                 "git/two": ".idea/\n"})
     monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg))
     _editor_files(tmp_path / "r")
@@ -469,7 +469,7 @@ def test_an_unreadable_or_including_global_config_is_a_problem_not_a_crash(tmp_p
     _editor_files(tmp_path / "r")
     assert ("?", "b.py") in uncommitted(tmp_path / "r")
     found = gitrepo.global_ignore()
-    assert problem in found.problem and "`~/.gitconfig`" in found.problem
+    assert problem in found.problem and f"`~{os.sep}.gitconfig`" in found.problem
     assert found.config_files == (str(home / ".config" / "git" / "config"), str(home / ".gitconfig"))
 
 

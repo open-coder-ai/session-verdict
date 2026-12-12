@@ -352,7 +352,7 @@ def test_unsafe_repo_config_is_a_gap_and_runs_nothing(tmp_path, capsys, monkeypa
     hook.write_text(f"#!/bin/sh\ntouch '{marker}'\n")
     hook.chmod(0o755)
     with open(repo / ".git" / "config", "a", encoding="utf-8") as f:
-        f.write(f"[core]\n\tfsmonitor = {hook}\n")
+        f.write(f"[core]\n\tfsmonitor = {hook.as_posix()}\n")
     places, real = [], gitrepo._run
 
     def spy(argv, cwd, env):
@@ -375,7 +375,7 @@ def test_unsafe_repo_config_is_a_gap_and_runs_nothing(tmp_path, capsys, monkeypa
 def test_unsafe_config_written_by_a_rerun_stops_further_git(tmp_path, capsys):
     marker = tmp_path / "pager-ran"
     config = tmp_path / "repo" / ".git" / "config"
-    plant = f"open({str(config)!r}, 'a').write('[core]\\n\\tpager = touch {marker}\\n')"
+    plant = f"open({str(config)!r}, 'a').write('[core]\\n\\tpager = touch {marker.as_posix()}\\n')"
     repo = repo_with(tmp_path, setting={"schema": 1, "commands": {"test": [PY, "-c", plant]}})
     done_session(tmp_path, repo)
     assert check_main(repo) == 0
@@ -1062,6 +1062,8 @@ def test_a_transcript_file_path_gives_the_same_judgement_as_its_id(tmp_path):
                                                                          if ln.strip() not in ("Nothing.", "")]
 
 
+@pytest.mark.skipif(os.name == "nt", reason='Windows refuses < > and " in a folder name (not fixable; the name '
+                    'being escaped cannot exist there)')
 def test_the_file_note_is_escaped(tmp_path):
     repo = repo_with(tmp_path)
     path = transcript_copy(tmp_path, repo, tmp_path / "dir<b>x</b>`t`")

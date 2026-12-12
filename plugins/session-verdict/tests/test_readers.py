@@ -45,7 +45,7 @@ def test_a_listed_vendor_has_no_reader_yet_and_nothing_is_read(vendor, tmp_path)
     store.write_text("{}\n", encoding="utf-8")
     with pytest.raises(readers.ReaderRefused, match="no reader is installed"):
         readers.read_source(store, agent=vendor, **IDS)
-    assert not (SRC / "vendors").exists()
+    assert not (SRC / "vendors" / f"{vendor}.py").exists()
 
 
 def test_a_module_outside_the_vendors_folder_cannot_be_loaded(tmp_path, monkeypatch):

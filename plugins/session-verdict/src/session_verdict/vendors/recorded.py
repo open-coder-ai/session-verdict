@@ -15,8 +15,8 @@ import stat
 from dataclasses import dataclass
 
 from .. import fsops, recorder
-from ..claude_code import FileEvents
 from ..model import Actor, Capture, Event, Gap, Kind, Source, Status
+from ..readers import FileEvents
 from ..records import ReadResult
 from ..text import scrub
 

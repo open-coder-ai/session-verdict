@@ -3,9 +3,10 @@ from __future__ import annotations
 
 import json
 import os
+import posixpath
 from pathlib import Path
 
-from .shell import git_subcommand
+from .shell import bash_path, git_subcommand, inside, is_absolute, native_path
 
 _GIT = json.loads(Path(__file__).with_name("data").joinpath("stale_git.json").read_text(encoding="utf-8"))
 _MOVES_HEAD = frozenset(_GIT["moves_head"])
@@ -33,8 +34,8 @@ def git_effect(argv: tuple[str, ...], sub: str, cwd: str | None, root: str) -> s
 
 def _linked_inside(place: str, root: str) -> bool:
     """Whether place is root or below it once links are followed on both sides (a repo reached through a link)."""
-    real, real_root = os.path.realpath(place), os.path.realpath(root)
-    return real == real_root or real.startswith(real_root.rstrip(os.sep) + os.sep)
+    real, real_root = os.path.realpath(native_path(place)), os.path.realpath(native_path(root))
+    return inside(real, real_root)
 
 
 def _given(args: tuple[str, ...], options) -> bool:
@@ -48,16 +49,16 @@ def _subcommand_at(argv: tuple[str, ...]) -> int:
 
 
 def _git_place(argv: tuple[str, ...], at: int, cwd: str | None) -> str | None:
-    """The folder git runs in: the command's cwd moved by each `-C`; None when unknown."""
-    place = cwd if cwd is not None and os.path.isabs(cwd) else None
+    """The folder git runs in: the command's cwd moved by each `-C`; None when unknown. On Windows, in Git Bash's spelling."""
+    place = cwd if cwd is not None and is_absolute(cwd) else None
     i = 1
     while i < at:
         if _given(argv[i:i + 1], _GIT["unknown_place_options"]):
             return None
         if argv[i] == _GIT["directory_option"] and i + 1 < at:
-            value = argv[i + 1]
-            place = value if os.path.isabs(value) else os.path.join(place, value) if place is not None else None
-            place = os.path.normpath(place) if place is not None else None
+            value = bash_path(argv[i + 1])
+            place = value if is_absolute(value) else posixpath.join(place, value) if place is not None else None
+            place = posixpath.normpath(place) if place is not None else None
             i += 1
         i += 1
     return place

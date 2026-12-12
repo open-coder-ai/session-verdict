@@ -522,9 +522,9 @@ class SessionWriter(_Writer):
             files[sub.path.with_name(f"agent-{sub.agent_id}.meta.json")] = json.dumps(sub.meta)
         for path, text in files.items():
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text, encoding="utf-8")
+            path.write_text(text, encoding="utf-8", newline="\n")
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(self._lines() + (half_written_tail or ""), encoding="utf-8")
+        self.path.write_text(self._lines() + (half_written_tail or ""), encoding="utf-8", newline="\n")
         return self.path
 
 

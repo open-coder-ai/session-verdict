@@ -970,8 +970,8 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
   cd1bcb3 (6001 passed, 8 skipped, 3 xfailed). Since SV-D12 both compare with a plain-text baseline timed in the same run (fastest of 3, bound 1.6 times plain text; measured ratios on Linux 0.19 to 0.37); the macOS ratio is unmeasured. The non-UTF-8 file-name tests skip on macOS because APFS refuses
   such names (EILSEQ). Windows runs, tested on CI and not yet witnessed in a real session (see [Windows](#windows)). On
   Windows `bin/session-verdict` prints `session-verdict: this Python has no ctypes or msvcrt, which Windows needs` to
-  stderr and exits 2 for `check`, `list` and every command but `record-base`, only when the Python lacks ctypes or msvcrt;
-  `record-base` exits 0 and prints nothing in that case. WSL runs the Linux path.
+  stderr and exits 2 for `check`, `list` and every command but the hooks `record-base` and `record-event`, only when the
+  Python lacks ctypes or msvcrt; those two hooks exit 0 and print nothing in that case. WSL runs the Linux path.
 - **Windows, as measured on CI.** The `windows-latest` runner of the CI run of PR #44 (head a74866b, merged as e1eeec8),
   Python 3.10 and 3.x: 7127 passed, 119 skipped, 3 xfailed, 0 failed on each. The same run on ubuntu: 7162 passed, 84
   skipped, 3 xfailed, on each Python. On macOS: 7154 passed, 92 skipped, 3 xfailed, on each Python.

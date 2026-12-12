@@ -1010,7 +1010,7 @@ of a type the check does not know, and a folder with no access list at all, are 
 5. *Links are not recreated.* On Windows a link or junction in the judged repo is never recreated in the copy, because
    creating one needs a privilege. It is listed as a link and left out of the copy.
 
-**Stronger on Windows.** A Job object holds every process a re-run step starts, and ends them all when the step ends,
+**Where Windows is better.** A Job object holds every process a re-run step starts, and ends them all when the step ends,
 including processes whose parent has already exited.
 
 **Not claimed for Windows.** Windows on ARM. State folders on FAT32, exFAT or a network share. Case-sensitive NTFS

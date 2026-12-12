@@ -20,7 +20,8 @@ before = set(sys.modules)
 if mode == "with":
     sys.modules["ctypes"] = types.ModuleType("ctypes")
     sys.modules["msvcrt"] = types.ModuleType("msvcrt")
-    pathlib.Path = pathlib.PosixPath  # on POSIX, a faked nt would make Path() a WindowsPath that cannot resolve
+    # on POSIX a faked nt makes pathlib pick WindowsPath for Path(); on this host every path is a PosixPath
+    pathlib.Path = pathlib.WindowsPath = pathlib.PosixPath
     # the real CLI needs the Windows stdlib (subprocess imports _winapi), so only the guard is run: the CLI is a stub
     sys.modules["session_verdict"] = types.ModuleType("session_verdict")
     cli = types.ModuleType("session_verdict.cli")

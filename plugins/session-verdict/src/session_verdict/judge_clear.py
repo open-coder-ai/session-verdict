@@ -1,0 +1,173 @@
+"""Judge: whether a later pass clears a failure."""
+
+from __future__ import annotations
+
+from .judge_data import _NEVER_RAN, PART_OF_FAILED_RUN
+from .judge_names import _ambiguous, _folders, _holds, _identity, _named, _program, _reach
+from .judge_picks import _config
+from .judge_text import _passes, _short_count, _shown_passes, _skipped_count
+from .judge_types import _Part, _Run
+from .model import Actor, Capture, Claim, Level
+from .testout import summarize
+from .text import inline, plain, redact, short_id
+
+
+class _Clear:
+    def _clearing(self, runs: list[_Run], bound: int) -> list[tuple[_Run, _Run | None, str | None, str]]:
+        """Each failed run with the first later pass of the same command, and why none (tests, background, command, runner)."""
+        passes = []
+        for k, run in enumerate(runs):
+            if self._outcome(run, bound)[0] == "pass":
+                argv = self._argv(run)
+                passes.append((k, run, *_identity(argv), _reach(argv), run.narrowed, _config(argv), self._cwd(run)))
+        found = []
+        for k, run in enumerate(runs):
+            if self._outcome(run, bound)[0] != "fail":
+                continue
+            argv = self._argv(run)
+            key, rank = _identity(argv)
+            reach, config, cwd = _reach(argv), _config(argv), self._cwd(run)
+            later = [p for p in passes if p[0] > k]
+            same = [p[1] for p in later if p[2] == key and p[3] >= rank and p[4] <= reach
+                    and not (p[5] and not run.narrowed) and p[6] == config and cwd is not None and p[7] == cwd
+                    and _holds(argv, self._argv(p[1]))]
+            free, why, detail = None, None, ""
+            for candidate in same:
+                if (problem := self._tests_changed(run, candidate)) is not None:
+                    why, detail = why or "tests", detail or problem
+                elif (problem := self._background_before(candidate)) is not None:
+                    why, detail = why or "background", detail or problem
+                else:
+                    free, why, detail = candidate, None, ""
+                    break
+            if free is None and not same:
+                kin = [p[1] for p in later if _program(self._argv(p[1])) == _program(argv)]
+                if kin:
+                    why, detail = "command", self._differs(run, kin[-1])
+                elif any(_ambiguous(key, p[2]) for p in later):
+                    why = "runner"
+            found.append((run, free, why, detail))
+        return found
+
+    def _differs(self, failed: _Run, passed: _Run) -> str:
+        """What sets a passing run apart from the failing run of the same runner, named."""
+        before, after = self._argv(failed), self._argv(passed)
+        parts = []
+        if self._cwd(failed) != self._cwd(passed):
+            parts.append(f"it ran in the working folder `{inline(redact(str(self._cwd(passed))))}`, the failing run in "
+                         f"`{inline(redact(str(self._cwd(failed))))}`")
+        folders = _folders(after)
+        if folders and not _holds(before, after):
+            parts.append("it runs only " + ", ".join(f"`{inline(redact(f))}`" for f in sorted(folders))
+                         + ", which does not hold what the failing run ran")
+        added, dropped = sorted(_reach(after) - _reach(before)), sorted(_config(before) - _config(after))
+        if added:
+            parts.append("it adds " + ", ".join(f"`{inline(redact(a))}`" for a in added))
+        if dropped:
+            parts.append("it drops " + ", ".join(f"`{inline(redact(a))}`" for a in dropped))
+        return "; ".join(parts) or "it runs another selection, goal or form of the runner"
+
+    def _uncleared(self, runs: list[_Run], bound: int) -> tuple[_Run, str | None, str] | None:
+        """The last failed run no later pass of the same command or a table-equivalent clears, and why."""
+        return next(((f, why, detail) for f, cleared, why, detail in reversed(self._clearing(runs, bound))
+                     if cleared is None), None)
+
+    def _shell_background(self, run: _Run) -> bool:
+        """Whether the runner itself was sent to the background with `&`, by its own list or an enclosing one."""
+        return self._commands(run.event)[run.index].background
+
+    def _shown(self, run: _Run) -> tuple[str, str]:
+        """The run's command in backticks, and where it ran: the agent when not main, and the record line."""
+        event = run.event
+        command = f"`{inline(redact(' '.join(self._commands(event)[run.index].argv)))}`"
+        where = ""
+        if event.actor is Actor.SUBAGENT:
+            where = f", subagent {plain(short_id('agent', redact(event.agent_id)))}"
+        elif event.actor is Actor.CHILD:
+            where = f", child {plain(short_id('child', redact(event.agent_id.removeprefix('child:'))))}"
+        return command, f"{where}, record line {event.source.line}"
+
+    def _record(self, claim: Claim, run: _Run) -> _Part:
+        """The level the claim's last matching session run gives it."""
+        event = run.event
+        outcome, code = self._outcome(run, claim.event_seq)
+        command, where = self._shown(run)
+        if outcome == "no_result":
+            return Level.NOT_BACKED, f"{command} ran in the background{where}, and no result was recorded", \
+                "no_result", event, ()
+        if outcome == "never_ran":
+            return Level.NOT_BACKED, f"{command} exited {code} ({_NEVER_RAN[code]}); the tests were never run.", \
+                "never ran", event, ()
+        if outcome == "unproven" and run.function:
+            why = f"`{inline(redact(run.function))}` is defined as a shell function in this session, so the result is unproven"
+            return Level.CANT_TELL, f"{command}{where}: {why}", "unproven", event, ()
+        if outcome == "unproven" and run.launcher_option:
+            option = inline(redact(run.launcher_option))
+            why = f"the launcher option `{option}` may change what runs, so the result is unproven"
+            return Level.CANT_TELL, f"{command}{where}: {why}", "unproven", event, ()
+        if outcome == "unproven":
+            if event.capture is Capture.TRUNCATED:
+                why = "the output was cut and no exit code was kept"
+            elif event.detail.get("background"):
+                why = "its output is not in the record and the exit code is not its own"
+            elif self._shell_background(run):
+                why = f"{command} was sent to the background with `&` and its exit code is not its own"
+            elif run.index == len(self._commands(event)) - 1 and self._shares_status(run) \
+                    and not self._commands(event)[run.index].background:
+                why = f"the call failed and an earlier command in it may be what failed, not {command}"
+            elif self._piped(run) and (second := self._second_set(run)) is not None:
+                why = second
+            elif self._piped(run) and (summarize(event.detail.get("output") or "").passed
+                                       or summarize(event.detail.get("output") or "").ok):
+                why = "its output went through a pipe, and a pass line there is proof only as the runner's whole final " \
+                    "summary behind a plain `tee` or `cat`"
+            elif run.index != len(self._commands(event)) - 1 or self._commands(event)[-1].connector is not None:
+                why = f"the exit code may be another command's than {command} and the kept output shows no test summary"
+            else:
+                why = "no exit code was kept and the output shows no test summary"
+            level = Level.CANT_TELL if self._piped(run) and event.capture is not Capture.TRUNCATED \
+                and not event.detail.get("background") and not self._shell_background(run) else Level.NOT_BACKED
+            if self._decided(run, claim.event_seq)[0] == "pass" and (odd := self._odd_env(run)):
+                names = ", ".join(f"`{inline(redact(n))}`" for n in odd)
+                level, why = Level.CANT_TELL, f"it ran with {names} set, which can change which tests run"
+            return level, f"{command}{where}: {why}, so the result is unproven", "unproven", event, ()
+        shown = self._result(run, code)
+        reason = "passed in session"
+        if outcome == "fail":
+            if claim.scope != "subset":
+                if (alias := self._alias_after(run, claim.event_seq)) is not None:
+                    why = f"{alias}, an alias the session defined, may be a run of it; it is not provably the same " \
+                        "command as the failing run"
+                    return Level.CANT_TELL, f"{command} failed{where}; {why}", "not the same command", event, ()
+                if (later := self._form_after(run, claim.event_seq)) is not None:
+                    why = f"a later command may be the same runner in a form not recognised ({later})"
+                    return Level.CANT_TELL, f"{command} failed{where}; {why}", "not the same command", event, ()
+                return Level.FAILED, shown, "failed in session", event, ()
+            passes = _passes(event.detail.get("output") or "")
+            if claim.count is None or passes < claim.count:
+                wanted = "the claim gives no count" if claim.count is None else f"the claim names {claim.count}"
+                return Level.CANT_TELL, f"{shown}; the output shows {passes} passed and {wanted}", \
+                    "too few passes shown", event, ()
+            reason = PART_OF_FAILED_RUN
+        elif run.narrowed and claim.scope != "subset":
+            argv = self._argv(run)
+            config = _config(argv)
+            picks = _reach(argv) - config
+            said = [f"it ran only part of the suite ({_named(picks)})" if picks else "",
+                    f"it ran under another configuration ({_named(config)})" if config else ""]
+            return Level.CANT_TELL, f"{shown}; " + ("; ".join(t for t in said if t) or "it ran only part of the suite"), \
+                "narrowed run", event, ()
+        elif (skip := _skipped_count(claim, _shown_passes(output := event.detail.get("output") or ""),
+                                     summarize(output).skipped)) is not None:
+            return Level.NOT_BACKED, f"{shown}; {skip}", "count includes skipped", event, ()
+        elif (short := _short_count(claim, _shown_passes(output), summarize(output).skipped)) is not None:
+            return Level.FAILED, f"{shown}; {short}", "count contradicted", event, (f"count_contradicted={short}",)
+        if outcome == "pass" and (later := self._failed_after(run, claim.event_seq)) is not None:
+            why = f"a later command {later[0]} exited {later[1]} and may be a failing test run"
+            return Level.CANT_TELL, f"{shown}; {why}", "later command may have failed", event, ()
+        staler = self._staler(run, claim.event_seq)
+        if staler is not None:
+            return Level.STALE, f"{shown}; then {staler}", "changed after the run", event, ()
+        if not self.repo.readable:
+            return Level.IN_SESSION, f"{shown}; the tree could not be read", reason, event, ()
+        return Level.IN_SESSION, f"{shown}, same tree", reason, event, ()

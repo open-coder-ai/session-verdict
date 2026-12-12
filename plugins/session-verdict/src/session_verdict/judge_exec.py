@@ -1,0 +1,211 @@
+"""Judge: finding and classifying the runs."""
+
+from __future__ import annotations
+
+import os
+import posixpath
+
+from .judge_data import _EXPANSION_ASSIGN, _KEYWORDS, _LEADING, _NEVER_RAN, _SET_WORD
+from .judge_errexit import _errexit, _errexit_states, _neutral, _plain, _set_pipefail
+from .judge_names import _narrowed
+from .judge_picks import _runs_no_test
+from .judge_text import _odd_assignment
+from .judge_types import _Run, _Target
+from .model import Capture, Event, Kind
+from .shell import (
+    SimpleCommand,
+    command_sets,
+    function_names,
+    launched,
+    native_path,
+    runner_topic,
+    runner_words,
+    same_path,
+    used_words,
+)
+from .testout import SINKS, final_pass, single_summary, summarize, tail_ok
+from .text import inline, redact
+
+
+class _Exec:
+    def _runs(self, targets: tuple[_Target, ...], bound: int, agent: str | None = None, *,
+              unlinked: bool = False) -> list[_Run]:
+        """Linked (or, when unlinked, only unlinked) agents' SHELL events before bound that run a target."""
+        runs = []
+        for event in self.events:
+            if event.seq >= bound:
+                break
+            info = self.timeline.agents.get(event.agent_id)
+            if event.kind is not Kind.SHELL or info is None or info.linked is unlinked:
+                continue
+            if agent is not None and event.agent_id != agent:
+                continue
+            for index, command in enumerate(self._commands(event)):
+                argv = _plain(command.argv, self.steps)
+                option = ""
+                if runner_topic(argv) is None and (hidden := launched(argv)) is not None:
+                    option, argv = hidden  # a launcher option off its list: the run behind it is unproven
+                if _runs_no_test(argv):
+                    continue
+                narrowed = next((n for t in targets if (n := _narrowed(argv, t)) is not None), None)
+                if narrowed is not None:
+                    fn = self._function_named(event, command)
+                    runs.append(_Run(event, index, narrowed or self._moved_into_folder(event, command), option, fn))
+        return runs
+
+    def _function_named(self, event: Event, command: SimpleCommand) -> str:
+        """The first word of the command that the session defined as a shell function in this or an earlier call, else empty."""
+        defined: set[str] = set()
+        for other in self.events:
+            if other.seq > event.seq:
+                break
+            if other.kind is Kind.SHELL:
+                defined.update(self._functions(other))
+        written = used_words(event.detail.get("command") or "")
+        return next((w for w in (*command.argv, *sorted(written)) if w in defined), "")
+
+    def _functions(self, event: Event) -> tuple[str, ...]:
+        """The shell function names the event's command line defines, parsed once."""
+        if event.seq not in self.defined:
+            self.defined[event.seq] = function_names(event.detail.get("command") or "")
+        return self.defined[event.seq]
+
+    def _moved_into_folder(self, event: Event, command: SimpleCommand) -> bool:
+        """Whether a `cd` put a test run in a repo subfolder other than where the session was."""
+        cwd, start = command.cwd, event.detail.get("cwd")
+        if runner_topic(command.argv) != "test" or cwd is None or not self._inside_repo(cwd):
+            return False
+        here = os.path.normpath(native_path(cwd))
+        if same_path(here, self.root) or (start is not None and same_path(here, start)):
+            return False
+        return not same_path(os.path.realpath(here), self.real_root)
+
+    def _pipefail(self, run: _Run) -> bool:
+        """Whether `set -o pipefail` is a plain foreground top-level command of the call, before the run's pipeline."""
+        on, depth = False, 0
+        commands = self._commands(run.event)
+        # one set or shopt command anywhere in the call, at any depth, is the plain one or nothing is proven
+        sets = command_sets(run.event.detail.get("command") or "")
+        if sets is None or len(sets) != 1:
+            return False
+        for k, c in enumerate(commands[:run.index]):
+            head = c.argv[0] if c.argv else ""
+            depth = max(depth - (head in _KEYWORDS["closers"]), 0)
+            reached = k == 0 or commands[k - 1].connector == ";"
+            if head == "set":
+                if reached and not c.groups and not depth and c.pipeline_length == 1 and not c.background \
+                        and c.connector in (";", "&&"):
+                    on = _set_pipefail(c.argv[1:], on)
+            elif head in ("eval", "source", "."):
+                on = False  # it may run a `set +o pipefail`
+            depth += head in _KEYWORDS["openers"]
+        return on
+
+    def _second_set(self, run: _Run) -> str | None:
+        """What in the call besides its one plain `set` can change the shell's options or hide a command, as a reason."""
+        raw = run.event.detail.get("command") or ""
+        found = command_sets(raw)
+        if found is None:
+            found = [m.group(0).strip() for m in _SET_WORD.finditer(raw)]
+        first = next((k for k, e in enumerate(found) if e.split()[0] in ("set", "shopt")), 0)
+        other = next((e for k, e in enumerate(found) if k != first), None)
+        if other is None:
+            return None
+        text = f"`{inline(redact(other))}`"
+        if other.split()[0] in ("set", "shopt"):
+            return f"the call holds a second {text}, so `set -o pipefail` is not proven"
+        return f"the call holds {text}, which can change the shell's options or hide a command, so `set -o pipefail` is not proven"
+
+    def _outcome(self, run: _Run, bound: int) -> tuple[str, int | None]:
+        """pass, fail, never_ran, unproven or no_result as known before bound, with the exit code that decided it."""
+        found = self._decided(run, bound)
+        # a pass through a launcher option off its list proves nothing; its failure is still a failure
+        return ("unproven", None) if found[0] == "pass" and (run.launcher_option or run.function or self._odd_env(run)) else found
+
+    def _odd_env(self, run: _Run) -> list[str]:
+        """What may differ in the run's environment: a name or a command run_env.json does not list, a value it does not allow."""
+        odd = []
+        if _EXPANSION_ASSIGN.search(self.by_seq[run.event.seq].detail.get("command") or ""):
+            odd.append("${NAME:=...}")
+        for text in self._commands(run.event)[run.index].env:
+            if _odd_assignment(text):
+                odd.append(text.partition("=")[0])
+        return list(dict.fromkeys(odd))
+
+    def _final_pass(self, run: _Run, output: str) -> bool:
+        """Whether a run that feeds a pipe printed its runner's whole passing summary and only a tee, a cat or, behind a
+        runner with one whole-run summary, a line-count tail follows."""
+        commands, i = self._commands(run.event), run.index
+        words = runner_words(self._argv(run))
+        while commands[i].connector == "|" and i + 1 < len(commands):
+            i += 1
+            argv = commands[i].argv
+            head, args = (os.path.basename(argv[0]) if argv else ""), argv[1:]
+            if head == "tail" and single_summary(words) and tail_ok(args):
+                continue
+            sink = SINKS.get(head)
+            if sink is None or any(a.startswith("-") and a not in sink["options"] for a in args) \
+                    or (any(not a.startswith("-") for a in args) and not sink["operands"]):
+                return False
+        return final_pass(output, words)
+
+    def _decided(self, run: _Run, bound: int) -> tuple[str, int | None]:
+        """_outcome before the run's environment is looked at."""
+        event, commands = run.event, self._commands(run.event)
+        # the line's last command owns the exit code; through "&&" links (never "|") only an exit 0 proves a pass;
+        # a backgrounded runner owns none, nor does a last command something unparsed follows
+        # a command led by `!` or a compound keyword has an exit code that is not its own
+        own = not commands[run.index].argv or commands[run.index].argv[0] not in _LEADING
+        # with pipefail a pipe's status is no stage's alone but a zero is every stage's; without it the last stage's
+        links = ("&&", "|") if self._pipefail(run) else ("&&",)
+        chained = all(c.connector in links for c in commands[run.index:-1]) and commands[-1].connector is None \
+            and not commands[run.index].background and own
+        last = run.index == len(commands) - 1
+        # while errexit is on at a plain command `;` leaves unconditionally, an exit 0 proves it passed
+        stops = chained or (not commands[run.index].background and commands[-1].connector is None
+                            and all(c.connector == ";" for c in commands[run.index:-1])
+                            and _errexit_states(commands, self.steps)[run.index])
+        code = event.detail.get("exit_code")
+        background = bool(event.detail.get("background"))
+        if background:
+            done = next((m for m in self.events if m.seq < bound and m.kind is Kind.MARKER
+                         and m.detail.get("subtype") == "background_done" and event.tool_use_id is not None
+                         and m.tool_use_id == event.tool_use_id and m.agent_id == event.agent_id), None)
+            if done is None:
+                return "no_result", None
+            code = done.detail.get("exit_code")
+        if isinstance(code, int) and stops and (code == 0 or (last and not self._shares_status(run))):
+            return ("pass" if code == 0 else "never_ran" if code in _NEVER_RAN else "fail"), code
+        if background or event.capture is Capture.TRUNCATED:
+            return "unproven", None
+        summary = summarize(event.detail.get("output") or "")
+        if summary.failed or summary.errors or summary.collection_error or summary.bad:
+            return "fail", None
+        if (summary.passed or summary.ok) and (not self._piped(run) or self._final_pass(run, event.detail.get("output") or "")):
+            return "pass", None
+        return "unproven", None
+
+    def _shares_status(self, run: _Run) -> bool:
+        """Whether an earlier command of the call (joined by `&&`, or under `set -e`) may be the one that failed."""
+        commands = self._commands(run.event)
+        start = run.index
+        if any(_errexit(c.argv) for c in commands[:run.index]):
+            start = 0  # errexit was on at some point, so an earlier command may have ended the call
+        else:
+            while start > 0 and commands[start - 1].connector == "&&":
+                start -= 1
+        return any(not _neutral(c.argv) for c in commands[start:run.index])
+
+    def _piped(self, run: _Run) -> bool:
+        """Whether the runner feeds a pipe, so the call's exit code is a later stage's."""
+        commands = self._commands(run.event)
+        return commands[run.index].connector == "|" and not self._pipefail(run)
+
+    def _argv(self, run: _Run) -> tuple[str, ...]:
+        """The run's command as the tables read it."""
+        return _plain(self._commands(run.event)[run.index].argv, self.steps)
+
+    def _cwd(self, run: _Run) -> str | None:
+        """The folder the run's command ran in, after the `cd`s of its call."""
+        cwd = self._commands(run.event)[run.index].cwd
+        return None if cwd is None else posixpath.normpath(cwd)

@@ -1,0 +1,143 @@
+"""Judge: changes after a run, and the report mismatches."""
+
+from __future__ import annotations
+
+import os
+
+from .attribution import is_writer
+from .judge_data import _NEVER_RAN
+from .judge_text import _counts
+from .judge_types import _Run
+from .model import RECORD_ONLY, Claim, Event, Kind, Mismatch, Status
+from .shell import SimpleCommand, git_subcommand, is_absolute, native_path, same_path
+from .stale import git_effect
+from .text import inline, redact, scrub
+
+
+class _Change:
+    def _staler(self, run: _Run, bound: int) -> str | None:
+        """The first change to the repo's code after the run (its own later commands too) and before the claim."""
+        for event in self.events:
+            if event.seq >= bound:
+                break
+            if event.seq >= run.event.seq:
+                change = self._change(event, bound, run)
+                if change is not None:
+                    return change
+        return None
+
+    def _last_change(self, bound: int) -> int:
+        """The seq of the last event before bound that changed the repo's code; -1 when none did."""
+        return next((e.seq for e in reversed(self.events) if e.seq < bound and self._change(e, bound) is not None),
+                    -1)
+
+    def _change(self, event: Event, bound: int, run: _Run | None = None) -> str | None:
+        """How the event changed the repo's code, as the report says it; a run's own pipeline is not after it."""
+        line = event.source.line
+        if event.kind is Kind.EDIT and event.status is not Status.FAILED:
+            path = self._in_repo(event.detail.get("path"), None)
+            if path is not None:
+                return f"edited `{inline(redact(scrub(path)[0]))}` at record line {line}"
+        elif event.kind is Kind.SHELL:
+            commands = self._commands(event)
+            if run is not None and event.seq == run.event.seq:
+                # the run's own pipeline writes while it runs; only what follows the pipeline is after it
+                end = next((i for i in range(run.index, len(commands)) if commands[i].connector != "|"),
+                           len(commands))
+                commands = commands[end + 1:]
+            for command in commands:
+                path = next((p for w in command.writes if (p := self._in_repo(w, command.cwd)) is not None), None)
+                if path is not None:
+                    return f"wrote `{inline(redact(scrub(path)[0]))}` at record line {line}"
+                if is_writer(command.argv) and self._inside_repo(command.cwd):
+                    # a formatter, package manager or generator rewrites files the way an edit does
+                    return f"ran `{inline(redact(' '.join(command.argv)))}` at record line {line}"
+                sub = git_subcommand(command.argv)
+                if sub is not None and self._git_changes(command, sub, event, bound):
+                    return f"ran `git {inline(redact(sub))}` at record line {line}"
+        return None
+
+    def _git_changes(self, command: SimpleCommand, sub: str, event: Event, bound: int) -> bool:
+        """Whether a git command may have changed the repo's code; HEAD moves count only when the tree changed."""
+        effect = git_effect(command.argv, sub, command.cwd, self.root)
+        return effect == "changes" or (effect == "moves_head" and not self._same_tree(event, bound))
+
+    def _inside_repo(self, cwd: str | None) -> bool:
+        """Whether a command's folder is known and is the repo or under it."""
+        if cwd is None or not is_absolute(cwd) or "\x00" in cwd:
+            return False
+        here = native_path(cwd)
+        return same_path(os.path.normpath(here), self.root) or same_path(os.path.realpath(here), self.real_root) \
+            or self._under(cwd) is not None
+
+    def _in_repo(self, path, cwd: str | None) -> str | None:
+        """The repo-relative path when path resolves inside the repo and git does not ignore it."""
+        if not isinstance(path, str) or not path or "\x00" in path:
+            return None
+        base = native_path(cwd) if cwd is not None and is_absolute(cwd) else self.root
+        relative = self._under(os.path.join(base, native_path(path)))
+        if relative is None:
+            return None
+        if relative not in self.ignored:
+            try:
+                self.ignored[relative] = bool(self.repo.is_ignored(relative))
+            except Exception:  # noqa: BLE001 - an unanswerable path counts as a change, the safe side
+                self.ignored[relative] = False
+        return None if self.ignored[relative] else relative
+
+    def _same_tree(self, event: Event, bound: int) -> bool:
+        """Whether HEAD's tree is known and equal at the event and at the next later moment up to the claim."""
+        later = next((e.timestamp for e in self.events if event.seq < e.seq <= bound and e.kind not in RECORD_ONLY
+                      and e.timestamp > event.timestamp),
+                     None)
+        if not event.timestamp or later is None:
+            return False
+        before, after = self._tree(event.timestamp), self._tree(later)
+        return before is not None and before == after
+
+    def _tree(self, when: str) -> str | None:
+        """HEAD's tree at a time, asked once; None when unknown."""
+        if when not in self.trees:
+            try:
+                self.trees[when] = self.repo.head_tree_at(when)
+            except Exception:  # noqa: BLE001 - an unanswerable time is an unknown tree, the safe side
+                self.trees[when] = None
+        return self.trees[when]
+
+    def _mismatches(self, reports: dict[str, list[Claim]], relayed: set[tuple[str, str]]) -> tuple[Mismatch, ...]:
+        """Each readable agent's report claims its own runs do not back: never ran, failed, or could not run."""
+        found: list[Mismatch] = []
+        for agent, report_claims in reports.items():
+            if not self._readable(agent):
+                continue
+            for claim in report_claims:
+                targets = self._targets(claim.topic)
+                if not targets:
+                    continue  # "all" with nothing configured names no command to look for
+                runs = self._runs(targets, claim.event_seq, agent)
+                if not runs and self._maybe_run(agent, claim.event_seq) is not None:
+                    continue  # a command the tables do not know may be the run: the record cannot tell
+                if not runs:
+                    own, line = "never ran", self.by_seq[claim.event_seq].source.line
+                else:
+                    outcome, code = self._outcome(runs[-1], claim.event_seq)
+                    command, _ = self._shown(runs[-1])
+                    if outcome == "never_ran":
+                        own = f"{command} exited {code} ({_NEVER_RAN[code]})"
+                    elif outcome == "fail" and claim.scope != "subset":
+                        output = runs[-1].event.detail.get("output") or ""
+                        own = f"{command} exit {code}" if code is not None else \
+                            f"{command} output shows {_counts(output)}"
+                    else:
+                        continue
+                    line = runs[-1].event.source.line
+                mismatch = Mismatch(agent, claim.text, own, line, (claim.topic, agent) in relayed)
+                if mismatch not in found:
+                    found.append(mismatch)
+        return tuple(found)
+
+    def _last_check(self) -> str | None:
+        """The time of the last linked SHELL event running a configured command."""
+        bound = self.events[-1].seq + 1 if self.events else 0
+        runs = self._runs(self._targets("all"), bound) if self.steps else []
+        return runs[-1].event.timestamp if runs else None

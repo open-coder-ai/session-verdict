@@ -1,0 +1,144 @@
+"""Judge: one claim against one target."""
+
+from __future__ import annotations
+
+from .judge_data import (
+    _FAILED,
+    _NEVER_RAN,
+    _PART_FAILED,
+    _PASSED,
+    _RERUN_COUNT,
+    _RERUN_SKIPPED,
+    _TESTS_CHANGED,
+    _WORST_FIRST,
+)
+from .judge_scope import _covers
+from .judge_text import _said_by, _short_count, _skipped_count
+from .judge_types import _Part, _Run, _Target
+from .model import Actor, Capture, Claim, Judgement, Level
+from .text import inline, plain, redact
+
+
+class _Claimed:
+    def _target(self, claim: Claim, target: _Target, relayed: str | None) -> _Part:
+        """One target's answer: its re-run when that settles it, else the record."""
+        if not _covers(target.step, claim.text):
+            name = inline(redact(target.step.name))
+            why = f"the configured `{name}` command runs only part of the suite, not the scope the claim names"
+            return Level.CANT_TELL, why, "different scope", None, ()
+        runs = self._runs((target,), claim.event_seq)
+        record = self._record(claim, runs[-1]) if runs else self._no_run(relayed, target.step is not None,
+                                                                          claim.event_seq)
+        blocked = self._uncleared(runs, claim.event_seq) if runs and claim.scope != "subset" else None
+        if blocked is not None and record[0] in (Level.IN_SESSION, Level.STALE):
+            record = self._not_cleared(blocked[0], blocked[1], blocked[2], runs[-1])
+        # the session run's own gap is kept whatever the re-run says; verdict drops the claims the re-run settled
+        self._rests_on(claim, runs)
+        if not runs:
+            # no readable run backs it, so a level resting on the record rests on any unlinked file that holds one
+            unread = tuple(f"agent_id={r.event.agent_id}" for r in self._runs((target,), claim.event_seq, unlinked=True))
+            record = (*record[:4], record[4] + unread)
+        rerun = self.reruns.get(target.step.name) if target.step is not None else None
+        if rerun is None:
+            return record
+        name = target.step.name
+        if rerun.outcome == "pass":
+            evidence = f"`{inline(redact(name))}` exit 0 in a clean copy"
+            if (skip := _skipped_count(claim, rerun.passed, rerun.skipped)) is not None:
+                return Level.NOT_BACKED, f"{evidence}; {skip}", _RERUN_SKIPPED, record[3], ()
+            short = _short_count(claim, rerun.passed, rerun.skipped)
+            if short is not None:
+                return Level.FAILED, f"{evidence}; {short}", _RERUN_COUNT, record[3], (f"count_contradicted={short}",)
+            return Level.CHECKED_NOW, evidence, _PASSED, record[3], ()
+        if rerun.outcome == "failed":
+            notes = ()
+            if record[0] is Level.IN_SESSION:
+                line = record[3].source.line
+                notes = ("passed_in_session_fails_now", f"passed_in_session_fails_now_line={line}",
+                         f"passed_in_session_fails_now_step={line}:{name}")
+            evidence = f"`{inline(redact(name))}` {plain(redact(rerun.reason))} in a clean copy"
+            if claim.scope == "subset":
+                return Level.CANT_TELL, f"{evidence}; the whole run failing does not settle a part-of-run claim", \
+                    _PART_FAILED, record[3], notes
+            return Level.FAILED, evidence, _FAILED, record[3], notes
+        self.could_not_run.setdefault(name, (rerun.reason, []))[1].append(claim.id)
+        return record
+
+    def _not_cleared(self, failed: _Run, why: str | None, detail: str, last: _Run) -> _Part:
+        """The part for a run that failed and was never re-run by the same command or a table-equivalent."""
+        command, where = self._shown(failed)
+        later, _ = self._shown(last)
+        if why == "tests":
+            text = f"{command} failed{where}; {_TESTS_CHANGED} ({detail})"
+            return Level.CANT_TELL, text, "tests changed after the failure", failed.event, ()
+        if why == "background":
+            text = f"{command} failed{where}; a background command may have changed files: {detail}"
+            return Level.CANT_TELL, text, "background command", failed.event, ()
+        if why == "command":
+            text = f"{command} failed{where}; the passing run is not the same command as the failing run: {detail}"
+            return Level.CANT_TELL, text, "not the same command", failed.event, ()
+        if why == "runner":
+            text = (f"{command} failed{where}; whether {later} runs the same tests depends on the project's package.json, "
+                    "which the record does not show")
+            return Level.CANT_TELL, text, "runner not known equal", failed.event, ()
+        line = failed.event.source.line
+        why = (f"{command} failed{where}; no later pass of that command or a wider one clears it "
+               f"(the last run, {later}, is another command)")
+        return Level.FAILED, why, "failure not cleared", failed.event, \
+            ("claimed_pass_over_failed_run", f"claimed_pass_over_failed_run_line={line}")
+
+    def _rests_on(self, claim: Claim, runs: list[_Run]) -> None:
+        """Record the gap the claim's session run leaves: cut output, or a runner that never ran."""
+        if not runs:
+            return
+        run = runs[-1]
+        outcome, code = self._outcome(run, claim.event_seq)
+        cut = run.event.capture is Capture.TRUNCATED
+        if outcome == "never_ran":
+            command, _ = self._shown(run)
+            found = "could_not_run", f"{command} exited {code} ({_NEVER_RAN[code]}); the tests were never run."
+        elif cut and outcome == "unproven":
+            found = "truncated_output", "Output was cut and no exit code was kept, so the result is unproven."
+        elif cut and outcome == "fail" and code is not None:
+            found = "truncated_output", f"Output was cut. Exit code: {code} (failed)."
+        else:
+            return
+        ids = self.run_gaps.setdefault((found[0], run.event.seq), (found[1], []))[1]
+        if claim.id not in ids:
+            ids.append(claim.id)
+
+    def _relayed(self, claim: Claim, reports: dict[str, list[Claim]], runs: list[_Run]) -> str | None:
+        """The agent the main agent relays: only when it ran no match itself and an agent reported the topic."""
+        if any(r.event.actor is Actor.MAIN for r in runs):
+            return None
+        said = [(c.event_seq, agent) for agent, cs in reports.items() for c in cs
+                if c.topic == claim.topic and c.event_seq < claim.event_seq]
+        ran = {r.event.agent_id for r in runs}
+        # the agent whose run is the evidence, else an unread child the claim rests on, else the latest report
+        for pick in (lambda a: a in ran, lambda a: a.startswith("child:") and not self._readable(a), lambda a: True):
+            chosen = [s for s in said if pick(s[1])]
+            if chosen:
+                return max(chosen)[1]
+        return None
+
+    def _claim(self, claim: Claim, reports: dict[str, list[Claim]]) -> tuple[Judgement, str | None]:
+        """One final claim's judgement, and the agent it relays (None when the main agent's own)."""
+        targets = self._targets(claim.topic)
+        runs = self._runs(targets, claim.event_seq)
+        relayed = self._relayed(claim, reports, runs)
+        parts = [self._target(claim, t, relayed) for t in targets] or [self._no_run(relayed, False, claim.event_seq)]
+        notes = [n for p in parts for n in p[4]]
+        if runs and claim.scope != "subset" and self._outcome(runs[-1], claim.event_seq)[0] == "fail":
+            notes += ["claimed_pass_over_failed_run", f"claimed_pass_over_failed_run_line={runs[-1].event.source.line}"]
+        since = self._since_change(claim) if claim.topic == "all" and claim.scope != "subset" else None
+        if since is not None:
+            parts.insert(0, since[0])
+            if since[0][0] is Level.FAILED:
+                notes += ["claimed_pass_over_failed_run",
+                          f"claimed_pass_over_failed_run_line={since[1].event.source.line}"]
+        level = next(lv for lv in _WORST_FIRST if any(p[0] is lv for p in parts))
+        worst = next(p for p in parts if p[0] is level)
+        evidence = "; ".join(dict.fromkeys(p[1] for p in parts))
+        seq = worst[3].seq if worst[3] is not None else None
+        judgement = Judgement(claim, level, evidence, _said_by(relayed), seq, worst[2], tuple(dict.fromkeys(notes)))
+        return judgement, relayed

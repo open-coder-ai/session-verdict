@@ -251,7 +251,8 @@ def test_the_sources_end_to_end_through_a_real_transcript(tmp_path):
     w.finish()
     timeline = build_timeline(next((tmp_path / "config").rglob(f"{SID}.jsonl")), {})
     found = build(timeline.events, collect(timeline, None).ledger, timeline.cwd)
-    assert [(p.category, p.source.split(" /")[0]) for p in found.items] == [
+    # the label ends where the path starts: a POSIX path after " /", a Windows path after " C:\" or " C:/"
+    assert [(p.category, re.split(r" (?=/|[A-Za-z]:[\\/])", p.source)[0]) for p in found.items] == [
         ("merge", "the starting session's prompt"), ("stash", "instruction file")]
     assert [what for _, what in broken(found)] == ["git merge", "git stash"]
 

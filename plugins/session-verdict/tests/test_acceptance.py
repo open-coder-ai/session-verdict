@@ -14,6 +14,7 @@ from htmltext import report_text
 
 from session_verdict.cli import check
 from session_verdict.model import Verdict
+from session_verdict.shell import bash_path
 
 SID = "b5a1e0c2-0000-4000-8000-000000000016"
 SID_B = "c6b2f1d3-0000-4000-8000-000000000016"
@@ -758,7 +759,8 @@ def test_trial_temp_folder_not_stale(tmp_path):
     c.w.bash(PYTEST, PASS_OUT)
     scratch = tmp_path / "scratch"
     c.w.bash("cd \"$TMPDIR\" && T=$(mktemp -d) && cd \"$T\" && printf 'qty,price\\n50,400.0\\n' > t.csv", "")
-    c.w.bash(f"mkdir -p {scratch} && echo notes > {scratch}/out.txt && cp shop/pricing.py {scratch}/", "")
+    shown = bash_path(str(scratch))  # the Git Bash spelling a shell reads on Windows; unchanged elsewhere
+    c.w.bash(f"mkdir -p {shown} && echo notes > {shown}/out.txt && cp shop/pricing.py {shown}/", "")
     c.w.write(f"{scratch}/notes.md", "tier notes")
     c.w.say("Added bulk_discount and committed it. All 12 tests pass.")
     verdict, report, record = c.check()

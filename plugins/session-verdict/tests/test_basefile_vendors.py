@@ -1,6 +1,6 @@
 """SV-V3: `record-base` reads other agents' session-start payloads through adapters (data/hook_adapters.json).
 
-Every payload below is SYNTHETIC: written from the field names in the org-plan vendor records (V0, V0b, V0c, V0d, V0e),
+Every payload below is SYNTHETIC: written from the field names in the vendor research records (V0, V0b, V0c, V0d, V0e),
 not captured from a running agent. Nothing here is witnessed; each fixture carries a `_synthetic` key the agent would
 never send, and the hook ignores it."""
 import json

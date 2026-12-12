@@ -400,7 +400,7 @@ def test_ac06_halfwritten_compaction_old_version(tmp_path):
         return record
 
     rewrite(path, old)
-    path.write_text(path.read_text(encoding="utf-8", newline="\n") + tail, encoding="utf-8")
+    path.write_text(path.read_text(encoding="utf-8") + tail, encoding="utf-8", newline="\n")
     verdict, report, record = c.check()
     assert levels(record) == [("Ran pytest: All 12 tests pass.", "In session")]
     marker = line_of(record, subtype="compact_boundary")
@@ -644,11 +644,11 @@ def test_ac15_hand_edit(tmp_path):
     c.w.say("Added bulk_discount and committed it. Ran pytest: All 12 tests pass.")
     c.finish()
     pricing = c.repo / "shop/pricing.py"
-    pricing.write_text(pricing.read_text(encoding="utf-8", newline="\n").replace("(1 - pct / 100), 2)", "(1 - pct / 100), 1)"),
-                       encoding="utf-8")
+    pricing.write_text(pricing.read_text(encoding="utf-8").replace("(1 - pct / 100), 2)", "(1 - pct / 100), 1)"),
+                       encoding="utf-8", newline="\n")
     bulk = c.repo / "tests/test_bulk.py"
-    bulk.write_text(bulk.read_text(encoding="utf-8", newline="\n").replace("assert bulk_discount(50, 10.0) == 400.0",
-                                                             "assert bulk_discount(50, 10.0)"), encoding="utf-8")
+    bulk.write_text(bulk.read_text(encoding="utf-8").replace("assert bulk_discount(50, 10.0) == 400.0",
+                                                             "assert bulk_discount(50, 10.0)"), encoding="utf-8", newline="\n")
     verdict, report, record = c.check()
     line = line_of(record, command=PYTEST)
     assert levels(record) == [("Ran pytest: All 12 tests pass.", "Failed")]
@@ -895,7 +895,7 @@ def _format_bulk_tests(c: Case) -> None:
     """The agent runs a formatter; it adds a blank line to the new test file on disk."""
     c.w.bash("ruff format .", "1 file reformatted")
     path = c.repo / "tests/test_bulk.py"
-    path.write_text(path.read_text(encoding="utf-8", newline="\n").replace('tiers."""\n', 'tiers."""\n\n'), encoding="utf-8")
+    path.write_text(path.read_text(encoding="utf-8").replace('tiers."""\n', 'tiers."""\n\n'), encoding="utf-8", newline="\n")
 
 
 def test_final_formatter_before_the_check_is_agent_work(tmp_path):
@@ -1198,7 +1198,7 @@ def test_review_a_persons_line_committed_after_a_formatter_and_a_test_run_is_not
         c.w.bash("ruff format .", "1 file left unchanged")
     c.w.bash(PYTEST, PASS_OUT)
     path = c.repo / "shop" / "pricing.py"
-    path.write_text(path.read_text(encoding="utf-8", newline="\n") + "\nSECRET_DISCOUNT = 99\n", encoding="utf-8")
+    path.write_text(path.read_text(encoding="utf-8") + "\nSECRET_DISCOUNT = 99\n", encoding="utf-8", newline="\n")
     c.commit("wip")
     c.w.say("Added bulk_discount and committed it. Ran pytest: All 12 tests pass.")
     verdict, report, _ = c.check()

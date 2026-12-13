@@ -7,5 +7,6 @@
   },
   "repository": "https://github.com/open-coder-ai/session-verdict",
   "license": "Apache-2.0",
-  "skills": "./skills/session-verdict"
+  "skills": "./skills/session-verdict",
+  "hooks": "./hooks/droid-hooks.json"
 }

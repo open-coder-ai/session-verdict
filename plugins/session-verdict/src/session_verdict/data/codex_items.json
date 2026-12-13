@@ -1,0 +1,13 @@
+{
+  "exec_tool": "exec",
+  "exec_function": "exec_command",
+  "exec_keys": ["cmd", "workdir"],
+  "item_kinds": {
+    "UserMessage": "human",
+    "AgentMessage": "text",
+    "CommandExecution": "shell"
+  },
+  "ignored_top_level": ["turn_context", "token_usage_record", "world_state"],
+  "ignored_event_msgs": ["task_started", "task_complete", "thread_settings_applied", "token_count"],
+  "ignored_response_items": ["additional_tools", "message", "reasoning", "custom_tool_call_output"]
+}

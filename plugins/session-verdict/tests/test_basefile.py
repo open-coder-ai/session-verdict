@@ -17,7 +17,7 @@ from session_verdict.cli import check, main
 from session_verdict.model import Verdict
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "hook_input"
-BIN = Path(__file__).resolve().parent.parent / "bin" / "session-verdict"
+BIN = Path(__file__).resolve().parent.parent / "scripts" / "session-verdict"
 SID = "7b1e5a6f-0000-4000-8000-0000000000d1"
 WHEN = "2026-12-01T09:00:00Z"
 AT = "2026-12-11T10:00:00Z"
@@ -72,7 +72,7 @@ def state_dir(tmp_path, sid=SID) -> Path:
 
 def spawn(tmp_path, payload, extra_env=None, args=("record-base",), bin_path=BIN, timeout=120):
     # type: (...) -> subprocess.CompletedProcess
-    """Run bin/session-verdict as the hook would, in its own process, with the test's HOME and state folder."""
+    """Run scripts/session-verdict as the hook would, in its own process, with the test's HOME and state folder."""
     data = payload if isinstance(payload, bytes) else json.dumps(payload).encode("utf-8")
     env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}
     env.update({"HOME": str(tmp_path / "home"), "USERPROFILE": str(tmp_path / "home"),
@@ -528,7 +528,7 @@ def test_base_json_is_one_file_with_one_link_and_no_temporary_name_left(tmp_path
 
 # the deadline
 
-@pytest.mark.skipif(os.name == "nt", reason="runs bin/session-verdict, which refuses Windows until SV-W8; the "
+@pytest.mark.skipif(os.name == "nt", reason="runs scripts/session-verdict, which refuses Windows until SV-W8; the "
                     "deadline is tested through basefile.run in test_winfs.py")
 def test_a_stdin_that_never_closes_ends_at_the_deadline_with_nothing_written(tmp_path):
     env = {**os.environ, "HOME": str(tmp_path / "home"), "XDG_STATE_HOME": str(tmp_path / "state")}
@@ -570,10 +570,10 @@ def test_a_git_that_sleeps_ends_at_the_deadline_and_the_file_says_so(tmp_path):
 # a broken or short limits file
 
 def plugin_copy(tmp_path) -> Path:
-    """A copy of bin/ and src/ the test may damage."""
+    """A copy of scripts/ and src/ the test may damage."""
     root = tmp_path / "plugin-copy"
     here = BIN.parent.parent
-    for part in ("bin", "src"):
+    for part in ("scripts", "src"):
         shutil.copytree(here / part, root / part, ignore=shutil.ignore_patterns("__pycache__"))
     return root
 
@@ -584,7 +584,7 @@ def test_a_broken_limits_file_is_silent_and_exits_zero(tmp_path, text):
     root = plugin_copy(tmp_path)
     (root / "src" / "session_verdict" / "data" / "limits.json").write_text(text)
     repo = make(tmp_path)
-    silent(spawn(tmp_path, hook_input("startup", repo), bin_path=root / "bin" / "session-verdict"))
+    silent(spawn(tmp_path, hook_input("startup", repo), bin_path=root / "scripts" / "session-verdict"))
 
 
 def test_a_limits_file_without_the_recorders_keys_uses_the_defaults(tmp_path):
@@ -595,7 +595,7 @@ def test_a_limits_file_without_the_recorders_keys_uses_the_defaults(tmp_path):
         del limits[key]
     path.write_text(json.dumps(limits))
     repo = make(tmp_path)
-    silent(spawn(tmp_path, hook_input("startup", repo), bin_path=root / "bin" / "session-verdict"))
+    silent(spawn(tmp_path, hook_input("startup", repo), bin_path=root / "scripts" / "session-verdict"))
     body = json.loads((state_dir(tmp_path) / "base.json").read_bytes())
     assert {**body, "at": AT} == json.loads(expected(repo, "startup"))  # the clock cannot be fixed in a subprocess
 
@@ -603,7 +603,7 @@ def test_a_limits_file_without_the_recorders_keys_uses_the_defaults(tmp_path):
 def test_a_package_that_cannot_be_imported_is_silent_and_exits_zero(tmp_path):
     root = plugin_copy(tmp_path)
     (root / "src" / "session_verdict" / "basefile.py").write_text("raise RuntimeError('broken')\n")
-    silent(spawn(tmp_path, hook_input("startup", make(tmp_path)), bin_path=root / "bin" / "session-verdict"))
+    silent(spawn(tmp_path, hook_input("startup", make(tmp_path)), bin_path=root / "scripts" / "session-verdict"))
 
 
 def test_main_is_silent_and_returns_zero_when_basefile_cannot_be_imported(tmp_path, monkeypatch, capsys):
@@ -623,7 +623,7 @@ def test_a_record_over_the_cap_is_still_written_with_a_note_and_the_head(tmp_pat
     path.write_text(json.dumps(limits))
     repo = make(tmp_path)
     payload = {**hook_input("startup", repo), "transcript_path": "/" + chr(0x1F600) * 300}  # 3,600 escaped bytes
-    silent(spawn(tmp_path, payload, bin_path=root / "bin" / "session-verdict"))
+    silent(spawn(tmp_path, payload, bin_path=root / "scripts" / "session-verdict"))
     data = (state_dir(tmp_path) / "base.json").read_bytes()
     body = json.loads(data)
     assert len(data) <= 3000

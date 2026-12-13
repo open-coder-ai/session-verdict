@@ -21,7 +21,7 @@ MARKETPLACES = [REPO / ".claude-plugin" / "marketplace.json", REPO / ".cursor-pl
 HOOK_FILES = sorted((PLUGIN / "hooks").glob("*.json"))
 ADAPTERS = json.loads((PLUGIN / "src" / "session_verdict" / "data" / "hook_adapters.json").read_text(encoding="utf-8"))
 COMMAND_KEYS = ("command", "bash", "powershell")  # Copilot names its shell commands `bash` and `powershell`
-COMMAND = re.compile(r"""bin/session-verdict"?\s+([\w-]+)""")
+COMMAND = re.compile(r"""scripts/session-verdict"?\s+([\w-]+)""")
 
 
 def load(path):
@@ -77,6 +77,6 @@ def test_hook_file_parses_and_runs_only_the_recorder(path):
     commands = list(hook_commands(load(path)))
     assert commands, "a hook file must name at least one command"
     for command in commands:
-        assert "bin/session-verdict" in command
+        assert "scripts/session-verdict" in command
         verbs = COMMAND.findall(command)
         assert verbs and all(verb in ("record-base", "record-event") for verb in verbs), command

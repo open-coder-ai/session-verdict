@@ -4,8 +4,8 @@
     "sessionStart": [
       {
         "type": "command",
-        "bash": "python3 -I \"${PLUGIN_ROOT}/bin/session-verdict\" record-base || py -3 -I \"${PLUGIN_ROOT}/bin/session-verdict\" record-base || python -I \"${PLUGIN_ROOT}/bin/session-verdict\" record-base",
-        "powershell": "$ErrorActionPreference = 'SilentlyContinue'; $global:LASTEXITCODE = 1; python3 -I \"$env:PLUGIN_ROOT/bin/session-verdict\" record-base; if ($LASTEXITCODE -ne 0) { py -3 -I \"$env:PLUGIN_ROOT/bin/session-verdict\" record-base }; if ($LASTEXITCODE -ne 0) { python -I \"$env:PLUGIN_ROOT/bin/session-verdict\" record-base }; exit 0",
+        "bash": "python3 -I \"${PLUGIN_ROOT}/scripts/session-verdict\" record-base || py -3 -I \"${PLUGIN_ROOT}/scripts/session-verdict\" record-base || python -I \"${PLUGIN_ROOT}/scripts/session-verdict\" record-base",
+        "powershell": "$ErrorActionPreference = 'SilentlyContinue'; $global:LASTEXITCODE = 1; python3 -I \"$env:PLUGIN_ROOT/scripts/session-verdict\" record-base; if ($LASTEXITCODE -ne 0) { py -3 -I \"$env:PLUGIN_ROOT/scripts/session-verdict\" record-base }; if ($LASTEXITCODE -ne 0) { python -I \"$env:PLUGIN_ROOT/scripts/session-verdict\" record-base }; exit 0",
         "timeoutSec": 10
       }
     ]

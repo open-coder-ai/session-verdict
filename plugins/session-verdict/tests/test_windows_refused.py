@@ -1,4 +1,4 @@
-"""On Windows (os.name == "nt") bin/session-verdict needs ctypes and msvcrt; a Python without them stops before POSIX-only code."""
+"""On Windows (os.name == "nt") scripts/session-verdict needs ctypes and msvcrt; a Python without them stops before POSIX-only code."""
 import os
 import subprocess
 import sys
@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-BIN = Path(__file__).resolve().parent.parent / "bin" / "session-verdict"
+BIN = Path(__file__).resolve().parent.parent / "scripts" / "session-verdict"
 LINE = "session-verdict: this Python has no ctypes or msvcrt, which Windows needs\n"
 POSIX_ONLY = {"resource", "fcntl", "termios", "pwd", "grp"}
 

@@ -448,13 +448,13 @@ def test_bin_record_event_is_silent_when_the_package_cannot_be_imported(tmp_path
     # so the package is broken at cli.py to reach the unguarded import
     root = tmp_path / "plugin-copy"
     here = Path(__file__).resolve().parent.parent
-    for part in ("bin", "src"):
+    for part in ("scripts", "src"):
         shutil.copytree(here / part, root / part, ignore=shutil.ignore_patterns("__pycache__"))
     (root / "src" / "session_verdict" / "cli.py").write_text("raise RuntimeError('broken')\n")
     env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}
     env.update({"HOME": str(tmp_path / "home"), "USERPROFILE": str(tmp_path / "home"),
                 "XDG_STATE_HOME": str(tmp_path / "state")})
-    done = subprocess.run([sys.executable, "-I", str(root / "bin" / "session-verdict"), "record-event",
+    done = subprocess.run([sys.executable, "-I", str(root / "scripts" / "session-verdict"), "record-event",
                            "--agent", "codex_cli"], input=b'{"session_id": "x"}', capture_output=True, env=env,
                           cwd=tmp_path, timeout=120, check=False)
     assert (done.returncode, done.stdout, done.stderr) == (0, b"", b"")
@@ -464,13 +464,13 @@ def test_bin_record_event_is_silent_when_the_recorder_cannot_be_imported(tmp_pat
     # bin imports session_verdict.recorder inside its own try/except on this route; a broken recorder must not leak
     root = tmp_path / "plugin-copy"
     here = Path(__file__).resolve().parent.parent
-    for part in ("bin", "src"):
+    for part in ("scripts", "src"):
         shutil.copytree(here / part, root / part, ignore=shutil.ignore_patterns("__pycache__"))
     (root / "src" / "session_verdict" / "recorder.py").write_text("raise RuntimeError('broken')\n")
     env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}
     env.update({"HOME": str(tmp_path / "home"), "USERPROFILE": str(tmp_path / "home"),
                 "XDG_STATE_HOME": str(tmp_path / "state")})
-    done = subprocess.run([sys.executable, "-I", str(root / "bin" / "session-verdict"), "record-event",
+    done = subprocess.run([sys.executable, "-I", str(root / "scripts" / "session-verdict"), "record-event",
                            "--agent", "codex_cli"], input=b'{"session_id": "x"}', capture_output=True, env=env,
                           cwd=tmp_path, timeout=120, check=False)
     assert (done.returncode, done.stdout, done.stderr) == (0, b"", b"")

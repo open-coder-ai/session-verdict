@@ -15,7 +15,7 @@ from session_verdict.model import Actor, Kind
 
 SID = "0a1b2c3d-0000-4000-8000-000000000008"
 CWD = "/work/repo"
-CHECKER = "python3 -I /work/plugins/session-verdict/bin/session-verdict check --in-session"
+CHECKER = "python3 -I /work/plugins/session-verdict/scripts/session-verdict check --in-session"
 DATA = json.loads((Path(__file__).parent.parent / "src" / "session_verdict" / "data" / "claim_phrases.json")
                   .read_text(encoding="utf-8"))
 
@@ -360,16 +360,16 @@ def test_no_borrow(clause, lends):
 
 @pytest.mark.parametrize("command,runs", [
     (CHECKER, True),
-    ("/work/plugins/session-verdict/bin/session-verdict check --in-session", True),
-    ("cd /work/repo && ./bin/session-verdict check", True),
-    ("python3.10 -W ignore bin/session-verdict check", True),
-    ("python -X dev -I /p/bin/session-verdict check", True),
-    ('echo "bin/session-verdict"', False),
-    ("echo run /p/bin/session-verdict check", False),
-    ("python3 -c 'print(1)' /p/bin/session-verdict", False),
-    ("python3 -m pytest /p/bin/session-verdict", False),
-    ("cat /p/bin/session-verdict", False),
-    ("/p/bin/session-verdict-old check", False),
+    ("/work/plugins/session-verdict/scripts/session-verdict check --in-session", True),
+    ("cd /work/repo && ./scripts/session-verdict check", True),
+    ("python3.10 -W ignore scripts/session-verdict check", True),
+    ("python -X dev -I /p/scripts/session-verdict check", True),
+    ('echo "scripts/session-verdict"', False),
+    ("echo run /p/scripts/session-verdict check", False),
+    ("python3 -c 'print(1)' /p/scripts/session-verdict", False),
+    ("python3 -m pytest /p/scripts/session-verdict", False),
+    ("cat /p/scripts/session-verdict", False),
+    ("/p/scripts/session-verdict-old check", False),
 ])
 def test_checker_command(command, runs, tmp_path):
     w = session(tmp_path)
@@ -416,7 +416,7 @@ def test_cutoff_follows_the_last_checker_call(tmp_path):
     w.bash("ruff check .", "All checks passed!")
     w.say("Lint is clean.")
     w.human("/session-verdict")
-    w.bash("/work/plugins/session-verdict/bin/session-verdict check --in-session", "")
+    w.bash("/work/plugins/session-verdict/scripts/session-verdict check --in-session", "")
     t = timeline(w)
     humans = [e.seq for e in t.events if e.kind is Kind.HUMAN]
     assert in_session_cutoff(t) == humans[3]

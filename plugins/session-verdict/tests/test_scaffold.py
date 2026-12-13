@@ -11,7 +11,7 @@ from session_verdict.model import Level
 def test_entry_runs_isolated(plugin_root):
     """The entry script runs under -I and prints the version."""
     out = subprocess.run(
-        [sys.executable, "-I", str(plugin_root / "bin" / "session-verdict"), "--version"],
+        [sys.executable, "-I", str(plugin_root / "scripts" / "session-verdict"), "--version"],
         env={**os.environ},
         check=False, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30,
     )

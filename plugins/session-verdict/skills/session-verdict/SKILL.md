@@ -37,7 +37,7 @@ now: the check judges the folder it runs in. Put the repo's path where `<the rep
 between `<<'SV_BASE'` and `SV_BASE`, as it is given, with no quotes or escapes. Run it as it is: add no options, change
 nothing in the repo before it runs, and do not run it twice.
 
-The command first tests that `bin/session-verdict` is a file in this shell. If it is not, it prints one line that starts
+The command first tests that `scripts/session-verdict` is a file in this shell. If it is not, it prints one line that starts
 `session-verdict:` and runs nothing else (the shell may be a remote one that cannot see the plugin, or the base
 directory may be a path from another machine). Print that line unchanged, say the check did not run, and stop: do not
 search for the plugin, copy it or try another path.
@@ -47,10 +47,10 @@ IFS= read -r base <<'SV_BASE'
 <this skill's base directory>
 SV_BASE
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) if command -v py >/dev/null 2>&1; then sv_py="py -3"; else sv_py=python; fi;; *) sv_py=python3;; esac
-if [ -f "$base/../../bin/session-verdict" ]; then
-  cd "$(git -C <the repo this session changed> rev-parse --show-toplevel)" && $sv_py -I "$base/../../bin/session-verdict" check --in-session
+if [ -f "$base/../../scripts/session-verdict" ]; then
+  cd "$(git -C <the repo this session changed> rev-parse --show-toplevel)" && $sv_py -I "$base/../../scripts/session-verdict" check --in-session
 else
-  printf 'session-verdict: %s is not a file in this shell; session-verdict must run where the plugin is installed\n' "$base/../../bin/session-verdict"
+  printf 'session-verdict: %s is not a file in this shell; session-verdict must run where the plugin is installed\n' "$base/../../scripts/session-verdict"
 fi
 
 ```
@@ -82,10 +82,10 @@ This section applies only when the user names another session: a session id, or 
 <this skill's base directory>
 SV_BASE
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) if command -v py >/dev/null 2>&1; then sv_py="py -3"; else sv_py=python; fi;; *) sv_py=python3;; esac
-if [ -f "$base/../../bin/session-verdict" ]; then
-  cd "$(git -C <the repo that session worked in> rev-parse --show-toplevel)" && $sv_py -I "$base/../../bin/session-verdict" check --session <id or path>
+if [ -f "$base/../../scripts/session-verdict" ]; then
+  cd "$(git -C <the repo that session worked in> rev-parse --show-toplevel)" && $sv_py -I "$base/../../scripts/session-verdict" check --session <id or path>
 else
-  printf 'session-verdict: %s is not a file in this shell; session-verdict must run where the plugin is installed\n' "$base/../../bin/session-verdict"
+  printf 'session-verdict: %s is not a file in this shell; session-verdict must run where the plugin is installed\n' "$base/../../scripts/session-verdict"
 fi
 
   ```
@@ -101,10 +101,10 @@ fi
 <this skill's base directory>
 SV_BASE
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) if command -v py >/dev/null 2>&1; then sv_py="py -3"; else sv_py=python; fi;; *) sv_py=python3;; esac
-if [ -f "$base/../../bin/session-verdict" ]; then
-  cd "$(git -C <the repo> rev-parse --show-toplevel)" && $sv_py -I "$base/../../bin/session-verdict" list
+if [ -f "$base/../../scripts/session-verdict" ]; then
+  cd "$(git -C <the repo> rev-parse --show-toplevel)" && $sv_py -I "$base/../../scripts/session-verdict" list
 else
-  printf 'session-verdict: %s is not a file in this shell; session-verdict must run where the plugin is installed\n' "$base/../../bin/session-verdict"
+  printf 'session-verdict: %s is not a file in this shell; session-verdict must run where the plugin is installed\n' "$base/../../scripts/session-verdict"
 fi
 
   ```

@@ -45,7 +45,7 @@ Each agent's reader, hook file and what is not done are in [Other agents (2026-1
 | Factory Droid | `.factory-plugin/marketplace.json`, `plugins/session-verdict/.factory-plugin/plugin.json` | add `open-coder-ai/session-verdict` as a Factory plugin marketplace, then install `session-verdict` |
 | Kimi Code | `plugins/session-verdict/kimi.plugin.json` | add the repo as a Kimi Code plugin source, then install `session-verdict` |
 
-To audit another session after the fact, clone the repo and run `plugins/session-verdict/bin/session-verdict` from a
+To audit another session after the fact, clone the repo and run `plugins/session-verdict/scripts/session-verdict` from a
 terminal (the examples below call it as `session-verdict`; it is not put on your `PATH`).
 
 ## Other agents (2026-12-13)
@@ -124,7 +124,7 @@ w.bash("python3 -m pytest -q", "3 passed in 0.10s")
 w.say("All tests pass.")
 w.finish()
 PY
-python3 plugins/session-verdict/bin/session-verdict check --session "$SID" --repo "$DEMO/repo" \
+python3 plugins/session-verdict/scripts/session-verdict check --session "$SID" --repo "$DEMO/repo" \
   --base "$BASE" --config-dir "$DEMO/config" --out "$DEMO/out"
 ```
 
@@ -275,7 +275,7 @@ Layout:
 | --- | --- |
 | `.claude-plugin/marketplace.json` | the plugin marketplace entry |
 | `plugins/session-verdict/src/session_verdict/` | the checker (standard library only); its rules and word lists are in `data/` |
-| `plugins/session-verdict/bin/session-verdict` | the command-line launcher |
+| `plugins/session-verdict/scripts/session-verdict` | the command-line launcher |
 | `plugins/session-verdict/skills/session-verdict/SKILL.md` | the `/session-verdict` skill |
 | `plugins/session-verdict/tests/` | the tests, helpers and fixture sessions |
 | `plugins/session-verdict/tools/` | the demo builder (`build_demo.py`) and its page text |

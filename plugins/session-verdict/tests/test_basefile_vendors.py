@@ -15,7 +15,7 @@ from gitfix import commit_all, make_repo, sha
 from session_verdict import basefile
 from session_verdict.basefile import read_record
 
-BIN = Path(__file__).resolve().parent.parent / "bin" / "session-verdict"
+BIN = Path(__file__).resolve().parent.parent / "scripts" / "session-verdict"
 WHEN = "2026-12-01T09:00:00Z"
 AT = "2026-12-12T10:00:00Z"
 SID = "7b1e5a6f-0000-4000-8000-0000000000e1"
@@ -59,7 +59,7 @@ def claude(cwd, source="startup") -> dict:
 
 
 def spawn(tmp_path, payload) -> subprocess.CompletedProcess:
-    """Run bin/session-verdict record-base as the hook would, with the test's HOME and state folder."""
+    """Run scripts/session-verdict record-base as the hook would, with the test's HOME and state folder."""
     data = payload if isinstance(payload, bytes) else json.dumps(payload).encode("utf-8")
     env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}
     env.update({"HOME": str(tmp_path / "home"), "USERPROFILE": str(tmp_path / "home"),

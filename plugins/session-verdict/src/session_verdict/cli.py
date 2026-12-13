@@ -58,7 +58,7 @@ from .model import Actor, Gap, RerunResult, Timeline, Verdict
 from .prohibitions import build as build_prohibitions
 from .readers import CLAUDE, agent_info, agents
 from .records import read_repo_file
-from .report import Outcome, RunFacts
+from .report import Outcome, RunFacts, activity_line
 from .rerun import CopyInfo, rerun_all
 from .risk import ReadFirst, read_first
 from .setting import Setting, load_setting, suggest
@@ -99,6 +99,7 @@ class CheckResult:
     report_path: Path
     record_path: Path
     sha256: str
+    activity: str | None = None  # the one Actions and Prohibitions line; None when no action row exists
 
 
 @dataclass
@@ -198,10 +199,6 @@ def _check_in(root_fd, target, session_id, repo, base, children, session_file, i
     earlier = earlier_session_ids(session_file) if in_session and session_file is not None else ()
     outcome = _outcome(side, timeline, claims, judged, attribution, extra, differs, session_id, in_session, out,
                        earlier)
-    outcome = dataclasses.replace(outcome, ledger=claims.ledger,
-                                  prohibitions=build_prohibitions(timeline.events, claims.ledger, timeline.cwd))
-    if session_file is not None:
-        outcome = dataclasses.replace(outcome, asks=_asks(side, out, timeline, claims.ledger))
     if session_file is None:
         missing, nxt = _no_session_text(agent)
         outcome = dataclasses.replace(outcome, decision=without_session(
@@ -228,7 +225,7 @@ def _check_in(root_fd, target, session_id, repo, base, children, session_file, i
     finally:
         os.close(folder)
     return CheckResult(outcome.decision.verdict, outcome.decision.why, out / "report.html", out / "record.json",
-                       hashlib.sha256(page).hexdigest())
+                       hashlib.sha256(page).hexdigest(), activity_line(outcome.ledger, outcome.prohibitions))
 
 
 def _asks(side: _Side, out: Path, timeline: Timeline, ledger) -> asks_mod.Asks:
@@ -408,11 +405,16 @@ def _outcome(side: _Side, timeline: Timeline, claims: Claims, judged: Judged, at
              earlier_ids: tuple[str, ...] = ()) -> Outcome:
     """Decide the verdict and gather everything the report and the record show."""
     no_setting = side.setting_gap is not None and side.setting_gap.code == "no_setting"
+    ledger = claims.ledger
+    prohibitions = build_prohibitions(timeline.events, ledger, timeline.cwd)
+    # the asks are read only for a check that has a session; they reach the verdict only through a flag
+    asks = _asks(side, out, timeline, ledger) if session_id != NO_SESSION else None
     decision = decide(judged=judged, attribution=attribution, reruns=side.reruns, copy=side.copy, timeline=timeline,
                       base=side.base, setting=side.setting, setting_gap=side.setting_gap,
                       suggestion=suggest(timeline.events) if no_setting else None, facts=side.facts,
                       cwd_differs=differs, final_claims=len(claims.final),
-                      extra_gaps=extra, base_chosen=side.base_chosen, in_session=in_session, earlier_ids=earlier_ids)
+                      extra_gaps=extra, base_chosen=side.base_chosen, in_session=in_session, earlier_ids=earlier_ids,
+                      ledger=ledger, prohibitions=prohibitions, ask_result=asks)
     facts = RunFacts(session_id, side.facts.branch, side.facts.head, side.facts.tree, side.base.ref,
                      side.base.commit, "in-session" if in_session else "independently",
                      _record_display(out / "record.json", session_id), side.base_chosen,
@@ -421,7 +423,7 @@ def _outcome(side: _Side, timeline: Timeline, claims: Claims, judged: Judged, at
     first = read_first(side.top, side.base.commit, side.facts.has_commits) if side.facts.is_repo and \
         side.unsafe is None and side.failed is None else ReadFirst((), unlisted="git was not run on the repo")
     return Outcome(decision, judged.judgements, side.reruns, judged.mismatches, subagents, len(claims.earlier), facts,
-                   first)
+                   first, asks=asks, ledger=ledger, prohibitions=prohibitions)
 
 
 def _vet_state(root: Path, parts: tuple[str, ...]) -> None:
@@ -751,9 +753,11 @@ def _run_check(args: argparse.Namespace) -> int:
 
 
 def _print_result(result: CheckResult) -> int:
-    """The four lines a check prints."""
+    """The lines a check prints; the Actions line only when an action row exists."""
     print(f"Session verdict: {result.verdict.value}")
     print(f"Why: {_why_line(result.why)}")
+    if result.activity is not None:
+        print(result.activity)
     print(f"Report: {result.report_path}")
     print(f"SHA-256: {result.sha256}")
     return 0

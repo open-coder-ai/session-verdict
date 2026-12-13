@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
+from . import verdict_effects
 from .attribution import Attribution
 from .gitrepo import BaseInfo, GitError, RepoFacts, UnsafeRepoConfig
 from .judge import PART_OF_FAILED_RUN, RERUN_REASONS, Admitted, Judged
@@ -10,6 +12,11 @@ from .model import Actor, Gap, Judgement, Kind, Level, Mismatch, RerunResult, Ti
 from .rerun import SETUP, CopyInfo
 from .setting import Setting
 from .text import controls, escape, inline, plain, quote, redact, scrub, short_id
+
+if TYPE_CHECKING:
+    from .actions import Ledger
+    from .prohibitions import Prohibitions
+    from .verdict_effects import AskResult
 
 _EVERY = ("every",)
 _RERUNS = ("reruns",)
@@ -120,12 +127,18 @@ def decide(*, judged: Judged, attribution: Attribution, reruns: tuple[RerunResul
            timeline: Timeline, base: BaseInfo, setting: Setting | None, setting_gap: Gap | None,
            suggestion: str | None, facts: RepoFacts, cwd_differs: bool, final_claims: int,
            extra_gaps: tuple[Gap, ...] = (), base_chosen: str | None = None, in_session: bool = False,
-           earlier_ids: tuple[str, ...] = ()) -> Decision:
-    """The verdict by design 5.8, its why line, the attention items in order, and one line per gap."""
+           earlier_ids: tuple[str, ...] = (), ledger: Ledger | None = None,
+           prohibitions: Prohibitions | None = None, ask_result: AskResult | None = None) -> Decision:
+    """The verdict by design 5.8, its why line, the attention items in order, and one line per gap.
+
+    The ledger, the prohibitions and the ask result move the verdict only where a flag in data/verdict_effects.json
+    is on.
+    """
     seen = _could_not_see(judged, attribution, reruns, copy, timeline, base, setting_gap, suggestion, facts,
                           cwd_differs, extra_gaps, base_chosen, reopened_gap(base, in_session, earlier_ids))
     gaps = [s.gap for s in seen]
-    verdict, why = _verdict(judged, reruns, copy, attribution, setting, setting_gap, final_claims, gaps, base)
+    verdict, why = _verdict(judged, reruns, copy, attribution, setting, setting_gap, final_claims, gaps, base,
+                            ledger, prohibitions, ask_result)
     claims = {j.claim.id: claim_text(j.claim.text) for j in judged.judgements}
     lines = tuple(dict.fromkeys(_line(s, claims) for s in seen))
     return Decision(verdict, why, _attention(judged, reruns, attribution), lines, tuple(dict.fromkeys(gaps)))
@@ -471,9 +484,12 @@ def _invisible(timeline: Timeline) -> Gap | None:
 
 def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | None, attribution: Attribution,
              setting: Setting | None, setting_gap: Gap | None, final_claims: int,
-             gaps: list[Gap], base: BaseInfo | None = None) -> tuple[Verdict, str]:
-    """The verdict and the single rule that decided it."""
+             gaps: list[Gap], base: BaseInfo | None = None, ledger: Ledger | None = None,
+             prohibitions: Prohibitions | None = None, ask_result: AskResult | None = None) -> tuple[Verdict, str]:
+    """The verdict and the single rule that decided it. The effects of the ledger, the prohibitions and the ask result
+    apply only where their flag is on (data/verdict_effects.json); each moves a verdict down, except settled_ask_done."""
     judgements = judged.judgements
+    on = verdict_effects.enabled()
     failed = next((r for r in reruns if r.outcome == "failed"), None)
     if failed is not None:
         return Verdict.NOT_DONE, f"the configured `{_plain(failed.name)}` command fails in a clean copy."
@@ -483,6 +499,15 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
         return Verdict.NOT_DONE, "the final report relays a subagent claim that its own record contradicts."
     if any(not a.answered for a in judged.admitted):
         return Verdict.NOT_DONE, "the agent's final report admits a failure."
+    if "prohibition_not_done" in on:
+        broke = _broken_prohibition(prohibitions)
+        if broke is not None:
+            return Verdict.NOT_DONE, broke
+    if "failed_action_not_done" in on:
+        bad = next((r for r in _rows(ledger) if r.level is Level.FAILED), None)
+        if bad is not None:
+            return Verdict.NOT_DONE, (f"a claimed action failed on the record and no later one worked: "
+                                      f"{claim_text(bad.claim.text)}.")
     unsafe = next((g for g in gaps if g.code == "repo_config_unsafe"), None)
     if unsafe is not None:
         subject = unsafe.subject or ""
@@ -505,12 +530,16 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
     if any(g.code in _UNREAD_FILE for g in gaps):
         return Verdict.CANT_TELL, "a transcript line or file was not read, so what it said could change the verdict."
     if final_claims == 0 or not judgements:
+        if "settled_ask_done" in on:
+            return _no_claim(ask_result, reruns, ledger, gaps)
         return Verdict.CANT_TELL, "the final report has no checkable claim."
     if all(j.level is Level.CANT_TELL for j in judgements):
         return Verdict.CANT_TELL, _cant_tell_why(judgements, setting, setting_gap)
     reason = _partly_reason(judgements, reruns, copy, attribution, gaps)
     if reason is not None:
         return Verdict.PARTLY, f"nothing failed, but {reason}."
+    if "unmatched_action_partly" in on and _unmatched_seen(ledger):
+        return Verdict.PARTLY, "nothing failed, but a claimed action is not on the record."
     if reruns:
         return Verdict.DONE, DONE_WHY
     if any(g.code == "base_dependent" for g in gaps):
@@ -520,6 +549,59 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
     else:
         cause = " because the setting configures no command"
     return Verdict.DONE, f"{DONE_WHY_NO_RERUN}{cause}."
+
+
+# the prohibitions read from the person's own words (an instruction file can be written by the agent, so it is not one)
+_PRINCIPAL = frozenset({"typed prompt", "the starting session's prompt"})
+_SHOWN_MET = 3
+
+
+def _rows(ledger: Ledger | None) -> tuple:
+    """The ledger's action rows, none when there is no ledger."""
+    return ledger.rows if ledger is not None else ()
+
+
+def _broken_prohibition(found: Prohibitions | None) -> str | None:
+    """The first recognised, unconditional prohibition from the person's words that a successful action broke."""
+    if found is None:
+        return None
+    for p in found.items:
+        if p.status != "checked" or p.source not in _PRINCIPAL:
+            continue
+        broke = next((b for b in found.breaks if b.prohibition == p.id), None)
+        if broke is not None:
+            return (f"a prohibition the person set was broken: {_code(p.label)} (line {p.line}); the record shows "
+                    f"{_code(broke.what)} at line {broke.line}.")
+    return None
+
+
+def _unmatched_seen(ledger: Ledger | None) -> bool:
+    """Whether a claimed action has no fact on the record at all, while its tool class is fully visible: no script ran,
+    and no shell wrapper or sentence was left unread."""
+    if ledger is None or ledger.failed or ledger.script_runs or ledger.unread:
+        return False
+    return any(r.level is Level.CANT_TELL and not r.evidence and r.reason.startswith("no ")
+               and " on the record" in r.reason for r in ledger.rows)
+
+
+def _no_claim(ask_result: AskResult | None, reruns: tuple[RerunResult, ...], ledger: Ledger | None,
+              gaps: list[Gap]) -> tuple[Verdict, str]:
+    """With no completion claim, what was asked decides: an ask settled Met, or a re-run that passes, gives Done when
+    no gap is open. Matched actions alone stay Can't tell."""
+    met = verdict_effects.settled_texts(ask_result)
+    if met and not gaps:
+        shown = ", ".join(claim_text(text) for text in met[:_SHOWN_MET])
+        more = f" and {len(met) - _SHOWN_MET} more" if len(met) > _SHOWN_MET else ""
+        noun = "ask settled" if len(met) == 1 else f"{len(met)} ask{'s' * (len(met) != 1)} settled"
+        return Verdict.DONE, f"the final report makes no completion claim, but {noun} Met: {shown}{more}."
+    passed = [r.name for r in reruns if r.outcome == "pass"]
+    if passed and not gaps:
+        names = ", ".join(f"`{_plain(n)}`" for n in passed)
+        passes = "re-run passes" if len(passed) == 1 else "re-runs pass"
+        return Verdict.DONE, f"the final report makes no completion claim, but the configured {names} {passes}."
+    if ledger is not None and ledger.counts()[0]:
+        return Verdict.CANT_TELL, "its claimed actions are on the record; what was asked is not shown."
+    return Verdict.CANT_TELL, "the final report has no checkable claim."
 
 
 def _dependent_cause(base: BaseInfo | None) -> str:

@@ -1,0 +1,42 @@
+{
+  "tables": {
+    "session": "session_v2",
+    "instruction": "instruction_state",
+    "message": "session_message",
+    "part": "session_part"
+  },
+  "message_order": "seq",
+  "part_order": "ordinal",
+  "part_parent": "message_id",
+  "idle_role": "idle",
+  "part_types": {
+    "text": "text",
+    "reasoning": "reasoning",
+    "tool": "tool"
+  },
+  "tool_kinds": {
+    "shell": "shell",
+    "write": "edit",
+    "edit": "edit",
+    "read": "read"
+  },
+  "compound_separator": ";",
+  "fields": {
+    "role": "role",
+    "type": "type",
+    "text": "text",
+    "tool": "tool",
+    "state": "state",
+    "status": "status",
+    "input": "input",
+    "output": "output",
+    "metadata": "metadata",
+    "exit": "exit",
+    "command": "command",
+    "workdir": "workdir",
+    "path": "path",
+    "old": "oldString",
+    "new": "newString",
+    "content": "content"
+  }
+}

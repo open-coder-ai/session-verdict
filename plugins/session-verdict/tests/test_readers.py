@@ -17,6 +17,9 @@ IDS = {"session_id": "s", "agent_id": "main", "parent_agent_id": None, "actor": 
        "session_dir": None}
 VENDORS = ["opencode", "cursor", "devin", "codex_cli", "gemini_cli", "antigravity", "copilot", "windsurf", "junie",
            "cline", "goose", "openhands", "factory_droid", "grok", "kimi_code", "mistral_vibe", "tabnine"]
+# the keys whose vendors/<key>.py exists (SV-W1); copilot is not here until its reader is on main
+WIRED = ["opencode", "cursor", "devin", "codex_cli", "gemini_cli", "antigravity", "goose", "openhands", "kimi_code"]
+UNWIRED = [name for name in VENDORS if name not in WIRED]
 
 
 def test_the_allow_list_names_claude_and_seventeen_vendors_and_only_claude_is_witnessed():
@@ -39,13 +42,21 @@ def test_an_unknown_name_or_one_with_a_path_cannot_be_loaded(name):
         readers.agent_info(name)
 
 
-@pytest.mark.parametrize("vendor", VENDORS)
+@pytest.mark.parametrize("vendor", UNWIRED)
 def test_a_listed_vendor_has_no_reader_yet_and_nothing_is_read(vendor, tmp_path):
     store = tmp_path / "store.jsonl"
     store.write_text("{}\n", encoding="utf-8")
     with pytest.raises(readers.ReaderRefused, match="no reader is installed"):
         readers.read_source(store, agent=vendor, **IDS)
     assert not (SRC / "vendors" / f"{vendor}.py").exists()
+
+
+@pytest.mark.parametrize("vendor", WIRED)
+def test_a_wired_vendor_loads_its_reader_from_the_vendors_folder(vendor):
+    read = readers.load_reader(vendor)
+    assert callable(read)
+    assert read.__module__ == f"session_verdict.vendors.{vendor}"
+    assert (SRC / "vendors" / f"{vendor}.py").is_file()
 
 
 def test_a_module_outside_the_vendors_folder_cannot_be_loaded(tmp_path, monkeypatch):

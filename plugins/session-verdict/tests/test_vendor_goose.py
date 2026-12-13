@@ -245,6 +245,5 @@ def test_the_module_and_data_name_their_source_and_say_not_witnessed():
     assert table["source"].startswith("block/goose@") and ", read 2026-12-13" in table["source"]
 
 
-def test_the_allow_listed_name_has_no_reader_until_it_is_wired():
-    with pytest.raises(readers.ReaderRefused, match="no reader is installed"):
-        readers.load_reader("goose")
+def test_the_allow_listed_name_loads_its_reader_now_it_is_wired():
+    assert readers.load_reader("goose").__module__ == "session_verdict.vendors.goose"

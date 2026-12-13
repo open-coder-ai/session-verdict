@@ -61,22 +61,21 @@ Vibe, Tabnine) are not listed. The evidence tiers are:
 | Agent | Session reader (`check --agent NAME --session PATH`) | Session-start hook file | Plugin manifest | Evidence tier | Not done |
 |---|---|---|---|---|---|
 | Codex | `codex_cli` | `hooks/codex-hooks.json`, referenced by the manifest | `.codex-plugin/plugin.json` | Sample-tested | Nothing row-specific; see the list below. |
-| Copilot | `copilot`: not on main, its reader is in #58 (open) | `hooks/copilot-hooks.json`: inert until a manifest exists | none | Sample-tested (VS Code agent `events.jsonl`, reader in #58) | No reader on main; the hook does nothing without a manifest. |
+| Copilot | `copilot` | `hooks/copilot-hooks.json`: inert until a manifest exists | none | Sample-tested (VS Code agent `events.jsonl`) | The hook does nothing without a manifest. |
 | Cursor | `cursor` | `hooks/cursor-hooks.json`, not referenced by the manifest | `.cursor-plugin/plugin.json` | Sample-tested | A Shell exit is known only when exactly one terminal log matches; otherwise it is unknown. |
 | Devin | `devin` | none | `.devin-plugin/plugin.json` | Sample-tested | The sample ran no command, so the shell path is not sampled. |
 | Factory Droid | none: the session format is not documented | `hooks/droid-hooks.json`, referenced by the manifest | `.factory-plugin/plugin.json` | n/a (no reader) | `check` cannot read a Factory Droid session. |
 | Gemini CLI | `gemini_cli` | `hooks/gemini-hooks.json`: inert until a manifest exists | none | Docs-only | The shell exit is never stored, so every shell exit is unknown. |
-| Goose | `goose` | none | none | Docs-only | A compound command's exit is unknown. |
+| Goose | `goose` | none: its session-start payload has no `cwd` | none | Docs-only | A compound command's exit is unknown. |
 | Kimi Code | `kimi_code` | `hooks/kimi-hooks.toml`: a block to append to `~/.kimi/config.toml`, not a plugin file | `kimi.plugin.json` | Docs-only | Nothing row-specific; see the list below. |
-| OpenHands | `openhands` | none | none | Docs-only | Nothing row-specific; see the list below. |
-| OpenCode | `opencode` | none | none | Sample-tested | The sample was read with the export-key fix in #62, which is open and not on main. |
+| OpenHands | `openhands` | none in this plugin | none | Docs-only | No hook file. |
+| OpenCode | `opencode` | none | none | Sample-tested | Nothing row-specific; see the list below. |
 | Antigravity | `antigravity` | none | none | Sample-tested | No hook and no manifest. |
 
 **Not done, for all agents:**
 
 - No live run in any of them. No row is Witnessed, and Claude Code is still the only agent with `"witnessed": true`
   in `data/agents.json`.
-- Copilot's reader (#58) and OpenCode's export-key fix (#62) are open, so neither is on main.
 - A compound command's recorded exit 0 is read as unknown, not as success.
 - Each session-start hook records the repo's `HEAD` only, and it never blocks the session.
 

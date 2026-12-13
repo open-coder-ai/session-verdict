@@ -11,7 +11,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import __version__, fsops, recorded_check
+from . import __version__, fsops, recorded_check, vendor_check
 from . import asks as asks_mod
 from .attribution import Attribution, attribute
 from .claims import Claims, collect, in_session_cutoff
@@ -136,21 +136,25 @@ class _Clock:
 
 
 def check(*, session_id: str | None, repo: Path, base: str | None, children: dict[str, Path], out_dir: Path | None,
-          config: Path, in_session: bool, agent: str = CLAUDE) -> CheckResult:
+          config: Path, in_session: bool, agent: str = CLAUDE, source: Path | None = None) -> CheckResult:
     """Judge one session's work in repo and write report.html, record.json and run-info.json outside the repo.
 
     Claude Code's transcripts are located and read. A session with no Claude Code transcript but a recording (the
     events.jsonl record-event wrote in its state folder) is judged from that recording. Any other session is the
-    no-session one, shaped by that agent's allow-list entry (see _no_session_text).
+    no-session one, shaped by that agent's allow-list entry (see _no_session_text). Another agent's session file or
+    folder (source) is read by that agent's reader (vendors/<agent>.py) and judged the same way.
     """
     clock = _Clock()
     repo = Path(repo).absolute()
     require_git(repo)
     if not repo.is_dir():
         raise UsageError(f"the repo is not a folder: {repo}")
-    recording = _recording(config, session_id, agent, children)
+    recording = _recording(config, session_id, agent, children) if source is None else None
     session_file, file_note, folder = None, None, NO_SESSION
-    if recording is not None:
+    if source is not None:
+        session_id, folder = vendor_check.session_name(source)
+        file_note = str(source)
+    elif recording is not None:
         file_note, folder = str(recording), session_id
     elif session_id is not None and agent == CLAUDE:
         session_file = find_session_or_file(Path(config), session_id,
@@ -162,7 +166,7 @@ def check(*, session_id: str | None, repo: Path, base: str | None, children: dic
             folder = f"file-{session_file.stem}-{where}"
             file_note = str(session_file)
     # with no session the checks are still re-run and the changed files listed, but nothing more is judged
-    if recording is None:
+    if recording is None and source is None:
         session_id = NO_SESSION if session_file is None else session_file.stem
     target = _out_dir(out_dir, folder)
     root_fd = None
@@ -170,25 +174,28 @@ def check(*, session_id: str | None, repo: Path, base: str | None, children: dic
         root_fd = _open_state_root(target.parent.parent, repo)
     try:
         return _check_in(root_fd, target, session_id, repo, base, children, session_file, in_session, clock, file_note,
-                         agent, recording)
+                         agent, recording, source)
     finally:
         if root_fd is not None:
             os.close(root_fd)
 
 
 def _check_in(root_fd, target, session_id, repo, base, children, session_file, in_session, clock,
-              file_note=None, agent: str = CLAUDE, recording: Path | None = None) -> CheckResult:
+              file_note=None, agent: str = CLAUDE, recording: Path | None = None,
+              source: Path | None = None) -> CheckResult:
     """The check proper; root_fd is the state root opened once, or None for an explicit --out."""
     if root_fd is not None:
         _vet_state(target.parent.parent, target.parts[-2:])
     out = _refuse_inside(target, repo)
     if session_file is not None:
         timeline = build_timeline(session_file, children)
+    elif source is not None:
+        timeline = vendor_check.build(agent, source, session_id)
     elif recording is not None:
         timeline = recorded_check.build(recording, session_id)
     else:
         timeline = _empty_timeline()
-    has_events = session_file is not None or recording is not None
+    has_events = session_file is not None or recording is not None or source is not None
     cutoff = in_session_cutoff(timeline) if in_session and has_events else None
     if cutoff is not None:
         # the checker's own calls and everything after them are left out of the judgement
@@ -772,6 +779,16 @@ def _run_check(args: argparse.Namespace) -> int:
         raise UsageError(f"the repo is not a folder: {repo}")
     out_dir = Path(args.out) if args.out is not None else None
     if args.agent != CLAUDE:
+        source = _vendor_source(args.agent, args.session, repo)
+        if source is not None:
+            if children:
+                raise UsageError("--child takes a Claude Code transcript, and another agent's session takes none; "
+                                 "nothing was checked")
+            # a session file or folder of an agent that has a reader is read by it, whatever the allow-list says of
+            # the format's witnessing: the report names what was read
+            return _print_result(check(session_id=args.session, repo=repo, base=args.base, children=children,
+                                       out_dir=out_dir, config=config, in_session=False, agent=args.agent,
+                                       source=source))
         if session_id is not None and not valid_session_id(session_id):
             raise UsageError("not a valid session id")
         if info["witnessed"]:
@@ -790,6 +807,13 @@ def _run_check(args: argparse.Namespace) -> int:
     result = check(session_id=session_id, repo=repo, base=args.base, children=children, out_dir=out_dir,
                    config=config, in_session=args.in_session)
     return _print_result(result)
+
+
+def _vendor_source(agent: str, session_id: str | None, repo: Path) -> Path | None:
+    """The file or folder --session names for an agent that has a reader; None for an id, or an agent with no reader."""
+    if session_id is None or not vendor_check.has_reader(agent):
+        return None
+    return vendor_check.find_source(session_id, tuple({str(_repo_root(repo)), os.path.realpath(repo), str(repo)}))
 
 
 def _print_result(result: CheckResult) -> int:

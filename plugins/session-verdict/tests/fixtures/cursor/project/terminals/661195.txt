@@ -1,13 +1,13 @@
 ---
 pid: 44128
-cwd: "C:\\Users\\example\\Work\\GITHUB\\engineering-loop"
-command: "python -u C:\\Users\\example\\AppData\\Local\\Temp\\loop-review-probe.py"
+cwd: "C:\\work\\example\\Work\\GITHUB\\example-repo"
+command: "python -u C:\\work\\example\\AppData\\Local\\Temp\\loop-review-probe.py"
 title: "Re-run probe unbuffered with git timeouts"
 status: succeeded
 started_at: 2026-12-01T12:31:52.085Z
 running_for_ms: 151987   
 ---
-scratch C:\Users\example\AppData\Local\Temp\loop-review-973shq25
+scratch C:\work\example\AppData\Local\Temp\loop-review-973shq25
 git ('init', '-q', '-b')
 git ('init', '-q', '-b')
 git ('add', '-A')
@@ -26,7 +26,7 @@ git ('commit', '-q', '-m')
 ========================================================================
 git ('rev-parse', 'HEAD')
 --- ci --merge exit 0
-engineering-loop: verified
+example-repo: verified
 
 
 ========================================================================
@@ -41,11 +41,11 @@ committed lock versions 2
 changed_in_history ['tests/test_export.py']
 dropped []
 --- ci  exit 0
-engineering-loop: verified (locked test changed, see record)
+example-repo: verified (locked test changed, see record)
 
 --- ci --merge exit 1
 tests locked: a locked test changed after it was locked; a person must look
-engineering-loop: not verified: 1 finding(s); first: tests locked: a locked test changed after it was locked; a person must look
+example-repo: not verified: 1 finding(s); first: tests locked: a locked test changed after it was locked; a person must look
 
 
 ========================================================================
@@ -60,7 +60,7 @@ shallow committed locks 2
 shallow changed_in_history ['tests/test_export.py']
 --- ci --merge exit 1
 tests locked: a locked test changed after it was locked; a person must look
-engineering-loop: not verified: 1 finding(s); first: tests locked: a locked test changed after it was locked; a person must look
+example-repo: not verified: 1 finding(s); first: tests locked: a locked test changed after it was locked; a person must look
 
 
 ========================================================================
@@ -102,7 +102,7 @@ git ('add', '-A')
 git ('commit', '-q', '-m')
 git ('rev-parse', 'HEAD')
 --- ci --merge exit 2
-engineering-loop: could not judge: the secret-name check cannot run (fetch the default branch): cannot find the project branch project/ap...
+example-repo: could not judge: the secret-name check cannot run (fetch the default branch): cannot find the project branch project/ap...
 
 
 ========================================================================
@@ -154,9 +154,9 @@ git ('add', '--', 'p2/project/preflight.md')
 git ('diff', '--cached', '--name-only')
 staged p2/project/preflight.md
 
-[DENY] (cwd p2) git -C C:\Users\example\AppData\Local\Temp\loop-review-973shq25\s2 commit --amend 
+[DENY] (cwd p2) git -C C:\work\example\AppData\Local\Temp\loop-review-973shq25\s2 commit --amend 
     Engineering loop: refused.
-    - the gate could not check this commit: git hash-object -t tree /dev/null: fatal: cannot change to 'C:\Users\example\AppData\Local\Temp\loop-review-973shq25\p2\UsersuserAppDataLocalTemploop-review-973shq25s2': No such fil
+    - the gate could not check this commit: git hash-object -t tree /dev/null: fatal: cannot change to 'C:\work\example\AppData\Local\Temp\loop-review-973shq25\p2\UsersuserAppDataLocalTemploop-review-973shq25s2': No such fil
 [ALLOW] (cwd s2) git commit --amend --no-edit
 [ALLOW] (cwd s2) git commit -m preflight
 git ('reset', '-q')
@@ -179,11 +179,11 @@ git ('init', '-q', '-b')
 git ('init', '-q', '-b')
 git ('add', '-A')
 git ('commit', '-q', '-m')
-initial lock 0 tests locked: T01 holds 1 file(s) in C:\Users\example\AppData\Local\Temp\loop-review-973shq25\s3\proj\001-export\tests-lock.json
+initial lock 0 tests locked: T01 holds 1 file(s) in C:\work\example\AppData\Local\Temp\loop-review-973shq25\s3\proj\001-export\tests-lock.json
 git ('add', '-A')
 git ('commit', '-q', '-m')
 rewrite as reviewer-agent while CLAUDECODE=1 0
-tests locked: T01 holds 1 file(s) in C:\Users\example\AppData\Local\Temp\loop-review-973shq25\s3\proj\001-export\tests-lock.json, 1 changed with approval
+tests locked: T01 holds 1 file(s) in C:\work\example\AppData\Local\Temp\loop-review-973shq25\s3\proj\001-export\tests-lock.json, 1 changed with approval
 
 
 verify-lock 0 tests locked: ok (1 locked file(s) unchanged in the working tree)

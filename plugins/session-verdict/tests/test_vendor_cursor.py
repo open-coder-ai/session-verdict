@@ -14,8 +14,8 @@ A = "00000000-0000-4000-8000-000000000005"
 B = "00000000-0000-4000-8000-000000000007"
 TRANSCRIPT_A = PROJECT / "agent-transcripts" / A / f"{A}.jsonl"
 TRANSCRIPT_B = PROJECT / "agent-transcripts" / B / f"{B}.jsonl"
-PROBE = "python C:\\Users\\example\\AppData\\Local\\Temp\\loop-review-probe.py"
-PROBE_UNBUFFERED = "python -u C:\\Users\\example\\AppData\\Local\\Temp\\loop-review-probe.py"
+PROBE = "python C:\\work\\example\\AppData\\Local\\Temp\\loop-review-probe.py"
+PROBE_UNBUFFERED = "python -u C:\\work\\example\\AppData\\Local\\Temp\\loop-review-probe.py"
 
 
 def _raw_counts(path: Path) -> Counter:

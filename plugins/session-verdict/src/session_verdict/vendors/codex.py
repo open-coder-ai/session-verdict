@@ -1,0 +1,380 @@
+"""Read one Codex rollout file (a JSONL transcript of a Codex session) into the events the Claude Code reader gives.
+
+A shell command is an `exec` custom tool call whose input is JavaScript that calls `tools.exec_command({cmd, workdir})`.
+Its result is the `CommandExecution` item that follows it, and that item carries the exit code and the folder. Only that
+one object literal is read, by a small strict scanner: any other exec input is unknown and is never run. A line that is
+not a JSON object is reported and skipped, never raised on. Nothing in the file is executed.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+from collections import Counter
+from dataclasses import dataclass
+from pathlib import Path
+from urllib.parse import unquote
+
+from ..model import Actor, Capture, Event, Gap, Kind, Source, Status
+from ..readers import FileEvents
+from ..records import ReadResult
+from ..text import scrub
+
+_DATA = json.loads((Path(__file__).resolve().parents[1] / "data" / "codex_items.json").read_text(encoding="utf-8"))
+_EXEC_TOOL = _DATA["exec_tool"]
+_EXEC_KEYS = frozenset(_DATA["exec_keys"])
+_ITEM_KINDS = {name: Kind(kind) for name, kind in _DATA["item_kinds"].items()}
+_IGNORED_TOP = frozenset(_DATA["ignored_top_level"])
+_IGNORED_EVENTS = frozenset(_DATA["ignored_event_msgs"])
+_IGNORED_RESPONSES = frozenset(_DATA["ignored_response_items"])
+NOT_READ = "codex_rollout_not_read"
+UNREADABLE = "codex_lines_unreadable"
+_HALF = 4000
+_ESCAPES = {"\\": "\\", '"': '"', "'": "'", "n": "\n", "t": "\t", "r": "\r"}
+_IDENT = re.compile(r"[A-Za-z_$][A-Za-z0-9_$]*")
+_CALL_START = re.compile(r"\s*(?:const\s+[A-Za-z_]\w*\s*=\s*)?(?:await\s+)?tools\."
+                         + re.escape(_DATA["exec_function"]) + r"\(")
+_CALL_END = re.compile(r"\s*\)\s*;?\s*(?:text\(\w+\)\s*;?\s*)?\Z")
+_DRIVE = re.compile(r"/[A-Za-z]:")
+
+
+@dataclass(frozen=True)
+class ExecCall:
+    """The command text and folder of one exec_command call, as the JavaScript wrote them (escapes decoded)."""
+
+    cmd: str
+    workdir: str | None
+
+
+class _NotPlain(Exception):
+    """The input is not one plain exec_command call; raised inside the scanner and caught by parse_exec_input."""
+
+
+def parse_exec_input(text) -> ExecCall | None:
+    """The cmd and workdir of a plain `tools.exec_command({...})` input, or None for any other input. Nothing is run."""
+    if not isinstance(text, str):
+        return None
+    start = _CALL_START.match(text)
+    if start is None:
+        return None
+    try:
+        values, end = _object(text, start.end())
+    except _NotPlain:
+        return None
+    if _CALL_END.match(text, end) is None or "cmd" not in values:
+        return None
+    return ExecCall(values["cmd"], values.get("workdir"))
+
+
+def _skip(text: str, i: int) -> int:
+    """The index of the first character at or after i that is not a space, tab or line break."""
+    while i < len(text) and text[i] in " \t\r\n":
+        i += 1
+    return i
+
+
+def _object(text: str, i: int) -> tuple[dict[str, str], int]:
+    """The string values of a {key: "string", ...} literal that starts at i, and the index after its closing brace."""
+    values: dict[str, str] = {}
+    i = _skip(text, i)
+    if text[i:i + 1] != "{":
+        raise _NotPlain
+    i = _skip(text, i + 1)
+    if text[i:i + 1] == "}":
+        return values, i + 1
+    while True:
+        i = _skip(text, i)
+        if text[i:i + 1] in ('"', "'"):
+            key, i = _string(text, i)
+        else:
+            match = _IDENT.match(text, i)
+            if match is None:
+                raise _NotPlain
+            key, i = match.group(), match.end()
+        if key not in _EXEC_KEYS or key in values:
+            raise _NotPlain
+        i = _skip(text, i)
+        if text[i:i + 1] != ":":
+            raise _NotPlain
+        i = _skip(text, i + 1)
+        if text[i:i + 1] not in ('"', "'"):
+            raise _NotPlain
+        values[key], i = _string(text, i)
+        i = _skip(text, i)
+        closer = text[i:i + 1]
+        i += 1
+        if closer == "}":
+            return values, i
+        if closer != ",":
+            raise _NotPlain
+
+
+def _string(text: str, i: int) -> tuple[str, int]:
+    """The value of a quoted string literal that starts at i, and the index after its closing quote. Only the escapes
+    in _ESCAPES are read; a template, a raw line break or any other escape is not plain."""
+    quote = text[i]
+    i += 1
+    chars: list[str] = []
+    while i < len(text):
+        char = text[i]
+        if char == quote:
+            return "".join(chars), i + 1
+        if char == "\\":
+            escaped = text[i + 1:i + 2]
+            if escaped not in _ESCAPES:
+                raise _NotPlain
+            chars.append(_ESCAPES[escaped])
+            i += 2
+            continue
+        if char in "\r\n":
+            raise _NotPlain
+        chars.append(char)
+        i += 1
+    raise _NotPlain
+
+
+@dataclass(frozen=True)
+class _Who:
+    """The ids and the actor every event of one read carries."""
+
+    session_id: str
+    agent_id: str
+    parent_agent_id: str | None
+    actor: Actor
+    source_name: str
+
+
+@dataclass(frozen=True)
+class _Call:
+    """An exec_command call still waiting for its CommandExecution result."""
+
+    line: int
+    at: str
+    cmd: str
+    workdir: str | None
+    call_id: str | None
+    name: str
+
+
+def read(source, *, session_id: str, agent_id: str, parent_agent_id: str | None, actor: Actor, source_name: str,
+         session_dir=None, root=None) -> FileEvents:
+    """The events of one Codex rollout file; session_dir and root are accepted for the reader keywords and unused."""
+    try:
+        data = Path(os.fspath(source)).read_bytes()
+    except OSError as exc:
+        return _refused(f"it could not be read ({exc.strerror})")
+    return _Reader(_Who(session_id, agent_id, parent_agent_id, actor, source_name)).run(data)
+
+
+def _refused(reason: str) -> FileEvents:
+    """No events, one gap that says why the file was not read."""
+    gap = Gap(NOT_READ, f"The Codex rollout was not read: {reason}.", ("every",), None, None)
+    return FileEvents(events=[], version=None, gaps=[gap], unknown_types={}, invisible_removed=0,
+                      read=ReadResult(records=[], unreadable_lines=[], held_last_line=False, sha256="", refused=reason))
+
+
+def _row(piece: bytes) -> dict | None:
+    """The JSON object of one line, or None when the line is not one."""
+    try:
+        value = json.loads(piece.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _key(value) -> str:
+    """A type or name from a record as text; anything that is not text is shown as one fixed word."""
+    return value if isinstance(value, str) else "<not text>"
+
+
+def _stamp(row: dict) -> str:
+    """The record's timestamp, or empty text when it has none."""
+    stamp = row.get("timestamp")
+    return stamp if isinstance(stamp, str) else ""
+
+
+def _text(item: dict) -> str:
+    """The text of a message item's content blocks, one block per line."""
+    content = item.get("content")
+    if isinstance(content, str):
+        return content
+    if not isinstance(content, list):
+        return ""
+    return "\n".join(block["text"] for block in content
+                     if isinstance(block, dict) and _key(block.get("type")).lower() == "text"
+                     and isinstance(block.get("text"), str))
+
+
+def _folder(value) -> str | None:
+    """The folder a file:// URL names, as a path; other text is kept as written; None when there is none."""
+    if not isinstance(value, str) or not value:
+        return None
+    if not value.startswith("file://"):
+        return value
+    path = unquote(value[len("file://"):])
+    return path[1:] if _DRIVE.match(path) else path
+
+
+def _cut(text: str) -> tuple[str, bool]:
+    """The output kept whole, or its first and last part with a marker between them."""
+    if len(text) <= 2 * _HALF:
+        return text, False
+    return text[:_HALF] + "\n[... cut ...]\n" + text[-_HALF:], True
+
+
+class _Reader:
+    """State for one pass over one rollout."""
+
+    def __init__(self, who: _Who):
+        """Hold the ids every event carries."""
+        self.who = who
+        self.found: list[tuple[int, Event]] = []
+        self.waiting: list[_Call] = []
+        self.unknown: Counter = Counter()
+        self.unreadable: list[int] = []
+        self.version: str | None = None
+        self.removed = 0
+
+    def run(self, data: bytes) -> FileEvents:
+        """Every line in order; a call still waiting at the end has no result, so its exit is unknown."""
+        for number, piece in enumerate(data.split(b"\n"), 1):
+            if not piece.strip():
+                continue
+            row = _row(piece)
+            if row is None:
+                self.unreadable.append(number)
+            else:
+                self._line(number, row)
+        for call in self.waiting:
+            self.found.append((call.line, self._shell(call, None)))
+        return self._finish(data)
+
+    def _line(self, number: int, row: dict) -> None:
+        """One record, by its type: session facts, items, exec calls; known bookkeeping is ignored, the rest counted."""
+        kind = _key(row.get("type"))
+        payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+        ptype = _key(payload.get("type"))
+        if kind == "session_meta":
+            if isinstance(payload.get("cli_version"), str):
+                self.version = payload["cli_version"]
+        elif kind == "event_msg":
+            if ptype == "item_completed":
+                self._item(number, row, payload.get("item"))
+            elif ptype not in _IGNORED_EVENTS:
+                self.unknown[f"event:{ptype}"] += 1
+        elif kind == "response_item":
+            if ptype == "custom_tool_call":
+                self._tool_call(number, row, payload)
+            elif ptype not in _IGNORED_RESPONSES:
+                self.unknown[f"response:{ptype}"] += 1
+        elif kind not in _IGNORED_TOP:
+            self.unknown[f"line:{kind}"] += 1
+
+    def _item(self, number: int, row: dict, item) -> None:
+        """A completed item: a message becomes its text, a command its result, any other type is counted unknown."""
+        if not isinstance(item, dict):
+            self.unknown["item:not an object"] += 1
+            return
+        itype = _key(item.get("type"))
+        kind = _ITEM_KINDS.get(itype)
+        if kind is None:
+            self.unknown[f"item:{itype}"] += 1
+        elif kind is Kind.SHELL:
+            self._command_result(number, row, item)
+        elif kind is Kind.HUMAN:
+            self._add(number, row, kind, {"text": _text(item), "typed": True})
+        else:
+            self._add(number, row, kind, {"text": _text(item)})
+
+    def _tool_call(self, number: int, row: dict, payload: dict) -> None:
+        """An exec call with a plain exec_command input waits for its result; any other exec input is an unknown call."""
+        name = _key(payload.get("name"))
+        if name != _EXEC_TOOL:
+            self.unknown[f"tool:{name}"] += 1
+            return
+        call_id = payload.get("call_id") if isinstance(payload.get("call_id"), str) else None
+        parsed = parse_exec_input(payload.get("input"))
+        if parsed is None:
+            detail = {"tool": name, "output": "", "command": None}
+            self._add(number, row, Kind.TOOL, detail, status=Status.NO_RESULT, tool_use_id=call_id, name=name)
+            return
+        self.waiting.append(_Call(number, _stamp(row), parsed.cmd, parsed.workdir, call_id, name))
+
+    def _command_result(self, number: int, row: dict, item: dict) -> None:
+        """A CommandExecution belongs to the newest waiting call with the same command text: Codex runs exec calls one
+        at a time, so a call with no result is left unmatched rather than paired with a later command's result."""
+        argv = item.get("command")
+        text = argv[-1] if isinstance(argv, list) and argv and isinstance(argv[-1], str) else None
+        call = self._take(text)
+        if call is None:
+            self.unknown["result:CommandExecution without exec call"] += 1
+            call = _Call(number, _stamp(row), text or "", None, None, "")
+        self.found.append((call.line, self._shell(call, item)))
+
+    def _take(self, text: str | None) -> _Call | None:
+        """The newest waiting call whose command text is text, removed from the waiting list."""
+        if text is None:
+            return None
+        for index in range(len(self.waiting) - 1, -1, -1):
+            if self.waiting[index].cmd == text:
+                return self.waiting.pop(index)
+        return None
+
+    def _shell(self, call: _Call, item: dict | None) -> Event:
+        """A SHELL event: the exit code and folder from the result, never assumed; no result means unknown."""
+        exit_code, folder, output, status = None, None, "", Status.NO_RESULT
+        if item is not None:
+            value = item.get("exit_code")
+            exit_code = value if type(value) is int else None
+            folder = _folder(item.get("cwd"))
+            output = item.get("aggregated_output") if isinstance(item.get("aggregated_output"), str) else ""
+            if exit_code is not None:
+                status = Status.COMPLETED if exit_code == 0 else Status.FAILED
+            elif item.get("status") == "failed":
+                status = Status.FAILED
+        kept, cut = _cut(output)
+        detail = {"command": call.cmd, "cwd": folder, "exit_code": exit_code, "output": kept, "background": False,
+                  "background_task_id": None, "persisted_path": None, "full_output_available": False,
+                  "exit_evidence": "numeric" if exit_code is not None else "none", "recorded_by_hook": False}
+        return self._event(call.line, call.at, Kind.SHELL, detail, status, Capture.TRUNCATED if cut else Capture.FULL,
+                           call.call_id, call.name)
+
+    def _add(self, number: int, row: dict, kind: Kind, detail: dict, *, status: Status = Status.COMPLETED,
+             tool_use_id: str | None = None, name: str = "") -> None:
+        """One event at this record."""
+        self.found.append((number, self._event(number, _stamp(row), kind, detail, status, Capture.FULL, tool_use_id,
+                                               name)))
+
+    def _event(self, line: int, at: str, kind: Kind, detail: dict, status: Status, capture: Capture,
+               tool_use_id: str | None, name: str) -> Event:
+        """One Event with its text scrubbed; seq is numbered later by the timeline."""
+        who = self.who
+        return Event(-1, self._clean(at), kind, who.session_id, who.agent_id, who.parent_agent_id, who.actor,
+                     Source(who.source_name, line), status, capture, self._clean(tool_use_id), self._clean(name),
+                     self._clean(detail))
+
+    def _clean(self, value):
+        """Every string in value scrubbed of invisible characters, counting what was removed."""
+        if isinstance(value, str):
+            text, removed = scrub(value)
+            self.removed += removed
+            return text
+        if isinstance(value, list):
+            return [self._clean(v) for v in value]
+        if isinstance(value, dict):
+            return {k: self._clean(v) for k, v in value.items()}
+        return value
+
+    def _finish(self, data: bytes) -> FileEvents:
+        """The events in line order, with a gap for the lines that were not read."""
+        events = [event for _, event in sorted(self.found, key=lambda pair: pair[0])]
+        gaps = []
+        if self.unreadable:
+            many = len(self.unreadable)
+            gaps.append(Gap(UNREADABLE, f"{many} Codex rollout line{'s' if many != 1 else ''} could not be read and "
+                                        f"{'were' if many != 1 else 'was'} not used.", ("every",), None, None))
+        read = ReadResult(records=[], unreadable_lines=self.unreadable, held_last_line=False,
+                          sha256=hashlib.sha256(data).hexdigest())
+        return FileEvents(events=events, version=self.version, gaps=gaps, unknown_types=dict(self.unknown),
+                          invisible_removed=self.removed, read=read)

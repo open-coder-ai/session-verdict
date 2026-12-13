@@ -1,0 +1,78 @@
+"""Every agent package of session-verdict parses, names the same skill, name and version, and runs only the recorder."""
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+PLUGIN = Path(__file__).resolve().parent.parent
+REPO = PLUGIN.parent.parent
+CLAUDE = PLUGIN / ".claude-plugin" / "plugin.json"
+MANIFESTS = [
+    PLUGIN / ".codex-plugin" / "plugin.json",
+    PLUGIN / ".cursor-plugin" / "plugin.json",
+    PLUGIN / ".devin-plugin" / "plugin.json",
+    PLUGIN / ".factory-plugin" / "plugin.json",
+    PLUGIN / "kimi.plugin.json",
+]
+MARKETPLACES = [REPO / ".claude-plugin" / "marketplace.json", REPO / ".cursor-plugin" / "marketplace.json",
+                REPO / ".factory-plugin" / "marketplace.json"]
+HOOK_FILES = sorted((PLUGIN / "hooks").glob("*.json"))
+ADAPTERS = json.loads((PLUGIN / "src" / "session_verdict" / "data" / "hook_adapters.json").read_text(encoding="utf-8"))
+COMMAND = re.compile(r"""bin/session-verdict"?\s+(\S+)""")
+
+
+def load(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def hook_commands(node):
+    """Every `command` string under a parsed hook file, at any depth."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "command" and isinstance(value, str):
+                yield value
+            else:
+                yield from hook_commands(value)
+    elif isinstance(node, list):
+        for item in node:
+            yield from hook_commands(item)
+
+
+def test_claude_manifest_is_the_reference():
+    claude = load(CLAUDE)
+    assert (claude["name"], claude["version"]) == ("session-verdict", "0.1.0")
+
+
+@pytest.mark.parametrize("path", MANIFESTS + [CLAUDE], ids=lambda p: str(p.relative_to(PLUGIN)))
+def test_manifest_parses_names_the_skill_and_matches_the_claude_name_and_version(path):
+    data = load(path)
+    claude = load(CLAUDE)
+    assert data["name"] == claude["name"]
+    assert data["version"] == claude["version"]
+    skills = data.get("skills")
+    if skills is not None:
+        assert (PLUGIN / skills / "SKILL.md").is_file()
+
+
+@pytest.mark.parametrize("path", MANIFESTS, ids=lambda p: str(p.relative_to(PLUGIN)))
+def test_agent_manifest_names_its_agent_not_claude(path):
+    assert "Claude" not in load(path)["description"]
+
+
+@pytest.mark.parametrize("path", MARKETPLACES, ids=lambda p: str(p.relative_to(REPO)))
+def test_marketplace_parses_and_its_sources_exist(path):
+    data = load(path)
+    for plugin in data["plugins"]:
+        assert (REPO / plugin["source"]).is_dir()
+
+
+@pytest.mark.parametrize("path", HOOK_FILES, ids=lambda p: p.name)
+def test_hook_file_parses_and_runs_only_the_recorder(path):
+    commands = list(hook_commands(load(path)))
+    assert commands, "a hook file must name at least one command"
+    for command in commands:
+        assert "bin/session-verdict" in command
+        verbs = COMMAND.findall(command)
+        assert verbs and all(verb in ("record-base", "record-event") for verb in verbs), command

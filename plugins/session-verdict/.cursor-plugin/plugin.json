@@ -1,0 +1,11 @@
+{
+  "name": "session-verdict",
+  "version": "0.1.0",
+  "description": "Judges whether a Cursor session's work was really done, from its transcript and a clean re-run.",
+  "author": {
+    "name": "open-coder-ai"
+  },
+  "repository": "https://github.com/open-coder-ai/session-verdict",
+  "license": "Apache-2.0",
+  "skills": "./skills/session-verdict"
+}

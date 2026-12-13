@@ -1,4 +1,4 @@
-"""SV-R2a: the Gemini CLI session reader (vendors/gemini.py), built from vendor source and not witnessed.
+"""SV-R2a: the Gemini CLI session reader (vendors/gemini_session.py), built from vendor source and not witnessed.
 
 The fixture is synthetic, written from the chat-recording schema (tests/fixtures/gemini/README.md). Gemini CLI does
 not store a shell command's exit status in its session file, so the rules here are: no shell command has an exit
@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from session_verdict.model import Actor, Kind, Status
-from session_verdict.vendors import gemini
+from session_verdict.vendors import gemini_session as gemini
 
 FIXTURE = Path(__file__).parent / "fixtures" / "gemini" / "session-2026-12-01T10-00-11111111.jsonl"
 SID = "11111111-2222-4333-8444-555555555555"

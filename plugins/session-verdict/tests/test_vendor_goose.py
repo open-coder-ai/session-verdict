@@ -1,4 +1,4 @@
-"""SV-R2a: the Goose session reader (vendors/goose.py), built from vendor source and not witnessed.
+"""SV-R2a: the Goose session reader (vendors/goose_session.py), built from vendor source and not witnessed.
 
 The fixture is a synthetic sessions.db, built here from tests/fixtures/goose/sessions.sql (schema and message shapes
 from the source; see the README beside it). Goose records a shell command's exit number in the tool result, so the
@@ -14,7 +14,7 @@ import pytest
 
 from session_verdict import readers
 from session_verdict.model import Actor, Capture, Kind, Status
-from session_verdict.vendors import goose
+from session_verdict.vendors import goose_session as goose
 
 SQL = Path(__file__).parent / "fixtures" / "goose" / "sessions.sql"
 SID = "20261201_1"
@@ -245,5 +245,6 @@ def test_the_module_and_data_name_their_source_and_say_not_witnessed():
     assert table["source"].startswith("block/goose@") and ", read 2026-12-13" in table["source"]
 
 
-def test_the_allow_listed_name_loads_this_reader():
-    assert readers.load_reader("goose") is goose.read
+def test_the_allow_listed_name_has_no_reader_until_it_is_wired():
+    with pytest.raises(readers.ReaderRefused, match="no reader is installed"):
+        readers.load_reader("goose")

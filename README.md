@@ -33,6 +33,17 @@ in Claude Code:
 Then run `/session-verdict` in a session. The plugin's SessionStart hook records the repo's `HEAD` when the session
 begins; `/session-verdict` checks the session from inside and re-runs your configured checks from that recorded base.
 
+Other agents get the same skill through their own package. Their install steps are not witnessed in those clients,
+and these packages do not record a base or events yet: they ship the manifest and skill only.
+
+| Agent | Package | Install (not witnessed in that client) |
+|---|---|---|
+| Codex | `plugins/session-verdict/.codex-plugin/plugin.json` | add `open-coder-ai/session-verdict` as a plugin marketplace in Codex, then install `session-verdict` |
+| Cursor | `.cursor-plugin/marketplace.json`, `plugins/session-verdict/.cursor-plugin/plugin.json` | add `open-coder-ai/session-verdict` as a Cursor plugin marketplace, then install `session-verdict` |
+| Devin | `plugins/session-verdict/.devin-plugin/plugin.json` | add the repo as a Devin plugin source, then install `session-verdict` |
+| Factory Droid | `.factory-plugin/marketplace.json`, `plugins/session-verdict/.factory-plugin/plugin.json` | add `open-coder-ai/session-verdict` as a Factory plugin marketplace, then install `session-verdict` |
+| Kimi Code | `plugins/session-verdict/kimi.plugin.json` | add the repo as a Kimi Code plugin source, then install `session-verdict` |
+
 To audit another session after the fact, clone the repo and run `plugins/session-verdict/bin/session-verdict` from a
 terminal (the examples below call it as `session-verdict`; it is not put on your `PATH`).
 

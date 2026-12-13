@@ -1,0 +1,27 @@
+{
+ "kind": "ObservationEvent",
+ "source": "environment",
+ "tool_name": "terminal",
+ "tool_call_id": "call_3",
+ "observation": {
+  "kind": "TerminalObservation",
+  "content": [
+   {
+    "type": "text",
+    "text": "1 failed, 2 passed\ndone"
+   }
+  ],
+  "is_error": false,
+  "command": "python -m pytest -q; echo done",
+  "exit_code": 0,
+  "timeout": false,
+  "metadata": {
+   "exit_code": 0,
+   "pid": -1,
+   "working_dir": "/work/repo"
+  }
+ },
+ "action_id": "00000000-0000-4000-8000-000000000103",
+ "id": "00000000-0000-4000-8000-000000000203",
+ "timestamp": "2026-12-01T10:00:07.000000"
+}

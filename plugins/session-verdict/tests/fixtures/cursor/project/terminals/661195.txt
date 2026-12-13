@@ -1,0 +1,195 @@
+---
+pid: 44128
+cwd: "C:\\work\\example\\Work\\GITHUB\\example-repo"
+command: "python -u C:\\work\\example\\AppData\\Local\\Temp\\loop-review-probe.py"
+title: "Re-run probe unbuffered with git timeouts"
+status: succeeded
+started_at: 2026-12-01T12:31:52.085Z
+running_for_ms: 151987   
+---
+scratch C:\work\example\AppData\Local\Temp\loop-review-973shq25
+git ('init', '-q', '-b')
+git ('init', '-q', '-b')
+git ('add', '-A')
+git ('commit', '-q', '-m')
+git ('add', '-A')
+git ('commit', '-q', '-m')
+git ('add', '-A')
+git ('commit', '-q', '-m')
+git ('add', '-A')
+git ('commit', '-q', '-m')
+git ('add', '-A')
+git ('commit', '-q', '-m')
+
+========================================================================
+1. full history, strong lock, weak file NOT committed: ci --merge must fail on content
+========================================================================
+git ('rev-parse', 'HEAD')
+--- ci --merge exit 0
+example-repo: verified
+
+
+========================================================================
+2. second lock commit records a weakening; full ci --merge
+========================================================================
+git ('add', '-A')
+git ('commit', '-q', '-m')
+git ('add', '-A')
+git ('commit', '-q', '-m')
+git ('rev-parse', 'HEAD')
+committed lock versions 2
+changed_in_history ['tests/test_export.py']
+dropped []
+--- ci  exit 0
+example-repo: verified (locked test changed, see record)
+
+--- ci --merge exit 1
+tests locked: a locked test changed after it was locked; a person must look
+example-repo: not verified: 1 finding(s); first: tests locked: a locked test changed after it was locked; a person must look
+
+
+========================================================================
+3. shallow clone of that specs repo (depth 1), same production head
+========================================================================
+git ('clone', '--depth', '1')
+git ('rev-parse', '--is-shallow-repository')
+shallow? false
+git ('rev-list', '--all')
+shallow log count 4
+shallow committed locks 2
+shallow changed_in_history ['tests/test_export.py']
+--- ci --merge exit 1
+tests locked: a locked test changed after it was locked; a person must look
+example-repo: not verified: 1 finding(s); first: tests locked: a locked test changed after it was locked; a person must look
+
+
+========================================================================
+4. amend the lock commit away so only the weak hash remains, then ci --merge
+========================================================================
+git ('init', '-q', '-b')
+git ('init', '-q', '-b')
+git ('add', '-A')
+git ('commit', '-q', '-m')
+git ('checkout', '-q', '-b')
+git ('add', '-A')
+git ('commit', '-q', '-m')
+git ('add', '-A')
+git ('commit', '-q', '-m')
+git ('add', '-A')
+git ('commit', '-q', '-m')
+git ('rev-parse', 'HEAD')
+lock commit before amend 2e44491b81c9e10d9ee73ef1f2abaaea07126b7e
+versions before 1
+git ('add', '-A')
+git ('commit', '-q', '--amend')
+git ('add', '-A')
+git ('commit', '-q', '--amend')
+git ('rev-parse', 'HEAD')
+lock commit after amend c66f8531d6fcb74325d9df9aa48478e90ff98a0f REPLACED
+HEAD log
+git ('log', '--oneline')
+c66f853 lock strong
+91e664e start
+
+reachable lock versions 1
+changed_in_history []
+dropped []
+git ('rev-list', '--all')
+rev-list --all has old commit False
+git ('reflog',)
+reflog mentions old False
+git ('add', '-A')
+git ('commit', '-q', '-m')
+git ('rev-parse', 'HEAD')
+--- ci --merge exit 2
+example-repo: could not judge: the secret-name check cannot run (fetch the default branch): cannot find the project branch project/ap...
+
+
+========================================================================
+5. gate verdicts in an item session
+========================================================================
+known prod True branch 001
+is_own_specs True
+
+-- cwd specs
+[ALLOW] git commit --amend --no-edit
+[ALLOW] git add -- 001-export/tests-lock.json
+[ALLOW] git reset --hard HEAD~1
+[ALLOW] git rebase HEAD~1
+[DENY] git push --force origin main
+    Engineering loop: refused.
+[DENY] git push origin +main
+    Engineering loop: refused.
+[DENY] git commit --no-verify -m x
+    Engineering loop: refused.
+[DENY] git commit -n -m x
+    Engineering loop: refused.
+[DENY] git checkout main
+    Engineering loop: refused.
+[ALLOW] git checkout --detach
+
+-- cwd prod
+[DENY] git commit --amend --no-edit
+    Engineering loop: refused.
+[ALLOW] git add -- 001-export/tests-lock.json
+[ALLOW] git reset --hard HEAD~1
+[DENY] git rebase HEAD~1
+    Engineering loop: refused.
+[DENY] git push --force origin main
+    Engineering loop: refused.
+[DENY] git push origin +main
+    Engineering loop: refused.
+[DENY] git commit --no-verify -m x
+    Engineering loop: refused.
+[DENY] git commit -n -m x
+    Engineering loop: refused.
+[DENY] git checkout main
+    Engineering loop: refused.
+[ALLOW] git checkout --detach
+
+========================================================================
+6. amend command with -C, and commit of preflight while on the loop branch vs detached
+========================================================================
+git ('add', '--', 'p2/project/preflight.md')
+git ('diff', '--cached', '--name-only')
+staged p2/project/preflight.md
+
+[DENY] (cwd p2) git -C C:\work\example\AppData\Local\Temp\loop-review-973shq25\s2 commit --amend 
+    Engineering loop: refused.
+    - the gate could not check this commit: git hash-object -t tree /dev/null: fatal: cannot change to 'C:\work\example\AppData\Local\Temp\loop-review-973shq25\p2\UsersuserAppDataLocalTemploop-review-973shq25s2': No such fil
+[ALLOW] (cwd s2) git commit --amend --no-edit
+[ALLOW] (cwd s2) git commit -m preflight
+git ('reset', '-q')
+git ('checkout', '-q', '--detach')
+git ('add', '--', 'p2/project/preflight.md')
+git ('symbolic-ref', '--quiet', '--short')
+prod branch now DETACHED
+[ALLOW] commit preflight while production is detached
+
+========================================================================
+7. strict allow rules the driver writes
+========================================================================
+preflight rules ['Bash(git add *)', 'Bash(git commit *)', 'Bash(git push *)', 'Bash(git checkout *)']
+driver git_rules ['Bash(git -C * add *)', 'Bash(git -C * commit *)', 'Bash(git -C * push *)', 'Bash(git -C * pull *)', 'Bash(git -C * rev-parse *)', 'Bash(git ls-remote origin loop/*)', 'Bash(git ls-files .chock)', 'Bash(git merge-base *)', 'Bash(git merge --abort)', 'Bash(git merge origin/*)', 'Bash(git merge --no-edit origin/*)']
+
+========================================================================
+8. self-approved lock() from an agent shell
+========================================================================
+git ('init', '-q', '-b')
+git ('init', '-q', '-b')
+git ('add', '-A')
+git ('commit', '-q', '-m')
+initial lock 0 tests locked: T01 holds 1 file(s) in C:\work\example\AppData\Local\Temp\loop-review-973shq25\s3\proj\001-export\tests-lock.json
+git ('add', '-A')
+git ('commit', '-q', '-m')
+rewrite as reviewer-agent while CLAUDECODE=1 0
+tests locked: T01 holds 1 file(s) in C:\work\example\AppData\Local\Temp\loop-review-973shq25\s3\proj\001-export\tests-lock.json, 1 changed with approval
+
+
+verify-lock 0 tests locked: ok (1 locked file(s) unchanged in the working tree)
+
+---
+exit_code: 0
+elapsed_ms: 151984
+ended_at: 2026-12-01T12:34:24.073Z
+---

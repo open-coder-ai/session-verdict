@@ -1,0 +1,3 @@
+These fixtures are synthetic, written by hand from vendor source google-gemini/gemini-cli@1ae374fd57f77d95d0860c506b7e0c235cc0e085 (read 2026-12-13); no real Gemini CLI session was captured.
+
+`session-2026-12-01T10-00-11111111.jsonl` follows the chat-recording schema of `packages/core/src/services/chatRecordingTypes.ts`: a metadata line, message lines, `$patch`, `$set` and `$rewindTo` lines, one unknown message type, one unrecognised record and one line that is not JSON. As in the source, a shell call that exited non-zero is stored with status `success` and its exit number only in the output text.

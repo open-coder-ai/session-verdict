@@ -1,0 +1,16 @@
+{
+  "description": "Records the repo's HEAD when a session starts, for session-verdict.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"${DROID_PLUGIN_ROOT}/bin/session-verdict\" record-base || py -3 -I \"${DROID_PLUGIN_ROOT}/bin/session-verdict\" record-base || python -I \"${DROID_PLUGIN_ROOT}/bin/session-verdict\" record-base",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

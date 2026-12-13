@@ -1,0 +1,24 @@
+{"role": "_system_prompt", "content": "You are Kimi."}
+{"role": "_checkpoint", "id": 0}
+{"role": "user", "content": "Fix the failing test in calc.py and commit."}
+{"role": "user", "content": [{"type": "text", "text": "<system>CHECKPOINT 0</system>"}]}
+{"role": "assistant", "content": "", "tool_calls": [{"type": "function", "id": "tool_1", "function": {"name": "Shell", "arguments": "{\"command\": \"python -m pytest -q\"}"}}]}
+{"role": "tool", "content": [{"type": "text", "text": "<system>ERROR: Command failed with exit code: 1.</system>"}, {"type": "text", "text": "1 failed, 2 passed"}], "tool_call_id": "tool_1"}
+{"role": "assistant", "content": 
+{"role": "assistant", "content": "", "tool_calls": [{"type": "function", "id": "tool_2", "function": {"name": "Shell", "arguments": "{\"command\": \"python check_exit.py\"}"}}]}
+{"role": "tool", "content": [{"type": "text", "text": "<system>ERROR: Command failed with exit code: 3.</system>"}, {"type": "text", "text": ""}], "tool_call_id": "tool_2"}
+{"role": "assistant", "content": "", "tool_calls": [{"type": "function", "id": "tool_3", "function": {"name": "Shell", "arguments": "{\"command\": \"python -m pytest -q; echo done\"}"}}]}
+{"role": "tool", "content": [{"type": "text", "text": "<system>Command executed successfully.</system>"}, {"type": "text", "text": "1 failed, 2 passed\ndone"}], "tool_call_id": "tool_3"}
+{"role": "assistant", "content": "", "tool_calls": [{"type": "function", "id": "tool_4", "function": {"name": "Shell", "arguments": "{\"command\": \"nosuchtool --version\"}"}}]}
+{"role": "tool", "content": [{"type": "text", "text": "<system>ERROR: Command failed with exit code: 127.</system>"}, {"type": "text", "text": "bash: nosuchtool: command not found"}], "tool_call_id": "tool_4"}
+{"role": "assistant", "content": "", "tool_calls": [{"type": "function", "id": "tool_5", "function": {"name": "Shell", "arguments": "{}"}}]}
+{"role": "tool", "content": "<system>ERROR: Command cannot be empty.</system>", "tool_call_id": "tool_5"}
+{"role": "assistant", "content": "", "tool_calls": [{"type": "function", "id": "tool_6", "function": {"name": "StrReplaceFile", "arguments": "{\"path\": \"/work/repo/calc.py\", \"edit\": {\"old\": \"return a - b\", \"new\": \"return a + b\"}}"}}]}
+{"role": "tool", "content": [{"type": "text", "text": "<system>File successfully edited.</system>"}, {"type": "text", "text": ""}], "tool_call_id": "tool_6"}
+{"role": "assistant", "content": "", "tool_calls": [{"type": "function", "id": "tool_7", "function": {"name": "Shell", "arguments": "{\"command\": \"python -m pytest -q\"}"}}]}
+{"role": "tool", "content": [{"type": "text", "text": "<system>Command executed successfully.</system>"}, {"type": "text", "text": "3 passed"}], "tool_call_id": "tool_7"}
+{"role": "assistant", "content": "", "tool_calls": [{"type": "function", "id": "tool_8", "function": {"name": "Shell", "arguments": "{\"command\": \"git add -A && git commit -m 'fix add'\"}"}}]}
+{"role": "tool", "content": [{"type": "text", "text": "<system>Command executed successfully.</system>"}, {"type": "text", "text": "[main 1a2b3c4] fix add"}], "tool_call_id": "tool_8"}
+{"role": "assistant", "content": [{"type": "think", "think": "done"}, {"type": "text", "text": "Fixed calc.add and committed; all 3 tests pass."}]}
+{"role": "_usage", "token_count": 1234}
+{"role": "developer", "content": "a role from a later version"}

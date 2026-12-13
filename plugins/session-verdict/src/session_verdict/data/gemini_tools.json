@@ -1,0 +1,20 @@
+{
+  "source": "google-gemini/gemini-cli@1ae374fd57f77d95d0860c506b7e0c235cc0e085, read 2026-12-13: packages/core/src/tools/definitions/base-declarations.ts, packages/core/src/services/chatRecordingTypes.ts",
+  "shell": ["run_shell_command"],
+  "edit": ["replace", "write_file"],
+  "read": ["read_file", "read_many_files", "list_directory", "glob", "grep_search"],
+  "web": ["web_fetch", "google_web_search"],
+  "read_keys": ["file_path", "pattern", "dir_path", "path"],
+  "web_keys": ["url", "query", "prompt"],
+  "message_types": ["user", "gemini", "info", "error", "warning"],
+  "marker_types": ["info", "error", "warning"],
+  "status": {
+    "success": "completed",
+    "error": "failed",
+    "cancelled": "interrupted",
+    "scheduled": "no_result",
+    "validating": "no_result",
+    "executing": "no_result",
+    "awaiting_approval": "no_result"
+  }
+}

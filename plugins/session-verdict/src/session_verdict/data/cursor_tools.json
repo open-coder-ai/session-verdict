@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "note": "Cursor's own tool names by kind; a name listed in no group is kept as a TOOL event and counted in unknown_types",
+  "shell": ["Shell"],
+  "read": ["Read", "Grep", "Glob"],
+  "edit": ["Write", "StrReplace"]
+}

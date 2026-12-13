@@ -1,0 +1,24 @@
+{
+ "kind": "ActionEvent",
+ "source": "agent",
+ "thought": [],
+ "action": {
+  "kind": "FileEditorAction",
+  "command": "str_replace",
+  "path": "/work/repo/calc.py",
+  "old_str": "return a - b",
+  "new_str": "return a + b"
+ },
+ "tool_name": "file_editor",
+ "tool_call_id": "call_7",
+ "tool_call": {
+  "id": "call_7",
+  "name": "file_editor",
+  "arguments": "{\"command\": \"str_replace\", \"path\": \"/work/repo/calc.py\", \"old_str\": \"return a - b\", \"new_str\": \"return a + b\"}",
+  "origin": "completion"
+ },
+ "llm_response_id": "00000000-0000-4000-8000-000000000907",
+ "security_risk": "UNKNOWN",
+ "id": "00000000-0000-4000-8000-000000000107",
+ "timestamp": "2026-12-01T10:00:14.000000"
+}

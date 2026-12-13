@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "source": "MoonshotAI/kimi-cli@9ab1286b8fe4e6bcd116949a27ce5e0ac3389c82 (1.52.0), read 2026-12-13; not witnessed",
+  "note": "a session folder holds context.jsonl (messages, internal records whose role starts with _) and wire.jsonl (a metadata line, then {timestamp, message: {type, payload}}); a role in neither list is counted as unknown",
+  "handled_roles": ["user", "assistant", "tool"],
+  "ignored_roles": ["_system_prompt", "_usage", "_checkpoint"],
+  "tools": {
+    "shell": ["Shell"],
+    "write": ["WriteFile"],
+    "replace": ["StrReplaceFile"],
+    "read": ["ReadFile", "ReadMediaFile", "Glob", "Grep"],
+    "web": ["SearchWeb", "FetchURL"]
+  },
+  "system_text_prefixes": ["<system>", "<system-reminder>"],
+  "wire_result_type": "ToolResult"
+}

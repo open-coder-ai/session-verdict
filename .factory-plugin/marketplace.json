@@ -1,0 +1,21 @@
+{
+  "name": "session-verdict",
+  "description": "Judges whether a coding agent session's work was really done, from its transcript and a clean re-run.",
+  "owner": {
+    "name": "open-coder-ai"
+  },
+  "plugins": [
+    {
+      "name": "session-verdict",
+      "source": "./plugins/session-verdict",
+      "description": "Judges whether a Factory Droid session's work was really done, from its transcript and a clean re-run.",
+      "keywords": [
+        "verdict",
+        "agent",
+        "session",
+        "checks",
+        "audit"
+      ]
+    }
+  ]
+}

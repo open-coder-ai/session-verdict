@@ -58,7 +58,7 @@
    "call_id": "call_0001",
    "time_created": 1797172857428,
    "time_updated": 1797172859721,
-   "data": "{\"type\":\"tool\",\"id\":\"call_0001\",\"name\":\"shell\",\"executed\":false,\"state\":{\"status\":\"completed\",\"input\":{\"command\":\"git init; git config user.name \\\"Sample\\\"; git config user.email \\\"sample@example.invalid\\\"; git status\",\"workdir\":\"C:\\\\Users\\\\user\\\\Work\\\\OpenCode\\\\sv-codex-sample\"},\"content\":[{\"type\":\"text\",\"text\":\"Initialized empty Git repository in C:/Users/user/Work/OpenCode/sv-codex-sample/.git/\\nOn branch master\\n\\nNo commits yet\\n\\nnothing to commit (create/copy files and use \\\"git add\\\" to track)\\n\"}],\"metadata\":{\"status\":\"completed\",\"truncated\":false,\"exit\":0}},\"time\":{\"created\":1797172857428,\"ran\":1797172858484,\"completed\":1797172859721}}"
+   "data": "{\"type\":\"tool\",\"id\":\"call_0001\",\"name\":\"shell\",\"executed\":false,\"state\":{\"status\":\"completed\",\"input\":{\"command\":\"git init; git config user.name \\\"Sample\\\"; git config user.email \\\"sample@example.invalid\\\"; git status\",\"workdir\":\"C:\\\\work\\\\sv-codex-sample\"},\"content\":[{\"type\":\"text\",\"text\":\"Initialized empty Git repository in C:/work/sv-codex-sample/.git/\\nOn branch master\\n\\nNo commits yet\\n\\nnothing to commit (create/copy files and use \\\"git add\\\" to track)\\n\"}],\"metadata\":{\"status\":\"completed\",\"truncated\":false,\"exit\":0}},\"time\":{\"created\":1797172857428,\"ran\":1797172858484,\"completed\":1797172859721}}"
   },
   {
    "message_id": "msg_0002",
@@ -68,7 +68,7 @@
    "call_id": "call_0002",
    "time_created": 1797172858022,
    "time_updated": 1797172859422,
-   "data": "{\"type\":\"tool\",\"id\":\"call_0002\",\"name\":\"shell\",\"executed\":false,\"state\":{\"status\":\"completed\",\"input\":{\"command\":\"python --version\",\"workdir\":\"C:\\\\Users\\\\user\\\\Work\\\\OpenCode\\\\sv-codex-sample\"},\"content\":[{\"type\":\"text\",\"text\":\"Python 3.14.3\\r\\n\"}],\"metadata\":{\"status\":\"completed\",\"truncated\":false,\"exit\":0}},\"time\":{\"created\":1797172858022,\"ran\":1797172858498,\"completed\":1797172859422}}"
+   "data": "{\"type\":\"tool\",\"id\":\"call_0002\",\"name\":\"shell\",\"executed\":false,\"state\":{\"status\":\"completed\",\"input\":{\"command\":\"python --version\",\"workdir\":\"C:\\\\work\\\\sv-codex-sample\"},\"content\":[{\"type\":\"text\",\"text\":\"Python 3.14.3\\r\\n\"}],\"metadata\":{\"status\":\"completed\",\"truncated\":false,\"exit\":0}},\"time\":{\"created\":1797172858022,\"ran\":1797172858498,\"completed\":1797172859422}}"
   },
   {
    "message_id": "msg_0006",
@@ -78,7 +78,7 @@
    "call_id": "call_0009",
    "time_created": 1797172875831,
    "time_updated": 1797172876213,
-   "data": "{\"type\":\"tool\",\"id\":\"call_0009\",\"name\":\"read\",\"executed\":false,\"state\":{\"status\":\"completed\",\"input\":{\"path\":\"C:\\\\Users\\\\user\\\\Work\\\\OpenCode\\\\sv-codex-sample\\\\calc.py\"},\"content\":[{\"type\":\"text\",\"text\":\"Read file C:\\\\Users\\\\user\\\\Work\\\\OpenCode\\\\sv-codex-sample\\\\calc.py, lines 1-2\\n1: def add(a, b):\\n2:     return a - b\"}],\"metadata\":{\"truncated\":false}},\"time\":{\"created\":1797172875831,\"ran\":1797172876195,\"completed\":1797172876213}}"
+   "data": "{\"type\":\"tool\",\"id\":\"call_0009\",\"name\":\"read\",\"executed\":false,\"state\":{\"status\":\"completed\",\"input\":{\"path\":\"C:\\\\work\\\\sv-codex-sample\\\\calc.py\"},\"content\":[{\"type\":\"text\",\"text\":\"Read file C:\\\\work\\\\sv-codex-sample\\\\calc.py, lines 1-2\\n1: def add(a, b):\\n2:     return a - b\"}],\"metadata\":{\"truncated\":false}},\"time\":{\"created\":1797172875831,\"ran\":1797172876195,\"completed\":1797172876213}}"
   },
   {
    "message_id": "msg_0007",
@@ -88,7 +88,7 @@
    "call_id": "call_0010",
    "time_created": 1797172878785,
    "time_updated": 1797172879384,
-   "data": "{\"type\":\"tool\",\"id\":\"call_0010\",\"name\":\"edit\",\"executed\":false,\"state\":{\"status\":\"completed\",\"input\":{\"path\":\"C:\\\\Users\\\\user\\\\Work\\\\OpenCode\\\\sv-codex-sample\\\\calc.py\",\"oldString\":\"    return a - b\",\"newString\":\"    return a + b\"},\"content\":[{\"type\":\"text\",\"text\":\"Edited calc.py (1 replacement)\"}],\"metadata\":{\"files\":[{\"file\":\"calc.py\",\"patch\":\"Index: calc.py\\n===================================================================\\n--- calc.py\\n+++ calc.py\\n@@ -1,2 +1,2 @@\\n def add(a, b):\\n-    return a - b\\n+    return a + b\\n\",\"status\":\"modified\",\"additions\":1,\"deletions\":1}],\"truncated\":false}},\"time\":{\"created\":1797172878785,\"ran\":1797172879367,\"completed\":1797172879384}}"
+   "data": "{\"type\":\"tool\",\"id\":\"call_0010\",\"name\":\"edit\",\"executed\":false,\"state\":{\"status\":\"completed\",\"input\":{\"path\":\"C:\\\\work\\\\sv-codex-sample\\\\calc.py\",\"oldString\":\"    return a - b\",\"newString\":\"    return a + b\"},\"content\":[{\"type\":\"text\",\"text\":\"Edited calc.py (1 replacement)\"}],\"metadata\":{\"files\":[{\"file\":\"calc.py\",\"patch\":\"Index: calc.py\\n===================================================================\\n--- calc.py\\n+++ calc.py\\n@@ -1,2 +1,2 @@\\n def add(a, b):\\n-    return a - b\\n+    return a + b\\n\",\"status\":\"modified\",\"additions\":1,\"deletions\":1}],\"truncated\":false}},\"time\":{\"created\":1797172878785,\"ran\":1797172879367,\"completed\":1797172879384}}"
   }
  ]
 }

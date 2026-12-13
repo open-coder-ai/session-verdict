@@ -172,3 +172,39 @@ def test_a_witnessed_agent_with_no_reader_built_is_refused_in_one_line(tmp_path,
     assert main(["check", "--agent", "cursor", "--repo", str(repo), "--base", sha(repo)]) == 2
     err = capsys.readouterr().err
     assert err == 'session-verdict: no session reader is built for agent "cursor" yet; nothing was checked\n'
+
+
+def _opencode_export(path: Path) -> Path:
+    """A one-command OpenCode export written inline: one assistant message holding a shell call that exited 0."""
+    shell = {"type": "tool", "tool": "shell", "state": {"status": "completed", "input": {"command": "echo hi",
+             "workdir": "/w"}, "output": "hi", "metadata": {"exit": 0}}}
+    message = {"id": "msg_1", "data": json.dumps({"role": "assistant", "seq": 1})}
+    part = {"id": "prt_1", "data": json.dumps({"message_id": "msg_1", "ordinal": 1, **shell})}
+    path.write_text(json.dumps({"session_v2": [], "instruction_state": [], "session_message": [message],
+                                "session_part": [part]}), encoding="utf-8")
+    return path
+
+
+def test_a_session_file_of_an_agent_with_a_reader_is_read_by_it(tmp_path, capsys, monkeypatch):
+    repo = repo_with(tmp_path)
+    export = _opencode_export(tmp_path / "elsewhere-opencode-session.json")
+    monkeypatch.chdir(repo)
+    out_dir = tmp_path / "out"
+    assert main(["check", "--agent", "opencode", "--session", str(export), "--repo", str(repo), "--base", sha(repo),
+                 "--out", str(out_dir)]) == 0
+    assert capsys.readouterr().out.startswith("Session verdict: ")
+    record = json.loads((out_dir / "record.json").read_text(encoding="utf-8"))
+    assert [e["kind"] for e in record["events"]] == ["shell"]
+
+
+def test_a_session_file_inside_the_repo_or_with_a_child_is_refused(tmp_path, capsys, monkeypatch):
+    repo = repo_with(tmp_path)
+    inside = _opencode_export(repo / "opencode-session.json")
+    monkeypatch.chdir(repo)
+    assert main(["check", "--agent", "opencode", "--session", str(inside), "--repo", str(repo),
+                 "--base", sha(repo)]) == 2
+    assert "inside the repo" in capsys.readouterr().err
+    outside = _opencode_export(tmp_path / "opencode-session.json")
+    assert main(["check", "--agent", "opencode", "--session", str(outside), "--repo", str(repo), "--base", sha(repo),
+                 "--child", f"abcdefgh={outside}"]) == 2
+    assert "takes none" in capsys.readouterr().err

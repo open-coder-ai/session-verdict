@@ -39,7 +39,8 @@ def test_an_unknown_name_or_one_with_a_path_cannot_be_loaded(name):
         readers.agent_info(name)
 
 
-@pytest.mark.parametrize("vendor", VENDORS)
+# copilot has its reader now (vendors/copilot.py, SV-R1f), so it is not a vendor without one
+@pytest.mark.parametrize("vendor", [v for v in VENDORS if v != "copilot"])
 def test_a_listed_vendor_has_no_reader_yet_and_nothing_is_read(vendor, tmp_path):
     store = tmp_path / "store.jsonl"
     store.write_text("{}\n", encoding="utf-8")

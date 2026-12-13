@@ -1,0 +1,4 @@
+{
+  "ignored_prefixes": ["hook.", "permission.", "session.usage_"],
+  "ignored_types": ["assistant.turn_end", "assistant.turn_start", "session.permissions_changed", "system.message"]
+}

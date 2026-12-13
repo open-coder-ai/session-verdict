@@ -1,0 +1,22 @@
+{
+ "kind": "ActionEvent",
+ "source": "agent",
+ "thought": [],
+ "action": {
+  "kind": "TerminalAction",
+  "is_input": false,
+  "reset": false
+ },
+ "tool_name": "terminal",
+ "tool_call_id": "call_6",
+ "tool_call": {
+  "id": "call_6",
+  "name": "terminal",
+  "arguments": "{\"is_input\": false, \"reset\": false}",
+  "origin": "completion"
+ },
+ "llm_response_id": "00000000-0000-4000-8000-000000000906",
+ "security_risk": "UNKNOWN",
+ "id": "00000000-0000-4000-8000-000000000106",
+ "timestamp": "2026-12-01T10:00:12.000000"
+}

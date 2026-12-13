@@ -1,0 +1,23 @@
+{
+ "kind": "ActionEvent",
+ "source": "agent",
+ "thought": [],
+ "action": {
+  "kind": "TerminalAction",
+  "is_input": false,
+  "reset": false,
+  "command": "nosuchtool --version"
+ },
+ "tool_name": "terminal",
+ "tool_call_id": "call_5",
+ "tool_call": {
+  "id": "call_5",
+  "name": "terminal",
+  "arguments": "{\"is_input\": false, \"reset\": false, \"command\": \"nosuchtool --version\"}",
+  "origin": "completion"
+ },
+ "llm_response_id": "00000000-0000-4000-8000-000000000905",
+ "security_risk": "UNKNOWN",
+ "id": "00000000-0000-4000-8000-000000000105",
+ "timestamp": "2026-12-01T10:00:10.000000"
+}

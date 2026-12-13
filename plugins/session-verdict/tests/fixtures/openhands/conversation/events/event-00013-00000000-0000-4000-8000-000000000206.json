@@ -1,0 +1,26 @@
+{
+ "kind": "ObservationEvent",
+ "source": "environment",
+ "tool_name": "terminal",
+ "tool_call_id": "call_6",
+ "observation": {
+  "kind": "TerminalObservation",
+  "content": [
+   {
+    "type": "text",
+    "text": ""
+   }
+  ],
+  "is_error": false,
+  "command": null,
+  "timeout": false,
+  "metadata": {
+   "exit_code": -1,
+   "pid": -1,
+   "working_dir": "/work/repo"
+  }
+ },
+ "action_id": "00000000-0000-4000-8000-000000000106",
+ "id": "00000000-0000-4000-8000-000000000206",
+ "timestamp": "2026-12-01T10:00:13.000000"
+}

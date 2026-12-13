@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "source": "OpenHands/software-agent-sdk@f6981870a2d10487edd3b577fca6a5f3cb69dd5f, read 2026-12-13; not witnessed",
+  "note": "one conversation folder holds base_state.json and events/event-<idx>-<id>.json, one JSON object per file, tagged by kind; a kind in neither list is counted as unknown",
+  "handled": ["ActionEvent", "ObservationEvent", "MessageEvent", "AgentErrorEvent", "UserRejectObservation"],
+  "ignored": ["SystemPromptEvent", "ConversationStateUpdateEvent", "TokenEvent", "LLMCompletionLogEvent",
+              "StreamingDeltaEvent", "HookExecutionEvent", "SecurityAnalysisEvent", "PauseEvent", "InterruptEvent",
+              "CondensationRequest", "Condensation", "CondensationSummaryEvent", "MessageEditEvent", "ReactionEvent",
+              "AskUserAnswerEvent", "ACPToolCallEvent", "ConversationErrorEvent"],
+  "tools": {
+    "shell": ["terminal"],
+    "editor": ["file_editor", "planning_file_editor"],
+    "patch": ["apply_patch"],
+    "read": ["glob", "grep"],
+    "finish": ["finish"]
+  },
+  "editor_edit_commands": ["create", "str_replace", "insert", "undo_edit"],
+  "editor_read_commands": ["view"],
+  "patch_headers": ["*** Add File: ", "*** Update File: ", "*** Delete File: "],
+  "unfinished_exit": -1
+}

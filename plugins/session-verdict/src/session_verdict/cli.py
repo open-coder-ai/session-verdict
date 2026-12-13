@@ -11,7 +11,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import __version__, fsops
+from . import __version__, fsops, recorded_check
 from . import asks as asks_mod
 from .attribution import Attribution, attribute
 from .claims import Claims, collect, in_session_cutoff
@@ -139,16 +139,20 @@ def check(*, session_id: str | None, repo: Path, base: str | None, children: dic
           config: Path, in_session: bool, agent: str = CLAUDE) -> CheckResult:
     """Judge one session's work in repo and write report.html, record.json and run-info.json outside the repo.
 
-    Only Claude Code's transcripts are located and read; for any other agent no session file is found, so the check
-    is the no-session one, shaped by that agent's allow-list entry (see _no_session_text).
+    Claude Code's transcripts are located and read. A session with no Claude Code transcript but a recording (the
+    events.jsonl record-event wrote in its state folder) is judged from that recording. Any other session is the
+    no-session one, shaped by that agent's allow-list entry (see _no_session_text).
     """
     clock = _Clock()
     repo = Path(repo).absolute()
     require_git(repo)
     if not repo.is_dir():
         raise UsageError(f"the repo is not a folder: {repo}")
+    recording = _recording(config, session_id, agent, children)
     session_file, file_note, folder = None, None, NO_SESSION
-    if session_id is not None and agent == CLAUDE:
+    if recording is not None:
+        file_note, folder = str(recording), session_id
+    elif session_id is not None and agent == CLAUDE:
         session_file = find_session_or_file(Path(config), session_id,
                                             tuple({str(_repo_root(repo)), os.path.realpath(repo), str(repo)}))
         folder = session_file.stem
@@ -158,38 +162,45 @@ def check(*, session_id: str | None, repo: Path, base: str | None, children: dic
             folder = f"file-{session_file.stem}-{where}"
             file_note = str(session_file)
     # with no session the checks are still re-run and the changed files listed, but nothing more is judged
-    session_id = NO_SESSION if session_file is None else session_file.stem
+    if recording is None:
+        session_id = NO_SESSION if session_file is None else session_file.stem
     target = _out_dir(out_dir, folder)
     root_fd = None
     if out_dir is None:
         root_fd = _open_state_root(target.parent.parent, repo)
     try:
         return _check_in(root_fd, target, session_id, repo, base, children, session_file, in_session, clock, file_note,
-                         agent)
+                         agent, recording)
     finally:
         if root_fd is not None:
             os.close(root_fd)
 
 
 def _check_in(root_fd, target, session_id, repo, base, children, session_file, in_session, clock,
-              file_note=None, agent: str = CLAUDE) -> CheckResult:
+              file_note=None, agent: str = CLAUDE, recording: Path | None = None) -> CheckResult:
     """The check proper; root_fd is the state root opened once, or None for an explicit --out."""
     if root_fd is not None:
         _vet_state(target.parent.parent, target.parts[-2:])
     out = _refuse_inside(target, repo)
-    timeline = build_timeline(session_file, children) if session_file is not None else _empty_timeline()
-    cutoff = in_session_cutoff(timeline) if in_session and session_file is not None else None
+    if session_file is not None:
+        timeline = build_timeline(session_file, children)
+    elif recording is not None:
+        timeline = recorded_check.build(recording, session_id)
+    else:
+        timeline = _empty_timeline()
+    has_events = session_file is not None or recording is not None
+    cutoff = in_session_cutoff(timeline) if in_session and has_events else None
     if cutoff is not None:
         # the checker's own calls and everything after them are left out of the judgement
         timeline = dataclasses.replace(timeline, events=[e for e in timeline.events if e.seq < cutoff])
     claims = collect(timeline, cutoff)
     clock.lap("read")
-    side = _repo_side(repo, base, timeline, None if session_file is None else session_id)
+    side = _repo_side(repo, base, timeline, session_id if has_events else None)
     clock.lap("repo_and_reruns")
     view = repo_view(side.top, side.unsafe or side.failed, side.facts.has_commits)
     judged = judge(timeline, claims, side.setting, side.reruns, view)
     # with no session no change has an agent record to be compared with, so none is attributed
-    attribution = _attribution(side, timeline, judged) if session_file is not None else Attribution((), (), None, ())
+    attribution = _attribution(side, timeline, judged) if has_events else Attribution((), (), None, ())
     # only a top folder git named is compared: the folder given may be a subfolder of it
     differs = side.top_known and cwd_differs(timeline.cwd, side.top)
     extra = _extra_gaps(side, timeline, judged, differs, attribution)
@@ -199,7 +210,7 @@ def _check_in(root_fd, target, session_id, repo, base, children, session_file, i
     earlier = earlier_session_ids(session_file) if in_session and session_file is not None else ()
     outcome = _outcome(side, timeline, claims, judged, attribution, extra, differs, session_id, in_session, out,
                        earlier)
-    if session_file is None:
+    if not has_events:
         missing, nxt = _no_session_text(agent)
         outcome = dataclasses.replace(outcome, decision=without_session(
             outcome.decision, missing, outcome.read_first.unlisted if outcome.read_first else None, nxt))
@@ -238,6 +249,31 @@ def _asks(side: _Side, out: Path, timeline: Timeline, ledger) -> asks_mod.Asks:
         except (GitError, UnsafeRepoConfig):
             hunks = None
     return asks_mod.check(raw, side.reruns, side.top, hunks, side.base.commit or "HEAD", timeline.events, ledger)
+
+
+def _transcript_exists(config: Path, session_id: str) -> bool:
+    """Whether a Claude Code main transcript <config>/projects/*/<id>.jsonl is there (a file, not checked further)."""
+    return any(p.is_file() for p in (Path(config) / "projects").glob(f"*/{session_id}.jsonl"))
+
+
+def _recording(config: Path, session_id: str | None, agent: str, children: dict[str, Path]) -> Path | None:
+    """The recorded events file a session is judged from: only for a valid id with no Claude Code transcript, so a
+    Claude Code session is always judged from its transcript. None when there is no recording."""
+    if session_id is None or session_id.endswith(".jsonl") or not valid_session_id(session_id):
+        return None
+    if _transcript_exists(config, session_id):
+        return None
+    recording = recorded_check.recording_for(_out_dir(None, session_id))
+    if recording is None:
+        return None
+    named = recorded_check.agent_of(recording, session_id)
+    if agent != CLAUDE and named is not None and named != agent:
+        raise UsageError(f"the recording for session {session_id} is {_terminal(named)}'s, not "
+                         f"{_terminal(agent)}'s; nothing was checked")
+    if children:
+        raise UsageError("--child takes a Claude Code transcript, and a recorded session takes none; "
+                         "nothing was checked")
+    return recording
 
 
 def _empty_timeline() -> Timeline:
@@ -740,6 +776,10 @@ def _run_check(args: argparse.Namespace) -> int:
             raise UsageError("not a valid session id")
         if info["witnessed"]:
             raise UsageError(f'no session reader is built for agent "{args.agent}" yet; nothing was checked')
+        if args.session is not None and _recording(config, session_id, args.agent, children) is None \
+                and not _transcript_exists(config, session_id):
+            raise UsageError(f"no {args.agent} session was recorded: the session-verdict plugin's hooks were not "
+                             "running for it, so nothing was recorded")
         result = check(session_id=session_id, repo=repo, base=args.base, children=children, out_dir=out_dir,
                        config=config, in_session=args.in_session, agent=args.agent)
         return _print_result(result)

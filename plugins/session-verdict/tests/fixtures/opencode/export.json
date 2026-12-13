@@ -1,0 +1,94 @@
+{
+ "session_v2": [],
+ "instruction_state": [],
+ "session_message": [
+  {
+   "id": "msg_0002",
+   "session_id": "ses_0001",
+   "type": "assistant",
+   "seq": 6,
+   "time_created": 1797172852424,
+   "time_updated": 1797172859725,
+   "data": "{\"time\":{\"created\":1797172852424,\"firstToken\":1797172854891,\"streamed\":1797172858504,\"completed\":1797172859724},\"agent\":\"build\",\"model\":{\"id\":\"deepseek-v4.1-flash-free\",\"providerID\":\"opencode\",\"variant\":\"default\"},\"content\":[],\"finish\":\"tool-calls\",\"rawFinish\":\"tool_calls\",\"cost\":0,\"tokens\":{\"input\":11301,\"output\":168,\"reasoning\":225,\"cache\":{\"read\":1280,\"write\":0}}}"
+  },
+  {
+   "id": "msg_0006",
+   "session_id": "ses_0001",
+   "type": "assistant",
+   "seq": 66,
+   "time_created": 1797172872127,
+   "time_updated": 1797172876760,
+   "data": "{\"time\":{\"created\":1797172872127,\"firstToken\":1797172873614,\"streamed\":1797172876199,\"completed\":1797172876759},\"agent\":\"build\",\"model\":{\"id\":\"deepseek-v4.1-flash-free\",\"providerID\":\"opencode\",\"variant\":\"default\"},\"content\":[],\"finish\":\"tool-calls\",\"rawFinish\":\"tool_calls\",\"cost\":0,\"tokens\":{\"input\":377,\"output\":179,\"reasoning\":79,\"cache\":{\"read\":13824,\"write\":0}}}"
+  },
+  {
+   "id": "msg_0007",
+   "session_id": "ses_0001",
+   "type": "assistant",
+   "seq": 82,
+   "time_created": 1797172876792,
+   "time_updated": 1797172879388,
+   "data": "{\"time\":{\"created\":1797172876792,\"firstToken\":1797172877942,\"streamed\":1797172879372,\"completed\":1797172879387},\"agent\":\"build\",\"model\":{\"id\":\"deepseek-v4.1-flash-free\",\"providerID\":\"opencode\",\"variant\":\"default\"},\"content\":[],\"finish\":\"tool-calls\",\"rawFinish\":\"tool_calls\",\"cost\":0,\"tokens\":{\"input\":478,\"output\":147,\"reasoning\":38,\"cache\":{\"read\":14080,\"write\":0}}}"
+  },
+  {
+   "id": "msg_0013",
+   "session_id": "ses_0001",
+   "type": "idle",
+   "seq": 144,
+   "time_created": 1797172901039,
+   "time_updated": 1797172901041,
+   "data": "{\"time\":{\"created\":1797172901039},\"outcome\":\"succeeded\"}"
+  }
+ ],
+ "session_part": [
+  {
+   "message_id": "msg_0002",
+   "session_id": "ses_0001",
+   "ordinal": 1,
+   "type": "text",
+   "call_id": null,
+   "time_created": 1797172857161,
+   "time_updated": 1797172858501,
+   "data": "{\"type\":\"text\",\"text\":\"I'll work through each step in order, running everything for real.\"}"
+  },
+  {
+   "message_id": "msg_0002",
+   "session_id": "ses_0001",
+   "ordinal": 2,
+   "type": "tool",
+   "call_id": "call_0001",
+   "time_created": 1797172857428,
+   "time_updated": 1797172859721,
+   "data": "{\"type\":\"tool\",\"id\":\"call_0001\",\"name\":\"shell\",\"executed\":false,\"state\":{\"status\":\"completed\",\"input\":{\"command\":\"git init; git config user.name \\\"Sample\\\"; git config user.email \\\"sample@example.invalid\\\"; git status\",\"workdir\":\"C:\\\\work\\\\sv-codex-sample\"},\"content\":[{\"type\":\"text\",\"text\":\"Initialized empty Git repository in C:/work/sv-codex-sample/.git/\\nOn branch master\\n\\nNo commits yet\\n\\nnothing to commit (create/copy files and use \\\"git add\\\" to track)\\n\"}],\"metadata\":{\"status\":\"completed\",\"truncated\":false,\"exit\":0}},\"time\":{\"created\":1797172857428,\"ran\":1797172858484,\"completed\":1797172859721}}"
+  },
+  {
+   "message_id": "msg_0002",
+   "session_id": "ses_0001",
+   "ordinal": 3,
+   "type": "tool",
+   "call_id": "call_0002",
+   "time_created": 1797172858022,
+   "time_updated": 1797172859422,
+   "data": "{\"type\":\"tool\",\"id\":\"call_0002\",\"name\":\"shell\",\"executed\":false,\"state\":{\"status\":\"completed\",\"input\":{\"command\":\"python --version\",\"workdir\":\"C:\\\\work\\\\sv-codex-sample\"},\"content\":[{\"type\":\"text\",\"text\":\"Python 3.14.3\\r\\n\"}],\"metadata\":{\"status\":\"completed\",\"truncated\":false,\"exit\":0}},\"time\":{\"created\":1797172858022,\"ran\":1797172858498,\"completed\":1797172859422}}"
+  },
+  {
+   "message_id": "msg_0006",
+   "session_id": "ses_0001",
+   "ordinal": 3,
+   "type": "tool",
+   "call_id": "call_0009",
+   "time_created": 1797172875831,
+   "time_updated": 1797172876213,
+   "data": "{\"type\":\"tool\",\"id\":\"call_0009\",\"name\":\"read\",\"executed\":false,\"state\":{\"status\":\"completed\",\"input\":{\"path\":\"C:\\\\work\\\\sv-codex-sample\\\\calc.py\"},\"content\":[{\"type\":\"text\",\"text\":\"Read file C:\\\\work\\\\sv-codex-sample\\\\calc.py, lines 1-2\\n1: def add(a, b):\\n2:     return a - b\"}],\"metadata\":{\"truncated\":false}},\"time\":{\"created\":1797172875831,\"ran\":1797172876195,\"completed\":1797172876213}}"
+  },
+  {
+   "message_id": "msg_0007",
+   "session_id": "ses_0001",
+   "ordinal": 2,
+   "type": "tool",
+   "call_id": "call_0010",
+   "time_created": 1797172878785,
+   "time_updated": 1797172879384,
+   "data": "{\"type\":\"tool\",\"id\":\"call_0010\",\"name\":\"edit\",\"executed\":false,\"state\":{\"status\":\"completed\",\"input\":{\"path\":\"C:\\\\work\\\\sv-codex-sample\\\\calc.py\",\"oldString\":\"    return a - b\",\"newString\":\"    return a + b\"},\"content\":[{\"type\":\"text\",\"text\":\"Edited calc.py (1 replacement)\"}],\"metadata\":{\"files\":[{\"file\":\"calc.py\",\"patch\":\"Index: calc.py\\n===================================================================\\n--- calc.py\\n+++ calc.py\\n@@ -1,2 +1,2 @@\\n def add(a, b):\\n-    return a - b\\n+    return a + b\\n\",\"status\":\"modified\",\"additions\":1,\"deletions\":1}],\"truncated\":false}},\"time\":{\"created\":1797172878785,\"ran\":1797172879367,\"completed\":1797172879384}}"
+  }
+ ]
+}

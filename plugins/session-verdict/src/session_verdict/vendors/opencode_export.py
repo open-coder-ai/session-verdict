@@ -79,8 +79,8 @@ def read(source, *, session_id: str, agent_id: str, parent_agent_id: str | None,
         return _refused("it does not hold the session tables as lists")
     ctx = _Ctx(session_id, agent_id, parent_agent_id, actor, source_name)
     parts = _parts_by_message(ctx, export[_TABLES["part"]])
-    for message_id, decoded in _messages(ctx, export[_TABLES["message"]]):
-        if decoded.get(_F["role"]) == _DATA["idle_role"]:
+    for message_id, role, _ in _messages(ctx, export[_TABLES["message"]]):
+        if role == _DATA["idle_role"]:
             continue
         for part_id, part in parts.get(message_id, []):
             _part(ctx, part_id, part)
@@ -129,8 +129,11 @@ def _ident(row: dict, decoded: dict) -> str | None:
     return value if isinstance(value, str) else None
 
 
-def _messages(ctx: _Ctx, rows: list) -> list[tuple[str | None, dict]]:
-    """(message id, data) for each readable message, in seq order; a seq that is not a number sorts last."""
+def _messages(ctx: _Ctx, rows: list) -> list[tuple[str | None, object, dict]]:
+    """(message id, role, data) for each readable message, in seq order; a seq that is not a number sorts last.
+
+    The role is the row's type column (user, assistant, idle); it is looked up in the data too, for an export that
+    keeps it there."""
     found = []
     for index, row in enumerate(rows):
         decoded = _decode(ctx, row)
@@ -138,9 +141,9 @@ def _messages(ctx: _Ctx, rows: list) -> list[tuple[str | None, dict]]:
             continue
         seq = _field(row, decoded, _DATA["message_order"])
         order = (0, seq, index) if type(seq) is int else (1, 0, index)
-        found.append((order, _ident(row, decoded), decoded))
+        found.append((order, _ident(row, decoded), _field(row, decoded, _F["role"]), decoded))
     found.sort(key=lambda item: item[0])
-    return [(ident, decoded) for _, ident, decoded in found]
+    return [(ident, role, decoded) for _, ident, role, decoded in found]
 
 
 def _parts_by_message(ctx: _Ctx, rows: list) -> dict[str, list[tuple[str | None, dict]]]:
@@ -182,7 +185,7 @@ def _tool(ctx: _Ctx, part_id: str | None, part: dict) -> None:
     name = part.get(_F["tool"]) if isinstance(part.get(_F["tool"]), str) else ""
     state = part.get(_F["state"]) if isinstance(part.get(_F["state"]), dict) else {}
     tool_input = state.get(_F["input"]) if isinstance(state.get(_F["input"]), dict) else {}
-    output = state.get(_F["output"]) if isinstance(state.get(_F["output"]), str) else ""
+    output = _output(state)
     kind = _TOOL_KINDS.get(name)
     if kind is Kind.SHELL:
         _shell(ctx, part_id, state, tool_input, output)
@@ -200,6 +203,16 @@ def _tool(ctx: _Ctx, part_id: str | None, part: dict) -> None:
     else:
         ctx.unknown[f"tool:{name}"] += 1
         ctx.add(Kind.TOOL, name, {"tool": name, "output": ctx.clean(output)}, _state_status(state), part_id)
+
+
+def _output(state: dict) -> str:
+    """The tool's output text: the text of each state.content item, joined; empty when there is none."""
+    items = state.get(_F["output"])
+    if not isinstance(items, list):
+        return ""
+    texts = [item[_F["output_text"]] for item in items
+             if isinstance(item, dict) and isinstance(item.get(_F["output_text"]), str)]
+    return "".join(texts)
 
 
 def _shell(ctx: _Ctx, part_id: str | None, state: dict, tool_input: dict, output: str) -> None:

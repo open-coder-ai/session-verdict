@@ -20,7 +20,8 @@ MARKETPLACES = [REPO / ".claude-plugin" / "marketplace.json", REPO / ".cursor-pl
                 REPO / ".factory-plugin" / "marketplace.json"]
 HOOK_FILES = sorted((PLUGIN / "hooks").glob("*.json"))
 ADAPTERS = json.loads((PLUGIN / "src" / "session_verdict" / "data" / "hook_adapters.json").read_text(encoding="utf-8"))
-COMMAND = re.compile(r"""bin/session-verdict"?\s+(\S+)""")
+COMMAND_KEYS = ("command", "bash", "powershell")  # Copilot names its shell commands `bash` and `powershell`
+COMMAND = re.compile(r"""bin/session-verdict"?\s+([\w-]+)""")
 
 
 def load(path):
@@ -28,10 +29,10 @@ def load(path):
 
 
 def hook_commands(node):
-    """Every `command` string under a parsed hook file, at any depth."""
+    """Every command string (`command`, `bash`, `powershell`) under a parsed hook file, at any depth."""
     if isinstance(node, dict):
         for key, value in node.items():
-            if key == "command" and isinstance(value, str):
+            if key in COMMAND_KEYS and isinstance(value, str):
                 yield value
             else:
                 yield from hook_commands(value)
@@ -54,6 +55,9 @@ def test_manifest_parses_names_the_skill_and_matches_the_claude_name_and_version
     skills = data.get("skills")
     if skills is not None:
         assert (PLUGIN / skills / "SKILL.md").is_file()
+    hooks = data.get("hooks")
+    if hooks is not None:
+        assert (PLUGIN / hooks).parent == PLUGIN / "hooks" and (PLUGIN / hooks).is_file()
 
 
 @pytest.mark.parametrize("path", MANIFESTS, ids=lambda p: str(p.relative_to(PLUGIN)))

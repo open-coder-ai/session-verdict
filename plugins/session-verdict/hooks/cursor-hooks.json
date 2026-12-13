@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "command": "python3 -I \"${CURSOR_PLUGIN_ROOT}/bin/session-verdict\" record-base || py -3 -I \"${CURSOR_PLUGIN_ROOT}/bin/session-verdict\" record-base || python -I \"${CURSOR_PLUGIN_ROOT}/bin/session-verdict\" record-base",
+        "timeout": 10
+      }
+    ]
+  }
+}

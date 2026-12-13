@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from session_verdict.model import Actor, Kind, Status
-from session_verdict.vendors import kimi
+from session_verdict.vendors import kimi_session as kimi
 
 SHARE = Path(__file__).resolve().parent / "fixtures" / "kimi" / "share"
 

@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from session_verdict.model import Actor, Capture, Kind, Status
-from session_verdict.vendors import openhands
+from session_verdict.vendors import openhands_events as openhands
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "openhands" / "conversation"
 

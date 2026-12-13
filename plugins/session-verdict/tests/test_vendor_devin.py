@@ -1,4 +1,4 @@
-"""SV-R1d: the Devin Local export reader (vendors/devin.py) reads only the main chain and maps each call to an event."""
+"""SV-R1d: the Devin Local export reader (vendors/devin_local.py) reads only the main chain and maps each call to an event."""
 from __future__ import annotations
 
 import copy
@@ -8,7 +8,7 @@ from collections import Counter
 from pathlib import Path
 
 from session_verdict.model import Actor, Kind, Status
-from session_verdict.vendors import devin
+from session_verdict.vendors import devin_local as devin
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "devin" / "devin-session.json"
 IDS = {"session_id": "s", "agent_id": "main", "parent_agent_id": None, "actor": Actor.MAIN, "source_name": "devin.json"}

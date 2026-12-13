@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "note": "How a Devin Local tool call maps to an event kind. The ACP kind decides first; the tool name (the inferenceToolName in _meta) decides when the kind is absent. A name in neither table is an unknown tool: kept as a TOOL event and counted. fetch and webfetch are WEB: the sample has 24 fetch calls and no other place for them. execute and exec are SHELL, and no sample has run one, so the exit status of a SHELL call is unknown unless its update says so.",
+  "by_kind": {
+    "read": "read",
+    "search": "read",
+    "edit": "edit",
+    "fetch": "web",
+    "execute": "shell"
+  },
+  "by_tool": {
+    "read": "read",
+    "grep": "read",
+    "find_file_by_name": "read",
+    "write": "edit",
+    "web_search": "web",
+    "webfetch": "web",
+    "exec": "shell"
+  }
+}

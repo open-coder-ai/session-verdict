@@ -1,0 +1,819 @@
+{
+ "session": [
+  {
+   "id": "sample-session",
+   "working_directory": "C:\\Users\\example\\Work\\GITHUB\\example-repo",
+   "backend_type": "windsurf",
+   "model": "gemini-4-carbon-medium",
+   "agent_mode": "",
+   "created_at": 1795384102,
+   "last_activity_at": 1795528016,
+   "title": "[title 75 chars]",
+   "main_chain_id": 899,
+   "shell_last_seen_index": 0,
+   "cogs_json": "[{\"source\": {\"Session\": \"User\"}, \"lifetime\": {\"Unique\": \"core/plan_model_overrides\"}, \"set_system_prefix\": null, \"append_system_messages\": [], \"context\": [], \"footer_messages\": [], \"user_display\": [], \"permissions\": [], \"tool_availability\": null, \"model\": null}, {\"source\": {\"Session\": \"User\"}, \"lifetime\": {\"Unique\": \"core/parallel-tool-calls\"}, \"set_system_prefix\": null, \"append_system_messages\": [{\"message_id\": \"00000000-0000-4000-8000-000000000001\", \"role\": \"system\", \"content\": \"[text 580 chars]\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"created_at\": \"2026-11-23T01:14:39.805554400Z\", \"telemetry\": {\"source\": \"system\", \"operation\": \"unknown\"}}}], \"context\": [], \"footer_messages\": [], \"user_display\": [], \"permissions\": [], \"tool_availability\": null, \"model\": null}, {\"source\": {\"Session\": \"User\"}, \"lifetime\": {\"Unique\": \"core/model\"}, \"set_system_prefix\": null, \"append_system_messages\": [{\"message_id\": \"00000000-0000-4000-8000-000000000002\", \"role\": \"system\", \"content\": \"You are powered by Gemini 4 Carbon Medium.\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"created_at\": \"2026-11-23T01:14:39.805559400Z\", \"telemetry\": {\"source\": \"system\", \"operation\": \"unknown\"}}}], \"context\": [], \"footer_messages\": [], \"user_display\": [], \"permissions\": [], \"tool_availability\": {\"AllowList\": [{\"Name\": {\"exact\": \"exec\"}}, {\"Name\": {\"exact\": \"read\"}}, {\"Name\": {\"exact\": \"edit\"}}, {\"Name\": {\"exact\": \"grep\"}}, {\"Name\": {\"exact\": \"glob\"}}, {\"Name\": {\"exact\": \"exit_plan_mode\"}}, {\"Name\": {\"literal\": \"get_output\"}}, {\"Name\": {\"literal\": \"kill_shell\"}}, {\"Name\": {\"literal\": \"write_to_process\"}}, {\"Name\": {\"literal\": \"write\"}}, {\"Name\": {\"literal\": \"notebook_read\"}}, {\"Name\": {\"literal\": \"notebook_edit\"}}, {\"Name\": {\"literal\": \"todo_write\"}}, {\"Name\": {\"literal\": \"webfetch\"}}, {\"Name\": {\"literal\": \"web_search\"}}, {\"Name\": {\"literal\": \"ask_user_question\"}}, {\"Name\": {\"literal\": \"run_subagent\"}}, {\"Name\": {\"literal\": \"read_subagent\"}}, {\"Name\": {\"literal\": \"request_scope\"}}, {\"Name\": {\"literal\": \"code_search\"}}, {\"Name\": {\"literal\": \"browser_preview\"}}, {\"Name\": {\"literal\": \"close_browser_preview\"}}, {\"Name\": {\"literal\": \"browser_tab\"}}, {\"Name\": {\"literal\": \"extend_context\"}}, {\"Name\": {\"literal\": \"sidekick\"}}, {\"Name\": {\"literal\": \"mcp_call_tool\"}}, {\"Name\": {\"literal\": \"mcp_list_servers\"}}, {\"Name\": {\"literal\": \"mcp_list_tools\"}}, {\"Name\": {\"literal\": \"mcp_read_resource\"}}, {\"Name\": {\"literal\": \"skill\"}}, {\"Name\": {\"literal\": \"scripted_tools\"}}, {\"Name\": {\"literal\": \"read_page_content\"}}]}, \"model\": \"gemini-4-carbon-medium\"}, {\"source\": {\"Session\": \"User\"}, \"lifetime\": {\"Unique\": \"core/plan_mask\"}, \"set_system_prefix\": null, \"append_system_messages\": [], \"context\": [], \"footer_messages\": [], \"user_display\": [], \"permissions\": [], \"tool_availability\": null, \"model\": null}, {\"source\": {\"Session\": \"User\"}, \"lifetime\": {\"Unique\": \"core/smart_permission\"}, \"set_system_prefix\": null, \"append_system_messages\": [], \"context\": [], \"footer_messages\": [], \"user_display\": [], \"permissions\": [], \"tool_availability\": null, \"model\": null}, {\"source\": \"Base\", \"lifetime\": {\"Unique\": \"core/autonomous\"}, \"set_system_prefix\": null, \"append_system_messages\": [], \"context\": [], \"footer_messages\": [], \"user_display\": [], \"permissions\": [], \"tool_availability\": null, \"model\": null}, {\"source\": {\"Session\": \"User\"}, \"lifetime\": {\"Unique\": \"core/bypass\"}, \"set_system_prefix\": null, \"append_system_messages\": [], \"context\": [], \"footer_messages\": [], \"user_display\": [], \"permissions\": [], \"tool_availability\": {\"BlockList\": [{\"Name\": {\"literal\": \"scripted_tools\"}}]}, \"model\": null}, {\"source\": {\"Session\": \"User\"}, \"lifetime\": {\"Unique\": \"core/accept_edits\"}, \"set_system_prefix\": null, \"append_system_messages\": [], \"context\": [], \"footer_messages\": [], \"user_display\": [], \"permissions\": [[{\"Scope\": {\"Write\": {\"glob\": \"C:\\\\Users\\\\example\\\\Work\\\\GITHUB\\\\example-repo\"}}}, \"Allow\"]], \"tool_availability\": null, \"model\": null}, {\"source\": {\"Session\": \"User\"}, \"lifetime\": {\"Unique\": \"user/subagents\"}, \"set_system_prefix\": null, \"append_system_messages\": [], \"context\": [], \"footer_messages\": [], \"user_display\": [], \"permissions\": [], \"tool_availability\": null, \"model\": null}, {\"source\": \"Base\", \"lifetime\": {\"Unique\": \"local_fusion/lead_framing\"}, \"set_system_prefix\": null, \"append_system_messages\": [], \"context\": [], \"footer_messages\": [], \"user_display\": [], \"permissions\": [], \"tool_availability\": {\"BlockList\": [{\"Name\": {\"literal\": \"sidekick\"}}]}, \"model\": null}, {\"source\": {\"Session\": \"System\"}, \"lifetime\": {\"Unique\": \"core/profile\"}, \"set_system_prefix\": [{\"message_id\": \"00000000-0000-4000-8000-000000000003\", \"role\": \"system\", \"content\": \"[text 3025 chars]\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"barista/cross_session_stable\": true, \"barista/shared_base\": true}, \"created_at\": \"2026-11-22T21:45:00.065553600Z\", \"telemetry\": {\"source\": \"sysprompt\", \"operation\": \"normal\"}}}], \"append_system_messages\": [], \"context\": [], \"footer_messages\": [], \"user_display\": [], \"permissions\": [], \"tool_availability\": {\"BlockList\": [{\"Name\": {\"exact\": \"exit_plan_mode\"}}]}, \"model\": null}, {\"source\": \"SubagentDefault\", \"lifetime\": {\"Unique\": \"core/read_only_kinds\"}, \"set_system_prefix\": null, \"append_system_messages\": [], \"context\": [], \"footer_messages\": [], \"user_display\": [], \"permissions\": [[{\"Tool\": {\"Kind\": \"read\"}}, \"Allow\"], [{\"Tool\": {\"Kind\": \"search\"}}, \"Allow\"], [{\"Tool\": {\"Kind\": \"think\"}}, \"Allow\"]], \"tool_availability\": null, \"model\": null}, {\"source\": {\"Session\": \"System\"}, \"lifetime\": {\"Unique\": \"core/subagent_profiles\"}, \"set_system_prefix\": null, \"append_system_messages\": [{\"message_id\": \"00000000-0000-4000-8000-000000000004\", \"role\": \"system\", \"content\": \"[text 775 chars]\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"created_at\": \"2026-11-22T21:45:00.074863100Z\", \"telemetry\": {\"source\": \"sysprompt\", \"operation\": \"subagent_profiles\"}}}], \"context\": [], \"footer_messages\": [], \"user_display\": [], \"permissions\": [], \"tool_availability\": null, \"model\": null}, {\"source\": {\"Session\": \"System\"}, \"lifetime\": {\"Unique\": \"core/mcp_servers\"}, \"set_system_prefix\": null, \"append_system_messages\": [{\"message_id\": \"00000000-0000-4000-8000-000000000005\", \"role\": \"system\", \"content\": \"[text 320 chars]\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"created_at\": \"2026-11-22T21:45:00.074923100Z\", \"telemetry\": {\"source\": \"system\", \"operation\": \"unknown\"}}}], \"context\": [], \"footer_messages\": [], \"user_display\": [], \"permissions\": [], \"tool_availability\": null, \"model\": null}, {\"source\": \"Managed\", \"lifetime\": {\"Unique\": \"workspace/config_protection\"}, \"set_system_prefix\": null, \"append_system_messages\": [], \"context\": [], \"footer_messages\": [], \"user_display\": [], \"permissions\": [[{\"Scope\": {\"Write\": {\"glob\": \"C:\\\\Users\\\\example\\\\Temp\\\\Roaming\\\\devin/**/config*.json\"}}}, \"ForceAsk\"], [{\"Scope\": {\"Write\": {\"glob\": \"C:\\\\Users\\\\example\\\\Temp\\\\Roaming\\\\devin/**/mcp_config*.json\"}}}, \"ForceAsk\"], [{\"Scope\": {\"Write\": {\"glob\": \"C:\\\\Users\\\\example\\\\Temp\\\\Roaming\\\\devin\\\\cli/**/config*.json\"}}}, \"ForceAsk\"], [{\"Scope\": {\"Write\": {\"glob\": \"C:\\\\Users\\\\example\\\\Temp\\\\Roaming\\\\devin\\\\cli/**/mcp_config*.json\"}}}, \"ForceAsk\"], [{\"Scope\": {\"Write\": {\"glob\": \"C:\\\\Users\\\\example\\\\Work\\\\GITHUB\\\\example-repo\\\\.devin/**/config*.json\"}}}, \"ForceAsk\"], [{\"Scope\": {\"Write\": {\"glob\": \"C:\\\\Users\\\\example\\\\Work\\\\GITHUB\\\\example-repo\\\\.devin/**/mcp_config*.json\"}}}, \"ForceAsk\"], [{\"Scope\": {\"Write\": {\"glob\": \"C:\\\\Users\\\\example\\\\Work\\\\GITHUB\\\\example-repo\\\\.cognition/**/config*.json\"}}}, \"ForceAsk\"], [{\"Scope\": {\"Write\": {\"glob\": \"C:\\\\Users\\\\example\\\\Work\\\\GITHUB\\\\example-repo\\\\.cognition/**/mcp_config*.json\"}}}, \"ForceAsk\"]], \"tool_availability\": null, \"model\": null}, {\"source\": \"Base\", \"lifetime\": {\"Unique\": \"workspace/read_permissions\"}, \"set_system_prefix\": null, \"append_system_messages\": [], \"context\": [], \"footer_messages\": [], \"user_display\": [], \"permissions\": [[{\"Scope\": {\"Read\": {\"glob\": \"C:\\\\Users\\\\example\\\\Work\\\\GITHUB\\\\example-repo\"}}}, \"Allow\"], [{\"Scope\": {\"Read\": {\"glob\": \"C:\\\\Users\\\\example\\\\Temp\\\\Local\\\\Temp\\\\devin.exe-overflows\"}}}, \"Allow\"]], \"tool_availability\": null, \"model\": null}, {\"source\": {\"Session\": \"System\"}, \"lifetime\": {\"Unique\": \"workspace/context\"}, \"set_system_prefix\": null, \"append_system_messages\": [], \"context\": [], \"footer_messages\": [], \"user_display\": [], \"permissions\": [], \"tool_availability\": null, \"model\": null}]",
+   "workspace_dirs": "[]",
+   "hidden": 0,
+   "metadata": "{\"total_credit_cost\": 0, \"total_acu_cost\": 0.0, \"client_meta\": {}}"
+  }
+ ],
+ "tool_call_state": [
+  {
+   "session_id": "sample-session",
+   "tool_call_id": "call_30",
+   "tool_call_json": "{\"toolCallId\": \"call_30\", \"title\": \"[title 64 chars]\", \"kind\": \"edit\", \"rawInput\": {\"file_path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design-review.md\"}, \"_meta\": {\"cognition.ai/inferenceToolName\": \"write\"}}",
+   "tool_call_update_json": "{\"toolCallId\": \"call_30\", \"status\": \"completed\", \"content\": [{\"type\": \"diff\", \"path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design-review.md\", \"newText\": \"[text 3025 chars]\", \"_meta\": {\"cognition.ai/linesAdded\": 419, \"cognition.ai/linesRemoved\": 0}}], \"_meta\": {\"cognition.ai/inferenceToolName\": \"write\"}}",
+   "source_node_ids": null
+  },
+  {
+   "session_id": "sample-session",
+   "tool_call_id": "call_1",
+   "tool_call_json": "{\"toolCallId\": \"call_1\", \"title\": \"Read file\", \"kind\": \"read\", \"locations\": [{\"path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\"}], \"rawInput\": {\"file_path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\"}, \"_meta\": {\"cognition.ai/inferenceToolName\": \"read\"}}",
+   "tool_call_update_json": "{\"toolCallId\": \"call_1\", \"status\": \"completed\", \"_meta\": {\"cognition.ai/inferenceToolName\": \"read\"}}",
+   "source_node_ids": null
+  },
+  {
+   "session_id": "sample-session",
+   "tool_call_id": "call_28",
+   "tool_call_json": "{\"toolCallId\": \"call_28\", \"title\": \"[title 27 chars]\", \"rawInput\": {\"todos\": [{\"content\": \"[text 114 chars]\", \"status\": \"completed\"}, {\"content\": \"[text 157 chars]\", \"status\": \"completed\"}, {\"content\": \"[text 156 chars]\", \"status\": \"completed\"}, {\"content\": \"[text 136 chars]\", \"status\": \"in_progress\"}]}, \"_meta\": {\"cognition.ai/inferenceToolName\": \"todo_write\"}}",
+   "tool_call_update_json": "{\"toolCallId\": \"call_28\", \"status\": \"completed\", \"_meta\": {\"cognition.ai/inferenceToolName\": \"todo_write\"}}",
+   "source_node_ids": null
+  },
+  {
+   "session_id": "sample-session",
+   "tool_call_id": "call_29",
+   "tool_call_json": "{\"toolCallId\": \"call_29\", \"title\": \"[title 64 chars]\", \"kind\": \"edit\", \"content\": [{\"type\": \"diff\", \"path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design-review.md\", \"newText\": \"[text 3025 chars]\", \"_meta\": {\"cognition.ai/linesAdded\": 419, \"cognition.ai/linesRemoved\": 0}}], \"rawInput\": {\"file_path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design-review.md\"}, \"_meta\": {\"cognition.ai/inferenceToolName\": \"write\"}}",
+   "tool_call_update_json": "{\"toolCallId\": \"call_29\", \"status\": \"failed\", \"content\": [{\"type\": \"content\", \"content\": {\"type\": \"text\", \"text\": \"Skipped due to interrupt before this tool call began execution.\"}}], \"_meta\": {\"cognition.ai/canceled\": true, \"cognition.ai/inferenceToolName\": \"write\"}}",
+   "source_node_ids": null
+  },
+  {
+   "session_id": "sample-session",
+   "tool_call_id": "call_12",
+   "tool_call_json": "{\"toolCallId\": \"call_12\", \"title\": \"[title 84 chars]\", \"kind\": \"fetch\", \"rawInput\": {\"query\": \"[query 67 chars]\"}, \"_meta\": {\"cognition.ai/inferenceToolName\": \"web_search\"}}",
+   "tool_call_update_json": "{\"toolCallId\": \"call_12\", \"status\": \"completed\", \"_meta\": {\"cognition.ai/inferenceToolName\": \"web_search\", \"cognition.ai/numResults\": 5, \"cognition.ai/resultUrls\": [\"https://github.com/bitwarden/ios/issues/2538\", \"https://blabli.blog/post/2023/06/19/ios-autofill-react/\", \"https://jozefcipa.com/blog/self-signed-ssl-certificates-on-ios/\", \"[text 100 chars]\", \"https://community.ui.com/questions/00000000-0000-4000-8000-000000000037\"]}}",
+   "source_node_ids": null
+  },
+  {
+   "session_id": "sample-session",
+   "tool_call_id": "call_11",
+   "tool_call_json": "{\"toolCallId\": \"call_11\", \"title\": \"[title 62 chars]\", \"kind\": \"fetch\", \"rawInput\": {\"query\": \"[query 45 chars]\"}, \"_meta\": {\"cognition.ai/inferenceToolName\": \"web_search\"}}",
+   "tool_call_update_json": "{\"toolCallId\": \"call_11\", \"status\": \"completed\", \"_meta\": {\"cognition.ai/inferenceToolName\": \"web_search\", \"cognition.ai/numResults\": 5, \"cognition.ai/resultUrls\": [\"https://github.com/FiloSottile/age/discussions/734\", \"https://community.chocolatey.org/packages/age.portable\", \"https://formulae.brew.sh/formula/age\", \"https://deepwiki.com/FiloSottile/age/6.1-building-from-source\", \"https://www.freshports.org/security/age\"]}}",
+   "source_node_ids": null
+  },
+  {
+   "session_id": "sample-session",
+   "tool_call_id": "call_6",
+   "tool_call_json": "{\"toolCallId\": \"call_6\", \"title\": \"Read file\", \"kind\": \"read\", \"locations\": [{\"path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\", \"line\": 342, \"_meta\": {\"cognition.ai/endLine\": 511}}], \"rawInput\": {\"file_path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\", \"offset\": 342, \"limit\": 170}, \"_meta\": {\"cognition.ai/inferenceToolName\": \"read\"}}",
+   "tool_call_update_json": "{\"toolCallId\": \"call_6\", \"status\": \"completed\", \"_meta\": {\"cognition.ai/inferenceToolName\": \"read\"}}",
+   "source_node_ids": null
+  },
+  {
+   "session_id": "sample-session",
+   "tool_call_id": "call_7",
+   "tool_call_json": "{\"toolCallId\": \"call_7\", \"title\": \"Read file\", \"kind\": \"read\", \"locations\": [{\"path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\", \"line\": 697, \"_meta\": {\"cognition.ai/endLine\": 816}}], \"rawInput\": {\"file_path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\", \"offset\": 697, \"limit\": 120}, \"_meta\": {\"cognition.ai/inferenceToolName\": \"read\"}}",
+   "tool_call_update_json": "{\"toolCallId\": \"call_7\", \"status\": \"completed\", \"_meta\": {\"cognition.ai/inferenceToolName\": \"read\"}}",
+   "source_node_ids": null
+  },
+  {
+   "session_id": "sample-session",
+   "tool_call_id": "call_8",
+   "tool_call_json": "{\"toolCallId\": \"call_8\", \"title\": \"Read file\", \"kind\": \"read\", \"locations\": [{\"path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\", \"line\": 1011, \"_meta\": {\"cognition.ai/endLine\": 1110}}], \"rawInput\": {\"file_path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\", \"offset\": 1011, \"limit\": 100}, \"_meta\": {\"cognition.ai/inferenceToolName\": \"read\"}}",
+   "tool_call_update_json": "{\"toolCallId\": \"call_8\", \"status\": \"completed\", \"_meta\": {\"cognition.ai/inferenceToolName\": \"read\"}}",
+   "source_node_ids": null
+  },
+  {
+   "session_id": "sample-session",
+   "tool_call_id": "call_25",
+   "tool_call_json": "{\"toolCallId\": \"call_25\", \"title\": \"[title 100 chars]\", \"kind\": \"fetch\", \"rawInput\": {\"query\": \"[query 83 chars]\"}, \"_meta\": {\"cognition.ai/inferenceToolName\": \"web_search\"}}",
+   "tool_call_update_json": "{\"toolCallId\": \"call_25\", \"status\": \"completed\", \"_meta\": {\"cognition.ai/inferenceToolName\": \"web_search\", \"cognition.ai/numResults\": 5, \"cognition.ai/resultUrls\": [\"https://docs.langchain.com/oss/python/langgraph/checkpointers\", \"https://eastondev.com/blog/en/posts/ai/20260424-langgraph-agent-architecture/\", \"[text 86 chars]\", \"https://docs.langchain.com/oss/python/langgraph/interrupts\", \"[text 84 chars]\"]}}",
+   "source_node_ids": null
+  },
+  {
+   "session_id": "sample-session",
+   "tool_call_id": "call_24",
+   "tool_call_json": "{\"toolCallId\": \"call_24\", \"title\": \"[title 95 chars]\", \"kind\": \"fetch\", \"rawInput\": {\"query\": \"[query 78 chars]\"}, \"_meta\": {\"cognition.ai/inferenceToolName\": \"web_search\"}}",
+   "tool_call_update_json": "{\"toolCallId\": \"call_24\", \"status\": \"completed\", \"_meta\": {\"cognition.ai/inferenceToolName\": \"web_search\", \"cognition.ai/numResults\": 5, \"cognition.ai/resultUrls\": [\"https://github.com/Kozea/WeasyPrint/issues/2071\", \"https://github.com/Kozea/WeasyPrint/issues/2011\", \"https://github.com/Kozea/WeasyPrint/issues/2105\", \"https://github.com/Kozea/WeasyPrint/issues/841\", \"[text 115 chars]\"]}}",
+   "source_node_ids": null
+  },
+  {
+   "session_id": "sample-session",
+   "tool_call_id": "call_23",
+   "tool_call_json": "{\"toolCallId\": \"call_23\", \"title\": \"[title 27 chars]\", \"rawInput\": {\"todos\": [{\"content\": \"[text 114 chars]\", \"status\": \"completed\"}, {\"content\": \"[text 157 chars]\", \"status\": \"completed\"}, {\"content\": \"[text 156 chars]\", \"status\": \"in_progress\"}, {\"content\": \"[text 136 chars]\", \"status\": \"pending\"}]}, \"_meta\": {\"cognition.ai/inferenceToolName\": \"todo_write\"}}",
+   "tool_call_update_json": "{\"toolCallId\": \"call_23\", \"status\": \"completed\", \"_meta\": {\"cognition.ai/inferenceToolName\": \"todo_write\"}}",
+   "source_node_ids": null
+  },
+  {
+   "session_id": "sample-session",
+   "tool_call_id": "call_26",
+   "tool_call_json": "{\"toolCallId\": \"call_26\", \"title\": \"[title 97 chars]\", \"kind\": \"fetch\", \"rawInput\": {\"query\": \"[query 80 chars]\"}, \"_meta\": {\"cognition.ai/inferenceToolName\": \"web_search\"}}",
+   "tool_call_update_json": "{\"toolCallId\": \"call_26\", \"status\": \"completed\", \"_meta\": {\"cognition.ai/inferenceToolName\": \"web_search\", \"cognition.ai/numResults\": 5, \"cognition.ai/resultUrls\": [\"https://blog.notmyhostna.me/posts/another-rabbit-hole-paperless-ngx\", \"[text 99 chars]\", \"https://raw.githubusercontent.com/paperless-ngx/paperless-ngx/main/docs/usage.md\", \"[text 126 chars]\", \"https://tech2urdoor.com.au/projects/household-stack\"]}}",
+   "source_node_ids": null
+  },
+  {
+   "session_id": "sample-session",
+   "tool_call_id": "call_19",
+   "tool_call_json": "{\"toolCallId\": \"call_19\", \"title\": \"[title 73 chars]\", \"kind\": \"fetch\", \"rawInput\": {\"query\": \"[query 56 chars]\"}, \"_meta\": {\"cognition.ai/inferenceToolName\": \"web_search\"}}",
+   "tool_call_update_json": "{\"toolCallId\": \"call_19\", \"status\": \"completed\", \"_meta\": {\"cognition.ai/inferenceToolName\": \"web_search\", \"cognition.ai/numResults\": 5, \"cognition.ai/resultUrls\": [\"https://brasspage.com/receipt-ocr-python/\", \"https://slipsheet.app/blog/tesseract-ocr-alternative\", \"[text 90 chars]\", \"https://prometheus-maker.github.io/reader-board/rapidocr-vs-tesseract.html\", \"[text 105 chars]\"]}}",
+   "source_node_ids": null
+  },
+  {
+   "session_id": "sample-session",
+   "tool_call_id": "call_22",
+   "tool_call_json": "{\"toolCallId\": \"call_22\", \"title\": \"[title 99 chars]\", \"kind\": \"fetch\", \"rawInput\": {\"query\": \"[query 82 chars]\"}, \"_meta\": {\"cognition.ai/inferenceToolName\": \"web_search\"}}",
+   "tool_call_update_json": "{\"toolCallId\": \"call_22\", \"status\": \"completed\", \"_meta\": {\"cognition.ai/inferenceToolName\": \"web_search\", \"cognition.ai/numResults\": 5, \"cognition.ai/resultUrls\": [\"[text 90 chars]\", \"[text 90 chars]\", \"https://cheatsheetseries.owasp.org/cheatsheets/MCP_Security_Cheat_Sheet.html\", \"[text 86 chars]\", \"[text 104 chars]\"]}}",
+   "source_node_ids": null
+  },
+  {
+   "session_id": "sample-session",
+   "tool_call_id": "call_20",
+   "tool_call_json": "{\"toolCallId\": \"call_20\", \"title\": \"[title 84 chars]\", \"kind\": \"fetch\", \"rawInput\": {\"query\": \"[query 67 chars]\"}, \"_meta\": {\"cognition.ai/inferenceToolName\": \"web_search\"}}",
+   "tool_call_update_json": "{\"toolCallId\": \"call_20\", \"status\": \"completed\", \"_meta\": {\"cognition.ai/inferenceToolName\": \"web_search\", \"cognition.ai/numResults\": 5, \"cognition.ai/resultUrls\": [\"https://github.com/microsoft/presidio/blob/main/docs/faq.md\", \"[text 81 chars]\", \"https://github.com/microsoft/presidio/issues/1569\", \"[text 87 chars]\", \"[text 135 chars]\"]}}",
+   "source_node_ids": null
+  },
+  {
+   "session_id": "sample-session",
+   "tool_call_id": "call_18",
+   "tool_call_json": "{\"toolCallId\": \"call_18\", \"title\": \"[title 27 chars]\", \"rawInput\": {\"todos\": [{\"content\": \"[text 114 chars]\", \"status\": \"completed\"}, {\"content\": \"[text 157 chars]\", \"status\": \"in_progress\"}, {\"content\": \"[text 156 chars]\", \"status\": \"pending\"}, {\"content\": \"[text 136 chars]\", \"status\": \"pending\"}]}, \"_meta\": {\"cognition.ai/inferenceToolName\": \"todo_write\"}}",
+   "tool_call_update_json": "{\"toolCallId\": \"call_18\", \"status\": \"completed\", \"_meta\": {\"cognition.ai/inferenceToolName\": \"todo_write\"}}",
+   "source_node_ids": null
+  },
+  {
+   "session_id": "sample-session",
+   "tool_call_id": "call_21",
+   "tool_call_json": "{\"toolCallId\": \"call_21\", \"title\": \"[title 87 chars]\", \"kind\": \"fetch\", \"rawInput\": {\"query\": \"[query 70 chars]\"}, \"_meta\": {\"cognition.ai/inferenceToolName\": \"web_search\"}}",
+   "tool_call_update_json": "{\"toolCallId\": \"call_21\", \"status\": \"completed\", \"_meta\": {\"cognition.ai/inferenceToolName\": \"web_search\", \"cognition.ai/numResults\": 5, \"cognition.ai/resultUrls\": [\"https://www.bigiron.cc/guides/mealie-vs-tandoor-vs-grocy\", \"https://news.ycombinator.com/item?id=22646358\", \"https://lyz-code.github.io/blue-book/grocy_management/\", \"https://asidehouse.com/story/grocy-running-a-household-like-a-warehouse/\", \"https://grocy.info/\"]}}",
+   "source_node_ids": null
+  },
+  {
+   "session_id": "sample-session",
+   "tool_call_id": "call_10",
+   "tool_call_json": "{\"toolCallId\": \"call_10\", \"title\": \"[title 54 chars]\", \"kind\": \"fetch\", \"rawInput\": {\"query\": \"[query 37 chars]\"}, \"_meta\": {\"cognition.ai/inferenceToolName\": \"web_search\"}}",
+   "tool_call_update_json": "{\"toolCallId\": \"call_10\", \"status\": \"completed\", \"_meta\": {\"cognition.ai/inferenceToolName\": \"web_search\", \"cognition.ai/numResults\": 5, \"cognition.ai/resultUrls\": [\"https://github.com/getsops/sops/blob/main/CHANGELOG.md\", \"https://github.com/getsops/sops/issues/1536\", \"https://github.com/getsops/sops/blob/60913a7d/age/keysource.go\", \"https://github.com/getsops/sops/issues/2039\", \"https://www.stephane-robert.info/en/docs/devsecops/secrets/sops/\"]}}",
+   "source_node_ids": null
+  },
+  {
+   "session_id": "sample-session",
+   "tool_call_id": "call_9",
+   "tool_call_json": "{\"toolCallId\": \"call_9\", \"title\": \"[title 58 chars]\", \"kind\": \"fetch\", \"rawInput\": {\"query\": \"[query 41 chars]\"}, \"_meta\": {\"cognition.ai/inferenceToolName\": \"web_search\"}}",
+   "tool_call_update_json": "{\"toolCallId\": \"call_9\", \"status\": \"completed\", \"_meta\": {\"cognition.ai/inferenceToolName\": \"web_search\", \"cognition.ai/numResults\": 5, \"cognition.ai/resultUrls\": [\"https://github.com/FiloSottile/age/releases/tag/v1.3.0\", \"[text 89 chars]\", \"https://github.com/filosottile/age/blob/main/README.md\", \"https://deepwiki.com/FiloSottile/age/5.3-built-in-plugins\", \"https://github.com/FiloSottile/age/compare/v1.2.1...v1.3.1\"]}}",
+   "source_node_ids": null
+  },
+  {
+   "session_id": "sample-session",
+   "tool_call_id": "call_13",
+   "tool_call_json": "{\"toolCallId\": \"call_13\", \"title\": \"[title 75 chars]\", \"kind\": \"fetch\", \"rawInput\": {\"query\": \"[query 58 chars]\"}, \"_meta\": {\"cognition.ai/inferenceToolName\": \"web_search\"}}",
+   "tool_call_update_json": "{\"toolCallId\": \"call_13\", \"status\": \"completed\", \"_meta\": {\"cognition.ai/inferenceToolName\": \"web_search\", \"cognition.ai/numResults\": 4, \"cognition.ai/resultUrls\": [\"https://github.com/filosottile/mkcert/issues/588\", \"https://support.apple.com/en-us/103769\", \"https://support.apple.com/en-us/102028\", \"[text 117 chars]\"]}}",
+   "source_node_ids": null
+  },
+  {
+   "session_id": "sample-session",
+   "tool_call_id": "call_27",
+   "tool_call_json": "{\"toolCallId\": \"call_27\", \"title\": \"[title 64 chars]\", \"kind\": \"fetch\", \"rawInput\": {\"query\": \"[query 47 chars]\"}, \"_meta\": {\"cognition.ai/inferenceToolName\": \"web_search\"}}",
+   "tool_call_update_json": "{\"toolCallId\": \"call_27\", \"status\": \"completed\", \"_meta\": {\"cognition.ai/inferenceToolName\": \"web_search\", \"cognition.ai/numResults\": 4, \"cognition.ai/resultUrls\": [\"https://pypi.org/project/cognithor/\", \"https://github.com/py-pdf/fpdf2/discussions/1933\", \"https://pypi.org/project/reportlab-layout/1.0.1/\", \"https://pypi.org/project/pdf-studio-py/\"]}}",
+   "source_node_ids": null
+  },
+  {
+   "session_id": "sample-session",
+   "tool_call_id": "call_17",
+   "tool_call_json": "{\"toolCallId\": \"call_17\", \"title\": \"[title 84 chars]\", \"kind\": \"fetch\", \"rawInput\": {\"query\": \"[query 67 chars]\"}, \"_meta\": {\"cognition.ai/inferenceToolName\": \"web_search\"}}",
+   "tool_call_update_json": "{\"toolCallId\": \"call_17\", \"status\": \"completed\", \"_meta\": {\"cognition.ai/inferenceToolName\": \"web_search\", \"cognition.ai/numResults\": 5, \"cognition.ai/resultUrls\": [\"https://words.filippo.io/passkey-encryption/\", \"https://github.com/FiloSottile/typage/blob/main/lib/webauthn.ts\", \"https://github.com/filosottile/typage\", \"https://github.com/FiloSottile/age/releases/tag/v1.3.0\", \"https://ecdsa.com/tools/age-encryption\"]}}",
+   "source_node_ids": null
+  },
+  {
+   "session_id": "sample-session",
+   "tool_call_id": "call_14",
+   "tool_call_json": "{\"toolCallId\": \"call_14\", \"title\": \"[title 27 chars]\", \"rawInput\": {\"todos\": [{\"content\": \"[text 114 chars]\", \"status\": \"in_progress\"}, {\"content\": \"[text 157 chars]\", \"status\": \"pending\"}, {\"content\": \"[text 156 chars]\", \"status\": \"pending\"}, {\"content\": \"[text 136 chars]\", \"status\": \"pending\"}]}, \"_meta\": {\"cognition.ai/inferenceToolName\": \"todo_write\"}}",
+   "tool_call_update_json": "{\"toolCallId\": \"call_14\", \"status\": \"completed\", \"_meta\": {\"cognition.ai/inferenceToolName\": \"todo_write\"}}",
+   "source_node_ids": null
+  },
+  {
+   "session_id": "sample-session",
+   "tool_call_id": "call_15",
+   "tool_call_json": "{\"toolCallId\": \"call_15\", \"title\": \"[title 96 chars]\", \"kind\": \"fetch\", \"rawInput\": {\"query\": \"[query 79 chars]\"}, \"_meta\": {\"cognition.ai/inferenceToolName\": \"web_search\"}}",
+   "tool_call_update_json": "{\"toolCallId\": \"call_15\", \"status\": \"completed\", \"_meta\": {\"cognition.ai/inferenceToolName\": \"web_search\", \"cognition.ai/numResults\": 5, \"cognition.ai/resultUrls\": [\"https://caddyserver.com/docs/automatic-https\", \"https://caddyserver.com/docs/caddyfile/directives/tls\", \"https://www.linuxcolorado.com/post/2026-08-18-home-assistant-traefik-tls/\", \"https://daemonless.io/reverse-proxy/certificates-and-access/\", \"https://www.syntaqx.com/books/hosting-and-cloud/exposing-home-services\"]}}",
+   "source_node_ids": null
+  },
+  {
+   "session_id": "sample-session",
+   "tool_call_id": "call_16",
+   "tool_call_json": "{\"toolCallId\": \"call_16\", \"title\": \"[title 98 chars]\", \"kind\": \"fetch\", \"rawInput\": {\"query\": \"[query 81 chars]\"}, \"_meta\": {\"cognition.ai/inferenceToolName\": \"web_search\"}}",
+   "tool_call_update_json": "{\"toolCallId\": \"call_16\", \"status\": \"completed\", \"_meta\": {\"cognition.ai/inferenceToolName\": \"web_search\", \"cognition.ai/numResults\": 5, \"cognition.ai/resultUrls\": [\"https://adguard.com/kb/adguard-for-android/solving-problems/manual-certificate/\", \"[text 81 chars]\", \"https://useprobe.app/docs/certificates/android\", \"https://ssl.sh/errors/android-network-may-be-monitored/\", \"https://rottenwifi.com/how-to-install-the-httpcanary-certificate-on-android/\"]}}",
+   "source_node_ids": null
+  },
+  {
+   "session_id": "sample-session",
+   "tool_call_id": "call_5",
+   "tool_call_json": "{\"toolCallId\": \"call_5\", \"title\": \"Read file\", \"kind\": \"read\", \"locations\": [{\"path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\", \"line\": 1107, \"_meta\": {\"cognition.ai/endLine\": 1506}}], \"rawInput\": {\"file_path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\", \"offset\": 1107, \"limit\": 400}, \"_meta\": {\"cognition.ai/inferenceToolName\": \"read\"}}",
+   "tool_call_update_json": "{\"toolCallId\": \"call_5\", \"status\": \"completed\", \"_meta\": {\"cognition.ai/inferenceToolName\": \"read\"}}",
+   "source_node_ids": null
+  },
+  {
+   "session_id": "sample-session",
+   "tool_call_id": "call_3",
+   "tool_call_json": "{\"toolCallId\": \"call_3\", \"title\": \"Read file\", \"kind\": \"read\", \"locations\": [{\"path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\", \"line\": 507, \"_meta\": {\"cognition.ai/endLine\": 806}}], \"rawInput\": {\"file_path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\", \"offset\": 507, \"limit\": 300}, \"_meta\": {\"cognition.ai/inferenceToolName\": \"read\"}}",
+   "tool_call_update_json": "{\"toolCallId\": \"call_3\", \"status\": \"completed\", \"_meta\": {\"cognition.ai/inferenceToolName\": \"read\"}}",
+   "source_node_ids": null
+  },
+  {
+   "session_id": "sample-session",
+   "tool_call_id": "call_4",
+   "tool_call_json": "{\"toolCallId\": \"call_4\", \"title\": \"Read file\", \"kind\": \"read\", \"locations\": [{\"path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\", \"line\": 807, \"_meta\": {\"cognition.ai/endLine\": 1106}}], \"rawInput\": {\"file_path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\", \"offset\": 807, \"limit\": 300}, \"_meta\": {\"cognition.ai/inferenceToolName\": \"read\"}}",
+   "tool_call_update_json": "{\"toolCallId\": \"call_4\", \"status\": \"completed\", \"_meta\": {\"cognition.ai/inferenceToolName\": \"read\"}}",
+   "source_node_ids": null
+  },
+  {
+   "session_id": "sample-session",
+   "tool_call_id": "call_2",
+   "tool_call_json": "{\"toolCallId\": \"call_2\", \"title\": \"Read file\", \"kind\": \"read\", \"locations\": [{\"path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\", \"line\": 207, \"_meta\": {\"cognition.ai/endLine\": 506}}], \"rawInput\": {\"file_path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\", \"offset\": 207, \"limit\": 300}, \"_meta\": {\"cognition.ai/inferenceToolName\": \"read\"}}",
+   "tool_call_update_json": "{\"toolCallId\": \"call_2\", \"status\": \"completed\", \"_meta\": {\"cognition.ai/inferenceToolName\": \"read\"}}",
+   "source_node_ids": null
+  },
+  {
+   "session_id": "sample-session",
+   "tool_call_id": "call_31",
+   "tool_call_json": "{\"toolCallId\": \"call_31\", \"title\": \"[title 27 chars]\", \"rawInput\": {\"todos\": [{\"content\": \"[text 114 chars]\", \"status\": \"completed\"}, {\"content\": \"[text 157 chars]\", \"status\": \"completed\"}, {\"content\": \"[text 156 chars]\", \"status\": \"completed\"}, {\"content\": \"[text 136 chars]\", \"status\": \"completed\"}]}, \"_meta\": {\"cognition.ai/inferenceToolName\": \"todo_write\"}}",
+   "tool_call_update_json": "{\"toolCallId\": \"call_31\", \"status\": \"completed\", \"_meta\": {\"cognition.ai/inferenceToolName\": \"todo_write\"}}",
+   "source_node_ids": null
+  }
+ ],
+ "subagent_heads": [],
+ "session_window_tools": [],
+ "message_nodes": [
+  {
+   "row_id": 335918,
+   "session_id": "sample-session",
+   "node_id": 0,
+   "parent_node_id": null,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000006\", \"role\": \"system\", \"content\": \"[text 332 chars]\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"affogato/cog-context\": {\"key\": \"workspace/context\"}}, \"created_at\": \"2026-11-22T21:45:00.080235200Z\", \"telemetry\": {\"source\": \"system\", \"operation\": \"unknown\"}}}",
+   "created_at": 1795384102,
+   "metadata": "null"
+  },
+  {
+   "row_id": 335919,
+   "session_id": "sample-session",
+   "node_id": 1,
+   "parent_node_id": 0,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000007\", \"role\": \"system\", \"content\": \"[text 1719 chars]\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"agent-ext/rules-loaded\": {\"rule_paths\": [\"C:\\\\Users\\\\example\\\\.claude\\\\CLAUDE.md\", \"c:\\\\Users\\\\example\\\\.codeium\\\\windsurf\\\\memories\\\\global_rules.md\"], \"available_rule_paths\": [], \"content_bytes\": 1514, \"is_always_on\": true, \"preserve_on_compaction\": true, \"rule_keys\": [\"062ac979c5546bd3e9c54e085422b0e5e1065fa18d402c2107faa162a475f844\", \"34e2cd0eff8552c48220af90d6849d2d9794edbb86d65098b61b8d954be1c9ef\"]}}, \"created_at\": \"2026-11-22T21:45:00.093924300Z\", \"telemetry\": {\"source\": \"rules\", \"operation\": \"content\"}}}",
+   "created_at": 1795384102,
+   "metadata": "null"
+  },
+  {
+   "row_id": 335920,
+   "session_id": "sample-session",
+   "node_id": 2,
+   "parent_node_id": 1,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000008\", \"role\": \"user\", \"content\": \"[text 420 chars]\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": true, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/acp-content-blocks\": [{\"type\": \"text\", \"text\": \"[text 336 chars]\"}, {\"type\": \"resource_link\", \"name\": \"example-project-design.md\", \"uri\": \"file:///c%3A/Users/example/Documents/Desktop/example-project-design.md\", \"_meta\": {\"cognition.ai/agent-host-uri\": \"file:///c%3A/Users/example/Documents/Desktop/example-project-design.md\", \"cognition.ai/scope-item-type\": \"file\"}}], \"chisel/client-message-id\": \"00000000-0000-4000-8000-000000000009\"}, \"created_at\": \"2026-11-22T21:48:22.947530200Z\", \"from_event_id\": \"00000000-0000-4000-8000-000000000010\", \"telemetry\": {\"source\": \"user\", \"operation\": \"unknown\"}}}",
+   "created_at": 1795384102,
+   "metadata": "null"
+  },
+  {
+   "row_id": 335937,
+   "session_id": "sample-session",
+   "node_id": 19,
+   "parent_node_id": 2,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000013\", \"role\": \"system\", \"content\": \"[text 3025 chars]\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"agent-ext/skills-loaded\": {\"skills\": [{\"name\": \"automate\", \"description\": \"[description 43 chars]\", \"path\": \"C:\\\\Users\\\\example\\\\.agents\\\\skills\\\\automate\\\\SKILL.md\", \"model_invocable\": true, \"provider\": \"devin\", \"skill_id\": \"C:\\\\Users\\\\example\\\\.agents\\\\skills\\\\automate\\\\SKILL.md\", \"content_key\": \"3dbcfaff8ad0b650fb4062a536b8fdf71b3775dc0fdc476d931b2a25fccdf8d8\"}, {\"name\": \"autopilot\", \"description\": \"[description 95 chars]\", \"path\": \"C:\\\\Users\\\\example\\\\.agents\\\\skills\\\\autopilot\\\\SKILL.md\", \"model_invocable\": true, \"provider\": \"devin\", \"skill_id\": \"C:\\\\Users\\\\example\\\\.agents\\\\skills\\\\autopilot\\\\SKILL.md\", \"content_key\": \"90cd932bd89f531cd17fa8441d096d1351ed1af166fdd2a7c56feec241910fb4\"}], \"is_initial_listing\": true}}, \"created_at\": \"2026-11-22T21:48:22.953086600Z\", \"telemetry\": {\"source\": \"skills\", \"operation\": \"available\"}}}",
+   "created_at": 1795384102,
+   "metadata": "null"
+  },
+  {
+   "row_id": 336758,
+   "session_id": "sample-session",
+   "node_id": 840,
+   "parent_node_id": null,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000003\", \"role\": \"system\", \"content\": \"[text 3025 chars]\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"barista/cross_session_stable\": true, \"barista/shared_base\": true}, \"created_at\": \"2026-11-22T21:45:00.065553600Z\", \"telemetry\": {\"source\": \"sysprompt\", \"operation\": \"normal\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": true}"
+  },
+  {
+   "row_id": 336759,
+   "session_id": "sample-session",
+   "node_id": 841,
+   "parent_node_id": 840,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000005\", \"role\": \"system\", \"content\": \"[text 320 chars]\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"created_at\": \"2026-11-22T21:45:00.074923100Z\", \"telemetry\": {\"source\": \"system\", \"operation\": \"unknown\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": true}"
+  },
+  {
+   "row_id": 336760,
+   "session_id": "sample-session",
+   "node_id": 842,
+   "parent_node_id": 841,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000004\", \"role\": \"system\", \"content\": \"[text 775 chars]\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"created_at\": \"2026-11-22T21:45:00.074863100Z\", \"telemetry\": {\"source\": \"sysprompt\", \"operation\": \"subagent_profiles\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": true}"
+  },
+  {
+   "row_id": 336761,
+   "session_id": "sample-session",
+   "node_id": 843,
+   "parent_node_id": 842,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000002\", \"role\": \"system\", \"content\": \"You are powered by Gemini 4 Carbon Medium.\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"created_at\": \"2026-11-23T01:14:39.805559400Z\", \"telemetry\": {\"source\": \"system\", \"operation\": \"unknown\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": true}"
+  },
+  {
+   "row_id": 336762,
+   "session_id": "sample-session",
+   "node_id": 844,
+   "parent_node_id": 843,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000001\", \"role\": \"system\", \"content\": \"[text 580 chars]\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"created_at\": \"2026-11-23T01:14:39.805554400Z\", \"telemetry\": {\"source\": \"system\", \"operation\": \"unknown\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": true}"
+  },
+  {
+   "row_id": 336763,
+   "session_id": "sample-session",
+   "node_id": 845,
+   "parent_node_id": 844,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000006\", \"role\": \"system\", \"content\": \"[text 332 chars]\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"affogato/cog-context\": {\"key\": \"workspace/context\"}}, \"created_at\": \"2026-11-22T21:45:00.080235200Z\", \"telemetry\": {\"source\": \"system\", \"operation\": \"unknown\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [0, 34, 275]}}"
+  },
+  {
+   "row_id": 336764,
+   "session_id": "sample-session",
+   "node_id": 846,
+   "parent_node_id": 845,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000007\", \"role\": \"system\", \"content\": \"[text 1719 chars]\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"agent-ext/rules-loaded\": {\"rule_paths\": [\"C:\\\\Users\\\\example\\\\.claude\\\\CLAUDE.md\", \"c:\\\\Users\\\\example\\\\.codeium\\\\windsurf\\\\memories\\\\global_rules.md\"], \"available_rule_paths\": [], \"content_bytes\": 1514, \"is_always_on\": true, \"preserve_on_compaction\": true, \"rule_keys\": [\"062ac979c5546bd3e9c54e085422b0e5e1065fa18d402c2107faa162a475f844\", \"34e2cd0eff8552c48220af90d6849d2d9794edbb86d65098b61b8d954be1c9ef\"]}}, \"created_at\": \"2026-11-22T21:45:00.093924300Z\", \"telemetry\": {\"source\": \"rules\", \"operation\": \"content\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [1, 35, 276]}}"
+  },
+  {
+   "row_id": 336765,
+   "session_id": "sample-session",
+   "node_id": 847,
+   "parent_node_id": 846,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000008\", \"role\": \"user\", \"content\": \"[text 420 chars]\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": true, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/acp-content-blocks\": [{\"type\": \"text\", \"text\": \"[text 336 chars]\"}, {\"type\": \"resource_link\", \"name\": \"example-project-design.md\", \"uri\": \"file:///c%3A/Users/example/Documents/Desktop/example-project-design.md\", \"_meta\": {\"cognition.ai/agent-host-uri\": \"file:///c%3A/Users/example/Documents/Desktop/example-project-design.md\", \"cognition.ai/scope-item-type\": \"file\"}}], \"chisel/client-message-id\": \"00000000-0000-4000-8000-000000000009\"}, \"created_at\": \"2026-11-22T21:48:22.947530200Z\", \"from_event_id\": \"00000000-0000-4000-8000-000000000010\", \"telemetry\": {\"source\": \"user\", \"operation\": \"unknown\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [2, 36, 277]}}"
+  },
+  {
+   "row_id": 336766,
+   "session_id": "sample-session",
+   "node_id": 848,
+   "parent_node_id": 847,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000013\", \"role\": \"system\", \"content\": \"[text 3025 chars]\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"agent-ext/skills-loaded\": {\"skills\": [{\"name\": \"automate\", \"description\": \"[description 43 chars]\", \"path\": \"C:\\\\Users\\\\example\\\\.agents\\\\skills\\\\automate\\\\SKILL.md\", \"model_invocable\": true, \"provider\": \"devin\", \"skill_id\": \"C:\\\\Users\\\\example\\\\.agents\\\\skills\\\\automate\\\\SKILL.md\", \"content_key\": \"3dbcfaff8ad0b650fb4062a536b8fdf71b3775dc0fdc476d931b2a25fccdf8d8\"}, {\"name\": \"autopilot\", \"description\": \"[description 95 chars]\", \"path\": \"C:\\\\Users\\\\example\\\\.agents\\\\skills\\\\autopilot\\\\SKILL.md\", \"model_invocable\": true, \"provider\": \"devin\", \"skill_id\": \"C:\\\\Users\\\\example\\\\.agents\\\\skills\\\\autopilot\\\\SKILL.md\", \"content_key\": \"90cd932bd89f531cd17fa8441d096d1351ed1af166fdd2a7c56feec241910fb4\"}], \"is_initial_listing\": true}}, \"created_at\": \"2026-11-22T21:48:22.953086600Z\", \"telemetry\": {\"source\": \"skills\", \"operation\": \"available\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [19, 37, 278]}}"
+  },
+  {
+   "row_id": 336767,
+   "session_id": "sample-session",
+   "node_id": 849,
+   "parent_node_id": 848,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000014\", \"role\": \"assistant\", \"content\": \"\", \"tool_calls\": [{\"id\": \"call_1\", \"name\": \"read\", \"arguments\": {\"file_path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\"}, \"index\": 0, \"kind\": \"function\"}], \"thinking\": {\"thinking\": \"[text 258 chars]\", \"signature\": \"[text 1296 chars]\", \"signature_type\": \"gemini\"}, \"metadata\": {\"num_tokens\": 239, \"is_user_input\": null, \"request_id\": \"00000000-0000-4000-8000-000000000015\", \"metrics\": {\"ttft_ms\": 5091, \"total_time_ms\": 6865, \"input_tokens\": 31784, \"output_tokens\": 239, \"cache_read_tokens\": null, \"cache_creation_tokens\": null, \"context_input_tokens\": 31784, \"tpot_ms\": 7.422594142259414, \"tokens_per_sec\": 134.72378804960542}, \"finish_reason\": \"tool_calls\", \"extensions\": {\"chisel/tool_call_content\": {\"call_13300134600300217384\": {\"toolCallId\": \"call_1\", \"title\": \"Read file\", \"status\": \"pending\", \"locations\": [{\"path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\"}], \"kind\": \"read\", \"rawInput\": {\"file_path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\"}}}}, \"response_dimensions\": [{\"uid\": \"agent_messages\", \"group_title\": \"Response Statistics\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Agent messages\", \"value\": 1.0, \"tail\": \" message\", \"plural_tail\": \" messages\", \"prefix\": \"\"}}}, {\"uid\": \"model\", \"group_title\": \"Response Statistics\", \"kind\": {\"Metric\": {\"label\": \"Model\", \"value\": \"Gemini 4 Carbon Medium\"}}}, {\"uid\": \"input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Input tokens\", \"value\": 31784.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"output_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Output tokens\", \"value\": 239.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"cached_input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Cached input tokens\", \"value\": 0.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}], \"started_generation_at\": \"2026-11-22T21:48:22.955420500Z\", \"created_at\": \"2026-11-22T21:48:29.821438400Z\", \"generation_model\": \"gemini-4-carbon-medium\", \"telemetry\": {\"source\": \"assistant\", \"operation\": \"inference\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [39, 279]}}"
+  },
+  {
+   "row_id": 336768,
+   "session_id": "sample-session",
+   "node_id": 850,
+   "parent_node_id": 849,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000016\", \"role\": \"tool\", \"content\": \"[text 3025 chars]\", \"tool_call_id\": \"call_1\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/approved_by\": \"rule\", \"chisel/tool_call_timing\": {\"started_at\": \"2026-11-22T21:48:29.909483900Z\", \"finished_at\": \"2026-11-22T21:48:29.985970900Z\", \"duration_ms\": 76}, \"chisel/tool_result_meta\": {\"success\": true, \"kind\": \"read\"}}, \"created_at\": \"2026-11-22T21:48:30.052486100Z\", \"telemetry\": {\"source\": \"tool_result\", \"operation\": \"read\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [40, 280]}}"
+  },
+  {
+   "row_id": 336769,
+   "session_id": "sample-session",
+   "node_id": 851,
+   "parent_node_id": 850,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000017\", \"role\": \"system\", \"content\": \"[text 3024 chars]\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"agent-ext/skills-loaded\": {\"skills\": [{\"name\": \"firecrawl\", \"description\": \"[description 411 chars]\", \"path\": \"C:\\\\Users\\\\example\\\\.agents\\\\skills\\\\firecrawl\\\\SKILL.md\", \"model_invocable\": true, \"provider\": \"devin\", \"skill_id\": \"C:\\\\Users\\\\example\\\\.agents\\\\skills\\\\firecrawl\\\\SKILL.md\", \"content_key\": \"3ebadde31e3c9654717c7d6c83ac0e82c8d842979fddc94b26e1e6cbd398e9a9\"}, {\"name\": \"firecrawl-agent\", \"description\": \"[description 175 chars]\", \"path\": \"C:\\\\Users\\\\example\\\\.agents\\\\skills\\\\firecrawl-agent\\\\SKILL.md\", \"model_invocable\": true, \"provider\": \"devin\", \"skill_id\": \"C:\\\\Users\\\\example\\\\.agents\\\\skills\\\\firecrawl-agent\\\\SKILL.md\", \"content_key\": \"1a03d8d5fd18508c20346dc4370f84350d74df715c003b37707dd29861916bd9\"}], \"is_initial_listing\": false}}, \"created_at\": \"2026-11-22T21:48:30.054753500Z\", \"telemetry\": {\"source\": \"skills\", \"operation\": \"updated\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [41, 281]}}"
+  },
+  {
+   "row_id": 336770,
+   "session_id": "sample-session",
+   "node_id": 852,
+   "parent_node_id": 851,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000018\", \"role\": \"assistant\", \"content\": \"\", \"tool_calls\": [{\"id\": \"call_2\", \"name\": \"read\", \"arguments\": {\"file_path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\", \"limit\": 300, \"offset\": 207}, \"index\": 0, \"kind\": \"function\"}, {\"id\": \"call_3\", \"name\": \"read\", \"arguments\": {\"file_path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\", \"limit\": 300, \"offset\": 507}, \"index\": 1, \"kind\": \"function\"}, {\"id\": \"call_4\", \"name\": \"read\", \"arguments\": {\"file_path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\", \"limit\": 300, \"offset\": 807}, \"index\": 2, \"kind\": \"function\"}, {\"id\": \"call_5\", \"name\": \"read\", \"arguments\": {\"file_path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\", \"limit\": 400, \"offset\": 1107}, \"index\": 3, \"kind\": \"function\"}], \"thinking\": {\"thinking\": \"\", \"signature\": \"[text 508 chars]\", \"signature_type\": \"gemini\"}, \"metadata\": {\"num_tokens\": 275, \"is_user_input\": null, \"request_id\": \"00000000-0000-4000-8000-000000000019\", \"metrics\": {\"ttft_ms\": null, \"total_time_ms\": 7031, \"input_tokens\": 8561, \"output_tokens\": 275, \"cache_read_tokens\": 31785, \"cache_creation_tokens\": null, \"context_input_tokens\": 40346, \"tpot_ms\": 25.567272727272726, \"tokens_per_sec\": 39.11250177784099}, \"finish_reason\": \"tool_calls\", \"extensions\": {\"chisel/tool_call_content\": {\"call_9749319598901034056\": {\"toolCallId\": \"call_2\", \"title\": \"Read file\", \"status\": \"pending\", \"locations\": [{\"path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\", \"line\": 207, \"_meta\": {\"cognition.ai/endLine\": 506}}], \"kind\": \"read\", \"rawInput\": {\"file_path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\", \"offset\": 207, \"limit\": 300}}, \"call_9749319598901031875\": {\"toolCallId\": \"call_3\", \"title\": \"Read file\", \"status\": \"pending\", \"locations\": [{\"path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\", \"line\": 507, \"_meta\": {\"cognition.ai/endLine\": 806}}], \"kind\": \"read\", \"rawInput\": {\"file_path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\", \"offset\": 507, \"limit\": 300}}, \"call_9749319598901033790\": {\"toolCallId\": \"call_4\", \"title\": \"Read file\", \"status\": \"pending\", \"locations\": [{\"path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\", \"line\": 807, \"_meta\": {\"cognition.ai/endLine\": 1106}}], \"kind\": \"read\", \"rawInput\": {\"file_path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\", \"offset\": 807, \"limit\": 300}}, \"call_9749319598901031609\": {\"toolCallId\": \"call_5\", \"title\": \"Read file\", \"status\": \"pending\", \"locations\": [{\"path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\", \"line\": 1107, \"_meta\": {\"cognition.ai/endLine\": 1506}}], \"kind\": \"read\", \"rawInput\": {\"file_path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\", \"offset\": 1107, \"limit\": 400}}}}, \"response_dimensions\": [{\"uid\": \"agent_messages\", \"group_title\": \"Response Statistics\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Agent messages\", \"value\": 1.0, \"tail\": \" message\", \"plural_tail\": \" messages\", \"prefix\": \"\"}}}, {\"uid\": \"model\", \"group_title\": \"Response Statistics\", \"kind\": {\"Metric\": {\"label\": \"Model\", \"value\": \"Gemini 4 Carbon Medium\"}}}, {\"uid\": \"input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Input tokens\", \"value\": 8561.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"output_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Output tokens\", \"value\": 275.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"cached_input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Cached input tokens\", \"value\": 31785.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}], \"started_generation_at\": \"2026-11-22T21:48:30.061655300Z\", \"created_at\": \"2026-11-22T21:48:37.093549900Z\", \"generation_model\": \"gemini-4-carbon-medium\", \"telemetry\": {\"source\": \"assistant\", \"operation\": \"inference\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [43, 282]}}"
+  },
+  {
+   "row_id": 336771,
+   "session_id": "sample-session",
+   "node_id": 853,
+   "parent_node_id": 852,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000020\", \"role\": \"tool\", \"content\": \"[text 3025 chars]\", \"tool_call_id\": \"call_2\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/approved_by\": \"rule\", \"chisel/tool_call_timing\": {\"started_at\": \"2026-11-22T21:48:37.412176800Z\", \"finished_at\": \"2026-11-22T21:48:37.488532100Z\", \"duration_ms\": 76}, \"chisel/tool_result_meta\": {\"success\": true, \"kind\": \"read\"}}, \"created_at\": \"2026-11-22T21:48:37.584031Z\", \"telemetry\": {\"source\": \"tool_result\", \"operation\": \"read\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [44, 283]}}"
+  },
+  {
+   "row_id": 336772,
+   "session_id": "sample-session",
+   "node_id": 854,
+   "parent_node_id": 853,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000021\", \"role\": \"tool\", \"content\": \"[text 3025 chars]\", \"tool_call_id\": \"call_3\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/approved_by\": \"rule\", \"chisel/tool_call_timing\": {\"started_at\": \"2026-11-22T21:48:37.412202500Z\", \"finished_at\": \"2026-11-22T21:48:37.511925700Z\", \"duration_ms\": 99}, \"chisel/tool_result_meta\": {\"success\": true, \"kind\": \"read\"}}, \"created_at\": \"2026-11-22T21:48:37.584052400Z\", \"telemetry\": {\"source\": \"tool_result\", \"operation\": \"read\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [45, 284]}}"
+  },
+  {
+   "row_id": 336773,
+   "session_id": "sample-session",
+   "node_id": 855,
+   "parent_node_id": 854,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000022\", \"role\": \"tool\", \"content\": \"[text 3025 chars]\", \"tool_call_id\": \"call_4\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/approved_by\": \"rule\", \"chisel/tool_call_timing\": {\"started_at\": \"2026-11-22T21:48:37.412217500Z\", \"finished_at\": \"2026-11-22T21:48:37.537562Z\", \"duration_ms\": 125}, \"chisel/tool_result_meta\": {\"success\": true, \"kind\": \"read\"}}, \"created_at\": \"2026-11-22T21:48:37.584068300Z\", \"telemetry\": {\"source\": \"tool_result\", \"operation\": \"read\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [46, 285]}}"
+  },
+  {
+   "row_id": 336774,
+   "session_id": "sample-session",
+   "node_id": 856,
+   "parent_node_id": 855,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000023\", \"role\": \"tool\", \"content\": \"[text 3024 chars]\", \"tool_call_id\": \"call_5\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/approved_by\": \"rule\", \"chisel/tool_call_timing\": {\"started_at\": \"2026-11-22T21:48:37.412231400Z\", \"finished_at\": \"2026-11-22T21:48:37.560005400Z\", \"duration_ms\": 147}, \"chisel/tool_result_meta\": {\"success\": true, \"kind\": \"read\"}}, \"created_at\": \"2026-11-22T21:48:37.584080800Z\", \"telemetry\": {\"source\": \"tool_result\", \"operation\": \"read\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [47, 286]}}"
+  },
+  {
+   "row_id": 336775,
+   "session_id": "sample-session",
+   "node_id": 857,
+   "parent_node_id": 856,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000024\", \"role\": \"assistant\", \"content\": \"\", \"tool_calls\": [{\"id\": \"call_6\", \"name\": \"read\", \"arguments\": {\"file_path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\", \"limit\": 170, \"offset\": 342}, \"index\": 0, \"kind\": \"function\"}, {\"id\": \"call_7\", \"name\": \"read\", \"arguments\": {\"file_path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\", \"limit\": 120, \"offset\": 697}, \"index\": 1, \"kind\": \"function\"}, {\"id\": \"call_8\", \"name\": \"read\", \"arguments\": {\"file_path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\", \"limit\": 100, \"offset\": 1011}, \"index\": 2, \"kind\": \"function\"}], \"thinking\": {\"thinking\": \"[text 293 chars]\", \"signature\": \"[text 1036 chars]\", \"signature_type\": \"gemini\"}, \"metadata\": {\"num_tokens\": 312, \"is_user_input\": null, \"request_id\": \"00000000-0000-4000-8000-000000000025\", \"metrics\": {\"ttft_ms\": 6748, \"total_time_ms\": 9237, \"input_tokens\": 17815, \"output_tokens\": 312, \"cache_read_tokens\": 40347, \"cache_creation_tokens\": null, \"context_input_tokens\": 58162, \"tpot_ms\": 7.977564102564102, \"tokens_per_sec\": 125.35154680594616}, \"finish_reason\": \"tool_calls\", \"extensions\": {\"chisel/tool_call_content\": {\"call_2092970996350514918\": {\"toolCallId\": \"call_6\", \"title\": \"Read file\", \"status\": \"pending\", \"locations\": [{\"path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\", \"line\": 342, \"_meta\": {\"cognition.ai/endLine\": 511}}], \"kind\": \"read\", \"rawInput\": {\"file_path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\", \"offset\": 342, \"limit\": 170}}, \"call_2092970996350515215\": {\"toolCallId\": \"call_7\", \"title\": \"Read file\", \"status\": \"pending\", \"locations\": [{\"path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\", \"line\": 697, \"_meta\": {\"cognition.ai/endLine\": 816}}], \"kind\": \"read\", \"rawInput\": {\"file_path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\", \"offset\": 697, \"limit\": 120}}, \"call_2092970996350515512\": {\"toolCallId\": \"call_8\", \"title\": \"Read file\", \"status\": \"pending\", \"locations\": [{\"path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\", \"line\": 1011, \"_meta\": {\"cognition.ai/endLine\": 1110}}], \"kind\": \"read\", \"rawInput\": {\"file_path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design.md\", \"offset\": 1011, \"limit\": 100}}}}, \"response_dimensions\": [{\"uid\": \"agent_messages\", \"group_title\": \"Response Statistics\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Agent messages\", \"value\": 1.0, \"tail\": \" message\", \"plural_tail\": \" messages\", \"prefix\": \"\"}}}, {\"uid\": \"model\", \"group_title\": \"Response Statistics\", \"kind\": {\"Metric\": {\"label\": \"Model\", \"value\": \"Gemini 4 Carbon Medium\"}}}, {\"uid\": \"input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Input tokens\", \"value\": 17815.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"output_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Output tokens\", \"value\": 312.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"cached_input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Cached input tokens\", \"value\": 40347.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}], \"started_generation_at\": \"2026-11-22T21:48:37.591493600Z\", \"created_at\": \"2026-11-22T21:48:46.828638200Z\", \"generation_model\": \"gemini-4-carbon-medium\", \"telemetry\": {\"source\": \"assistant\", \"operation\": \"inference\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [49, 287]}}"
+  },
+  {
+   "row_id": 336776,
+   "session_id": "sample-session",
+   "node_id": 858,
+   "parent_node_id": 857,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000026\", \"role\": \"tool\", \"content\": \"[text 3025 chars]\", \"tool_call_id\": \"call_6\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/approved_by\": \"rule\", \"chisel/tool_call_timing\": {\"started_at\": \"2026-11-22T21:48:47.068636100Z\", \"finished_at\": \"2026-11-22T21:48:47.135988500Z\", \"duration_ms\": 67}, \"chisel/tool_result_meta\": {\"success\": true, \"kind\": \"read\"}}, \"created_at\": \"2026-11-22T21:48:47.251672200Z\", \"telemetry\": {\"source\": \"tool_result\", \"operation\": \"read\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [50, 288]}}"
+  },
+  {
+   "row_id": 336777,
+   "session_id": "sample-session",
+   "node_id": 859,
+   "parent_node_id": 858,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000027\", \"role\": \"tool\", \"content\": \"[text 3024 chars]\", \"tool_call_id\": \"call_7\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/approved_by\": \"rule\", \"chisel/tool_call_timing\": {\"started_at\": \"2026-11-22T21:48:47.068658100Z\", \"finished_at\": \"2026-11-22T21:48:47.184330800Z\", \"duration_ms\": 115}, \"chisel/tool_result_meta\": {\"success\": true, \"kind\": \"read\"}}, \"created_at\": \"2026-11-22T21:48:47.251690400Z\", \"telemetry\": {\"source\": \"tool_result\", \"operation\": \"read\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [51, 289]}}"
+  },
+  {
+   "row_id": 336778,
+   "session_id": "sample-session",
+   "node_id": 860,
+   "parent_node_id": 859,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000028\", \"role\": \"tool\", \"content\": \"[text 3025 chars]\", \"tool_call_id\": \"call_8\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/approved_by\": \"rule\", \"chisel/tool_call_timing\": {\"started_at\": \"2026-11-22T21:48:47.068672500Z\", \"finished_at\": \"2026-11-22T21:48:47.215131200Z\", \"duration_ms\": 146}, \"chisel/tool_result_meta\": {\"success\": true, \"kind\": \"read\"}}, \"created_at\": \"2026-11-22T21:48:47.251703600Z\", \"telemetry\": {\"source\": \"tool_result\", \"operation\": \"read\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [52, 290]}}"
+  },
+  {
+   "row_id": 336779,
+   "session_id": "sample-session",
+   "node_id": 861,
+   "parent_node_id": 860,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000029\", \"role\": \"assistant\", \"content\": \"\", \"tool_calls\": [{\"id\": \"call_9\", \"name\": \"web_search\", \"arguments\": {\"num_results\": 5, \"query\": \"[query 41 chars]\"}, \"index\": 0, \"kind\": \"function\"}, {\"id\": \"call_10\", \"name\": \"web_search\", \"arguments\": {\"num_results\": 5, \"query\": \"[query 37 chars]\"}, \"index\": 1, \"kind\": \"function\"}], \"thinking\": {\"thinking\": \"[text 222 chars]\", \"signature\": \"[text 2060 chars]\", \"signature_type\": \"gemini\"}, \"metadata\": {\"num_tokens\": 399, \"is_user_input\": null, \"request_id\": \"00000000-0000-4000-8000-000000000030\", \"metrics\": {\"ttft_ms\": 6043, \"total_time_ms\": 10142, \"input_tokens\": 11551, \"output_tokens\": 399, \"cache_read_tokens\": 58163, \"cache_creation_tokens\": null, \"context_input_tokens\": 69714, \"tpot_ms\": 10.273182957393484, \"tokens_per_sec\": 97.34081483288607}, \"finish_reason\": \"tool_calls\", \"extensions\": {\"chisel/tool_call_content\": {\"call_5962083405914117213\": {\"toolCallId\": \"call_9\", \"title\": \"[title 58 chars]\", \"status\": \"pending\", \"kind\": \"fetch\", \"rawInput\": {\"num_results\": 5, \"query\": \"[query 41 chars]\"}}, \"call_5962083405914117044\": {\"toolCallId\": \"call_10\", \"title\": \"[title 54 chars]\", \"status\": \"pending\", \"kind\": \"fetch\", \"rawInput\": {\"num_results\": 5, \"query\": \"[query 37 chars]\"}}}}, \"response_dimensions\": [{\"uid\": \"agent_messages\", \"group_title\": \"Response Statistics\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Agent messages\", \"value\": 1.0, \"tail\": \" message\", \"plural_tail\": \" messages\", \"prefix\": \"\"}}}, {\"uid\": \"model\", \"group_title\": \"Response Statistics\", \"kind\": {\"Metric\": {\"label\": \"Model\", \"value\": \"Gemini 4 Carbon Medium\"}}}, {\"uid\": \"input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Input tokens\", \"value\": 11551.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"output_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Output tokens\", \"value\": 399.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"cached_input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Cached input tokens\", \"value\": 58163.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}], \"started_generation_at\": \"2026-11-22T21:48:47.263080700Z\", \"created_at\": \"2026-11-22T21:48:57.405156200Z\", \"generation_model\": \"gemini-4-carbon-medium\", \"telemetry\": {\"source\": \"assistant\", \"operation\": \"inference\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [54, 291]}}"
+  },
+  {
+   "row_id": 336780,
+   "session_id": "sample-session",
+   "node_id": 862,
+   "parent_node_id": 861,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000031\", \"role\": \"tool\", \"content\": \"[text 3024 chars]\", \"tool_call_id\": \"call_9\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/tool_call_timing\": {\"started_at\": \"2026-11-22T21:48:57.407244200Z\", \"finished_at\": \"2026-11-22T21:48:57.727800200Z\", \"duration_ms\": 320}, \"chisel/tool_result_meta\": {\"success\": true, \"kind\": \"fetch\"}, \"chisel/web_search_results\": {\"num_results\": 5, \"result_urls\": [\"https://github.com/FiloSottile/age/releases/tag/v1.3.0\", \"[text 89 chars]\", \"https://github.com/filosottile/age/blob/main/README.md\", \"https://deepwiki.com/FiloSottile/age/5.3-built-in-plugins\", \"https://github.com/FiloSottile/age/compare/v1.2.1...v1.3.1\"]}}, \"created_at\": \"2026-11-22T21:48:57.727986200Z\", \"telemetry\": {\"source\": \"tool_result\", \"operation\": \"web_search\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [55, 292]}}"
+  },
+  {
+   "row_id": 336781,
+   "session_id": "sample-session",
+   "node_id": 863,
+   "parent_node_id": 862,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000032\", \"role\": \"tool\", \"content\": \"[text 3024 chars]\", \"tool_call_id\": \"call_10\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/tool_call_timing\": {\"started_at\": \"2026-11-22T21:48:57.407263700Z\", \"finished_at\": \"2026-11-22T21:48:57.727666900Z\", \"duration_ms\": 320}, \"chisel/tool_result_meta\": {\"success\": true, \"kind\": \"fetch\"}, \"chisel/web_search_results\": {\"num_results\": 5, \"result_urls\": [\"https://github.com/getsops/sops/blob/main/CHANGELOG.md\", \"https://github.com/getsops/sops/issues/1536\", \"https://github.com/getsops/sops/blob/60913a7d/age/keysource.go\", \"https://github.com/getsops/sops/issues/2039\", \"https://www.stephane-robert.info/en/docs/devsecops/secrets/sops/\"]}}, \"created_at\": \"2026-11-22T21:48:57.727999900Z\", \"telemetry\": {\"source\": \"tool_result\", \"operation\": \"web_search\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [56, 293]}}"
+  },
+  {
+   "row_id": 336782,
+   "session_id": "sample-session",
+   "node_id": 864,
+   "parent_node_id": 863,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000033\", \"role\": \"assistant\", \"content\": \"\", \"tool_calls\": [{\"id\": \"call_11\", \"name\": \"web_search\", \"arguments\": {\"num_results\": 5, \"query\": \"[query 45 chars]\"}, \"index\": 0, \"kind\": \"function\"}, {\"id\": \"call_12\", \"name\": \"web_search\", \"arguments\": {\"num_results\": 5, \"query\": \"[query 67 chars]\"}, \"index\": 1, \"kind\": \"function\"}], \"thinking\": {\"thinking\": \"[text 233 chars]\", \"signature\": \"[text 2052 chars]\", \"signature_type\": \"gemini\"}, \"metadata\": {\"num_tokens\": 436, \"is_user_input\": null, \"request_id\": \"00000000-0000-4000-8000-000000000034\", \"metrics\": {\"ttft_ms\": 6609, \"total_time_ms\": 11509, \"input_tokens\": 5448, \"output_tokens\": 436, \"cache_read_tokens\": 69715, \"cache_creation_tokens\": null, \"context_input_tokens\": 75163, \"tpot_ms\": 11.238532110091743, \"tokens_per_sec\": 88.9795918367347}, \"finish_reason\": \"tool_calls\", \"extensions\": {\"chisel/tool_call_content\": {\"call_14852589948210626183\": {\"toolCallId\": \"call_11\", \"title\": \"[title 62 chars]\", \"status\": \"pending\", \"kind\": \"fetch\", \"rawInput\": {\"num_results\": 5, \"query\": \"[query 45 chars]\"}}, \"call_14852589948210625560\": {\"toolCallId\": \"call_12\", \"title\": \"[title 84 chars]\", \"status\": \"pending\", \"kind\": \"fetch\", \"rawInput\": {\"num_results\": 5, \"query\": \"[query 67 chars]\"}}}}, \"response_dimensions\": [{\"uid\": \"agent_messages\", \"group_title\": \"Response Statistics\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Agent messages\", \"value\": 1.0, \"tail\": \" message\", \"plural_tail\": \" messages\", \"prefix\": \"\"}}}, {\"uid\": \"model\", \"group_title\": \"Response Statistics\", \"kind\": {\"Metric\": {\"label\": \"Model\", \"value\": \"Gemini 4 Carbon Medium\"}}}, {\"uid\": \"input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Input tokens\", \"value\": 5448.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"output_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Output tokens\", \"value\": 436.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"cached_input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Cached input tokens\", \"value\": 69715.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}], \"started_generation_at\": \"2026-11-22T21:48:57.734443900Z\", \"created_at\": \"2026-11-22T21:49:09.243633600Z\", \"generation_model\": \"gemini-4-carbon-medium\", \"telemetry\": {\"source\": \"assistant\", \"operation\": \"inference\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [58, 294]}}"
+  },
+  {
+   "row_id": 336783,
+   "session_id": "sample-session",
+   "node_id": 865,
+   "parent_node_id": 864,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000035\", \"role\": \"tool\", \"content\": \"[text 3024 chars]\", \"tool_call_id\": \"call_11\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/tool_call_timing\": {\"started_at\": \"2026-11-22T21:49:09.246853200Z\", \"finished_at\": \"2026-11-22T21:49:09.543880500Z\", \"duration_ms\": 297}, \"chisel/tool_result_meta\": {\"success\": true, \"kind\": \"fetch\"}, \"chisel/web_search_results\": {\"num_results\": 5, \"result_urls\": [\"https://github.com/FiloSottile/age/discussions/734\", \"https://community.chocolatey.org/packages/age.portable\", \"https://formulae.brew.sh/formula/age\", \"https://deepwiki.com/FiloSottile/age/6.1-building-from-source\", \"https://www.freshports.org/security/age\"]}}, \"created_at\": \"2026-11-22T21:49:09.663177700Z\", \"telemetry\": {\"source\": \"tool_result\", \"operation\": \"web_search\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [59, 295]}}"
+  },
+  {
+   "row_id": 336784,
+   "session_id": "sample-session",
+   "node_id": 866,
+   "parent_node_id": 865,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000036\", \"role\": \"tool\", \"content\": \"[text 3024 chars]\", \"tool_call_id\": \"call_12\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/tool_call_timing\": {\"started_at\": \"2026-11-22T21:49:09.246865700Z\", \"finished_at\": \"2026-11-22T21:49:09.662936100Z\", \"duration_ms\": 416}, \"chisel/tool_result_meta\": {\"success\": true, \"kind\": \"fetch\"}, \"chisel/web_search_results\": {\"num_results\": 5, \"result_urls\": [\"https://github.com/bitwarden/ios/issues/2538\", \"https://blabli.blog/post/2023/06/19/ios-autofill-react/\", \"https://jozefcipa.com/blog/self-signed-ssl-certificates-on-ios/\", \"[text 100 chars]\", \"https://community.ui.com/questions/00000000-0000-4000-8000-000000000037\"]}}, \"created_at\": \"2026-11-22T21:49:09.663193300Z\", \"telemetry\": {\"source\": \"tool_result\", \"operation\": \"web_search\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [60, 296]}}"
+  },
+  {
+   "row_id": 336785,
+   "session_id": "sample-session",
+   "node_id": 867,
+   "parent_node_id": 866,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000038\", \"role\": \"assistant\", \"content\": \"\", \"tool_calls\": [{\"id\": \"call_13\", \"name\": \"web_search\", \"arguments\": {\"num_results\": 4, \"query\": \"[query 58 chars]\"}, \"index\": 0, \"kind\": \"function\"}], \"thinking\": {\"thinking\": \"[text 281 chars]\", \"signature\": \"[text 916 chars]\", \"signature_type\": \"gemini\"}, \"metadata\": {\"num_tokens\": 164, \"is_user_input\": null, \"request_id\": \"00000000-0000-4000-8000-000000000039\", \"metrics\": {\"ttft_ms\": 6087, \"total_time_ms\": 7310, \"input_tokens\": 5843, \"output_tokens\": 164, \"cache_read_tokens\": 75164, \"cache_creation_tokens\": null, \"context_input_tokens\": 81007, \"tpot_ms\": 7.4573170731707314, \"tokens_per_sec\": 134.096484055601}, \"finish_reason\": \"tool_calls\", \"extensions\": {\"chisel/tool_call_content\": {\"call_6423121462447150705\": {\"toolCallId\": \"call_13\", \"title\": \"[title 75 chars]\", \"status\": \"pending\", \"kind\": \"fetch\", \"rawInput\": {\"num_results\": 4, \"query\": \"[query 58 chars]\"}}}}, \"response_dimensions\": [{\"uid\": \"agent_messages\", \"group_title\": \"Response Statistics\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Agent messages\", \"value\": 1.0, \"tail\": \" message\", \"plural_tail\": \" messages\", \"prefix\": \"\"}}}, {\"uid\": \"model\", \"group_title\": \"Response Statistics\", \"kind\": {\"Metric\": {\"label\": \"Model\", \"value\": \"Gemini 4 Carbon Medium\"}}}, {\"uid\": \"input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Input tokens\", \"value\": 5843.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"output_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Output tokens\", \"value\": 164.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"cached_input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Cached input tokens\", \"value\": 75164.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}], \"started_generation_at\": \"2026-11-22T21:49:09.670111300Z\", \"created_at\": \"2026-11-22T21:49:16.980799900Z\", \"generation_model\": \"gemini-4-carbon-medium\", \"telemetry\": {\"source\": \"assistant\", \"operation\": \"inference\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [62, 297]}}"
+  },
+  {
+   "row_id": 336786,
+   "session_id": "sample-session",
+   "node_id": 868,
+   "parent_node_id": 867,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000040\", \"role\": \"tool\", \"content\": \"[text 3024 chars]\", \"tool_call_id\": \"call_13\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/tool_call_timing\": {\"started_at\": \"2026-11-22T21:49:16.981497900Z\", \"finished_at\": \"2026-11-22T21:49:17.312839500Z\", \"duration_ms\": 331}, \"chisel/tool_result_meta\": {\"success\": true, \"kind\": \"fetch\"}, \"chisel/web_search_results\": {\"num_results\": 4, \"result_urls\": [\"https://github.com/filosottile/mkcert/issues/588\", \"https://support.apple.com/en-us/103769\", \"https://support.apple.com/en-us/102028\", \"[text 117 chars]\"]}}, \"created_at\": \"2026-11-22T21:49:17.313006600Z\", \"telemetry\": {\"source\": \"tool_result\", \"operation\": \"web_search\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [63, 298]}}"
+  },
+  {
+   "row_id": 336787,
+   "session_id": "sample-session",
+   "node_id": 869,
+   "parent_node_id": 868,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000043\", \"role\": \"assistant\", \"content\": \"[text 3025 chars]\", \"tool_calls\": [], \"thinking\": {\"thinking\": \"[text 3025 chars]\", \"signature\": \"[text 3025 chars]\", \"signature_type\": \"gemini\"}, \"metadata\": {\"num_tokens\": 25936, \"is_user_input\": null, \"request_id\": \"00000000-0000-4000-8000-000000000044\", \"metrics\": {\"ttft_ms\": 5454, \"total_time_ms\": 354433, \"input_tokens\": 4067, \"output_tokens\": 25936, \"cache_read_tokens\": 78958, \"cache_creation_tokens\": null, \"context_input_tokens\": 83025, \"tpot_ms\": 13.455390191239974, \"tokens_per_sec\": 74.31965820292912}, \"finish_reason\": \"stop\", \"response_dimensions\": [{\"uid\": \"agent_messages\", \"group_title\": \"Response Statistics\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Agent messages\", \"value\": 1.0, \"tail\": \" message\", \"plural_tail\": \" messages\", \"prefix\": \"\"}}}, {\"uid\": \"model\", \"group_title\": \"Response Statistics\", \"kind\": {\"Metric\": {\"label\": \"Model\", \"value\": \"Gemini 4 Carbon Medium\"}}}, {\"uid\": \"input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Input tokens\", \"value\": 4067.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"output_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Output tokens\", \"value\": 25936.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"cached_input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Cached input tokens\", \"value\": 78958.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}], \"started_generation_at\": \"2026-11-22T21:49:17.316765900Z\", \"created_at\": \"2026-11-22T21:55:11.753569Z\", \"generation_model\": \"gemini-4-carbon-medium\", \"telemetry\": {\"source\": \"assistant\", \"operation\": \"inference\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [66, 299]}}"
+  },
+  {
+   "row_id": 336788,
+   "session_id": "sample-session",
+   "node_id": 870,
+   "parent_node_id": 869,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000045\", \"role\": \"user\", \"content\": \"[text 210 chars]\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": true, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/acp-content-blocks\": [{\"type\": \"text\", \"text\": \"[text 125 chars]\"}, {\"type\": \"text\", \"text\": \"\\n\"}, {\"type\": \"text\", \"text\": \"\"}, {\"type\": \"text\", \"text\": \"\\n\"}, {\"type\": \"text\", \"text\": \"[text 83 chars]\"}], \"chisel/client-message-id\": \"00000000-0000-4000-8000-000000000046\"}, \"created_at\": \"2026-11-22T21:59:25.117589500Z\", \"from_event_id\": \"00000000-0000-4000-8000-000000000047\", \"telemetry\": {\"source\": \"user\", \"operation\": \"unknown\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [67, 300]}}"
+  },
+  {
+   "row_id": 336789,
+   "session_id": "sample-session",
+   "node_id": 871,
+   "parent_node_id": 870,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000048\", \"role\": \"assistant\", \"content\": \"\", \"tool_calls\": [{\"id\": \"call_14\", \"name\": \"todo_write\", \"arguments\": {\"todos\": [{\"content\": \"[text 114 chars]\", \"status\": \"in_progress\"}, {\"content\": \"[text 157 chars]\", \"status\": \"pending\"}, {\"content\": \"[text 156 chars]\", \"status\": \"pending\"}, {\"content\": \"[text 136 chars]\", \"status\": \"pending\"}]}, \"index\": 0, \"kind\": \"function\"}, {\"id\": \"call_15\", \"name\": \"web_search\", \"arguments\": {\"num_results\": 5, \"query\": \"[query 79 chars]\"}, \"index\": 1, \"kind\": \"function\"}, {\"id\": \"call_16\", \"name\": \"web_search\", \"arguments\": {\"num_results\": 5, \"query\": \"[query 81 chars]\"}, \"index\": 2, \"kind\": \"function\"}, {\"id\": \"call_17\", \"name\": \"web_search\", \"arguments\": {\"num_results\": 5, \"query\": \"[query 67 chars]\"}, \"index\": 3, \"kind\": \"function\"}], \"thinking\": {\"thinking\": \"[text 500 chars]\", \"signature\": \"[text 2104 chars]\", \"signature_type\": \"gemini\"}, \"metadata\": {\"num_tokens\": 610, \"is_user_input\": null, \"request_id\": \"00000000-0000-4000-8000-000000000049\", \"metrics\": {\"ttft_ms\": 5426, \"total_time_ms\": 13743, \"input_tokens\": 25992, \"output_tokens\": 610, \"cache_read_tokens\": 83026, \"cache_creation_tokens\": null, \"context_input_tokens\": 109018, \"tpot_ms\": 13.634426229508197, \"tokens_per_sec\": 73.34375375736444}, \"finish_reason\": \"tool_calls\", \"extensions\": {\"chisel/tool_call_content\": {\"call_6634855825957221821\": {\"toolCallId\": \"call_14\", \"title\": \"[title 27 chars]\", \"status\": \"pending\", \"kind\": \"other\", \"rawInput\": {\"todos\": [{\"content\": \"[text 114 chars]\", \"status\": \"in_progress\"}, {\"content\": \"[text 157 chars]\", \"status\": \"pending\"}, {\"content\": \"[text 156 chars]\", \"status\": \"pending\"}, {\"content\": \"[text 136 chars]\", \"status\": \"pending\"}]}}, \"call_6634855825957222996\": {\"toolCallId\": \"call_15\", \"title\": \"[title 96 chars]\", \"status\": \"pending\", \"kind\": \"fetch\", \"rawInput\": {\"num_results\": 5, \"query\": \"[query 79 chars]\"}}, \"call_6634855825957224171\": {\"toolCallId\": \"call_16\", \"title\": \"[title 98 chars]\", \"status\": \"pending\", \"kind\": \"fetch\", \"rawInput\": {\"num_results\": 5, \"query\": \"[query 81 chars]\"}}, \"call_6634855825957221250\": {\"toolCallId\": \"call_17\", \"title\": \"[title 84 chars]\", \"status\": \"pending\", \"kind\": \"fetch\", \"rawInput\": {\"num_results\": 5, \"query\": \"[query 67 chars]\"}}}}, \"response_dimensions\": [{\"uid\": \"agent_messages\", \"group_title\": \"Response Statistics\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Agent messages\", \"value\": 1.0, \"tail\": \" message\", \"plural_tail\": \" messages\", \"prefix\": \"\"}}}, {\"uid\": \"model\", \"group_title\": \"Response Statistics\", \"kind\": {\"Metric\": {\"label\": \"Model\", \"value\": \"Gemini 4 Carbon Medium\"}}}, {\"uid\": \"input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Input tokens\", \"value\": 25992.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"output_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Output tokens\", \"value\": 610.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"cached_input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Cached input tokens\", \"value\": 83026.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}], \"started_generation_at\": \"2026-11-22T21:59:25.121871100Z\", \"created_at\": \"2026-11-22T21:59:38.865299200Z\", \"generation_model\": \"gemini-4-carbon-medium\", \"telemetry\": {\"source\": \"assistant\", \"operation\": \"inference\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [69, 301]}}"
+  },
+  {
+   "row_id": 336790,
+   "session_id": "sample-session",
+   "node_id": 872,
+   "parent_node_id": 871,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000050\", \"role\": \"tool\", \"content\": \"[text 819 chars]\", \"tool_call_id\": \"call_14\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/tool_call_timing\": {\"started_at\": \"2026-11-22T21:59:38.868885Z\", \"finished_at\": \"2026-11-22T21:59:38.869935Z\", \"duration_ms\": 1}, \"chisel/tool_result_meta\": {\"success\": true, \"kind\": \"other\"}, \"chisel/undo\": [{\"kind\": \"irreversible\", \"tool_name\": \"todo_write\", \"description\": \"[description 15 chars]\"}]}, \"created_at\": \"2026-11-22T21:59:39.199516800Z\", \"telemetry\": {\"source\": \"tool_result\", \"operation\": \"todo_write\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [70, 302]}}"
+  },
+  {
+   "row_id": 336791,
+   "session_id": "sample-session",
+   "node_id": 873,
+   "parent_node_id": 872,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000051\", \"role\": \"tool\", \"content\": \"[text 3024 chars]\", \"tool_call_id\": \"call_15\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/tool_call_timing\": {\"started_at\": \"2026-11-22T21:59:38.870024900Z\", \"finished_at\": \"2026-11-22T21:59:39.190780700Z\", \"duration_ms\": 320}, \"chisel/tool_result_meta\": {\"success\": true, \"kind\": \"fetch\"}, \"chisel/web_search_results\": {\"num_results\": 5, \"result_urls\": [\"https://caddyserver.com/docs/automatic-https\", \"https://caddyserver.com/docs/caddyfile/directives/tls\", \"https://www.linuxcolorado.com/post/2026-08-18-home-assistant-traefik-tls/\", \"https://daemonless.io/reverse-proxy/certificates-and-access/\", \"https://www.syntaqx.com/books/hosting-and-cloud/exposing-home-services\"]}}, \"created_at\": \"2026-11-22T21:59:39.199534600Z\", \"telemetry\": {\"source\": \"tool_result\", \"operation\": \"web_search\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [71, 303]}}"
+  },
+  {
+   "row_id": 336792,
+   "session_id": "sample-session",
+   "node_id": 874,
+   "parent_node_id": 873,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000052\", \"role\": \"tool\", \"content\": \"[text 3024 chars]\", \"tool_call_id\": \"call_16\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/tool_call_timing\": {\"started_at\": \"2026-11-22T21:59:38.870032100Z\", \"finished_at\": \"2026-11-22T21:59:39.180946300Z\", \"duration_ms\": 310}, \"chisel/tool_result_meta\": {\"success\": true, \"kind\": \"fetch\"}, \"chisel/web_search_results\": {\"num_results\": 5, \"result_urls\": [\"https://adguard.com/kb/adguard-for-android/solving-problems/manual-certificate/\", \"[text 81 chars]\", \"https://useprobe.app/docs/certificates/android\", \"https://ssl.sh/errors/android-network-may-be-monitored/\", \"https://rottenwifi.com/how-to-install-the-httpcanary-certificate-on-android/\"]}}, \"created_at\": \"2026-11-22T21:59:39.199546400Z\", \"telemetry\": {\"source\": \"tool_result\", \"operation\": \"web_search\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [72, 304]}}"
+  },
+  {
+   "row_id": 336793,
+   "session_id": "sample-session",
+   "node_id": 875,
+   "parent_node_id": 874,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000053\", \"role\": \"tool\", \"content\": \"[text 3024 chars]\", \"tool_call_id\": \"call_17\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/tool_call_timing\": {\"started_at\": \"2026-11-22T21:59:38.870032500Z\", \"finished_at\": \"2026-11-22T21:59:39.199123600Z\", \"duration_ms\": 329}, \"chisel/tool_result_meta\": {\"success\": true, \"kind\": \"fetch\"}, \"chisel/web_search_results\": {\"num_results\": 5, \"result_urls\": [\"https://words.filippo.io/passkey-encryption/\", \"https://github.com/FiloSottile/typage/blob/main/lib/webauthn.ts\", \"https://github.com/filosottile/typage\", \"https://github.com/FiloSottile/age/releases/tag/v1.3.0\", \"https://ecdsa.com/tools/age-encryption\"]}}, \"created_at\": \"2026-11-22T21:59:39.199556100Z\", \"telemetry\": {\"source\": \"tool_result\", \"operation\": \"web_search\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [73, 305]}}"
+  },
+  {
+   "row_id": 336794,
+   "session_id": "sample-session",
+   "node_id": 876,
+   "parent_node_id": 875,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000054\", \"role\": \"assistant\", \"content\": \"\", \"tool_calls\": [{\"id\": \"call_18\", \"name\": \"todo_write\", \"arguments\": {\"todos\": [{\"content\": \"[text 114 chars]\", \"status\": \"completed\"}, {\"content\": \"[text 157 chars]\", \"status\": \"in_progress\"}, {\"content\": \"[text 156 chars]\", \"status\": \"pending\"}, {\"content\": \"[text 136 chars]\", \"status\": \"pending\"}]}, \"index\": 0, \"kind\": \"function\"}, {\"id\": \"call_19\", \"name\": \"web_search\", \"arguments\": {\"num_results\": 5, \"query\": \"[query 56 chars]\"}, \"index\": 1, \"kind\": \"function\"}, {\"id\": \"call_20\", \"name\": \"web_search\", \"arguments\": {\"num_results\": 5, \"query\": \"[query 67 chars]\"}, \"index\": 2, \"kind\": \"function\"}, {\"id\": \"call_21\", \"name\": \"web_search\", \"arguments\": {\"num_results\": 5, \"query\": \"[query 70 chars]\"}, \"index\": 3, \"kind\": \"function\"}, {\"id\": \"call_22\", \"name\": \"web_search\", \"arguments\": {\"num_results\": 5, \"query\": \"[query 82 chars]\"}, \"index\": 4, \"kind\": \"function\"}], \"thinking\": {\"thinking\": \"[text 1186 chars]\", \"signature\": \"[text 3024 chars]\", \"signature_type\": \"gemini\"}, \"metadata\": {\"num_tokens\": 1190, \"is_user_input\": null, \"request_id\": \"00000000-0000-4000-8000-000000000055\", \"metrics\": {\"ttft_ms\": 8329, \"total_time_ms\": 21636, \"input_tokens\": 7042, \"output_tokens\": 1190, \"cache_read_tokens\": 109019, \"cache_creation_tokens\": null, \"context_input_tokens\": 116061, \"tpot_ms\": 11.18235294117647, \"tokens_per_sec\": 89.42661756970016}, \"finish_reason\": \"tool_calls\", \"extensions\": {\"chisel/tool_call_content\": {\"call_4366016473729907498\": {\"toolCallId\": \"call_18\", \"title\": \"[title 27 chars]\", \"status\": \"pending\", \"kind\": \"other\", \"rawInput\": {\"todos\": [{\"content\": \"[text 114 chars]\", \"status\": \"completed\"}, {\"content\": \"[text 157 chars]\", \"status\": \"in_progress\"}, {\"content\": \"[text 156 chars]\", \"status\": \"pending\"}, {\"content\": \"[text 136 chars]\", \"status\": \"pending\"}]}}, \"call_4366016473729905095\": {\"toolCallId\": \"call_19\", \"title\": \"[title 73 chars]\", \"status\": \"pending\", \"kind\": \"fetch\", \"rawInput\": {\"num_results\": 5, \"query\": \"[query 56 chars]\"}}, \"call_4366016473729906788\": {\"toolCallId\": \"call_20\", \"title\": \"[title 84 chars]\", \"status\": \"pending\", \"kind\": \"fetch\", \"rawInput\": {\"num_results\": 5, \"query\": \"[query 67 chars]\"}}, \"call_4366016473729908481\": {\"toolCallId\": \"call_21\", \"title\": \"[title 87 chars]\", \"status\": \"pending\", \"kind\": \"fetch\", \"rawInput\": {\"num_results\": 5, \"query\": \"[query 70 chars]\"}}, \"call_4366016473729906078\": {\"toolCallId\": \"call_22\", \"title\": \"[title 99 chars]\", \"status\": \"pending\", \"kind\": \"fetch\", \"rawInput\": {\"num_results\": 5, \"query\": \"[query 82 chars]\"}}}}, \"response_dimensions\": [{\"uid\": \"agent_messages\", \"group_title\": \"Response Statistics\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Agent messages\", \"value\": 1.0, \"tail\": \" message\", \"plural_tail\": \" messages\", \"prefix\": \"\"}}}, {\"uid\": \"model\", \"group_title\": \"Response Statistics\", \"kind\": {\"Metric\": {\"label\": \"Model\", \"value\": \"Gemini 4 Carbon Medium\"}}}, {\"uid\": \"input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Input tokens\", \"value\": 7042.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"output_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Output tokens\", \"value\": 1190.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"cached_input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Cached input tokens\", \"value\": 109019.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}], \"started_generation_at\": \"2026-11-22T21:59:39.206954800Z\", \"created_at\": \"2026-11-22T22:00:00.844030300Z\", \"generation_model\": \"gemini-4-carbon-medium\", \"telemetry\": {\"source\": \"assistant\", \"operation\": \"inference\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [75, 306]}}"
+  },
+  {
+   "row_id": 336795,
+   "session_id": "sample-session",
+   "node_id": 877,
+   "parent_node_id": 876,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000056\", \"role\": \"tool\", \"content\": \"[text 821 chars]\", \"tool_call_id\": \"call_18\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/tool_call_timing\": {\"started_at\": \"2026-11-22T22:00:00.847790700Z\", \"finished_at\": \"2026-11-22T22:00:00.848916100Z\", \"duration_ms\": 1}, \"chisel/tool_result_meta\": {\"success\": true, \"kind\": \"other\"}, \"chisel/undo\": [{\"kind\": \"irreversible\", \"tool_name\": \"todo_write\", \"description\": \"[description 15 chars]\"}]}, \"created_at\": \"2026-11-22T22:00:01.369591400Z\", \"telemetry\": {\"source\": \"tool_result\", \"operation\": \"todo_write\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [76, 307]}}"
+  },
+  {
+   "row_id": 336796,
+   "session_id": "sample-session",
+   "node_id": 878,
+   "parent_node_id": 877,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000057\", \"role\": \"tool\", \"content\": \"[text 3024 chars]\", \"tool_call_id\": \"call_19\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/tool_call_timing\": {\"started_at\": \"2026-11-22T22:00:00.849019400Z\", \"finished_at\": \"2026-11-22T22:00:01.189994100Z\", \"duration_ms\": 340}, \"chisel/tool_result_meta\": {\"success\": true, \"kind\": \"fetch\"}, \"chisel/web_search_results\": {\"num_results\": 5, \"result_urls\": [\"https://brasspage.com/receipt-ocr-python/\", \"https://slipsheet.app/blog/tesseract-ocr-alternative\", \"[text 90 chars]\", \"https://prometheus-maker.github.io/reader-board/rapidocr-vs-tesseract.html\", \"[text 105 chars]\"]}}, \"created_at\": \"2026-11-22T22:00:01.369603500Z\", \"telemetry\": {\"source\": \"tool_result\", \"operation\": \"web_search\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [77, 308]}}"
+  },
+  {
+   "row_id": 336797,
+   "session_id": "sample-session",
+   "node_id": 879,
+   "parent_node_id": 878,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000058\", \"role\": \"tool\", \"content\": \"[text 3024 chars]\", \"tool_call_id\": \"call_20\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/tool_call_timing\": {\"started_at\": \"2026-11-22T22:00:00.849029800Z\", \"finished_at\": \"2026-11-22T22:00:01.176332400Z\", \"duration_ms\": 327}, \"chisel/tool_result_meta\": {\"success\": true, \"kind\": \"fetch\"}, \"chisel/web_search_results\": {\"num_results\": 5, \"result_urls\": [\"https://github.com/microsoft/presidio/blob/main/docs/faq.md\", \"[text 81 chars]\", \"https://github.com/microsoft/presidio/issues/1569\", \"[text 87 chars]\", \"[text 135 chars]\"]}}, \"created_at\": \"2026-11-22T22:00:01.369616300Z\", \"telemetry\": {\"source\": \"tool_result\", \"operation\": \"web_search\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [78, 309]}}"
+  },
+  {
+   "row_id": 336798,
+   "session_id": "sample-session",
+   "node_id": 880,
+   "parent_node_id": 879,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000059\", \"role\": \"tool\", \"content\": \"[text 3024 chars]\", \"tool_call_id\": \"call_21\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/tool_call_timing\": {\"started_at\": \"2026-11-22T22:00:00.849030300Z\", \"finished_at\": \"2026-11-22T22:00:01.157351400Z\", \"duration_ms\": 308}, \"chisel/tool_result_meta\": {\"success\": true, \"kind\": \"fetch\"}, \"chisel/web_search_results\": {\"num_results\": 5, \"result_urls\": [\"https://www.bigiron.cc/guides/mealie-vs-tandoor-vs-grocy\", \"https://news.ycombinator.com/item?id=22646358\", \"https://lyz-code.github.io/blue-book/grocy_management/\", \"https://asidehouse.com/story/grocy-running-a-household-like-a-warehouse/\", \"https://grocy.info/\"]}}, \"created_at\": \"2026-11-22T22:00:01.369625500Z\", \"telemetry\": {\"source\": \"tool_result\", \"operation\": \"web_search\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [79, 310]}}"
+  },
+  {
+   "row_id": 336799,
+   "session_id": "sample-session",
+   "node_id": 881,
+   "parent_node_id": 880,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000060\", \"role\": \"tool\", \"content\": \"[text 3024 chars]\", \"tool_call_id\": \"call_22\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/tool_call_timing\": {\"started_at\": \"2026-11-22T22:00:00.849030500Z\", \"finished_at\": \"2026-11-22T22:00:01.369190800Z\", \"duration_ms\": 520}, \"chisel/tool_result_meta\": {\"success\": true, \"kind\": \"fetch\"}, \"chisel/web_search_results\": {\"num_results\": 5, \"result_urls\": [\"[text 90 chars]\", \"[text 90 chars]\", \"https://cheatsheetseries.owasp.org/cheatsheets/MCP_Security_Cheat_Sheet.html\", \"[text 86 chars]\", \"[text 104 chars]\"]}}, \"created_at\": \"2026-11-22T22:00:01.369632700Z\", \"telemetry\": {\"source\": \"tool_result\", \"operation\": \"web_search\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [80, 311]}}"
+  },
+  {
+   "row_id": 336800,
+   "session_id": "sample-session",
+   "node_id": 882,
+   "parent_node_id": 881,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000061\", \"role\": \"assistant\", \"content\": \"\", \"tool_calls\": [{\"id\": \"call_23\", \"name\": \"todo_write\", \"arguments\": {\"todos\": [{\"content\": \"[text 114 chars]\", \"status\": \"completed\"}, {\"content\": \"[text 157 chars]\", \"status\": \"completed\"}, {\"content\": \"[text 156 chars]\", \"status\": \"in_progress\"}, {\"content\": \"[text 136 chars]\", \"status\": \"pending\"}]}, \"index\": 0, \"kind\": \"function\"}, {\"id\": \"call_24\", \"name\": \"web_search\", \"arguments\": {\"num_results\": 5, \"query\": \"[query 78 chars]\"}, \"index\": 1, \"kind\": \"function\"}, {\"id\": \"call_25\", \"name\": \"web_search\", \"arguments\": {\"num_results\": 5, \"query\": \"[query 83 chars]\"}, \"index\": 2, \"kind\": \"function\"}, {\"id\": \"call_26\", \"name\": \"web_search\", \"arguments\": {\"num_results\": 5, \"query\": \"[query 80 chars]\"}, \"index\": 3, \"kind\": \"function\"}], \"thinking\": {\"thinking\": \"[text 1691 chars]\", \"signature\": \"[text 3024 chars]\", \"signature_type\": \"gemini\"}, \"metadata\": {\"num_tokens\": 1769, \"is_user_input\": null, \"request_id\": \"00000000-0000-4000-8000-000000000062\", \"metrics\": {\"ttft_ms\": 5577, \"total_time_ms\": 25904, \"input_tokens\": 10345, \"output_tokens\": 1769, \"cache_read_tokens\": 116062, \"cache_creation_tokens\": null, \"context_input_tokens\": 126407, \"tpot_ms\": 11.490672696438667, \"tokens_per_sec\": 87.02710680375856}, \"finish_reason\": \"tool_calls\", \"extensions\": {\"chisel/tool_call_content\": {\"call_3145837005006106078\": {\"toolCallId\": \"call_23\", \"title\": \"[title 27 chars]\", \"status\": \"pending\", \"kind\": \"other\", \"rawInput\": {\"todos\": [{\"content\": \"[text 114 chars]\", \"status\": \"completed\"}, {\"content\": \"[text 157 chars]\", \"status\": \"completed\"}, {\"content\": \"[text 156 chars]\", \"status\": \"in_progress\"}, {\"content\": \"[text 136 chars]\", \"status\": \"pending\"}]}}, \"call_3145837005006104867\": {\"toolCallId\": \"call_24\", \"title\": \"[title 95 chars]\", \"status\": \"pending\", \"kind\": \"fetch\", \"rawInput\": {\"num_results\": 5, \"query\": \"[query 78 chars]\"}}, \"call_3145837005006103656\": {\"toolCallId\": \"call_25\", \"title\": \"[title 100 chars]\", \"status\": \"pending\", \"kind\": \"fetch\", \"rawInput\": {\"num_results\": 5, \"query\": \"[query 83 chars]\"}}, \"call_3145837005006106541\": {\"toolCallId\": \"call_26\", \"title\": \"[title 97 chars]\", \"status\": \"pending\", \"kind\": \"fetch\", \"rawInput\": {\"num_results\": 5, \"query\": \"[query 80 chars]\"}}}}, \"response_dimensions\": [{\"uid\": \"agent_messages\", \"group_title\": \"Response Statistics\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Agent messages\", \"value\": 1.0, \"tail\": \" message\", \"plural_tail\": \" messages\", \"prefix\": \"\"}}}, {\"uid\": \"model\", \"group_title\": \"Response Statistics\", \"kind\": {\"Metric\": {\"label\": \"Model\", \"value\": \"Gemini 4 Carbon Medium\"}}}, {\"uid\": \"input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Input tokens\", \"value\": 10345.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"output_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Output tokens\", \"value\": 1769.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"cached_input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Cached input tokens\", \"value\": 116062.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}], \"started_generation_at\": \"2026-11-22T22:00:01.376864Z\", \"created_at\": \"2026-11-22T22:00:27.282009400Z\", \"generation_model\": \"gemini-4-carbon-medium\", \"telemetry\": {\"source\": \"assistant\", \"operation\": \"inference\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [82, 312]}}"
+  },
+  {
+   "row_id": 336801,
+   "session_id": "sample-session",
+   "node_id": 883,
+   "parent_node_id": 882,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000063\", \"role\": \"tool\", \"content\": \"[text 823 chars]\", \"tool_call_id\": \"call_23\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/tool_call_timing\": {\"started_at\": \"2026-11-22T22:00:27.284860600Z\", \"finished_at\": \"2026-11-22T22:00:27.286085200Z\", \"duration_ms\": 1}, \"chisel/tool_result_meta\": {\"success\": true, \"kind\": \"other\"}, \"chisel/undo\": [{\"kind\": \"irreversible\", \"tool_name\": \"todo_write\", \"description\": \"[description 15 chars]\"}]}, \"created_at\": \"2026-11-22T22:00:27.670547900Z\", \"telemetry\": {\"source\": \"tool_result\", \"operation\": \"todo_write\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [83, 313]}}"
+  },
+  {
+   "row_id": 336802,
+   "session_id": "sample-session",
+   "node_id": 884,
+   "parent_node_id": 883,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000064\", \"role\": \"tool\", \"content\": \"[text 3024 chars]\", \"tool_call_id\": \"call_24\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/tool_call_timing\": {\"started_at\": \"2026-11-22T22:00:27.286202200Z\", \"finished_at\": \"2026-11-22T22:00:27.645731800Z\", \"duration_ms\": 359}, \"chisel/tool_result_meta\": {\"success\": true, \"kind\": \"fetch\"}, \"chisel/web_search_results\": {\"num_results\": 5, \"result_urls\": [\"https://github.com/Kozea/WeasyPrint/issues/2071\", \"https://github.com/Kozea/WeasyPrint/issues/2011\", \"https://github.com/Kozea/WeasyPrint/issues/2105\", \"https://github.com/Kozea/WeasyPrint/issues/841\", \"[text 115 chars]\"]}}, \"created_at\": \"2026-11-22T22:00:27.670562600Z\", \"telemetry\": {\"source\": \"tool_result\", \"operation\": \"web_search\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [84, 314]}}"
+  },
+  {
+   "row_id": 336803,
+   "session_id": "sample-session",
+   "node_id": 885,
+   "parent_node_id": 884,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000065\", \"role\": \"tool\", \"content\": \"[text 3024 chars]\", \"tool_call_id\": \"call_25\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/tool_call_timing\": {\"started_at\": \"2026-11-22T22:00:27.286217Z\", \"finished_at\": \"2026-11-22T22:00:27.670187700Z\", \"duration_ms\": 383}, \"chisel/tool_result_meta\": {\"success\": true, \"kind\": \"fetch\"}, \"chisel/web_search_results\": {\"num_results\": 5, \"result_urls\": [\"https://docs.langchain.com/oss/python/langgraph/checkpointers\", \"https://eastondev.com/blog/en/posts/ai/20260424-langgraph-agent-architecture/\", \"[text 86 chars]\", \"https://docs.langchain.com/oss/python/langgraph/interrupts\", \"[text 84 chars]\"]}}, \"created_at\": \"2026-11-22T22:00:27.670571600Z\", \"telemetry\": {\"source\": \"tool_result\", \"operation\": \"web_search\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [85, 315]}}"
+  },
+  {
+   "row_id": 336804,
+   "session_id": "sample-session",
+   "node_id": 886,
+   "parent_node_id": 885,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000066\", \"role\": \"tool\", \"content\": \"[text 3024 chars]\", \"tool_call_id\": \"call_26\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/tool_call_timing\": {\"started_at\": \"2026-11-22T22:00:27.286217500Z\", \"finished_at\": \"2026-11-22T22:00:27.646070Z\", \"duration_ms\": 359}, \"chisel/tool_result_meta\": {\"success\": true, \"kind\": \"fetch\"}, \"chisel/web_search_results\": {\"num_results\": 5, \"result_urls\": [\"https://blog.notmyhostna.me/posts/another-rabbit-hole-paperless-ngx\", \"[text 99 chars]\", \"https://raw.githubusercontent.com/paperless-ngx/paperless-ngx/main/docs/usage.md\", \"[text 126 chars]\", \"https://tech2urdoor.com.au/projects/household-stack\"]}}, \"created_at\": \"2026-11-22T22:00:27.670580200Z\", \"telemetry\": {\"source\": \"tool_result\", \"operation\": \"web_search\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [86, 316]}}"
+  },
+  {
+   "row_id": 336805,
+   "session_id": "sample-session",
+   "node_id": 887,
+   "parent_node_id": 886,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000067\", \"role\": \"assistant\", \"content\": \"\", \"tool_calls\": [{\"id\": \"call_27\", \"name\": \"web_search\", \"arguments\": {\"num_results\": 4, \"query\": \"[query 47 chars]\"}, \"index\": 0, \"kind\": \"function\"}], \"thinking\": {\"thinking\": \"[text 301 chars]\", \"signature\": \"[text 620 chars]\", \"signature_type\": \"gemini\"}, \"metadata\": {\"num_tokens\": 123, \"is_user_input\": null, \"request_id\": \"00000000-0000-4000-8000-000000000068\", \"metrics\": {\"ttft_ms\": 5854, \"total_time_ms\": 6360, \"input_tokens\": 8245, \"output_tokens\": 123, \"cache_read_tokens\": 126408, \"cache_creation_tokens\": null, \"context_input_tokens\": 134653, \"tpot_ms\": 4.1138211382113825, \"tokens_per_sec\": 243.0830039525692}, \"finish_reason\": \"tool_calls\", \"extensions\": {\"chisel/tool_call_content\": {\"call_6441996245044768307\": {\"toolCallId\": \"call_27\", \"title\": \"[title 64 chars]\", \"status\": \"pending\", \"kind\": \"fetch\", \"rawInput\": {\"num_results\": 4, \"query\": \"[query 47 chars]\"}}}}, \"response_dimensions\": [{\"uid\": \"agent_messages\", \"group_title\": \"Response Statistics\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Agent messages\", \"value\": 1.0, \"tail\": \" message\", \"plural_tail\": \" messages\", \"prefix\": \"\"}}}, {\"uid\": \"model\", \"group_title\": \"Response Statistics\", \"kind\": {\"Metric\": {\"label\": \"Model\", \"value\": \"Gemini 4 Carbon Medium\"}}}, {\"uid\": \"input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Input tokens\", \"value\": 8245.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"output_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Output tokens\", \"value\": 123.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"cached_input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Cached input tokens\", \"value\": 126408.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}], \"started_generation_at\": \"2026-11-22T22:00:27.678200500Z\", \"created_at\": \"2026-11-22T22:00:34.039137700Z\", \"generation_model\": \"gemini-4-carbon-medium\", \"telemetry\": {\"source\": \"assistant\", \"operation\": \"inference\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [88, 317]}}"
+  },
+  {
+   "row_id": 336806,
+   "session_id": "sample-session",
+   "node_id": 888,
+   "parent_node_id": 887,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000069\", \"role\": \"tool\", \"content\": \"[text 3024 chars]\", \"tool_call_id\": \"call_27\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/tool_call_timing\": {\"started_at\": \"2026-11-22T22:00:34.040805100Z\", \"finished_at\": \"2026-11-22T22:00:34.428466600Z\", \"duration_ms\": 387}, \"chisel/tool_result_meta\": {\"success\": true, \"kind\": \"fetch\"}, \"chisel/web_search_results\": {\"num_results\": 4, \"result_urls\": [\"https://pypi.org/project/cognithor/\", \"https://github.com/py-pdf/fpdf2/discussions/1933\", \"https://pypi.org/project/reportlab-layout/1.0.1/\", \"https://pypi.org/project/pdf-studio-py/\"]}}, \"created_at\": \"2026-11-22T22:00:34.428633300Z\", \"telemetry\": {\"source\": \"tool_result\", \"operation\": \"web_search\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [89, 318]}}"
+  },
+  {
+   "row_id": 336807,
+   "session_id": "sample-session",
+   "node_id": 889,
+   "parent_node_id": 888,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000070\", \"role\": \"assistant\", \"content\": \"\", \"tool_calls\": [{\"id\": \"call_28\", \"name\": \"todo_write\", \"arguments\": {\"todos\": [{\"content\": \"[text 114 chars]\", \"status\": \"completed\"}, {\"content\": \"[text 157 chars]\", \"status\": \"completed\"}, {\"content\": \"[text 156 chars]\", \"status\": \"completed\"}, {\"content\": \"[text 136 chars]\", \"status\": \"in_progress\"}]}, \"index\": 0, \"kind\": \"function\"}], \"thinking\": {\"thinking\": \"[text 647 chars]\", \"signature\": \"[text 2676 chars]\", \"signature_type\": \"gemini\"}, \"metadata\": {\"num_tokens\": 656, \"is_user_input\": null, \"request_id\": \"00000000-0000-4000-8000-000000000071\", \"metrics\": {\"ttft_ms\": 6994, \"total_time_ms\": 13121, \"input_tokens\": 2535, \"output_tokens\": 656, \"cache_read_tokens\": 134654, \"cache_creation_tokens\": null, \"context_input_tokens\": 137189, \"tpot_ms\": 9.339939024390244, \"tokens_per_sec\": 107.06708013709809}, \"finish_reason\": \"tool_calls\", \"extensions\": {\"chisel/tool_call_content\": {\"call_13848046309470555967\": {\"toolCallId\": \"call_28\", \"title\": \"[title 27 chars]\", \"status\": \"pending\", \"kind\": \"other\", \"rawInput\": {\"todos\": [{\"content\": \"[text 114 chars]\", \"status\": \"completed\"}, {\"content\": \"[text 157 chars]\", \"status\": \"completed\"}, {\"content\": \"[text 156 chars]\", \"status\": \"completed\"}, {\"content\": \"[text 136 chars]\", \"status\": \"in_progress\"}]}}}}, \"response_dimensions\": [{\"uid\": \"agent_messages\", \"group_title\": \"Response Statistics\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Agent messages\", \"value\": 1.0, \"tail\": \" message\", \"plural_tail\": \" messages\", \"prefix\": \"\"}}}, {\"uid\": \"model\", \"group_title\": \"Response Statistics\", \"kind\": {\"Metric\": {\"label\": \"Model\", \"value\": \"Gemini 4 Carbon Medium\"}}}, {\"uid\": \"input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Input tokens\", \"value\": 2535.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"output_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Output tokens\", \"value\": 656.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"cached_input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Cached input tokens\", \"value\": 134654.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}], \"started_generation_at\": \"2026-11-22T22:00:34.436943900Z\", \"created_at\": \"2026-11-22T22:00:47.558735Z\", \"generation_model\": \"gemini-4-carbon-medium\", \"telemetry\": {\"source\": \"assistant\", \"operation\": \"inference\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [91, 319]}}"
+  },
+  {
+   "row_id": 336808,
+   "session_id": "sample-session",
+   "node_id": 890,
+   "parent_node_id": 889,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000072\", \"role\": \"tool\", \"content\": \"[text 825 chars]\", \"tool_call_id\": \"call_28\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/tool_call_timing\": {\"started_at\": \"2026-11-22T22:00:47.560476100Z\", \"finished_at\": \"2026-11-22T22:00:47.561326Z\", \"duration_ms\": 0}, \"chisel/tool_result_meta\": {\"success\": true, \"kind\": \"other\"}, \"chisel/undo\": [{\"kind\": \"irreversible\", \"tool_name\": \"todo_write\", \"description\": \"[description 15 chars]\"}]}, \"created_at\": \"2026-11-22T22:00:47.561483700Z\", \"telemetry\": {\"source\": \"tool_result\", \"operation\": \"todo_write\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [92, 320]}}"
+  },
+  {
+   "row_id": 336809,
+   "session_id": "sample-session",
+   "node_id": 891,
+   "parent_node_id": 890,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000073\", \"role\": \"assistant\", \"content\": \"\", \"tool_calls\": [{\"id\": \"call_29\", \"name\": \"write\", \"arguments\": {\"content\": \"[text 3025 chars]\", \"file_path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design-review.md\"}, \"index\": 0, \"kind\": \"function\"}], \"thinking\": {\"thinking\": \"[text 1407 chars]\", \"signature\": \"[text 3024 chars]\", \"signature_type\": \"gemini\"}, \"metadata\": {\"num_tokens\": 18595, \"is_user_input\": null, \"request_id\": \"00000000-0000-4000-8000-000000000074\", \"metrics\": {\"ttft_ms\": 6550, \"total_time_ms\": 258661, \"input_tokens\": 2918, \"output_tokens\": 18595, \"cache_read_tokens\": 135140, \"cache_creation_tokens\": null, \"context_input_tokens\": 138058, \"tpot_ms\": 13.557999462221026, \"tokens_per_sec\": 73.75719425173833}, \"finish_reason\": \"tool_calls\", \"extensions\": {\"chisel/tool_call_content\": {\"call_13907282692024090647\": {\"toolCallId\": \"call_29\", \"title\": \"[title 64 chars]\", \"status\": \"pending\", \"content\": [{\"type\": \"diff\", \"path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design-review.md\", \"newText\": \"[text 3025 chars]\", \"_meta\": {\"cognition.ai/linesAdded\": 419, \"cognition.ai/linesRemoved\": 0}}], \"kind\": \"edit\", \"rawInput\": {\"content\": \"[text 3025 chars]\", \"file_path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design-review.md\"}}}}, \"response_dimensions\": [{\"uid\": \"agent_messages\", \"group_title\": \"Response Statistics\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Agent messages\", \"value\": 1.0, \"tail\": \" message\", \"plural_tail\": \" messages\", \"prefix\": \"\"}}}, {\"uid\": \"model\", \"group_title\": \"Response Statistics\", \"kind\": {\"Metric\": {\"label\": \"Model\", \"value\": \"Gemini 4 Carbon Medium\"}}}, {\"uid\": \"input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Input tokens\", \"value\": 2918.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"output_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Output tokens\", \"value\": 18595.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"cached_input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Cached input tokens\", \"value\": 135140.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}], \"started_generation_at\": \"2026-11-22T22:00:47.565608100Z\", \"created_at\": \"2026-11-22T22:05:06.229728Z\", \"generation_model\": \"gemini-4-carbon-medium\", \"telemetry\": {\"source\": \"assistant\", \"operation\": \"inference\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [95, 321]}}"
+  },
+  {
+   "row_id": 336810,
+   "session_id": "sample-session",
+   "node_id": 892,
+   "parent_node_id": 891,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000077\", \"role\": \"tool\", \"content\": \"Skipped due to interrupt before this tool call began execution.\", \"tool_call_id\": \"call_29\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/tool_failure\": {\"reason\": \"Canceled\"}, \"chisel/tool_result_meta\": {\"success\": false, \"failure_reason\": \"Canceled\", \"kind\": \"edit\"}}, \"created_at\": \"2026-11-22T22:06:34.408773Z\", \"telemetry\": {\"source\": \"tool_result\", \"operation\": \"write\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [96, 322]}}"
+  },
+  {
+   "row_id": 336811,
+   "session_id": "sample-session",
+   "node_id": 893,
+   "parent_node_id": 892,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000078\", \"role\": \"user\", \"content\": \"[text 163 chars]\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": true, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/client-message-id\": \"00000000-0000-4000-8000-000000000079\"}, \"created_at\": \"2026-11-22T22:06:34.407941500Z\", \"from_event_id\": \"00000000-0000-4000-8000-000000000080\", \"telemetry\": {\"source\": \"user\", \"operation\": \"unknown\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [97, 323]}}"
+  },
+  {
+   "row_id": 336812,
+   "session_id": "sample-session",
+   "node_id": 894,
+   "parent_node_id": 893,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000081\", \"role\": \"assistant\", \"content\": \"\", \"tool_calls\": [{\"id\": \"call_30\", \"name\": \"write\", \"arguments\": {\"content\": \"[text 3025 chars]\", \"file_path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design-review.md\"}, \"index\": 0, \"kind\": \"function\"}], \"thinking\": {\"thinking\": \"[text 3022 chars]\", \"signature\": \"[text 3025 chars]\", \"signature_type\": \"gemini\"}, \"metadata\": {\"num_tokens\": 17828, \"is_user_input\": null, \"request_id\": \"00000000-0000-4000-8000-000000000082\", \"metrics\": {\"ttft_ms\": 6667, \"total_time_ms\": 275822, \"input_tokens\": 18663, \"output_tokens\": 17828, \"cache_read_tokens\": 138059, \"cache_creation_tokens\": null, \"context_input_tokens\": 156722, \"tpot_ms\": 15.097318824321292, \"tokens_per_sec\": 66.2369266779365}, \"finish_reason\": \"tool_calls\", \"extensions\": {\"chisel/tool_call_content\": {\"call_11178423004177973014\": {\"toolCallId\": \"call_30\", \"title\": \"[title 64 chars]\", \"status\": \"pending\", \"kind\": \"edit\", \"rawInput\": {\"content\": \"[text 3025 chars]\", \"file_path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design-review.md\"}}}}, \"response_dimensions\": [{\"uid\": \"agent_messages\", \"group_title\": \"Response Statistics\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Agent messages\", \"value\": 1.0, \"tail\": \" message\", \"plural_tail\": \" messages\", \"prefix\": \"\"}}}, {\"uid\": \"model\", \"group_title\": \"Response Statistics\", \"kind\": {\"Metric\": {\"label\": \"Model\", \"value\": \"Gemini 4 Carbon Medium\"}}}, {\"uid\": \"input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Input tokens\", \"value\": 18663.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"output_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Output tokens\", \"value\": 17828.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"cached_input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Cached input tokens\", \"value\": 138059.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}], \"started_generation_at\": \"2026-11-22T22:06:34.412712Z\", \"created_at\": \"2026-11-22T22:11:10.237770400Z\", \"generation_model\": \"gemini-4-carbon-medium\", \"telemetry\": {\"source\": \"assistant\", \"operation\": \"inference\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [100, 324]}}"
+  },
+  {
+   "row_id": 336813,
+   "session_id": "sample-session",
+   "node_id": 895,
+   "parent_node_id": 894,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000085\", \"role\": \"tool\", \"content\": \"[text 104 chars]\", \"tool_call_id\": \"call_30\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/approved_by\": \"user\", \"chisel/file_operations\": [{\"operation\": \"create\", \"file_path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design-review.md\", \"lines_added\": 419, \"contents\": \"[text 3025 chars]\"}], \"chisel/tool_call_timing\": {\"started_at\": \"2026-11-22T22:15:07.365772600Z\", \"finished_at\": \"2026-11-22T22:15:07.544359900Z\", \"duration_ms\": 178}, \"chisel/tool_result_meta\": {\"success\": true, \"kind\": \"edit\"}, \"chisel/undo\": [{\"kind\": \"delete_created_file\", \"path\": \"C:\\\\Users\\\\example\\\\Documents\\\\Desktop\\\\example-project-design-review.md\", \"expected_post_hash\": \"f80edb3d4bc8d776d847bbee27efc2a9200b9cba697ac68867abbca3e315a13d\", \"created_dirs\": []}]}, \"created_at\": \"2026-11-22T22:15:07.589942900Z\", \"telemetry\": {\"source\": \"tool_result\", \"operation\": \"write\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [101, 325]}}"
+  },
+  {
+   "row_id": 336814,
+   "session_id": "sample-session",
+   "node_id": 896,
+   "parent_node_id": 895,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000088\", \"role\": \"assistant\", \"content\": \"\", \"tool_calls\": [{\"id\": \"call_31\", \"name\": \"todo_write\", \"arguments\": {\"todos\": [{\"content\": \"[text 114 chars]\", \"status\": \"completed\"}, {\"content\": \"[text 157 chars]\", \"status\": \"completed\"}, {\"content\": \"[text 156 chars]\", \"status\": \"completed\"}, {\"content\": \"[text 136 chars]\", \"status\": \"completed\"}]}, \"index\": 0, \"kind\": \"function\"}], \"thinking\": {\"thinking\": \"\", \"signature\": \"[text 464 chars]\", \"signature_type\": \"gemini\"}, \"metadata\": {\"num_tokens\": 241, \"is_user_input\": null, \"request_id\": \"00000000-0000-4000-8000-000000000089\", \"metrics\": {\"ttft_ms\": null, \"total_time_ms\": 15425, \"input_tokens\": 174601, \"output_tokens\": 241, \"cache_read_tokens\": null, \"cache_creation_tokens\": null, \"context_input_tokens\": 174601, \"tpot_ms\": 64.00414937759336, \"tokens_per_sec\": 15.623987034035657}, \"finish_reason\": \"tool_calls\", \"extensions\": {\"chisel/tool_call_content\": {\"call_9807641756579042292\": {\"toolCallId\": \"call_31\", \"title\": \"[title 27 chars]\", \"status\": \"pending\", \"kind\": \"other\", \"rawInput\": {\"todos\": [{\"content\": \"[text 114 chars]\", \"status\": \"completed\"}, {\"content\": \"[text 157 chars]\", \"status\": \"completed\"}, {\"content\": \"[text 156 chars]\", \"status\": \"completed\"}, {\"content\": \"[text 136 chars]\", \"status\": \"completed\"}]}}}}, \"response_dimensions\": [{\"uid\": \"agent_messages\", \"group_title\": \"Response Statistics\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Agent messages\", \"value\": 1.0, \"tail\": \" message\", \"plural_tail\": \" messages\", \"prefix\": \"\"}}}, {\"uid\": \"model\", \"group_title\": \"Response Statistics\", \"kind\": {\"Metric\": {\"label\": \"Model\", \"value\": \"Gemini 4 Carbon High\"}}}, {\"uid\": \"input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Input tokens\", \"value\": 174601.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"output_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Output tokens\", \"value\": 241.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"cached_input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Cached input tokens\", \"value\": 0.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}], \"started_generation_at\": \"2026-11-22T22:15:07.599232400Z\", \"created_at\": \"2026-11-22T22:15:23.024406800Z\", \"generation_model\": \"gemini-4-carbon-high\", \"telemetry\": {\"source\": \"assistant\", \"operation\": \"inference\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [327]}}"
+  },
+  {
+   "row_id": 336815,
+   "session_id": "sample-session",
+   "node_id": 897,
+   "parent_node_id": 896,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000090\", \"role\": \"tool\", \"content\": \"[text 823 chars]\", \"tool_call_id\": \"call_31\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/tool_call_timing\": {\"started_at\": \"2026-11-22T22:15:23.025884900Z\", \"finished_at\": \"2026-11-22T22:15:23.026476Z\", \"duration_ms\": 0}, \"chisel/tool_result_meta\": {\"success\": true, \"kind\": \"other\"}, \"chisel/undo\": [{\"kind\": \"irreversible\", \"tool_name\": \"todo_write\", \"description\": \"[description 15 chars]\"}]}, \"created_at\": \"2026-11-22T22:15:23.026740600Z\", \"telemetry\": {\"source\": \"tool_result\", \"operation\": \"todo_write\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [328]}}"
+  },
+  {
+   "row_id": 336816,
+   "session_id": "sample-session",
+   "node_id": 898,
+   "parent_node_id": 897,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000091\", \"role\": \"assistant\", \"content\": \"[text 3024 chars]\", \"tool_calls\": [], \"thinking\": {\"thinking\": \"[text 228 chars]\", \"signature\": \"[text 756 chars]\", \"signature_type\": \"gemini\"}, \"metadata\": {\"num_tokens\": 1417, \"is_user_input\": null, \"request_id\": \"00000000-0000-4000-8000-000000000092\", \"metrics\": {\"ttft_ms\": 14567, \"total_time_ms\": 27523, \"input_tokens\": 2501, \"output_tokens\": 1417, \"cache_read_tokens\": 172552, \"cache_creation_tokens\": null, \"context_input_tokens\": 175053, \"tpot_ms\": 9.143260409315456, \"tokens_per_sec\": 109.37017598024082}, \"finish_reason\": \"stop\", \"response_dimensions\": [{\"uid\": \"agent_messages\", \"group_title\": \"Response Statistics\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Agent messages\", \"value\": 1.0, \"tail\": \" message\", \"plural_tail\": \" messages\", \"prefix\": \"\"}}}, {\"uid\": \"model\", \"group_title\": \"Response Statistics\", \"kind\": {\"Metric\": {\"label\": \"Model\", \"value\": \"Gemini 4 Carbon High\"}}}, {\"uid\": \"input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Input tokens\", \"value\": 2501.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"output_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Output tokens\", \"value\": 1417.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"cached_input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Cached input tokens\", \"value\": 172552.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}], \"started_generation_at\": \"2026-11-22T22:15:23.032173400Z\", \"created_at\": \"2026-11-22T22:15:50.556212500Z\", \"generation_model\": \"gemini-4-carbon-high\", \"telemetry\": {\"source\": \"assistant\", \"operation\": \"inference\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [330]}}"
+  },
+  {
+   "row_id": 336817,
+   "session_id": "sample-session",
+   "node_id": 899,
+   "parent_node_id": 898,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000093\", \"role\": \"user\", \"content\": \"[text 143 chars]\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": true, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/client-message-id\": \"00000000-0000-4000-8000-000000000094\"}, \"created_at\": \"2026-11-22T23:09:19.686066500Z\", \"from_event_id\": \"00000000-0000-4000-8000-000000000095\", \"telemetry\": {\"source\": \"user\", \"operation\": \"unknown\"}}}",
+   "created_at": 1795396485,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": null, \"is_system_prefix\": null, \"extensions\": {\"compact/prior_node_ids\": [331]}}"
+  }
+ ]
+}

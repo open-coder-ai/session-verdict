@@ -1,4 +1,4 @@
-"""SV-R1f: the Copilot reader (vendors/copilot.py) reads an agent session's events.jsonl into the events the Claude Code
+"""SV-R1f: the Copilot reader (vendors/copilot_events.py) reads an agent session's events.jsonl into the events the Claude Code
 reader gives. The fixture is cut from a sanitized VS Code sample: session start, the prompt, the shell calls with their
 recorded exit codes, a view, and the closing message. Other cases are written inline so each rule has its own file."""
 import json
@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from session_verdict.model import Actor, Kind, Status
-from session_verdict.vendors import copilot
+from session_verdict.vendors import copilot_events as copilot
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "copilot" / "events.jsonl"
 SID = "00000000-0000-4000-8000-0000000000a1"

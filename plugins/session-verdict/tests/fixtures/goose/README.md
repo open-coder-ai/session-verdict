@@ -1,0 +1,3 @@
+These fixtures are synthetic, written by hand from vendor source block/goose@b87aff279222ebf269f228651120043023c749bf (read 2026-12-13); no real Goose session was captured.
+
+`sessions.sql` is the text of a Goose `sessions.db`: the `schema_version`, `sessions` and `messages` tables as `crates/goose/src/session/session_manager.rs` creates them, and message rows whose `content_json` follows `crates/oi-kit-provider-types/src/conversation/`. A test builds the SQLite file from it. It holds a second session, one row that is not JSON, one block of an unknown type and a shell call that the source stores with the exit number in `structuredContent`.

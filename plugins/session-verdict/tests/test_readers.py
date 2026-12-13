@@ -17,8 +17,8 @@ IDS = {"session_id": "s", "agent_id": "main", "parent_agent_id": None, "actor": 
        "session_dir": None}
 VENDORS = ["opencode", "cursor", "devin", "codex_cli", "gemini_cli", "antigravity", "copilot", "windsurf", "junie",
            "cline", "goose", "openhands", "factory_droid", "grok", "kimi_code", "mistral_vibe", "tabnine"]
-# the keys whose vendors/<key>.py exists (SV-W1); copilot is not here until its reader is on main
-WIRED = ["opencode", "cursor", "devin", "codex_cli", "gemini_cli", "antigravity", "goose", "openhands", "kimi_code"]
+# the keys whose vendors/<key>.py exists (SV-W1)
+WIRED = ["opencode", "cursor", "devin", "codex_cli", "gemini_cli", "antigravity", "goose", "openhands", "kimi_code", "copilot"]
 UNWIRED = [name for name in VENDORS if name not in WIRED]
 
 

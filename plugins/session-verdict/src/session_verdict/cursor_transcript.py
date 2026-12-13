@@ -122,6 +122,11 @@ def _terminal_logs(folder: Path | None) -> tuple[list[_Terminal], int]:
     return logs, unreadable
 
 
+def _text(raw: bytes) -> str:
+    """Decode a log slice with CRLF (Windows) and lone CR line endings read as LF."""
+    return raw.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+
+
 def _terminal(path: Path, name: str) -> _Terminal | None:
     """The header command and trailer exit code of one log, reading only its head and tail; None if no header."""
     try:
@@ -134,7 +139,7 @@ def _terminal(path: Path, name: str) -> _Terminal | None:
                 tail = f.read(_TERMINAL_TAIL)
     except OSError:
         return None
-    lines = head.decode("utf-8", errors="replace").split("\n")
+    lines = _text(head).split("\n")
     if not lines or lines[0].strip() != "---":
         return None
     header = {}
@@ -155,7 +160,7 @@ def _terminal(path: Path, name: str) -> _Terminal | None:
         except ValueError:
             command = None
     exit_code = None
-    trailer = _TRAILER.search((tail or head).decode("utf-8", errors="replace"))
+    trailer = _TRAILER.search(_text(tail or head))
     if trailer:
         exit_code = int(trailer.group(1))
     return _Terminal(name, command if isinstance(command, str) else None, exit_code)

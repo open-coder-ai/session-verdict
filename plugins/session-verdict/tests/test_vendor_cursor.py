@@ -51,7 +51,7 @@ def _terminal(folder: Path, name: str, command: str, exit_code: int | None) -> N
     if exit_code is not None:
         text += (f"---\nexit_code: {exit_code}\nelapsed_ms: 10\nended_at: 2026-12-01T12:00:01.000Z\n---\n")
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / name).write_text(text, encoding="utf-8")
+    (folder / name).write_bytes(text.encode("utf-8"))
 
 
 def test_the_fixture_session_a_has_the_item_counts_it_holds():
@@ -101,6 +101,22 @@ def test_a_nonzero_terminal_exit_is_a_failed_call(tmp_path):
     transcript.write_text((TRANSCRIPT_A.read_text(encoding="utf-8").splitlines()[8] + "\n"), encoding="utf-8")
     call = _shell(cursor.read_transcript(transcript).events)[0]
     assert (call.detail["exit_code"], call.status) == (3, Status.FAILED)
+
+
+def test_a_crlf_terminal_log_matches_exactly_like_an_lf_one(tmp_path):
+    """Windows Cursor logs can carry CRLF; the exit code and the match must not depend on the line ending."""
+    results = []
+    for ending in ("\n", "\r\n"):
+        project = tmp_path / ("lf" if ending == "\n" else "crlf")
+        _terminal(project / "terminals", "77.txt", PROBE_UNBUFFERED, 3)
+        log = project / "terminals" / "77.txt"
+        log.write_bytes(log.read_bytes().replace(b"\n", ending.encode()))
+        transcript = project / "agent-transcripts" / A / f"{A}.jsonl"
+        transcript.parent.mkdir(parents=True)
+        transcript.write_text(TRANSCRIPT_A.read_text(encoding="utf-8").splitlines()[8] + "\n", encoding="utf-8")
+        call = _shell(cursor.read_transcript(transcript).events)[0]
+        results.append((call.detail["exit_code"], call.status))
+    assert results == [(3, Status.FAILED), (3, Status.FAILED)]
 
 
 def test_an_unmatched_shell_call_is_unknown_never_zero():

@@ -9,17 +9,25 @@ COMPOUND = "unknown — compound command"
 
 
 def _message(mid: str, seq: int, role: str) -> dict:
-    return {"id": mid, "data": json.dumps({"role": role, "seq": seq})}
+    """A session_message row as the real export has it: id, seq and type are columns; data is a JSON string."""
+    return {"id": mid, "seq": seq, "type": role, "data": json.dumps({"agent": "build"})}
 
 
 def _part(pid: str, mid: str, ordinal: int, body: dict) -> dict:
-    return {"id": pid, "data": json.dumps({"message_id": mid, "ordinal": ordinal, **body})}
+    """A session_part row as the real export has it: message_id, ordinal, type and call_id are columns."""
+    return {"message_id": mid, "ordinal": ordinal, "type": body["type"], "call_id": pid,
+            "data": json.dumps({"id": pid, **body})}
+
+
+def _content(text: str) -> list:
+    """The real export keeps a tool's output as state.content, a list of text items."""
+    return [{"type": "text", "text": text}]
 
 
 def _shell(command: str, exit_value, status: str = "completed", workdir: str = "C:\\work") -> dict:
     metadata = {} if exit_value is None else {"exit": exit_value}
-    return {"type": "tool", "tool": "shell", "state": {"status": status, "input": {"command": command,
-            "workdir": workdir}, "output": "ran", "metadata": metadata}}
+    return {"type": "tool", "name": "shell", "state": {"status": status, "input": {"command": command,
+            "workdir": workdir}, "content": _content("ran"), "metadata": metadata}}
 
 
 def _export(*parts: dict) -> dict:
@@ -94,17 +102,17 @@ def test_missing_exit_is_unknown(tmp_path):
 def test_exit_is_never_read_from_output_text(tmp_path):
     """Output that says 'EXIT CODE: 3' does not make an exit when metadata gives none."""
     body = _shell("pytest -q", None)
-    body["state"]["output"] = "EXIT CODE: 3"
+    body["state"]["content"] = _content("EXIT CODE: 3")
     event = _shell_event(_read(tmp_path, _export(body)))
     assert event.detail["exit_code"] is None
     assert event.detail["exit_label"] == "unknown"
 
 
 def test_write_and_edit_paths_are_file_changes(tmp_path):
-    write = {"type": "tool", "tool": "write", "state": {"status": "completed",
-             "input": {"path": "src/a.py", "content": "x = 1\n"}, "output": "", "metadata": {}}}
-    edit = {"type": "tool", "tool": "edit", "state": {"status": "completed",
-            "input": {"path": "src/b.py", "oldString": "a", "newString": "b"}, "output": "", "metadata": {}}}
+    write = {"type": "tool", "name": "write", "state": {"status": "completed",
+             "input": {"path": "src/a.py", "content": "x = 1\n"}, "content": [], "metadata": {}}}
+    edit = {"type": "tool", "name": "edit", "state": {"status": "completed",
+            "input": {"path": "src/b.py", "oldString": "a", "newString": "b"}, "content": [], "metadata": {}}}
     result = _read(tmp_path, _export(write, edit))
     edits = [e for e in result.events if e.kind is Kind.EDIT]
     assert [e.detail["path"] for e in edits] == ["src/a.py", "src/b.py"]
@@ -113,8 +121,8 @@ def test_write_and_edit_paths_are_file_changes(tmp_path):
 
 
 def test_read_part_is_a_read(tmp_path):
-    read = {"type": "tool", "tool": "read", "state": {"status": "completed", "input": {"path": "README.md"},
-            "output": "", "metadata": {}}}
+    read = {"type": "tool", "name": "read", "state": {"status": "completed", "input": {"path": "README.md"},
+            "content": [], "metadata": {}}}
     [event] = _read(tmp_path, _export(read)).events
     assert event.kind is Kind.READ
     assert event.detail["path_or_pattern"] == "README.md"
@@ -130,7 +138,7 @@ def test_text_and_reasoning_parts(tmp_path):
 
 def test_unknown_part_and_tool_types_are_counted(tmp_path):
     odd = {"type": "snapshot", "files": []}
-    other = {"type": "tool", "tool": "webfetch", "state": {"status": "completed", "input": {}, "output": "",
+    other = {"type": "tool", "name": "webfetch", "state": {"status": "completed", "input": {}, "content": [],
              "metadata": {}}}
     result = _read(tmp_path, _export(odd, other))
     assert result.unknown_types == {"part:snapshot": 1, "tool:webfetch": 1}
@@ -164,3 +172,28 @@ def test_export_that_is_not_json_is_refused_with_one_gap(tmp_path):
 def test_data_file_loads_the_table_names():
     assert opencode._TABLES == {"session": "session_v2", "instruction": "instruction_state",
                                 "message": "session_message", "part": "session_part"}
+
+
+def test_shell_output_is_the_state_content_text(tmp_path):
+    body = _shell("pytest -q", 0)
+    body["state"]["content"] = _content("one\n") + _content("two\n")
+    assert _shell_event(_read(tmp_path, _export(body))).detail["output"] == "one\ntwo\n"
+
+
+def test_cut_of_the_real_export_gives_the_right_kinds(tmp_path):
+    """Rows copied from a real OpenCode Desktop 2.5.1 export (see tests/fixtures/opencode/README.md)."""
+    result = opencode.read(Path(__file__).parent / "fixtures" / "opencode" / "export.json", session_id="ses_test",
+                           agent_id="main", parent_agent_id=None, actor=Actor.MAIN, source_name="export.json")
+    assert [e.kind for e in result.events] == [Kind.TEXT, Kind.SHELL, Kind.SHELL, Kind.READ, Kind.EDIT]
+    assert result.unknown_types == {} and result.gaps == []
+    compound, simple = [e for e in result.events if e.kind is Kind.SHELL]
+    assert compound.detail["command"].startswith("git init; git config")
+    assert compound.detail["exit_code"] is None and compound.detail["exit_label"] == COMPOUND
+    assert compound.detail["cwd"].endswith("sv-codex-sample")
+    assert compound.detail["output"].startswith("Initialized empty Git repository")
+    assert (simple.detail["command"], simple.detail["exit_code"], simple.status) == (
+        "python --version", 0, Status.COMPLETED)
+    assert simple.detail["output"].startswith("Python 3.")
+    read, edit = result.events[3], result.events[4]
+    assert read.detail["path_or_pattern"].endswith("calc.py")
+    assert (edit.detail["old"], edit.detail["new"]) == ("    return a - b", "    return a + b")

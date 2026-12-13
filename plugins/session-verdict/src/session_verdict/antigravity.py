@@ -18,12 +18,12 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..model import Actor, Capture, Event, Gap, Kind, Source, Status
-from ..readers import FileEvents
-from ..records import RawRecord, ReadResult, read_jsonl
-from ..text import scrub
+from .model import Actor, Capture, Event, Gap, Kind, Source, Status
+from .readers import FileEvents
+from .records import RawRecord, ReadResult, read_jsonl
+from .text import scrub
 
-_DATA = json.loads((Path(__file__).parents[1] / "data" / "antigravity_steps.json").read_text(encoding="utf-8"))
+_DATA = json.loads((Path(__file__).with_name("data") / "antigravity_steps.json").read_text(encoding="utf-8"))
 _TOOLS = _DATA["tools"]
 _STEPS = _DATA["steps"]
 _EXIT = re.compile(_DATA["patterns"]["exit_code"])

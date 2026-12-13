@@ -2,8 +2,8 @@
 import json
 from pathlib import Path
 
+from session_verdict import antigravity
 from session_verdict.model import Actor, Kind, Status
-from session_verdict.vendors import antigravity
 
 FIXTURES = Path(__file__).parent / "fixtures" / "antigravity"
 ENCODED = FIXTURES / "antigravity-transcript.jsonl"  # args values are JSON-encoded strings

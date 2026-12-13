@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 
 from session_verdict.model import Actor, Kind, Status
-from session_verdict.vendors import opencode
+from session_verdict.vendors import opencode_export as opencode
 
 COMPOUND = "unknown — compound command"
 

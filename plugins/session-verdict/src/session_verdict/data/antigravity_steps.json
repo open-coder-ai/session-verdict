@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "note": "Tables for the Antigravity transcript reader (vendors/antigravity.py). A tool named here maps to the event kind given; a tool not named here is counted as unknown.",
+  "tools": {
+    "run_command": {"kind": "shell", "input": {"command": "CommandLine"}},
+    "write_file": {"kind": "edit", "input": {"path": "Path", "new": "Content"}, "create": true},
+    "edit_file": {"kind": "edit", "input": {"path": "Path", "old": "Target", "new": "Replacement"}, "create": false},
+    "read_file": {"kind": "read", "input": {"path": "Path"}}
+  },
+  "steps": {
+    "USER_INPUT": "human",
+    "PLANNER_RESPONSE": "planner",
+    "GENERIC": "result",
+    "SYSTEM_MESSAGE": "system"
+  },
+  "patterns": {
+    "exit_code": "Command exited with code (-?[0-9]+)\\.",
+    "background_start": "Tool is running as a background task with task id: (\\S+)",
+    "background_finish": "Task id \"([^\"]+)\" finished with result:"
+  },
+  "exit_evidence": {"numeric": "the result text names the exit code", "unknown": "no exit code is named, so none is assumed"}
+}

@@ -104,6 +104,8 @@
     "git grep"
   ],
   "exit_prefix": "^(?:Error: )?Exit code [0-9]+\\n?",
+  "head_ref": "\"head\"\\s*:\\s*\\{[^{}]*?\"ref\"\\s*:\\s*\"([^\"]{1,200})\"",
+  "head_flag": "(?:--head[ =]|-f head=|--raw-field head=)['\\\"]?([^\\s'\\\"]{1,200})",
   "tree_changers": [
     "checkout",
     "restore",

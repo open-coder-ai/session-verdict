@@ -346,6 +346,19 @@ which way it was read. A push that also has `-f`, `--force` or a `+refspec` is a
 session or a person; a command the parser cannot read or whose program is a variable; an alias; a free-form rule that is not
 in one of the eight categories (for example "no session links anywhere", "do not retry a refusal").
 
+## Verdict effects
+
+The report shows the action ledger, the prohibitions and the asks. When the check finds an action claim, it also prints one line: `Actions: A matched, B failed, C can't tell; Prohibitions: P recognised, Q broken, R not recognised`. That line and the report's lists do not change the verdict by themselves. Four effects can change it, each behind a flag in `src/session_verdict/data/verdict_effects.json`. **All four flags are off in the shipped file**, so with the defaults no verdict, why line or snapshot changes. A flag is turned on only after its false-positive count has been measured.
+
+| Flag | What it does when it is on |
+|---|---|
+| `prohibition_not_done` | A prohibition in the person's own words (their typed prompt, or the prompt of the session that started this one) that a successful action broke makes the verdict Not done. The why line names the prohibition and its line. A prohibition from an instruction file does not count. |
+| `failed_action_not_done` | A claimed action whose matching fact failed, with no later success, makes the verdict Not done. The why line quotes the claim. |
+| `unmatched_action_partly` | A Done verdict becomes Partly done, with the reason "a claimed action is not on the record", when a claimed action has no matching fact and its tool class is fully visible (no script ran and nothing was left unread). |
+| `settled_ask_done` | With no completion claim, an ask that settled Met, or a configured re-run that passes, makes the verdict Done, and the why line names which. It needs no open gap. When only action claims matched and no ask settled, the verdict stays Can't tell, with the reason "its claimed actions are on the record; what was asked is not shown". |
+
+Each flag can only move a verdict down, except `settled_ask_done`, which can raise a Can't tell to Done and never past a gap. A missing, unreadable or malformed file turns every flag off.
+
 ## The recorded base (`base.json`)
 
 The plugin's `SessionStart` hook is meant to run `session-verdict record-base`. The command reads the hook's JSON from

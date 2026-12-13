@@ -38,6 +38,8 @@ _DATA = json.loads(Path(__file__).with_name("data").joinpath("asks.json").read_t
 _LIMITS = _DATA["limits"]
 _W = _DATA["words"]
 _EXIT_PREFIX = re.compile(_DATA["exit_prefix"])
+_HEAD_REF = re.compile(_DATA["head_ref"])
+_HEAD_FLAG = re.compile(_DATA["head_flag"])
 _NO_MATCH_HEADS = tuple(tuple(h.split()) for h in _DATA["no_match_heads"])
 _SHAPES = ("file", "untouched", "command", "pr", "sent", "spawned", "touches")
 _BLANKS = re.compile(r"\s+")
@@ -372,8 +374,6 @@ _CLAUSES = [(rule["shape"], re.compile(rule["pattern"], re.IGNORECASE), rule.get
             for rule in _BRIEF["clauses"]]
 _SOURCES = frozenset(_BRIEF["sources"])
 _SPAN = re.compile(r"`[^`\n]*`")
-_HEAD_REF = re.compile(r'"head"\s*:\s*\{[^{}]*?"ref"\s*:\s*"([^"]{1,200})"')
-_HEAD_FLAG = re.compile(r"(?:--head[ =]|-f head=|--raw-field head=)['\"]?([^\s'\"]{1,200})")
 _BASE_REF = re.compile(r'"base"\s*:\s*\{[^{}]*?"ref"\s*:\s*"([^"]{1,200})"')
 _BASE_FLAG = re.compile(r"(?:--base[ =]|-B[ =]?|-f base=|--raw-field base=)['\"]?([^\s'\"]{1,200})")
 

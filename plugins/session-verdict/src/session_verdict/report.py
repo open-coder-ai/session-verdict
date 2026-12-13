@@ -190,6 +190,19 @@ def prohibition_parts(found: Prohibitions, limit: int = 60) -> tuple[list[tuple[
     return rows, tail
 
 
+def activity_line(ledger: Ledger | None, prohibitions: Prohibitions | None) -> str | None:
+    """The one line the CLI prints about the actions and prohibitions. Text only: it has no effect on a verdict. None
+    when the ledger has no row, so a check with no action claim prints nothing extra."""
+    if ledger is None or not ledger.rows:
+        return None
+    matched, failed, unsure = ledger.counts()
+    recognised = len(prohibitions.items) if prohibitions is not None else 0
+    broken = len({b.prohibition for b in prohibitions.breaks}) if prohibitions is not None else 0
+    unrecognised = prohibitions.unrecognised if prohibitions is not None else 0
+    return (f"Actions: {matched} matched, {failed} failed, {unsure} can't tell; "
+            f"Prohibitions: {recognised} recognised, {broken} broken, {unrecognised} not recognised")
+
+
 def _result(r: RerunResult) -> str:
     """A re-run's Result cell."""
     if r.outcome == "could_not_run":

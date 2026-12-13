@@ -43,7 +43,7 @@ The expected outcome of each acceptance check is set out in section 8, adjusted 
 - A signed or in-toto export (requirement G beyond a plain file). Phase 2.
 - CI, the GitHub Action, other agent hosts. (The per-file reading order and file risk shipped as "Read before you
   commit".)
-- Recording sessions, finding bugs in the diff, approving or blocking anything, scoring agents or people.
+- Recording sessions, finding bugs in the diff, approving or blocking anything, ranking agents or people (the tool checks an agent's recorded actions against its own claims and the instructions it was given; it never ranks agents or people).
 
 **Anti-goals (a failure even if it technically works)**
 

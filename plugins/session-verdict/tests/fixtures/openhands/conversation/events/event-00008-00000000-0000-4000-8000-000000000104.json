@@ -1,0 +1,23 @@
+{
+ "kind": "ActionEvent",
+ "source": "agent",
+ "thought": [],
+ "action": {
+  "kind": "TerminalAction",
+  "is_input": false,
+  "reset": false,
+  "command": "git status --short"
+ },
+ "tool_name": "terminal",
+ "tool_call_id": "call_4",
+ "tool_call": {
+  "id": "call_4",
+  "name": "terminal",
+  "arguments": "{\"is_input\": false, \"reset\": false, \"command\": \"git status --short\"}",
+  "origin": "completion"
+ },
+ "llm_response_id": "00000000-0000-4000-8000-000000000904",
+ "security_risk": "UNKNOWN",
+ "id": "00000000-0000-4000-8000-000000000104",
+ "timestamp": "2026-12-01T10:00:08.000000"
+}

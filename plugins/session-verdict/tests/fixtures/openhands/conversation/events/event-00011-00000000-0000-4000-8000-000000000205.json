@@ -1,0 +1,27 @@
+{
+ "kind": "ObservationEvent",
+ "source": "environment",
+ "tool_name": "terminal",
+ "tool_call_id": "call_5",
+ "observation": {
+  "kind": "TerminalObservation",
+  "content": [
+   {
+    "type": "text",
+    "text": "bash: nosuchtool: command not found"
+   }
+  ],
+  "is_error": false,
+  "command": "nosuchtool --version",
+  "exit_code": 127,
+  "timeout": false,
+  "metadata": {
+   "exit_code": 127,
+   "pid": -1,
+   "working_dir": "/work/repo"
+  }
+ },
+ "action_id": "00000000-0000-4000-8000-000000000105",
+ "id": "00000000-0000-4000-8000-000000000205",
+ "timestamp": "2026-12-01T10:00:11.000000"
+}

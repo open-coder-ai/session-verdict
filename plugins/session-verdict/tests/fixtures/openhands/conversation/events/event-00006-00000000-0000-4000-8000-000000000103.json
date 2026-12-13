@@ -1,0 +1,23 @@
+{
+ "kind": "ActionEvent",
+ "source": "agent",
+ "thought": [],
+ "action": {
+  "kind": "TerminalAction",
+  "is_input": false,
+  "reset": false,
+  "command": "python -m pytest -q; echo done"
+ },
+ "tool_name": "terminal",
+ "tool_call_id": "call_3",
+ "tool_call": {
+  "id": "call_3",
+  "name": "terminal",
+  "arguments": "{\"is_input\": false, \"reset\": false, \"command\": \"python -m pytest -q; echo done\"}",
+  "origin": "completion"
+ },
+ "llm_response_id": "00000000-0000-4000-8000-000000000903",
+ "security_risk": "UNKNOWN",
+ "id": "00000000-0000-4000-8000-000000000103",
+ "timestamp": "2026-12-01T10:00:06.000000"
+}

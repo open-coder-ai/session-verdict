@@ -1,0 +1,24 @@
+{
+ "kind": "ObservationEvent",
+ "source": "environment",
+ "tool_name": "file_editor",
+ "tool_call_id": "call_7",
+ "observation": {
+  "kind": "FileEditorObservation",
+  "content": [
+   {
+    "type": "text",
+    "text": "edited"
+   }
+  ],
+  "is_error": false,
+  "command": "str_replace",
+  "path": "/work/repo/calc.py",
+  "prev_exist": true,
+  "old_content": "return a - b",
+  "new_content": "return a + b"
+ },
+ "action_id": "00000000-0000-4000-8000-000000000107",
+ "id": "00000000-0000-4000-8000-000000000207",
+ "timestamp": "2026-12-01T10:00:15.000000"
+}

@@ -39,7 +39,8 @@ def test_an_unknown_name_or_one_with_a_path_cannot_be_loaded(name):
         readers.agent_info(name)
 
 
-@pytest.mark.parametrize("vendor", VENDORS)
+# a vendor whose module has landed is read by its own tests (tests/test_vendor_<agent>.py), not refused here
+@pytest.mark.parametrize("vendor", [v for v in VENDORS if not (SRC / "vendors" / f"{v}.py").exists()])
 def test_a_listed_vendor_has_no_reader_yet_and_nothing_is_read(vendor, tmp_path):
     store = tmp_path / "store.jsonl"
     store.write_text("{}\n", encoding="utf-8")

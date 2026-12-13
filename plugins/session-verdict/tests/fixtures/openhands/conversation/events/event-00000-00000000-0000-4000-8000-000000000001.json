@@ -1,0 +1,11 @@
+{
+ "kind": "SystemPromptEvent",
+ "source": "agent",
+ "system_prompt": {
+  "type": "text",
+  "text": "You are an agent."
+ },
+ "tools": [],
+ "id": "00000000-0000-4000-8000-000000000001",
+ "timestamp": "2026-12-01T10:00:00.000000"
+}

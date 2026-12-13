@@ -33,8 +33,9 @@ in Claude Code:
 Then run `/session-verdict` in a session. The plugin's SessionStart hook records the repo's `HEAD` when the session
 begins; `/session-verdict` checks the session from inside and re-runs your configured checks from that recorded base.
 
-Other agents get the same skill through their own package. Their install steps are not witnessed in those clients,
-and these packages do not record a base or events yet: they ship the manifest and skill only.
+Other agents get the same skill through their own package. Their install steps are not witnessed in those clients.
+Only the Codex and Factory Droid packages reference a session-start hook; the others ship the manifest and skill only.
+Each agent's reader, hook file and what is not done are in [Other agents (2026-12-13)](#other-agents-2026-12-13).
 
 | Agent | Package | Install (not witnessed in that client) |
 |---|---|---|
@@ -46,6 +47,38 @@ and these packages do not record a base or events yet: they ship the manifest an
 
 To audit another session after the fact, clone the repo and run `plugins/session-verdict/bin/session-verdict` from a
 terminal (the examples below call it as `session-verdict`; it is not put on your `PATH`).
+
+## Other agents (2026-12-13)
+
+Each row is an agent in `plugins/session-verdict/src/session_verdict/data/agents.json` that has a reader, a
+session-start hook file or a plugin manifest. The agents with none of the three (Windsurf, Junie, Cline, Grok, Mistral
+Vibe, Tabnine) are not listed. The evidence tiers are:
+
+- **Witnessed**: seen in a live run of that agent. None are.
+- **Sample-tested**: checked against one sanitized real session the owner ran.
+- **Docs-only**: built from vendor docs or source; the fixtures are hand-written.
+
+| Agent | Session reader (`check --agent NAME --session PATH`) | Session-start hook file | Plugin manifest | Evidence tier | Not done |
+|---|---|---|---|---|---|
+| Codex | `codex_cli` | `hooks/codex-hooks.json`, referenced by the manifest | `.codex-plugin/plugin.json` | Sample-tested | Nothing row-specific; see the list below. |
+| Copilot | `copilot`: not on main, its reader is in #58 (open) | `hooks/copilot-hooks.json`: inert until a manifest exists | none | Sample-tested (VS Code agent `events.jsonl`, reader in #58) | No reader on main; the hook does nothing without a manifest. |
+| Cursor | `cursor` | `hooks/cursor-hooks.json`, not referenced by the manifest | `.cursor-plugin/plugin.json` | Sample-tested | A Shell exit is known only when exactly one terminal log matches; otherwise it is unknown. |
+| Devin | `devin` | none | `.devin-plugin/plugin.json` | Sample-tested | The sample ran no command, so the shell path is not sampled. |
+| Factory Droid | none: the session format is not documented | `hooks/droid-hooks.json`, referenced by the manifest | `.factory-plugin/plugin.json` | n/a (no reader) | `check` cannot read a Factory Droid session. |
+| Gemini CLI | `gemini_cli` | `hooks/gemini-hooks.json`: inert until a manifest exists | none | Docs-only | The shell exit is never stored, so every shell exit is unknown. |
+| Goose | `goose` | none | none | Docs-only | A compound command's exit is unknown. |
+| Kimi Code | `kimi_code` | `hooks/kimi-hooks.toml`: a block to append to `~/.kimi/config.toml`, not a plugin file | `kimi.plugin.json` | Docs-only | Nothing row-specific; see the list below. |
+| OpenHands | `openhands` | none | none | Docs-only | Nothing row-specific; see the list below. |
+| OpenCode | `opencode` | none | none | Sample-tested | The sample was read with the export-key fix in #62, which is open and not on main. |
+| Antigravity | `antigravity` | none | none | Sample-tested | No hook and no manifest. |
+
+**Not done, for all agents:**
+
+- No live run in any of them. No row is Witnessed, and Claude Code is still the only agent with `"witnessed": true`
+  in `data/agents.json`.
+- Copilot's reader (#58) and OpenCode's export-key fix (#62) are open, so neither is on main.
+- A compound command's recorded exit 0 is read as unknown, not as success.
+- Each session-start hook records the repo's `HEAD` only, and it never blocks the session.
 
 ## How it works
 

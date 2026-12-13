@@ -176,10 +176,11 @@ def test_a_witnessed_agent_with_no_reader_built_is_refused_in_one_line(tmp_path,
 
 def _opencode_export(path: Path) -> Path:
     """A one-command OpenCode export written inline: one assistant message holding a shell call that exited 0."""
-    shell = {"type": "tool", "tool": "shell", "state": {"status": "completed", "input": {"command": "echo hi",
-             "workdir": "/w"}, "output": "hi", "metadata": {"exit": 0}}}
-    message = {"id": "msg_1", "data": json.dumps({"role": "assistant", "seq": 1})}
-    part = {"id": "prt_1", "data": json.dumps({"message_id": "msg_1", "ordinal": 1, **shell})}
+    shell = {"type": "tool", "name": "shell", "state": {"status": "completed", "input": {"command": "echo hi",
+             "workdir": "/w"}, "content": [{"type": "text", "text": "hi"}], "metadata": {"exit": 0}}}
+    message = {"id": "msg_1", "seq": 1, "type": "assistant", "data": json.dumps({"agent": "build"})}
+    part = {"message_id": "msg_1", "ordinal": 1, "type": "tool", "call_id": "prt_1",
+            "data": json.dumps({"id": "prt_1", **shell})}
     path.write_text(json.dumps({"session_v2": [], "instruction_state": [], "session_message": [message],
                                 "session_part": [part]}), encoding="utf-8")
     return path

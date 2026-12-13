@@ -1,0 +1,12 @@
+{
+  "source": "block/goose@b87aff279222ebf269f228651120043023c749bf, read 2026-12-13: crates/goose/src/agents/platform_extensions/developer/{shell,edit,mod}.rs, crates/oi-kit-provider-types/src/conversation/",
+  "extension": "developer",
+  "separator": "__",
+  "shell": ["shell"],
+  "edit": ["write", "edit"],
+  "read": ["tree", "read_image"],
+  "read_keys": ["path"],
+  "roles": ["user", "assistant"],
+  "block_types": ["text", "image", "document", "toolRequest", "toolResponse", "toolConfirmationRequest",
+                  "actionRequired", "thinking", "redactedThinking", "systemNotification", "error"]
+}

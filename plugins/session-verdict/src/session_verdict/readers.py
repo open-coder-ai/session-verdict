@@ -16,8 +16,8 @@ from typing import Any
 from .claude_code import FileEvents, read_file
 from .model import Source
 
-__all__ = ["EXIT_EVIDENCE", "FileEvents", "ReaderRefused", "agent_info", "agents", "load_reader", "read_source",
-           "store_source"]
+__all__ = ["EXIT_EVIDENCE", "FileEvents", "ReaderRefused", "agent_info", "agents", "load_reader", "read_recorded",
+           "read_source", "store_source"]
 
 _DATA = Path(__file__).with_name("data")
 _VENDORS_PACKAGE = f"{__package__}.vendors"
@@ -79,6 +79,14 @@ def load_reader(agent: str):
 def read_source(source, *, agent: str = CLAUDE, **ids) -> FileEvents:
     """Read one source with the agent's reader; ids are the keywords read_file takes (session_id, agent_id, ...)."""
     return load_reader(agent)(source, **ids)
+
+
+def read_recorded(source, **ids) -> FileEvents:
+    """The events of one recorder file (events.jsonl written by record-event), read by vendors/recorded.py: the reader
+    every agent whose tool hooks record its events shares. It is not an allow-listed agent's reader."""
+    from .vendors import recorded
+
+    return recorded.read(source, **ids)
 
 
 def _read_claude(source, **ids) -> FileEvents:

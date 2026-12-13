@@ -1,8 +1,8 @@
 """The reader seam: one place that turns a source into FileEvents, and the allow-list of agents a reader may load for.
 
 A reader takes an opened source, a path or an iterator of rows and returns FileEvents. Claude Code's reader takes a
-path and is the only one shipped; a vendor reader would be a module named by the allow-list in data/agents.json and
-found at vendors/<agent>.py, and none exists yet, so nothing here reads a vendor store.
+path; another agent's reader is a module named by the allow-list in data/agents.json and found at vendors/<agent>.py.
+An allow-listed agent with no such module has no reader, and nothing here reads its store.
 """
 from __future__ import annotations
 

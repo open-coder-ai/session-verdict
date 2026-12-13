@@ -13,7 +13,7 @@ from session_verdict.model import Actor, Capture, Kind, Status
 from session_verdict.vendors import codex
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "codex" / "rollout.jsonl"
-FOLDER = "C:/Users/user/Work/codex/sv-codex-sample"
+FOLDER = "C:/sample"
 STAMP = "2026-12-13T14:32:10.000Z"
 
 
@@ -41,7 +41,7 @@ def _exec_call(cmd: str, call_id: str = "call_1", workdir: str = "C:\\work") -> 
             "payload": {"type": "custom_tool_call", "call_id": call_id, "name": "exec", "input": script}}
 
 
-def _result(command: str, exit_code: int | None, cwd: str = "file:///C:/Users/user/work", output: str = "") -> dict:
+def _result(command: str, exit_code: int | None, cwd: str = "file:///C:/sample/work", output: str = "") -> dict:
     """The CommandExecution item that a command's result is, with the exit code only when there is one."""
     item = {"type": "CommandExecution", "id": "exec-1", "command": ["pwsh.exe", "-Command", command], "cwd": cwd,
             "status": "failed" if exit_code not in (None, 0) else "completed", "aggregated_output": output}
@@ -90,9 +90,9 @@ def test_cwd_is_read_from_the_result(fixture_events):
 
 def test_cwd_comes_from_the_result_not_from_the_call(tmp_path):
     rows = [_exec_call("git status", workdir="C:\\elsewhere"),
-            _result("git status", 0, cwd="file:///C:/Users/user/real%20folder")]
+            _result("git status", 0, cwd="file:///C:/sample/real%20folder")]
     (shell,) = _shells(_read(_write(tmp_path, rows)).events)
-    assert shell.detail["cwd"] == "C:/Users/user/real folder"
+    assert shell.detail["cwd"] == "C:/sample/real folder"
 
 
 def test_an_exec_call_with_no_result_is_unknown(tmp_path):

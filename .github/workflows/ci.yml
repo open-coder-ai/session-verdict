@@ -30,7 +30,7 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python -m pip install pytest ruff
       - run: python -m ruff check .
-      - run: python -m pytest -q
+      - run: python -m pytest -q --durations=0 --durations-min=0
   # macOS (2 shards) and Windows (8 shards): process and git start-up is slow there, so split the files with
   # tools/test_shard.py. SHARD_COUNT is 8 on Windows and 2 on macOS; the matrix excludes the macOS shards 2 to 7.
   test-shard:
@@ -83,10 +83,10 @@ jobs:
         run: |
           $files = python tools/test_shard.py $env:SHARD_INDEX $env:SHARD_COUNT
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -m pytest -q $files
+          python -m pytest -q --durations=0 --durations-min=0 $files
           exit $LASTEXITCODE
       - name: pytest (shard ${{ matrix.shard }} of 2)
         if: runner.os != 'Windows'
         run: |
           files=$(python tools/test_shard.py "$SHARD_INDEX" "$SHARD_COUNT")
-          python -m pytest -q $files
+          python -m pytest -q --durations=0 --durations-min=0 $files

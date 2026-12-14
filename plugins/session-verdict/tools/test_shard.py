@@ -5,7 +5,7 @@
 Run from plugins/session-verdict. INDEX is 0-based, 0 <= INDEX < COUNT. The files are tests/test_*.py, split greedily
 by size in bytes: largest file first, each into the lightest shard so far (ties go to the lower shard number, and
 equal sizes sort by name). The same files give the same split, and every file lands in exactly one shard.
-One path per line, with forward slashes. An empty shard is an error, so pytest is never run with no file list
+One path per line with LF line ends (also on Windows), and forward slashes. An empty shard is an error, so pytest is never run with no file list
 (that would run everything).
 """
 from __future__ import annotations
@@ -42,7 +42,8 @@ def main(argv: list[str]) -> int:
     if not chosen:
         print(f"shard {index} of {count} has no test files", file=sys.stderr)
         return 1
-    print("\n".join(chosen))
+    # raw bytes: text-mode stdout writes CRLF on Windows, and bash would keep the CR in each file name
+    sys.stdout.buffer.write("".join(f"{name}\n" for name in chosen).encode())
     return 0
 
 

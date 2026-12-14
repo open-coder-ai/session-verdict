@@ -34,11 +34,12 @@ class TestShard(unittest.TestCase):
         self.assertEqual(test_shard.split(files, 2), [["a", "d"], ["b", "c", "e"]])
 
     def test_command_line_matches_split(self):
-        out = subprocess.run(
+        raw = subprocess.run(
             [sys.executable, str(PLUGIN / "tools" / "test_shard.py"), "3", "8"],
-            cwd=PLUGIN, capture_output=True, text=True, check=True,
-        ).stdout.split()
-        self.assertEqual(out, test_shard.split(test_shard.discover(), 8)[3])
+            cwd=PLUGIN, capture_output=True, check=True,
+        ).stdout
+        self.assertNotIn(b"\r", raw)  # a CR would stay in each file name when bash splits the output
+        self.assertEqual(raw.decode().split("\n")[:-1], test_shard.split(test_shard.discover(), 8)[3])
 
     def test_bad_arguments_fail(self):
         for args in (["8", "8"], ["-1", "4"], ["0", "0"], ["x", "4"], ["1"]):

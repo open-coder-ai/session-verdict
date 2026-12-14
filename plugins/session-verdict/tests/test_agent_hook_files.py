@@ -16,7 +16,7 @@ from gitfix import make_repo, sha
 from session_verdict import basefile
 
 PLUGIN = Path(__file__).resolve().parent.parent
-BIN = PLUGIN / "bin" / "session-verdict"
+BIN = PLUGIN / "scripts" / "session-verdict"
 HOOKS = PLUGIN / "hooks"
 WHEN = "2026-12-01T09:00:00Z"
 SID = "7b1e5a6f-0000-4000-8000-0000000000f2"
@@ -63,7 +63,7 @@ def test_the_hook_command_tries_python3_then_py_then_python_with_the_agents_root
     command = entry.get("command") or entry["bash"]
     root = {"codex": "${PLUGIN_ROOT}", "droid": "${DROID_PLUGIN_ROOT}", "gemini": "${extensionPath}",
             "cursor": "${CURSOR_PLUGIN_ROOT}", "copilot": "${PLUGIN_ROOT}"}[agent]
-    one = f'"{root}/bin/session-verdict" record-base'
+    one = f'"{root}/scripts/session-verdict" record-base'
     assert command == f"python3 -I {one} || py -3 -I {one} || python -I {one}"
 
 
@@ -72,14 +72,14 @@ def test_the_copilot_powershell_command_falls_back_and_always_exits_0():
     ps = entry["powershell"]
     assert ps.count("record-base") == 3 and ps.rstrip().endswith("exit 0")
     assert ps.index("python3 -I") < ps.index("py -3 -I") < ps.index("python -I")
-    assert "$env:PLUGIN_ROOT/bin/session-verdict" in ps
+    assert "$env:PLUGIN_ROOT/scripts/session-verdict" in ps
 
 
 def test_the_kimi_block_is_one_session_start_hook_that_only_records_the_base():
     text = (HOOKS / "kimi-hooks.toml").read_text(encoding="utf-8")
     body = [ln for ln in text.splitlines() if ln.strip() and not ln.startswith("#")]
     assert body[0] == "[[hooks]]" and body[1] == 'event = "SessionStart"' and body[-1] == "timeout = 10"
-    assert body[2].startswith('command = "python3 -I \\"/ABSOLUTE/PATH/TO/session-verdict/bin/session-verdict\\" record-base')
+    assert body[2].startswith('command = "python3 -I \\"/ABSOLUTE/PATH/TO/session-verdict/scripts/session-verdict\\" record-base')
     assert len(body) == 4 and re.findall(r"session-verdict\\\" ([\w-]+)", body[2]) == ["record-base"] * 3
     if sys.version_info >= (3, 11):
         import tomllib

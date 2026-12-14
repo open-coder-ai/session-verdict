@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I \"${extensionPath}/bin/session-verdict\" record-base || py -3 -I \"${extensionPath}/bin/session-verdict\" record-base || python -I \"${extensionPath}/bin/session-verdict\" record-base",
+            "command": "python3 -I \"${extensionPath}/scripts/session-verdict\" record-base || py -3 -I \"${extensionPath}/scripts/session-verdict\" record-base || python -I \"${extensionPath}/scripts/session-verdict\" record-base",
             "timeout": 10000
           }
         ]

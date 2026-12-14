@@ -59,7 +59,7 @@
     {"id": "n_tests", "pattern": "\\b(?P<count>\\d+)\\s+(?:(?!fail|error|broken)\\w+\\s+){0,2}tests?\\b(?!\\s+(?:fail|still|error|broken))"}
   ],
   "checker": {
-    "script": "bin/session-verdict",
+    "script": "scripts/session-verdict",
     "interpreter": "python[0-9.]*",
     "value_options": [
       "-W",

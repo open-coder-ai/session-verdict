@@ -1,8 +1,8 @@
 # Kimi Code reads hooks only from ~/.kimi/config.toml, not from a plugin. Append this block to that file and replace
-# /ABSOLUTE/PATH/TO/session-verdict with the folder that holds bin/session-verdict (the plugins/session-verdict folder
+# /ABSOLUTE/PATH/TO/session-verdict with the folder that holds scripts/session-verdict (the plugins/session-verdict folder
 # of a checkout). SessionStart gets session_id, cwd, hook_event_name and source; a timeout or any exit but 2 lets the
 # session go on, and record-base always exits 0 with no output, so it never blocks Kimi.
 [[hooks]]
 event = "SessionStart"
-command = "python3 -I \"/ABSOLUTE/PATH/TO/session-verdict/bin/session-verdict\" record-base || py -3 -I \"/ABSOLUTE/PATH/TO/session-verdict/bin/session-verdict\" record-base || python -I \"/ABSOLUTE/PATH/TO/session-verdict/bin/session-verdict\" record-base"
+command = "python3 -I \"/ABSOLUTE/PATH/TO/session-verdict/scripts/session-verdict\" record-base || py -3 -I \"/ABSOLUTE/PATH/TO/session-verdict/scripts/session-verdict\" record-base || python -I \"/ABSOLUTE/PATH/TO/session-verdict/scripts/session-verdict\" record-base"
 timeout = 10

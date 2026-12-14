@@ -1,4 +1,4 @@
-"""The SKILL.md launcher picks its interpreter (py -3 on Git Bash for Windows, else python3) and bin/session-verdict runs."""
+"""The SKILL.md launcher picks its interpreter (py -3 on Git Bash for Windows, else python3) and scripts/session-verdict runs."""
 import os
 import shutil
 import subprocess
@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-BIN = ROOT / "bin" / "session-verdict"
+BIN = ROOT / "scripts" / "session-verdict"
 SKILL = ROOT / "skills" / "session-verdict" / "SKILL.md"
 
 

@@ -114,7 +114,7 @@ def test_non_ascii_prints_under_a_cp1252_pipe(tmp_path):
     w = SessionWriter(tmp_path / "config", str(repo), "0a1b2c3d-0000-4000-8000-00000000000a")
     w.human("make the arrow \u2192 and the tick \u2713 work")
     w.finish()
-    done = subprocess.run([sys.executable, "-I", str(Path(__file__).resolve().parent.parent / "bin" / "session-verdict"),
+    done = subprocess.run([sys.executable, "-I", str(Path(__file__).resolve().parent.parent / "scripts" / "session-verdict"),
                            "list", "--repo", str(repo)], env=entry_env(tmp_path, PYTHONIOENCODING="cp1252"),
                           stdin=subprocess.DEVNULL, capture_output=True, timeout=120, check=False)
     assert done.returncode == 0, done.stderr
@@ -126,7 +126,7 @@ def test_check_in_session_prints_a_report_for_the_windows_transcript(tmp_path):
     repo = tmp_path / "repo"
     make_repo(repo, {"a.txt": "a\n"}, when=WHEN)
     place_fixture(tmp_path)
-    script = Path(__file__).resolve().parent.parent / "bin" / "session-verdict"
+    script = Path(__file__).resolve().parent.parent / "scripts" / "session-verdict"
     done = subprocess.run([sys.executable, "-I", str(script), "check", "--in-session", "--base", sha(repo)],
                           env=entry_env(tmp_path, CLAUDE_CODE_SESSION_ID=SID), cwd=repo, stdin=subprocess.DEVNULL,
                           capture_output=True, timeout=180, check=False)

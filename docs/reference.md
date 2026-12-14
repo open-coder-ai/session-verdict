@@ -115,7 +115,7 @@ git worktree of the repo are listed too. When none is found, `list` says that a 
 (`cleanupPeriodDays`). `check` prints the same four lines. The `Why:` line is the
 decision's own reason sentence, passed through the same scrub, redaction and invisible-character handling as the
 untrusted text in the report, with control characters shown as `\xNN`. `--child` passes in the exported record of a child session the agent started, which is otherwise reported
-as not read. The launcher is `plugins/session-verdict/bin/session-verdict`.
+as not read. The launcher is `plugins/session-verdict/scripts/session-verdict`.
 
 With no session given and none found for the repo, `check` still re-runs the configured commands and lists the changed
 files, and the verdict is Can't tell: "without the agent's session I can't check what you asked". Its "What I could not
@@ -982,7 +982,7 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
   `test_review_r8f.py::test_four_megabytes_of_a_command_shape_redact_near_the_floor_of_plain_text` (named `..._in_under_two_seconds` at 582a0c9); both passed on the macOS 3.x run of
   cd1bcb3 (6001 passed, 8 skipped, 3 xfailed). Since SV-D12 both compare with a plain-text baseline timed in the same run (fastest of 3, bound 1.6 times plain text; measured ratios on Linux 0.19 to 0.37); the macOS ratio is unmeasured. The non-UTF-8 file-name tests skip on macOS because APFS refuses
   such names (EILSEQ). Windows runs, tested on CI and not yet witnessed in a real session (see [Windows](#windows)). On
-  Windows `bin/session-verdict` prints `session-verdict: this Python has no ctypes or msvcrt, which Windows needs` to
+  Windows `scripts/session-verdict` prints `session-verdict: this Python has no ctypes or msvcrt, which Windows needs` to
   stderr and exits 2 for `check`, `list` and every command but the hooks `record-base` and `record-event`, only when the
   Python lacks ctypes or msvcrt; those two hooks exit 0 and print nothing in that case. WSL runs the Linux path.
 - **Windows, as measured on CI.** The `windows-latest` runner of the CI run of PR #44 (head a74866b, merged as e1eeec8),

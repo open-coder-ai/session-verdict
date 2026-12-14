@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I \"${DROID_PLUGIN_ROOT}/bin/session-verdict\" record-base || py -3 -I \"${DROID_PLUGIN_ROOT}/bin/session-verdict\" record-base || python -I \"${DROID_PLUGIN_ROOT}/bin/session-verdict\" record-base",
+            "command": "python3 -I \"${DROID_PLUGIN_ROOT}/scripts/session-verdict\" record-base || py -3 -I \"${DROID_PLUGIN_ROOT}/scripts/session-verdict\" record-base || python -I \"${DROID_PLUGIN_ROOT}/scripts/session-verdict\" record-base",
             "timeout": 10
           }
         ]

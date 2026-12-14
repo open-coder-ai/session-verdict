@@ -78,7 +78,7 @@ README.md                                  what it is, how to run it, the trust 
 plugins/session-verdict/
   .claude-plugin/plugin.json
   pyproject.toml                           pytest and ruff settings only
-  bin/session-verdict                      entry script; works under python3 -I
+  scripts/session-verdict                      entry script; works under python3 -I
   skills/session-verdict/SKILL.md          the in-session wrapper
   src/session_verdict/
     __init__.py                            __version__, REPORT_SCHEMA, RECORD_SCHEMA
@@ -118,7 +118,7 @@ Spec: design §3, §5.1 (entry), §5.11 (schema versions). Acceptance checks: no
 **Files:**
 - Create: `LICENSE`, `README.md` (one paragraph; filled in Task 16), `.claude-plugin/marketplace.json`,
   `.github/workflows/ci.yml`, `plugins/session-verdict/.claude-plugin/plugin.json`,
-  `plugins/session-verdict/pyproject.toml`, `plugins/session-verdict/bin/session-verdict`,
+  `plugins/session-verdict/pyproject.toml`, `plugins/session-verdict/scripts/session-verdict`,
   `plugins/session-verdict/src/session_verdict/__init__.py`, `plugins/session-verdict/src/session_verdict/model.py`,
   `plugins/session-verdict/src/session_verdict/cli.py` (version only for now)
 - Test: `plugins/session-verdict/tests/test_scaffold.py`, `plugins/session-verdict/tests/conftest.py`
@@ -182,7 +182,7 @@ class Timeline:
 
 ```python
 def test_entry_runs_isolated(plugin_root):
-    out = subprocess.run([sys.executable, "-I", str(plugin_root / "bin" / "session-verdict"), "--version"],
+    out = subprocess.run([sys.executable, "-I", str(plugin_root / "scripts" / "session-verdict"), "--version"],
                          capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
     assert out.returncode == 0
     assert out.stdout.strip() == "session-verdict 0.1.0"
@@ -204,7 +204,7 @@ def test_ci_actions_pinned_to_sha(repo_root):
 
 - [ ] **Step 2: Run** `python3 -m pytest -q tests/test_scaffold.py` — expect 4 failures (missing files).
 - [ ] **Step 3: Create the files.**
-  - `bin/session-verdict`: inserts `Path(__file__).resolve().parent.parent / "src"` at `sys.path[0]`, then
+  - `scripts/session-verdict`: inserts `Path(__file__).resolve().parent.parent / "src"` at `sys.path[0]`, then
     `raise SystemExit(main())`. Under `-I` the script's folder is not on the path, so this explicit insert is
     required.
   - `LICENSE`: the unmodified Apache License 2.0 text (202 lines; sha256
@@ -581,7 +581,7 @@ part of ac07.
 - Consumes: `Timeline`, `Event`, `Claim` (Tasks 1, 5).
 - Produces: `ClaimDraft(text: str, topic: str, scope: str, count: int | None)`; `extract(text: str) ->
   list[ClaimDraft]`; `in_session_cutoff(timeline: Timeline) -> int | None` (the `seq` of the last HUMAN event before
-  the first SHELL event whose command runs `bin/session-verdict`; None outside a session); `collect(timeline:
+  the first SHELL event whose command runs `scripts/session-verdict`; None outside a session); `collect(timeline:
   Timeline, cutoff: int | None) -> Claims` with `Claims(final: list[Claim], earlier: list[Claim], reports: dict[str,
   list[Claim]], final_text: str)`.
   - Final report: the main agent's TEXT events after its last non-TEXT event, before the cut-off, joined by `\n`.
@@ -1027,7 +1027,7 @@ ac08 (end to end).
   `~/.local/state/session-verdict/<session-id>/`; files `report.md`, `record.json`, `run-info.json`, overwritten.
 - Exit codes: 0 when a verdict was written (any verdict); 2 for usage and locate errors.
 - `SKILL.md`: frontmatter `name: session-verdict`, a description saying it gives a verdict on this session's work;
-  body: run `python3 -I "<this skill's base directory>/../../bin/session-verdict" check --in-session`, print its
+  body: run `python3 -I "<this skill's base directory>/../../scripts/session-verdict" check --in-session`, print its
   three lines unchanged, do not summarise or restate the report, and say that an independent check runs from a
   terminal with `session-verdict check --session <id>`.
 

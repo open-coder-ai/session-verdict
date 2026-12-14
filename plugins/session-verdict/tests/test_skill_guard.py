@@ -1,4 +1,4 @@
-"""The skill's commands stop in one line when bin/session-verdict is not a file in the shell.
+"""The skill's commands stop in one line when scripts/session-verdict is not a file in the shell.
 
 The commands are read out of SKILL.md, so the doc and the test cannot drift.
 """
@@ -23,7 +23,7 @@ pytestmark = pytest.mark.skipif(
 def _commands():
     text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
     blocks = re.findall(r"```\n(.*?)```", text, re.DOTALL)
-    return [b for b in blocks if "bin/session-verdict" in b]
+    return [b for b in blocks if "scripts/session-verdict" in b]
 
 
 VERBS = {
@@ -79,7 +79,7 @@ def test_missing_base_prints_one_line_and_the_shell_survives(verb, base, repo, t
     assert lines[-1] == "SHELL-ALIVE"
     assert len(lines) == 2
     assert lines[0] == (
-        f"session-verdict: {base}/../../bin/session-verdict is not a file in this shell; "
+        f"session-verdict: {base}/../../scripts/session-verdict is not a file in this shell; "
         "session-verdict must run where the plugin is installed"
     )
 
@@ -105,7 +105,7 @@ def test_odd_missing_base_executes_nothing(verb, base, repo, tmp_path):
     lines = out.splitlines()
     assert len(lines) == 2 and lines[1] == "SHELL-ALIVE"
     assert lines[0] == (
-        f"session-verdict: {base}/../../bin/session-verdict is not a file in this shell; "
+        f"session-verdict: {base}/../../scripts/session-verdict is not a file in this shell; "
         "session-verdict must run where the plugin is installed"
     )
 
@@ -115,7 +115,7 @@ def test_real_base_output_equals_the_unguarded_command(verb, repo, tmp_path):
     new = _run(_fill(_command(verb), str(SKILL), str(repo)), tmp_path, tmp_path)
     old_cmd = _command(verb)
     unguarded = re.search(r"^\s*(cd .*)$", old_cmd, re.MULTILINE).group(1).replace(
-        '"$base/../../bin/session-verdict"', f'"{SKILL}/../../bin/session-verdict"'
+        '"$base/../../scripts/session-verdict"', f'"{SKILL}/../../scripts/session-verdict"'
     ).replace("$sv_py", "python3")  # the POSIX interpreter the block would choose
     old = _run(_fill(unguarded, str(SKILL), str(repo)), tmp_path, tmp_path)
     assert new == old
@@ -125,8 +125,8 @@ def test_real_base_output_equals_the_unguarded_command(verb, repo, tmp_path):
 @pytest.mark.parametrize("verb", list(VERBS))
 def test_odd_but_real_base_runs_the_launcher(verb, repo, tmp_path):
     base = tmp_path / "it's a $HOME `x` \"q\"" / "skills" / "session-verdict"
-    (base.parent.parent / "bin").mkdir(parents=True)
+    (base.parent.parent / "scripts").mkdir(parents=True)
     base.mkdir(parents=True)
-    (base.parent.parent / "bin" / "session-verdict").write_text("print('LAUNCHED')\n")
+    (base.parent.parent / "scripts" / "session-verdict").write_text("print('LAUNCHED')\n")
     out, _ = _run(_fill(_command(verb), str(base), str(repo)), tmp_path, tmp_path)
     assert out.splitlines() == ["LAUNCHED", "SHELL-ALIVE"]

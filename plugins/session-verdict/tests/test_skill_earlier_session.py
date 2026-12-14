@@ -28,7 +28,7 @@ def test_the_previous_session_with_no_id_runs_list_and_asks_without_guessing():
     s = section()
     assert "Do not guess which one" in s
     assert re.search(r"Run `list`.*ask the user which one", s)
-    assert s.count("bin/session-verdict\" list") == 1
+    assert s.count("scripts/session-verdict\" list") == 1
 
 
 def test_the_bare_command_still_checks_the_running_session():

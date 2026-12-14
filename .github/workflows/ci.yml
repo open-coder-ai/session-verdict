@@ -6,13 +6,15 @@ on:
   push:
     branches: [main]
 jobs:
+  # The two required checks, `test (ubuntu-latest, 3.x)` and `test (ubuntu-latest, 3.10)`. Unsharded; keep these names.
   test:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest]
         python: ["3.10", "3.x"]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: plugins/session-verdict
@@ -29,3 +31,62 @@ jobs:
       - run: python -m pip install pytest ruff
       - run: python -m ruff check .
       - run: python -m pytest -q
+  # macOS (2 shards) and Windows (8 shards): process and git start-up is slow there, so split the files with
+  # tools/test_shard.py. SHARD_COUNT is 8 on Windows and 2 on macOS; the matrix excludes the macOS shards 2 to 7.
+  test-shard:
+    name: test (${{ matrix.os }}, ${{ matrix.python }}, shard ${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+        python: ["3.10", "3.x"]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        exclude:
+          - os: macos-latest
+            shard: 2
+          - os: macos-latest
+            shard: 3
+          - os: macos-latest
+            shard: 4
+          - os: macos-latest
+            shard: 5
+          - os: macos-latest
+            shard: 6
+          - os: macos-latest
+            shard: 7
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      SHARD_INDEX: ${{ matrix.shard }}
+      SHARD_COUNT: ${{ matrix.os == 'windows-latest' && 8 || 2 }}
+    defaults:
+      run:
+        working-directory: plugins/session-verdict
+    steps:
+      # windows-latest: git must not turn LF into CRLF, or byte-compared snapshots and fixtures differ
+      - run: git config --global core.autocrlf false
+        working-directory: .
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install pytest ruff
+      # once per OS and Python version is enough
+      - run: python -m ruff check .
+        if: matrix.shard == 0
+      # Windows keeps its default shell (PowerShell), as the unsharded job always ran: under Git-bash some tests
+      # fail (seen on this PR: test_review_r11 and test_review_r4a).
+      - name: pytest (shard ${{ matrix.shard }} of ${{ matrix.os == 'windows-latest' && 8 || 2 }})
+        if: runner.os == 'Windows'
+        run: |
+          $files = python tools/test_shard.py $env:SHARD_INDEX $env:SHARD_COUNT
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pytest -q $files
+          exit $LASTEXITCODE
+      - name: pytest (shard ${{ matrix.shard }} of 2)
+        if: runner.os != 'Windows'
+        run: |
+          files=$(python tools/test_shard.py "$SHARD_INDEX" "$SHARD_COUNT")
+          python -m pytest -q $files

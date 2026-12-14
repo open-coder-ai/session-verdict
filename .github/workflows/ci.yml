@@ -62,7 +62,6 @@ jobs:
     defaults:
       run:
         working-directory: plugins/session-verdict
-        shell: bash
     steps:
       # windows-latest: git must not turn LF into CRLF, or byte-compared snapshots and fixtures differ
       - run: git config --global core.autocrlf false
@@ -77,7 +76,17 @@ jobs:
       # once per OS and Python version is enough
       - run: python -m ruff check .
         if: matrix.shard == 0
+      # Windows keeps its default shell (PowerShell), as the unsharded job always ran: under Git-bash some tests
+      # fail (seen on this PR: test_review_r11 and test_review_r4a).
       - name: pytest (shard ${{ matrix.shard }} of ${{ matrix.os == 'windows-latest' && 8 || 2 }})
+        if: runner.os == 'Windows'
+        run: |
+          $files = python tools/test_shard.py $env:SHARD_INDEX $env:SHARD_COUNT
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pytest -q $files
+          exit $LASTEXITCODE
+      - name: pytest (shard ${{ matrix.shard }} of 2)
+        if: runner.os != 'Windows'
         run: |
           files=$(python tools/test_shard.py "$SHARD_INDEX" "$SHARD_COUNT")
           python -m pytest -q $files

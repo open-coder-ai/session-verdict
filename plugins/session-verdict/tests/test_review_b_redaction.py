@@ -1,11 +1,10 @@
 """Review group B, item 6: redaction of the secret shapes the first set missed."""
 import json
-import re
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from childrun import finishes
+from _redaction_backtrack import _MB, ADVERSARIAL, _finishes  # noqa: F401  (other test files import these from here)
 from test_export import all_claims, outcome
 from test_report import timeline
 
@@ -103,52 +102,18 @@ def test_the_commands_of_record_events_are_redacted(command):
         assert secret not in text
 
 
-def _sub(pattern: str, text: str) -> None:
-    """Run one pattern over text; used in a child process so a runaway one can be stopped."""
-    re.compile(pattern).sub("[REDACTED]", text)
-
-
-def _finishes(pattern: str, text: str, seconds: float = 1.0) -> bool:
-    """Whether pattern.sub(text) returns within seconds; a child that overruns is terminated."""
-    return finishes(_sub, (pattern, text), seconds)[0]
-
-
-_MB = 1_000_000
-ADVERSARIAL = {
-    "letters": "a" * _MB,
-    "token_run": "token" * (_MB // 5),
-    "password_run": "password=" * (_MB // 9),
-    "key_run": "api_key" * (_MB // 7),
-    "begin_run": PEM_BEGIN * (_MB // 27),
-    "begin_spaces": "-----BEGIN " + " " * _MB,
-    "scheme_run": "://u:" * (_MB // 5),
-    "scheme_letters": "a" * (_MB // 2) + "://" + "a" * (_MB // 2),
-    "user_run": "://u:" + "a:" * (_MB // 2),
-    "bearer_run": "Bearer " * (_MB // 7),
-    "authorization_run": "Authorization: " * (_MB // 15),
-    "jwt_run": "eyJ" + "a." * (_MB // 2),
-    "prefix_run": "xoxb-" * (_MB // 5) + "sk-" * (_MB // 30) + "AIza" * (_MB // 40),
-    "base64_run": "aA1/" * (_MB // 4),
-    "spaces": " " * _MB,
-    "pw_run": "pw" * 500_000,
-    "pwd_run": "pwd" * 400_000,
-    "passwd_run": "passwd" * 250_000,
-    "pw_dash_run": "pw-" * 333_333,
-    "pw_underscore_run": "pw_" * 333_333,
-    "pw_x_run": "pwx" * 333_333,
-}
-
-
-@pytest.mark.parametrize("entry", json.loads((DATA / "redaction.json").read_text())["patterns"],
-                         ids=lambda e: e["name"])
-def test_no_redaction_pattern_backtracks_on_a_one_megabyte_string(entry):
-    slow = [name for name, text in ADVERSARIAL.items() if not _finishes(entry["pattern"], text)]
-    assert slow == []
-
-
 def test_redaction_data_names_are_unique_and_each_has_a_sample():
     patterns = json.loads((DATA / "redaction.json").read_text())["patterns"]
     names = [p["name"] for p in patterns]
     assert len(names) == len(set(names)) and all(p.get("sample") or p.get("sample_parts") for p in patterns)
     assert {"slack_token", "google_api_key", "stripe_key", "jwt", "npm_token", "url_userinfo", "aws_secret_key"} <= set(
         names)
+
+
+def test_the_backtrack_slices_are_disjoint_and_cover_every_redaction_pattern():
+    from _redaction_backtrack import PATTERNS, SLICES
+
+    slices = [PATTERNS[i::SLICES] for i in range(SLICES)]
+    names = [p["name"] for s in slices for p in s]
+    assert len(names) == len(set(names))
+    assert sorted(names) == sorted(p["name"] for p in json.loads((DATA / "redaction.json").read_text())["patterns"])

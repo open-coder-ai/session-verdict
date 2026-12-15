@@ -74,16 +74,16 @@ def test_no_command_block_of_the_skill_has_a_backtick():
     assert [b for b in found if "`" in b] == []
 
 
-def test_the_python_choice_is_a_python3_then_py_3_then_python_chain():
-    text = SKILL.read_text(encoding="utf-8")
-    line = ('if python3 -c "pass" 2>/dev/null; then sv_py=python3; elif py -3 -c "pass" 2>/dev/null; '
-            'then sv_py="py -3"; else sv_py=python; fi')
-    assert text.count(line) == 4 and "uname" not in text and "rev-parse" not in text
+def test_the_interpreter_rule_is_python3_then_py_3_then_python_and_no_shell_picks_it():
+    text = " ".join(SKILL.read_text(encoding="utf-8").split())
+    assert "`python3`. Use `py -3` in its place when the shell has no `python3`, then `python` when it has no `py`" in text
+    assert "sv_py" not in text and "uname" not in text and "rev-parse" not in text
+    assert text.count("python3 -I '<base>/../../scripts/session-verdict'") == 4
 
 
 def test_the_skill_asks_the_script_for_the_folder_and_writes_the_file_with_the_write_tool():
     text = " ".join(SKILL.read_text(encoding="utf-8").split())
-    assert 'scripts/session-verdict" asks-path' in text
+    assert "scripts/session-verdict' asks-path" in text
     assert "with the Write tool" in text and "XDG_STATE_HOME" not in text and "mkdir" not in text
 
 

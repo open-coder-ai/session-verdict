@@ -11,14 +11,18 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import threading
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .records import read_repo_file
+from .records import MAX_REPO_FILE_BYTES, read_repo_file
 from .text import untrusted
 
 _TIMEOUT = 60
+_LIMITS = json.loads(Path(__file__).with_name("data").joinpath("limits.json").read_text(encoding="utf-8"))
+_OUTPUT_CAP = _LIMITS["max_git_output_bytes"]
+_ERROR_CAP = 1 << 20  # of git's stderr, which only its first line is ever shown from
 _DIFF_LIKE = {"diff", "log", "show", "format-patch"}
 _UNREADABLE = "<unreadable config>"
 _HUNK = re.compile(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
@@ -58,6 +62,18 @@ class GitTooOld(Exception):
 
 class GitError(Exception):
     """A git command failed, timed out or could not start."""
+
+
+class GitTimeout(GitError):
+    """A git command did not finish in its time; a caller may treat it as not run rather than as failed."""
+
+
+class CloneTimeout(GitTimeout):
+    """A clone of the repo did not finish in its time (scaled to the repo's size); the work was not judged."""
+
+
+class GitOutputTooLarge(GitError):
+    """A git command wrote more than the cap on its output; it was stopped."""
 
 
 class UnsafeRepoConfig(GitError):
@@ -571,17 +587,73 @@ def _env(file_transport: bool = False) -> dict:
     return env
 
 
-def _run(argv: list[str], cwd: Path, env: dict) -> subprocess.CompletedProcess:
-    """Start one git process: no shell, no stdin, a timeout."""
-    return subprocess.run(
-        argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, capture_output=True, shell=False, timeout=_TIMEOUT,
-        check=False,
+def _drain(stream, cap: int, sink: bytearray, stop) -> None:
+    """Read a pipe to its end into sink, keeping at most cap bytes; stop() is called once, at the first byte past cap."""
+    over = False
+    try:
+        while True:
+            chunk = stream.read1(1 << 16)
+            if not chunk:
+                return
+            if not over and len(sink) + len(chunk) > cap:
+                over = True
+                stop()
+            if not over:
+                sink += chunk
+    except (OSError, ValueError):
+        return
+
+
+def _kill(proc: subprocess.Popen) -> None:
+    """Kill git and, where it has its own session, everything it started (a clone's pack and transport helpers)."""
+    try:
+        if os.name == "nt":
+            proc.kill()
+        else:
+            os.killpg(proc.pid, 9)
+    except OSError:
+        pass
+
+
+def _run(argv: list[str], cwd: Path, env: dict, timeout: int | None = None) -> subprocess.CompletedProcess:
+    """Start one git process: no shell, no stdin, a timeout (the module's, or `timeout` seconds), and a cap on what it
+    may write: output is read as it comes and git is stopped at the cap, so a huge blob or diff never sits in memory."""
+    limit = _TIMEOUT if timeout is None else timeout
+    proc = subprocess.Popen(
+        argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        shell=False, start_new_session=os.name != "nt",
     )
+    out, err, big = bytearray(), bytearray(), threading.Event()
+
+    def stop() -> None:
+        big.set()
+        _kill(proc)
+
+    threads = [threading.Thread(target=_drain, args=(proc.stdout, _OUTPUT_CAP, out, stop), daemon=True),
+               threading.Thread(target=_drain, args=(proc.stderr, _ERROR_CAP, err, lambda: None), daemon=True)]
+    for thread in threads:
+        thread.start()
+    try:
+        proc.wait(timeout=limit)
+    except subprocess.TimeoutExpired:
+        _kill(proc)
+        proc.wait()
+        raise
+    finally:
+        for thread in threads:
+            thread.join(10)
+        for stream in (proc.stdout, proc.stderr):
+            stream.close()
+    if big.is_set():
+        raise GitOutputTooLarge(f"its output is larger than {_OUTPUT_CAP} bytes")
+    return subprocess.CompletedProcess(argv, proc.returncode, bytes(out), bytes(err))
 
 
 def _git(repo: Path, args: tuple[str, ...], check: bool, file_transport: bool = False,
-         also: tuple[Path, ...] = ()) -> subprocess.CompletedProcess:
-    """Guard repo on every call, then run git under the fixed config; raise GitError on failure when check."""
+         also: tuple[Path, ...] = (), timeout: int | None = None) -> subprocess.CompletedProcess:
+    """Guard repo on every call, then run git under the fixed config; raise GitError on failure when check.
+
+    `timeout` is the seconds this call may take when it is not the module's default."""
     found = config_guard(repo)
     if found is not None:
         raise UnsafeRepoConfig(found)
@@ -594,9 +666,11 @@ def _git(repo: Path, args: tuple[str, ...], check: bool, file_transport: bool = 
         argv = [git_exe(repo, also), "--no-replace-objects", *args]
         env = _env(file_transport)
         env["PATH"] = absolute_path(repo, also)
-        done = _run(argv, repo, env)
+        done = _run(argv, repo, env) if timeout is None else _run(argv, repo, env, timeout)
     except subprocess.TimeoutExpired as exc:
-        raise GitError(f"git {sub} timed out after {_TIMEOUT} s") from exc
+        raise GitTimeout(f"git {sub} timed out after {_TIMEOUT if timeout is None else timeout} s") from exc
+    except GitOutputTooLarge as exc:
+        raise GitOutputTooLarge(f"git {sub}: {exc}") from exc
     except OSError as exc:
         raise GitError(f"git {sub} could not start: {exc.strerror or exc}") from exc
     if check and done.returncode != 0:
@@ -622,9 +696,29 @@ def require_git(repo: Path | None = None) -> None:
                         "(GIT_CONFIG_GLOBAL is not read before it); upgrade git")
 
 
-def git(repo: Path, *args: str, check: bool = True, file_transport: bool = False, also: tuple[Path, ...] = ()) -> str:
+def git(repo: Path, *args: str, check: bool = True, file_transport: bool = False, also: tuple[Path, ...] = (),
+        timeout: int | None = None) -> str:
     """Run git in repo and return its stdout as text; refuses a repo whose config can run programs; never runs a git inside a repo in also."""
-    return _git(repo, args, check, file_transport, also).stdout.decode("utf-8", errors="replace")
+    return _git(repo, args, check, file_transport, also, timeout).stdout.decode("utf-8", errors="replace")
+
+
+def clone_timeout(repo: Path) -> int:
+    """Seconds a clone of repo may take: the usual limit, plus time for each MiB of objects the repo holds.
+
+    A clone repacks what it copies, so a repo with big objects needs more than a small one; the size comes from
+    `git count-objects -v` (packed plus loose, in KiB). When it cannot be read the usual limit is used.
+    """
+    try:
+        text = git(repo, "count-objects", "-v")
+    except GitError:
+        return _TIMEOUT
+    kib = 0
+    for line in text.splitlines():
+        key, _, value = line.partition(":")
+        if key in ("size", "size-pack", "size-garbage") and value.strip().isdigit():
+            kib += int(value)
+    extra = kib // 1024 // _LIMITS["clone_mib_per_second"]
+    return min(_LIMITS["clone_seconds_max"], _TIMEOUT + extra)
 
 
 def _ok(repo: Path, *args: str) -> str | None:
@@ -872,6 +966,10 @@ def _behind(repo: Path, ref: str, full: str, session_start: str | None) -> tuple
 def show_file(repo: Path, rev: str, path: str) -> bytes | None:
     """The bytes of path at rev, or None when there is no such file."""
     if not rev or rev.startswith("-"):
+        return None
+    size = _ok(repo, "cat-file", "-s", f"{rev}:{path}")
+    if size is None or not size.isdigit() or int(size) > MAX_REPO_FILE_BYTES:
+        # the same cap the working-tree read has: a file over it is read as absent, never held in memory
         return None
     done = _git(repo, ("cat-file", "blob", f"{rev}:{path}"), False)
     return done.stdout if done.returncode == 0 else None

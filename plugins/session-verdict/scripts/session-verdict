@@ -3,6 +3,12 @@
 import os
 import sys
 
+if sys.version_info < (3, 10):
+    # before any import of the package, which uses syntax older Pythons cannot load. A hook says it once on stderr
+    # (never on stdout, which would enter the session) and exits 1, so the hook's next interpreter is tried.
+    sys.stderr.write("session-verdict: needs Python 3.10 or later; this is %d.%d\n" % sys.version_info[:2])
+    raise SystemExit(1 if sys.argv[1:2] in (["record-base"], ["record-event"]) else 2)
+
 if os.name == "nt":
     # Windows needs ctypes and msvcrt; a Python that lacks them stops here, before the modules below are imported.
     try:

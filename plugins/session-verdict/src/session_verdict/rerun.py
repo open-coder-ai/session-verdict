@@ -20,7 +20,17 @@ from pathlib import Path
 from . import fsops
 from .detect import _DATA as _DETECT
 from .detect import WORDS, default_ignored
-from .gitrepo import GitError, UnsafeRepoConfig, absolute_path, git, repo_facts, uncommitted
+from .gitrepo import (
+    CloneTimeout,
+    GitError,
+    GitTimeout,
+    UnsafeRepoConfig,
+    absolute_path,
+    clone_timeout,
+    git,
+    repo_facts,
+    uncommitted,
+)
 from .model import RerunResult
 from .records import read_repo_file
 from .setting import RESERVED as SETUP
@@ -323,8 +333,12 @@ def prepare_copy(repo: Path, dest: Path, commit: str | None = None) -> CopyInfo:
     top = Path(git(repo, "rev-parse", "--show-toplevel").rstrip("\n"))
     dest = Path(dest).resolve()
     no_hooks = dest / ".git" / _NO_HOOKS
-    git(top, "clone", "-q", "--no-local", "--no-checkout", "--template=", "--config", f"core.hooksPath={no_hooks}",
-        "--", str(top), str(dest), file_transport=True, also=(dest,))
+    # a clone repacks what it copies, so its time limit grows with the repo's size
+    try:
+        git(top, "clone", "-q", "--no-local", "--no-checkout", "--template=", "--config", f"core.hooksPath={no_hooks}",
+            "--", str(top), str(dest), file_transport=True, also=(dest,), timeout=clone_timeout(top))
+    except GitTimeout as exc:
+        raise CloneTimeout(str(exc)) from exc
     no_hooks.mkdir()
     git(dest, "checkout", "-q", "-f", "--detach", commit or facts.head, also=(top,))
     if commit is not None:
@@ -931,7 +945,8 @@ def rerun_all(repo: Path, setting: Setting, base: str | None = None) -> tuple[tu
         try:
             try:
                 info = prepare_copy(repo, run_root / "tree")
-            except UnsafeRepoConfig:
+            except (UnsafeRepoConfig, CloneTimeout):
+                # a copy that did not finish in time is not a verdict on the work: the caller reports it as git not run
                 raise
             except (GitError, OSError, CopyError) as exc:
                 # the temporary folder's name differs each run and stays out of the report

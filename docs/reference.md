@@ -189,7 +189,9 @@ session-verdict check --session <id> [--repo DIR] [--base SHA] [--child ID=FILE 
 
 `list` shows the sessions recorded for the repo. The id it prints is the transcript file's name, the one
 `--session` looks up; a session that continued an earlier one shows "(continues <earlier id>)". Sessions that ran in a
-git worktree of the repo are listed too. When none is found, `list` says that a worktree session needs
+git worktree of the repo are listed too. To stay fast on a long history, `list` (and `check` with no session) reads only
+the opening of each transcript, its first 2,000 records or 4 MiB; a session that first entered the repo's folder after
+that is not listed, and `--session <id or path>` still finds it. When none is found, `list` says that a worktree session needs
 `--repo <worktree path>` or a transcript file path, and that Claude Code deletes transcripts after 30 days by default
 (`cleanupPeriodDays`). `check` prints the same four lines. The `Why:` line is the
 decision's own reason sentence, passed through the same scrub, redaction and invisible-character handling as the
@@ -445,7 +447,10 @@ stdin and writes into the session's state folder, the one the check writes its r
 (`$XDG_STATE_HOME/session-verdict/<session-id>/`). **Nothing reads these files yet: `check` ignores them and leaves
 them alone.** The command prints nothing, because a hook's stdout enters the model's context, and exits 0 on every
 path, because a failing `SessionStart` hook is only a non-blocking error: that holds for a bad argument, a damaged
-`data/limits.json` and a package that cannot be imported too, and in those cases nothing is written.
+`data/limits.json` and a package that cannot be imported too, and in those cases nothing is written. The one exception
+is a Python older than 3.10: the launcher writes `session-verdict: needs Python 3.10 or later; this is 3.9` to stderr
+(never stdout) and exits 1, so the hook's chain moves on to its next interpreter; `check` and the other commands exit 2
+with the same line.
 
 **What is checked on the state folder** (the same rules the check uses):
 
@@ -569,7 +574,11 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
   user config is ignored, a repo that git trusts only through a global `safe.directory` also gives Can't tell.
   Ignoring the user config uses `GIT_CONFIG_GLOBAL`, which needs git 2.32 or later; the check
   refuses to run on git older than 2.32 (exit 2, with the version found). git missing or timing out gives Can't
-  tell.
+  tell. The copy of the repo a re-run needs is a clone, whose time limit is 60 s plus 1 s for each 2 MiB of objects
+  (at most 30 minutes), so a large repo is given time; a clone that still does not finish gives Can't tell, saying the
+  repo may be too large to copy, never Partly done. Output from git is read as it comes and capped at 128 MiB (a command
+  that writes more is stopped and gives Can't tell), and a file read from the base commit is capped at 16 MiB, as a
+  file in the working tree is.
 - **A claim is judged per command and per scope.** Every command of a shell call is judged, so a failed check followed by
   a passing one in the same call does not give Done. A failing exit code is attributed to the last command only when
   no earlier command in the call (`&&`, or under `set -e`) could be the one that failed; otherwise the result is
@@ -907,7 +916,7 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
   at 7d568e3) and `pypi-` followed by 13 hyphenated words (redacted at 7d568e3) are kept now. Base64 tokens that decode
   to a known shape, secrets wrapped over lines, `key:` and `pass:` values, `--password X`, `curl -u user:pw` and
   `https://TOKEN@host` are redacted; `key:` and `pass:` values in prose and a word after a wrapped secret are
-  over-redacted. A base64 hash (a base64 sha256, an integrity hash) of 40 or more characters is redacted too. A secret the agent obfuscated is not redacted: quote concatenation (`"sk""-..."`), variable concatenation, hex, `%XX`, reversed text, rot13, a zero-width character inside it, fullwidth letters, spaced letters, `\u`, octal or `\x` escapes, and a `printf` or `join` split.
+  over-redacted. A base64 hash (a base64 sha256, an integrity hash) of 40 or more characters is redacted too. A secret the agent obfuscated is not redacted: quote concatenation (`"sk""-..."`), variable concatenation, hex, `%XX`, reversed text, rot13, fullwidth letters, spaced letters, `\u`, octal or `\x` escapes, and a `printf` or `join` split.
 - **A `--base` that names a local branch the agent moved is never flagged (false Done).** The developer chose it.
 - **A skipped or refused transcript file or line gives Can't tell.** A line over 16 MiB, a file over 1 GiB, a
   FIFO, a link leading out of the session folder, or a session past 200,000 records is not read and is said so. A

@@ -10,6 +10,9 @@ from pathlib import Path
 from . import gitrepo, records
 from .records import Refused, read_jsonl, read_small
 
+_HEAD_BYTES = records.LIMITS["list_head_bytes"]
+_HEAD_RECORDS = records.LIMITS["list_head_records"]
+
 _SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{7,127}")
 _BOM = "\ufeff"
 
@@ -123,10 +126,13 @@ def _worktree_targets(repo: Path) -> set[str]:
 
 
 def _candidate(path: Path, targets: set[str]) -> Candidate | None:
-    """A Candidate when any record's cwd is one of targets and the file is named <valid session id>.jsonl.
+    """A Candidate when a record's cwd is one of targets and the file is named <valid session id>.jsonl.
 
-    The id is the file's stem, the one find_session looks up. Other valid ids the records carry (history copied in
-    by a resumed or continued session) are kept in `continues`.
+    Only the start of the file is read (the first list_head_records records or list_head_bytes bytes, whichever comes
+    first), so listing a long history costs what its sessions' openings cost, not their whole size. The id is the
+    file's stem, the one find_session looks up. Other valid ids the records carry (history copied in by a resumed or
+    continued session) are kept in `continues`. A session that first entered this folder after its opening is not
+    listed; naming it with --session still works.
     """
     session_id = path.stem
     if not valid_session_id(session_id):
@@ -134,7 +140,8 @@ def _candidate(path: Path, targets: set[str]) -> Candidate | None:
     first_cwd = first_timestamp = first_prompt = None
     earlier: list[str] = []
     matched = False
-    for record in read_jsonl(path, root=Path(path).parent.parent).records:
+    head = read_jsonl(path, root=Path(path).parent.parent, max_records=_HEAD_RECORDS, head_bytes=_HEAD_BYTES)
+    for record in head.records:
         data = record.data
         cwd = data.get("cwd")
         if isinstance(cwd, str):

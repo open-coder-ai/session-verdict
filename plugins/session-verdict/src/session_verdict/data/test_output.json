@@ -528,5 +528,20 @@
       "count": "[1-9]\\d*",
       "option": "-n"
     }
+  },
+  "contradicts_exit_zero": [
+    "go_failed",
+    "cargo_failed",
+    "jest_failed",
+    "vitest_failed",
+    "maven_failed",
+    "dotnet_failed",
+    "rspec_failed"
+  ],
+  "collection": {
+    "note": "What a pytest collection error says it was. `broken_code` is the repo's own code failing (a SyntaxError, an IndentationError, a TabError, or a name its own module does not define): a failure. `missing_module` is a module that is not installed: the re-run could not run, unless the module's top-level name is a file or folder at the top of the repo. `cannot_import` captures the name, the module and, in brackets, the file the module was loaded from.",
+    "broken_code": "^(?:E\\s+| *ERROR \\S.* - )(?:SyntaxError|IndentationError|TabError)\\b",
+    "missing_module": "^(?:E\\s+| *ERROR \\S.* - )ModuleNotFoundError: No module named '([\\w.]+)'",
+    "cannot_import": "^(?:E\\s+| *ERROR \\S.* - )ImportError: cannot import name '[^']*' from '[^']*'(?: \\(([^)\\n]*)\\))?"
   }
 }

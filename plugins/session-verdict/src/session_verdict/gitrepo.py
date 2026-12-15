@@ -993,6 +993,22 @@ def list_tree(repo: Path, rev: str, folder: str = "") -> dict[str, str] | None:
     return found
 
 
+def list_dirs(repo: Path, rev: str, folder: str = "") -> list[str]:
+    """The names of the folders directly in folder at rev ("" is the top); empty when rev or folder is not there."""
+    if not rev or rev.startswith("-") or folder.startswith(("-", "/")) or "\0" in folder:
+        return []
+    done = _git(repo, ("ls-tree", "-z", f"{rev}:{folder}" if folder else rev), False)
+    if done.returncode != 0:
+        return []
+    found = []
+    for entry in done.stdout.decode("utf-8", errors="surrogateescape").split("\0"):
+        head, _, name = entry.partition("\t")
+        fields = head.split()
+        if len(fields) == 3 and fields[1] == "tree" and name:
+            found.append(name)
+    return sorted(found)
+
+
 def head_at(repo: Path, iso_time: str) -> str | None:
     """The commit HEAD pointed at at iso_time by HEAD's reflog, or None when the reflog has no entry that old."""
     when = epoch(iso_time)
@@ -1141,7 +1157,9 @@ def hunks_since(repo: Path, start: str) -> list[Hunk]:
     top = Path(git(repo, "rev-parse", "--show-toplevel").rstrip("\n"))
     others = _git(repo, ("ls-files", "-z", "--others", "--exclude-standard", "--full-name", "--", ":/"), True).stdout
     others = others.decode("utf-8", errors="surrogateescape")
-    for path in sorted(p for p in others.split("\0") if p):
+    from .detect import default_ignored
+
+    for path in sorted(p for p in others.split("\0") if p and not default_ignored(p)):
         hunk = _untracked_hunk(top, path)
         if hunk is not None:
             hunks.append(hunk)

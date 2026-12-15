@@ -85,9 +85,11 @@ def test_windows_env_leaves_out_a_system_variable_the_parent_lacks(tmp_path):
     assert "ComSpec" not in rerun.windows_env(tmp_path, {})
 
 
-def test_the_posix_env_is_not_changed_by_the_windows_list(tmp_path):
+def test_the_posix_env_is_not_changed_by_the_windows_list(tmp_path, monkeypatch):
     if os.name == "nt":
         pytest.skip("this is the POSIX shape")
+    for name in ("HOME", "RUSTUP_HOME", "PYENV_ROOT", "ASDF_DATA_DIR", "VOLTA_HOME"):
+        monkeypatch.setenv(name, str(tmp_path / "nohome"))
     env = rerun._env(tmp_path)
     assert set(env) == {"PATH", "LANG", "HOME", "TMPDIR"}
 

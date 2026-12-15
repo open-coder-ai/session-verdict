@@ -1,6 +1,9 @@
 {
   "name": "session-verdict",
   "owner": {"name": "open-coder-ai"},
+  "metadata": {
+    "description": "Judges whether a coding agent session's work was really done, from its transcript and a clean re-run."
+  },
   "plugins": [
     {
       "name": "session-verdict",

@@ -1109,6 +1109,12 @@ access-list check: the folder is refused when an entry in its access list allows
 SYSTEM, Administrators, TrustedInstaller, CREATOR OWNER, OWNER RIGHTS, your user or the process's default owner. An entry
 of a type the check does not know, and a folder with no access list at all, are refused.
 
+**One folder for every shell.** A native process and Git Bash name different default owners in their tokens, so a folder
+one makes can show an owner the other does not list. The owner test passes a folder owned by Administrators too, but only
+when your token lists Administrators and the folder's access list gives your own SID full control; another user's folder
+(owned by Administrators, granting that user) is still refused. Tested on the Windows CI job, native to Git Bash and back:
+`test_winfs_shells.py`.
+
 **What is weaker than on Linux and macOS, in plain words.**
 
 1. *Who may write.* The access-list check is coarser than the POSIX mode test. It refuses a folder when a harmless group,

@@ -16,7 +16,7 @@ from session_verdict.model import Verdict
 
 T1 = "2026-12-01T09:00:00Z"
 T2 = "2026-12-01T10:00:00Z"
-LINE = ("The setting file was not read and nothing was re-run: the base came from a ref the agent could change. Pass "
+LINE = ("The repo's own files were not read from the base, because it came from a ref the agent could change. Pass "
         "`--base <sha>` (a commit id taken before the session) for an independent check. Affects: every re-run.")
 
 

@@ -280,7 +280,8 @@ def test_a_refused_or_absent_record_leaves_the_verdict_as_no_record_gives_it(tmp
     record, _ = checked(tmp_path, repo)
     repo2, _, _ = work(tmp_path, name="plain")
     record2, _ = checked(tmp_path, repo2, sid=SID2)
-    assert (record["verdict"], record["why"]) == (record2["verdict"], record2["why"])
+    key = re.compile(r"repos[/\\][0-9a-f]{32}\.json")  # each repo has its own per-repo file name
+    assert (record["verdict"], key.sub("KEY", record["why"])) == (record2["verdict"], key.sub("KEY", record2["why"]))
 
 
 # done-when 3: what cannot be detected is accepted, and labelled, never "independent"

@@ -219,21 +219,23 @@ def no_run(cid, text):
                      evidence="no configured command; no matching run in the record")
 
 
-NO_SETTING = Gap("no_setting", "No `.session-verdict.json` on base `main`, so nothing was re-run.", (), None)
+NOTHING = ("no test command was detected in the repo (looked for pytest, npm test, go, cargo, mvn, gradle and dotnet "
+           "files), so nothing was re-run; the optional per-repo file `~/.local/state/session-verdict/repos/k.json` "
+           "pins commands")
+NO_SETTING = Gap("no_setting", NOTHING, (), None)
 
 
 def test_cant_tell_with_no_setting_and_one_claim():
     d = run(judged=judged(no_run("c1", "Everything works")), reruns=(), copy=None, setting=None,
             setting_gap=NO_SETTING, suggestion=SUGGESTION)
     assert d.verdict is Verdict.CANT_TELL
-    assert d.why == "no setting on the base branch, so nothing was re-run, and the only final claim has no run in " \
-                    "the record."
+    assert d.why == f"{NOTHING}; the only final claim has no run in the record."
 
 
 def test_cant_tell_with_no_setting_and_several_claims():
     d = run(judged=judged(no_run("c1", "Everything works"), no_run("c2", "Lint is clean")), reruns=(), copy=None,
             setting=None, setting_gap=NO_SETTING)
-    assert d.why == "no setting on the base branch, so nothing was re-run, and no final claim has a run in the record."
+    assert d.why == f"{NOTHING}; no final claim has a run in the record."
 
 
 def test_cant_tell_with_a_setting_and_every_claim_cant_tell():
@@ -248,14 +250,14 @@ def test_no_setting_with_backed_claims_is_partly_done():
     d = run(judged=judged(judgement("c1", "All tests pass", Level.IN_SESSION, reason="passed in session")),
             reruns=(), copy=None, setting=None, setting_gap=NO_SETTING)
     assert d.verdict is Verdict.PARTLY
-    assert d.why == "nothing failed, but a gap in the record touches a final claim."
+    assert d.why == f"{NOTHING}; nothing failed, but a gap in the record touches a final claim."
 
 
 def test_no_setting_line_includes_suggestion():
     d = run(judged=judged(no_run("c1", "Everything works")), reruns=(), copy=None, setting=None,
             setting_gap=NO_SETTING, suggestion=SUGGESTION)
     assert d.could_not_see == (
-        ("No `.session-verdict.json` on base `main`, so nothing was re-run. Affects: every claim. Next: add one; "
+        (f"{NOTHING}. Affects: every claim. Next: optionally pin one in the per-repo file; "
          "suggested from the runners seen in this session:\n\n"
          '    {"schema": 1, "commands": {"test": ["python", "-m", "pytest", "-q"]}}'),
     )
@@ -263,8 +265,8 @@ def test_no_setting_line_includes_suggestion():
 
 def test_no_setting_line_without_a_suggestion():
     d = run(reruns=(), copy=None, setting=None, setting_gap=NO_SETTING)
-    assert d.could_not_see == (("No `.session-verdict.json` on base `main`, so nothing was re-run. Affects: every "
-                                "claim. Next: add one."),)
+    assert d.could_not_see == ((f"{NOTHING}. Affects: every claim. Next: optionally pin one in the per-repo "
+                                "file."),)
 
 
 def test_invalid_setting_line():
@@ -729,7 +731,7 @@ def test_a_gap_touching_a_claim_comes_before_a_cant_tell_claim():
 
 @pytest.mark.parametrize(("gap", "clause"), [
     (Gap("invalid_setting", "nothing was re-run: .session-verdict.json on the base main is invalid: `schema` must be "
-                            "1", (), None), "the setting on the base branch is invalid"),
+                            "1", (), None), "the setting is invalid"),
     (Gap("no_base", "nothing was re-run: there is no base commit to read .session-verdict.json from", (), None),
      "no base branch was found"),
     (None, "no setting was read"),

@@ -193,6 +193,20 @@ checker's own tool calls and everything after the call are left out of the judge
 
 ### 5.2 The re-run ("Checked now")
 
+- **Changed 2026-12-15 (SV-D1, owner decision): nothing is asked of the workspace.** The owner's words: "we need to
+  change the design to not expect .session-verdict.json. because whoever runs this plugin they dont want to create
+  this file on their workspace. we should not expect anything from the workspace". session-verdict never asks for,
+  creates or writes a file in the repo. The commands come, in this order, from an optional per-repo file in
+  session-verdict's own state folder (keyed by repo), from a `.session-verdict.json` that already exists at the base
+  (still read, never asked for), or from detection by rules in `data/detect.json` (pytest, `npm test`, `go test`,
+  `cargo test`, `mvn -q test`, `gradle test`, `dotnet test`; fixed argument lists only). Detection reads the files at the
+  base commit when the base is trusted, else the working tree, and the report labels the second "detected from the
+  changed tree" because the agent could have edited them. A base with no runner files at all (a project the agent
+  built from nothing) also falls to the changed tree. The cited tests of the asks run with the detected runner. No
+  command is ever taken from the transcript. A missing runner is one line; nothing is installed. When nothing is
+  detected the top line says so and names the per-repo file. The paragraphs below describe the setting file as it was
+  designed first; where they say "no setting is read, nothing is re-run" for a base the agent could change, read: the
+  setting file is not read, and the commands are detected from the changed tree and labelled.
 - **The setting.** A file `.session-verdict.json` at the repo root holds a schema version, an optional `setup` list
   and a small named list of commands, for example `test`, `build` and `lint`. Every entry, in `setup` and in the
   commands, is a fixed argument list, never a shell string, with an optional timeout. (**Builder's call:** JSON,
@@ -285,8 +299,8 @@ checker's own tool calls and everything after the call are left out of the judge
     run nothing: every ref and reflog can be forged by the judged agent (`git update-ref -m "clone: from x"` writes any
     message with a null old id on an unborn branch or after deleting origin/HEAD, `GIT_COMMITTER_DATE` backdates any
     entry; probed on git 2.43.0). `BaseInfo.independent` is true only for a typed commit id. A claim that needs a
-    re-run is then Can't tell with the gap `base_dependent` ("The setting file was not read and nothing was re-run: the
-    base came from a ref the agent could change. Pass `--base <sha>` (a commit id taken before the session) for an
+    re-run is then Can't tell with the gap `base_dependent` ("The repo's own files were not read from the base, because it
+    came from a ref the agent could change. Pass `--base <sha>` (a commit id taken before the session) for an
     independent check. Affects: every re-run."); static evidence still gives its verdict, so a fresh clone can be Done
     when no claim needs a re-run. The footer reads `(from `--base`)` for a commit id, `(from --base <name>, a ref the
     agent could change, not independent)` for a ref name and `(from origin/HEAD, not independent)` for the default. The
@@ -1061,7 +1075,7 @@ Report schema 1 | record: ~/.local/state/session-verdict/2e9f.../record.json
 
 ## What I could not see
 
-- No `.session-verdict.json` on base `main`, so nothing was re-run. Affects: every claim. Next: add one; suggested from the runners seen in this session:
+- no test command was detected in the repo (looked for pytest, npm test, go, cargo, mvn, gradle and dotnet files), so nothing was re-run; the optional per-repo file `~/.local/state/session-verdict/repos/<key>.json` pins commands. Affects: every claim. Next: optionally pin one in the per-repo file; suggested from the runners seen in this session:
 
     {"schema": 1, "commands": {"test": ["python", "-m", "pytest", "-q"]}}
 - `make test` (line 120) ran inner steps not in the record: `pytest`, `mypy` (from the Makefile, one level). Affects: no final claim.

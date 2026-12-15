@@ -88,6 +88,7 @@ def _record(outcome: Outcome, timeline: Timeline, claims: Claims) -> dict:
                    "reports": {agent: [_claim(c) for c in cs] for agent, cs in claims.reports.items()}},
         "judgements": [_judgement(j) for j in outcome.judgements],
         "reruns": [_rerun(r) for r in outcome.reruns],
+        "commands_from": outcome.commands,
         "gaps": [_gap(g) for g in outcome.decision.gaps],
         "mismatches": [_mismatch(m) for m in outcome.mismatches],
         "verdict": outcome.decision.verdict.value,

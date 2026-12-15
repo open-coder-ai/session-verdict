@@ -142,7 +142,7 @@ def test_a_path_with_a_separator_is_looked_up_below_the_working_folder(tmp_path)
 @pytest.mark.parametrize("name", ["npm.cmd", "NPM.CMD", "build.bat", "Build.Bat"])
 def test_a_cmd_or_bat_is_a_shim(name):
     reason = rerun.shim_reason(name)
-    assert reason is not None and name.lower() in reason.lower() and ".session-verdict.json" in reason
+    assert reason is not None and name.lower() in reason.lower() and "per-repo file" in reason
 
 
 @pytest.mark.parametrize("name", ["python.exe", "pytest.exe", "node", "tool.com"])
@@ -191,7 +191,7 @@ def test_a_cmd_step_is_could_not_run_with_the_shim_reason_and_is_never_started(t
     raw = rerun._run_in(Step("t", ("npm", "test"), 5), wd, a_program(tmp_path, "npm.cmd"), None)
     assert calls == []
     outcome, reason = classify(raw, is_setup=False, setup_configured=False)
-    assert outcome == "could_not_run" and "npm.cmd" in reason and "session-verdict.json" in reason
+    assert outcome == "could_not_run" and "npm.cmd" in reason and "per-repo file" in reason
 
 
 def test_a_cmd_named_by_path_is_refused_too(tmp_path, monkeypatch):

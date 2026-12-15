@@ -62,7 +62,7 @@ def test_origin_head_repointed_at_a_local_branch_is_refused(tmp_path):
     assert base.problems == (("origin/HEAD points to refs/heads/evil, which is not under refs/remotes/, so it was "
                               "not used as the base"),)
     setting, gap = load_setting(work, base)
-    assert setting is None and gap.code == "no_base"
+    assert setting is None and gap.code == "no_setting"
 
 
 def test_origin_head_that_is_the_head_commit_is_refused_unless_base_is_passed(tmp_path):
@@ -117,7 +117,7 @@ def test_load_setting_reads_nothing_from_a_moved_base(tmp_path):
     base = resolve_base(work, None, START)
     assert base.moved is True
     setting, gap = load_setting(work, base)
-    assert setting is None and gap.code == "no_base"
+    assert setting is None and gap.code == "no_setting"
 
 
 def with_remote(tmp_path, when=T1):
@@ -216,7 +216,7 @@ def assert_unshown(work, evil):
     base = resolve_base(work, None, START)
     assert base.commit == evil and base.moved is False and base.unshown is True
     setting, gap = load_setting(work, base)
-    assert setting is None and gap.code == "no_base"
+    assert setting is None and gap.code == "no_setting"
 
 
 def test_an_expired_reflog_cannot_show_the_base_unchanged(tmp_path):

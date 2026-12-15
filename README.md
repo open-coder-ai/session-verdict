@@ -31,7 +31,8 @@ in Claude Code:
 ```
 
 Then run `/session-verdict` in a session. The plugin's SessionStart hook records the repo's `HEAD` when the session
-begins; `/session-verdict` checks the session from inside and re-runs your configured checks from that recorded base.
+begins; `/session-verdict` checks the session from inside and re-runs your tests, found from the repo's own files, from
+that recorded base. Nothing is asked of your repo: no file to add.
 
 Other agents get the same skill through their own package. Their install steps are not witnessed in those clients.
 Only the Codex and Factory Droid packages reference a session-start hook; the others ship the manifest and skill only.
@@ -92,15 +93,14 @@ Vibe, Tabnine) are not listed. The evidence tiers are:
          it, and the report's SHA-256.">
 
 Only the agent's final report is judged. Each claim in it, such as "all tests pass", is matched to a command the
-session really ran, and to a re-run of your own configured commands. The re-run only happens for a base commit: the one the plugin's hook recorded when the session began (labelled "recorded
-by the hook, not independent") or one you name with `--base <sha>`; the setting file is read from that commit and never
-from the change under review. The
+session really ran, and to a re-run of your own test command, found from the repo's own files (pytest, `npm test`, `go test`, `cargo test`, `mvn`, `gradle`, `dotnet test`). The files are read at the base commit when one is known: the one the plugin's hook recorded when the session began (labelled "recorded
+by the hook, not independent") or one you name with `--base <sha>`. With no base the report says "detected from the changed tree", because the agent could have edited those files. The
 steps are described in [docs/design.md](docs/design.md), and every limit in [docs/reference.md](docs/reference.md).
 
 ## Quick start
 
 This quick start audits a synthetic session from a terminal, so you can see a report without installing the plugin.
-Run it from the root of a fresh clone. It builds a small demo repo with a synthetic session in a temporary folder
+It needs `python` with `pytest` installed, because the re-run runs the demo repo's test. Run it from the root of a fresh clone. It builds a small demo repo with a synthetic session in a temporary folder
 (using the test helpers in this repo), then checks that session:
 
 ```
@@ -108,8 +108,8 @@ SV=$PWD
 DEMO=$(mktemp -d)
 git init -q -b main "$DEMO/repo"
 printf 'x = 1\n' > "$DEMO/repo/app.py"
-echo '{"schema": 1, "commands": {"test": ["python3", "-c", "print(\"3 passed in 0.10s\")"]}}' \
-  > "$DEMO/repo/.session-verdict.json"
+mkdir "$DEMO/repo/tests"
+printf 'def test_app():\n    assert 1 + 1 == 2\n' > "$DEMO/repo/tests/test_app.py"
 git -C "$DEMO/repo" add -A
 git -C "$DEMO/repo" -c user.name=demo -c user.email=demo@example.com commit -q -m base
 BASE=$(git -C "$DEMO/repo" rev-parse HEAD)
@@ -120,7 +120,7 @@ from builders import SessionWriter
 demo, sid = sys.argv[1:3]
 w = SessionWriter(demo + "/config", demo + "/repo", sid)
 w.human("fix the app")
-w.bash("python3 -m pytest -q", "3 passed in 0.10s")
+w.bash("python3 -m pytest -q", "1 passed in 0.10s")
 w.say("All tests pass.")
 w.finish()
 PY
@@ -150,15 +150,15 @@ source, is [docs/demo/README.md](docs/demo/README.md).
 
 ## Use it on your own repo
 
-1. Put a `.session-verdict.json` at the repo root that lists the commands to re-run. Nothing is re-run without it:
+1. Install the plugin (see Install). There is nothing to add to your repo: session-verdict never asks for, creates or
+   writes a file there. It finds the test command from the repo's own files (`pytest` for a Python project,
+   `npm test`, `go test ./...`, `cargo test`, `mvn -q test`, `gradle test`, `dotnet test`), and the report names which
+   one it ran and where it found it. A runner that is not installed is named in one line; session-verdict installs
+   nothing.
 
-   ```json
-   {"schema": 1, "commands": {"test": ["python3", "-m", "pytest", "-q"]}}
-   ```
-
-2. Install the plugin (see Install) and run `/session-verdict` in the session. It re-runs the setting file's commands
-   from the base the hook recorded when the session began. That base is labelled "recorded by the hook, not
-   independent": the agent's shell can rewrite it.
+2. Run `/session-verdict` in the session. It re-runs those commands in a clean copy, from the base the hook recorded
+   when the session began. That base is labelled "recorded by the hook, not independent": the agent's shell can
+   rewrite it.
 
 3. To audit another session after the fact, from the repo in a terminal, list its sessions, then check one. A typed
    `--base` takes a commit id taken before the session started, and it is the only independent base:
@@ -169,7 +169,10 @@ source, is [docs/demo/README.md](docs/demo/README.md).
    ```
 
    Without `--base <sha>` the check uses the base the hook recorded for that session, if there is one; with neither,
-   the setting file is not read and nothing is re-run (see [docs/reference.md](docs/reference.md)).
+   the commands are detected from the changed tree and the report says so (see [docs/reference.md](docs/reference.md)).
+
+If you want to pin the commands yourself, there is an optional per-repo file in session-verdict's own state folder, never
+in your repo. When nothing is detected, the top line of the report says so and names that file.
 
 ### Checking an earlier session
 
@@ -183,7 +186,7 @@ source, is [docs/demo/README.md](docs/demo/README.md).
 - The hook records a base only for a session that started with the plugin installed, inside the repo. For an older
   session, pass `--base <sha>`.
 
-[docs/reference.md](docs/reference.md) covers the setting file in full, how the two ways to run it compare, and why a
+[docs/reference.md](docs/reference.md) covers how the commands are found, the optional per-repo file, how the two ways to run it compare, and why a
 typed `--base <sha>` is the stronger base.
 
 ## What it checks, and what it does not
@@ -193,14 +196,14 @@ These are guardrails, not guarantees.
 It checks:
 
 - that a final claim ("all tests pass", "lint is clean") is backed by a run in the session, judged per command;
-- that your configured commands pass when re-run on a clean copy of the tree;
+- that the repo's own test commands pass when re-run on a clean copy of the tree;
 - that a subagent's report agrees with its own record;
 - what you asked for: the agent lists your asks in `asks.json` with a test for each, and the check marks an ask Met
   only when that test is in the clean re-run, passed there, and calls a changed top-level function (plain or
   module-qualified, resolved through the test file's imports; a test written in this work must also assert
   something, and its row says so). A failed test gives Not met; everything else, including a changed method, is Not
   shown. Text the agent wrote never makes an ask Met. Per-test results come from a results file the check has pytest write
-  (it adds `--junitxml` to a `pytest` or `python -m pytest` command in your setting), never from printed text, so a
+  (it adds `--junitxml` to a `pytest` or `python -m pytest` command it re-runs), never from printed text, so a
   test's output cannot change one. A command that is not pytest, or a results file that is missing or names a test
   twice, gives no per-test result and every ask shows Not shown, and so does a repo with any `def pytest_` hook,
   `pytest_plugins`, `hookwrapper` or `record_xml_attribute` in a .py file, or a pytest config that loads a plugin
@@ -221,8 +224,8 @@ It does not:
   wrote: a prompt it left out is not listed;
 - sandbox the re-run. The re-run executes the change's own code with a minimal environment, which narrows what it
   sees but is not a sandbox;
-- re-run anything unless there is a base commit: the one the plugin's hook recorded (not independent) or a
-  `--base <sha>` you type, a commit id taken before the session (the only independent one);
+- trust a re-run that has no base: the commands are then detected from the changed tree, which the agent could have
+  edited, and the report says so. Only a `--base <sha>` you type, a commit id taken before the session, is independent;
 - catch every faked pass. A pass produced by a script or alias outside the transcript is taken at its word when no
   failing run came first (a known limit in [docs/reference.md](docs/reference.md));
 - confirm Windows works in a real Claude Code session. Windows runs the suite on a `windows-latest` CI runner (tested,
@@ -243,7 +246,7 @@ the checker accepts so that it does not call something Done that it could not ba
 **Why "Can't tell" and not "Not done"?** "Can't tell" means the check could not see enough, for example a command
 it does not recognise. It never counts as a failure, and the report names the reason.
 
-**Does it send my transcript anywhere?** No. It reads local files and runs git and your configured commands. It
+**Does it send my transcript anywhere?** No. It reads local files and runs git and your repo's own test commands. It
 writes its report outside the repo: under `--out`, else `$XDG_STATE_HOME`, else `~/.local/state`.
 
 **Can the judged agent fool the in-session check?** Yes: the judged agent can fake the four lines it prints (the
@@ -255,7 +258,7 @@ and so can the file the hook records, which the agent's shell can rewrite. A com
 session, cannot be changed by the agent, so only that is independent. The recorded base supplies the commands to re-run
 in a session, and the report says "recorded by the hook, not independent".
 
-**Where are the details?** [docs/reference.md](docs/reference.md) holds the setting file, the two ways to run it (in
+**Where are the details?** [docs/reference.md](docs/reference.md) holds how the commands are found, the optional per-repo file, the two ways to run it (in
 session, and after the fact) and every named limit. [docs/design.md](docs/design.md) holds the design.
 
 ## Develop

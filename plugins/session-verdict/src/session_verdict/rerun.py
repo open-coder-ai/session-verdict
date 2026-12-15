@@ -41,7 +41,8 @@ if _NT:
 # the names of what a step sees on Windows, as data
 _ENV = json.loads(Path(__file__).with_name("data").joinpath("rerun_env.json").read_text(encoding="utf-8"))
 _SHIM = ("{program} is a {suffix} file; the re-run does not run .cmd or .bat files, because they need cmd.exe and its "
-         "argument quoting. Put the python, node or .exe form of the command in .session-verdict.json")
+         "argument quoting. Pin the python, node or .exe form of the command in the per-repo file in "
+         "session-verdict's state folder")
 
 
 @dataclass(frozen=True)
@@ -624,6 +625,22 @@ def classify(raw: RawRun, *, is_setup: bool, setup_configured: bool) -> tuple[st
     return bad, f"exit {raw.exit_code}"
 
 
+def _missing_module(argv: tuple[str, ...], raw: RawRun) -> str | None:
+    """For `python -m <module>` that stopped because the module is not installed: the one line saying so. Nothing is
+    installed by a re-run."""
+    if len(argv) < 3 or argv[1] != "-m" or not Path(argv[0]).name.startswith("python"):
+        return None
+    module = argv[2]
+    if re.search(rf"No module named '?{re.escape(module)}\b", raw.output) is None:
+        return None
+    summary = summarize(raw.output)
+    if summary.passed is not None or summary.failed is not None:
+        return None  # tests ran: the text came from a test, not from the runner failing to start
+    from .detect import WORDS
+
+    return WORDS["missing_module"].format(module=module)
+
+
 def _is_pytest(argv: tuple[str, ...]) -> int | None:
     """The index after which a --junitxml option can go: that of `pytest` or `py.test`, or of pytest after `-m`."""
     if Path(argv[0]).name in ("pytest", "py.test"):
@@ -736,6 +753,9 @@ def rerun_all(repo: Path, setting: Setting) -> tuple[tuple[RerunResult, ...], Co
             if xml is not None and outcome == "failed" and raw.exit_code in _NO_PLUGIN_CODES and \
                     not summary.collection_error:
                 outcome, reason = "could_not_run", NEEDS_PLUGIN
+            missing = _missing_module(step.argv, raw) if outcome == "failed" else None
+            if missing is not None:
+                outcome, reason = "could_not_run", missing
             per_test = ((), False) if outcome == "could_not_run" else _per_test(xml, tree, raw.output)
             results.append(RerunResult(
                 step.name, step.argv, outcome, reason, raw.exit_code, raw.signal, summary.passed, summary.failed,

@@ -1,11 +1,60 @@
 # session-verdict reference
 
-The full reference for the setting file, the two ways to run the check (in session, and after the fact), and what it trusts and what it does not.
+The full reference for how the commands are found, the two ways to run the check (in session, and after the fact), and what it trusts and what it does not.
 The short version is in the [README](../README.md); the design is in [design.md](design.md).
 
-## The setting file
+## What is re-run
 
-Nothing is re-run until the repo says what to run. Put `.session-verdict.json` at the repo root:
+session-verdict asks nothing of your repo. It never asks for, creates or writes a file there: its outputs stay in its
+own state folder. The commands to re-run come from the first of these that applies, and the report names which one:
+
+1. **An optional per-repo file in session-verdict's state folder**, keyed by the repo's real path, for people who want
+   to pin the commands. It is never required, and never in the repo. It sits at `<state folder>/session-verdict/repos/<key>.json`
+   (`<state folder>` is `$XDG_STATE_HOME`, else `~/.local/state`; on Windows `%LOCALAPPDATA%`), and when nothing is
+   detected the report's top line gives its exact path. It is read only when it is a plain file of your own, no part of
+   its path is a link, and it is outside the repo. Its shape is the one below. The report says "Commands from the
+   per-repo file in session-verdict's state folder."
+2. **A `.session-verdict.json` that already exists at the base commit.** It is still read when it is there (same shape,
+   below), and no document, skill or message asks for one. The report says "Commands from .session-verdict.json on the
+   base."
+3. **Detection from the repo's own files**, by the rules in `data/detect.json`:
+
+   | The repo has, at its top | It re-runs |
+   | --- | --- |
+   | `pytest.ini`, `pyproject.toml`, `setup.cfg` or `tox.ini`; or a `tests/test_*.py` | `python -m pytest -q` |
+   | `package.json` with a `scripts.test` that is not npm's "no test specified" placeholder | `npm test` |
+   | `go.mod` | `go test ./...` |
+   | `Cargo.toml` | `cargo test` |
+   | `pom.xml` | `mvn -q test` |
+   | `build.gradle`, `build.gradle.kts`, `settings.gradle` or `settings.gradle.kts` | `gradle test` |
+   | a `*.sln`, `*.csproj`, `*.fsproj` or `*.vbproj` | `dotnet test` |
+
+   Every rule gives a fixed argument list, never a shell string. The files are read **at the base commit** when the
+   base is known and trusted (a typed `--base <sha>`, or the commit the hook recorded, not moved and shown unchanged);
+   the report says "Commands detected from the base commit." When there is no trusted base (a ref name, a moved base,
+   no base at all) or the base holds none of these files (a new project the agent built from nothing), they are read
+   from the working tree, and the report says "Commands detected from the changed tree." and adds a line to "What I
+   could not see": the agent could have edited the files the commands came from. A `.session-verdict.json` in the
+   changed tree is never read.
+
+The asks' cited tests run with the detected runner: a `pytest` run reports each test, so a cited test id is Met or Not
+met by that run. For another runner there is no per-test result, so a cited test stays Not shown.
+
+When nothing can be detected, the report's top line says so (no test command was detected in the repo, so nothing was
+re-run) and names the per-repo file. It is not a bare Can't tell.
+
+What a re-run never does:
+
+- It never runs a command taken from the agent's transcript. The agent chooses those, so it could choose one that hides
+  a failure. The suggestion the report may print (a JSON block built from the runners seen in the session) is text for
+  you to paste into the per-repo file; it is never run.
+- It never runs in your working copy. Each command runs once in session-verdict's own clean copy of the tree, with no
+  shell, no stdin and a minimal environment, and the copy is deleted afterwards.
+- It installs nothing. If the detected runner is not installed for the Python (or other program) the re-run uses, the
+  step is "could not run" with one line saying so, for example that `pytest` is not installed for the Python that runs
+  session-verdict. Install it yourself; a later toolchain item may do more.
+
+The shape of the per-repo file and of a `.session-verdict.json` at the base:
 
 ```json
 {
@@ -20,25 +69,25 @@ Nothing is re-run until the repo says what to run. Put `.session-verdict.json` a
 
 - Every entry is a fixed argument list, never a shell string. An entry is a list, or `{"argv": [...], "timeout": n}`;
   the default timeout is 600 seconds. `setup` is optional and runs first, in order.
-- The file is read, and its commands re-run, **only from a base commit**, taken in this order: (1) a commit id you
-  pass as `--base <sha>` (4 to 40 hex characters naming a commit, taken before the session:
+- A `.session-verdict.json` and the detection are read **only from a base commit when one is trusted**, taken in this
+  order: (1) a commit id you pass as `--base <sha>` (4 to 40 hex characters naming a commit, taken before the session:
   `--base $(git rev-parse origin/main)`), which is the only **independent** base and always wins; else (2) the commit
   the plugin's SessionStart hook recorded for this session and this repo (`base.json`, see "The recorded base" below),
-  labelled **"recorded by the hook, not independent"**; else (3) no base. It is never read from the change under
-  review, so a pull request cannot change what the check runs.
+  labelled **"recorded by the hook, not independent"**; else (3) no trusted base.
 - With no typed `--base` and no usable record, the base is the default one (`origin/HEAD`), used for the diff only, and
-  with `--base <ref name>` (a branch, a tag, `origin/main`) the setting file is not read and nothing is re-run: every
-  ref and reflog can be forged by the judged agent (`git update-ref -m`, `GIT_COMMITTER_DATE`). Claims that need a
-  re-run then cannot be backed, and "What I could not see" says "The setting file was not read and nothing was re-run:
-  the base came from a ref the agent could change. Pass `--base <sha>` (a commit id taken before the session) for an
-  independent check." When a record was looked for and not used it adds one more line, with its reason (below). The
+  with `--base <ref name>` (a branch, a tag, `origin/main`) nothing is read from the base: every ref and reflog can be
+  forged by the judged agent (`git update-ref -m`, `GIT_COMMITTER_DATE`). The commands are then detected from the changed
+  tree and labelled so, and "What I could not see" says "The repo's own files were not read from the base, because it
+  came from a ref the agent could change. Pass `--base <sha>` (a commit id taken before the session) for an independent
+  check." When a record was looked for and not used it adds one more line, with its reason (below). The
   footer says where the base came from: `(from `--base`)` for a commit id, `(from --base <name>, a ref the agent could
   change, not independent)` for a ref name, `(from origin/HEAD, not independent)` for the default, and `(recorded by the
   hook at <time>, not independent)` for a recorded base. The reflog and ancestor checks of the default base (it moved,
   has no log, looks behind, is not an ancestor of HEAD) remain as a hint only: they say so in the footer and never
   change the verdict or decide whether code runs, since nothing derived from a ref runs.
 - Exit 126 or 127, a timeout, a failed `setup` or no tests collected mean "could not run", never a failure.
-- With no setting, the report suggests one from the test runners it saw in the record. It never writes or runs it.
+- With nothing detected and no file, the report suggests a per-repo file from the test runners it saw in the record.
+  It never writes or runs it.
 
 ## Two ways to run it
 
@@ -442,8 +491,7 @@ with one link and a size from 1 byte to 64 KiB, strict JSON of the fixed keys (n
 be 40 lower-case hex digits naming a commit in the repo that is an ancestor of `HEAD` (or `HEAD` itself). A record that
 fails any of these is **refused**: nothing is re-run from it, the base falls back to today's rules, and "What I could
 not see" says why, in one line that starts "The recorded base was refused:", naming the failing check (absent file
-excepted). A file that is not there gives "No base was recorded for this session, so the setting file was not read from
-a recorded base and nothing was re-run" and the cause the check cannot tell apart (the hook did not run, was installed
+excepted). A file that is not there gives "No base was recorded for this session" and the cause the check cannot tell apart (the hook did not run, was installed
 after the session began, failed, or the file was removed); next step "start the session again with the plugin
 installed". The absent line names the repo's top folder: "No base was recorded for this session in `<top>`." Both
 lines affect every re-run, as the default-base line does, and neither changes a verdict rule: a session that was Done
@@ -1026,7 +1074,7 @@ of a type the check does not know, and a folder with no access list at all, are 
    make a folder read-only with `chmod`, so another process running as you could put a file in it.
 3. *`.cmd` and `.bat` steps are refused, not run.* A re-run step whose program is a `.cmd` or `.bat` file (for example
    `npm test`, which runs `npm.cmd`) is reported as could not run. The reason says to put the python, node or `.exe` form
-   of the command in `.session-verdict.json`. `python -m pytest`, `py -m pytest` and `pytest.exe` run.
+   of the command in the per-repo file. `python -m pytest`, `py -m pytest` and `pytest.exe` run.
 4. *The memory cap is a commit limit.* The compare child's cap is a Job object's limit on the memory one process may
    commit. It is not an address-space limit.
 5. *Links are not recreated.* On Windows a link or junction in the judged repo is never recreated in the copy, because

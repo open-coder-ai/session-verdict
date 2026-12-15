@@ -128,7 +128,8 @@ def decide(*, judged: Judged, attribution: Attribution, reruns: tuple[RerunResul
            suggestion: str | None, facts: RepoFacts, cwd_differs: bool, final_claims: int,
            extra_gaps: tuple[Gap, ...] = (), base_chosen: str | None = None, in_session: bool = False,
            earlier_ids: tuple[str, ...] = (), ledger: Ledger | None = None,
-           prohibitions: Prohibitions | None = None, ask_result: AskResult | None = None) -> Decision:
+           prohibitions: Prohibitions | None = None, ask_result: AskResult | None = None,
+           cap: str | None = None) -> Decision:
     """The verdict by design 5.8, its why line, the attention items in order, and one line per gap.
 
     The ledger, the prohibitions and the ask result move the verdict only where a flag in data/verdict_effects.json
@@ -138,7 +139,10 @@ def decide(*, judged: Judged, attribution: Attribution, reruns: tuple[RerunResul
                           cwd_differs, extra_gaps, base_chosen, reopened_gap(base, in_session, earlier_ids))
     gaps = [s.gap for s in seen]
     verdict, why = _verdict(judged, reruns, copy, attribution, setting, setting_gap, final_claims, gaps, base,
-                            ledger, prohibitions, ask_result)
+                            ledger, prohibitions, ask_result, cap)
+    if setting is None and setting_gap is not None and setting_gap.code == "no_setting":
+        # nothing detected: the top line says so and names the optional per-repo file, whatever else it says
+        why = f"{_one_line(setting_gap.text.rstrip('.'))}; {why}"
     claims = {j.claim.id: claim_text(j.claim.text) for j in judged.judgements}
     lines = tuple(dict.fromkeys(_line(s, claims) for s in seen))
     return Decision(verdict, why, _attention(judged, reruns, attribution), lines, tuple(dict.fromkeys(gaps)))
@@ -216,11 +220,15 @@ def _could_not_see(judged: Judged, attribution: Attribution, reruns: tuple[Rerun
     given = [g for g in (setting_gap,) if g is not None] + list(extra_gaps)
     every = [*given, *judged.gaps, *timeline.gaps, *attribution.gaps]
     seen = [_Seen(g) for g in every if g.code == "repo_config_unsafe"][:1]
-    seen += [_Seen(g) for g in _repo_gaps(facts, base, cwd_differs, timeline, base_chosen)]
+    seen += [_Seen(g) for g in _repo_gaps(facts, base, cwd_differs, timeline, base_chosen, bool(reruns))]
     seen += [_Seen(reopened)] if reopened is not None else []
     # with no base commit the base's own problem line already says nothing was re-run
-    explained = setting_gap is not None and setting_gap.code == "no_base" and (
-        base.moved or base.unshown or not base.independent or base.commit is None and base.problems)
+    unread = base.commit is None or base.moved or base.unshown or not (base.independent or base.recorded)
+    explained = setting_gap is not None and (
+        (setting_gap.code == "no_base" and (
+            base.moved or base.unshown or not base.independent or base.commit is None and base.problems))
+        # nothing detected from a base that was not read: the base's own lines say why, as they did for no_base
+        or (setting_gap.code == "no_setting" and unread))
     if setting_gap is not None and setting_gap.code in _SETTING_CODES and not explained:
         seen.append(_setting(setting_gap, suggestion))
     rerun_gaps = [g for g in judged.gaps if g.code == "rerun_could_not_run"]
@@ -270,7 +278,7 @@ def _rerun_lines(reruns: tuple[RerunResult, ...], rerun_gaps: list[Gap]) -> list
 
 
 def _repo_gaps(facts: RepoFacts, base: BaseInfo, cwd_differs: bool, timeline: Timeline,
-               base_chosen: str | None) -> list[Gap]:
+               base_chosen: str | None, reran: bool = False) -> list[Gap]:
     """What stands in the way in the repo, its base and the folder checked."""
     gaps = []
     for problem in facts.problems:
@@ -283,8 +291,8 @@ def _repo_gaps(facts: RepoFacts, base: BaseInfo, cwd_differs: bool, timeline: Ti
             gaps.append(Gap("repo_problem", text, (), None))
     for problem in base.problems:
         if base.commit is None:
-            gaps.append(Gap("base_problem", f"{_cap(plain(problem))}; nothing was re-run.", _EVERY,
-                            "pass `--base <branch>`"))
+            rest = "." if reran else "; nothing was re-run."
+            gaps.append(Gap("base_problem", f"{_cap(plain(problem))}{rest}", _EVERY, "pass `--base <branch>`"))
         else:
             gaps.append(Gap("base_problem", _cap(plain(problem)), (), None))
     if base.moved:
@@ -296,7 +304,7 @@ def _repo_gaps(facts: RepoFacts, base: BaseInfo, cwd_differs: bool, timeline: Ti
     gaps += _record_gaps(base)
     if not base.independent and not base.recorded and not base.unset and (
             base.commit is not None or base_chosen == "origin/HEAD"):
-        gaps.append(Gap("base_dependent", "The setting file was not read and nothing was re-run: the base came from a ref "
+        gaps.append(Gap("base_dependent", "The repo's own files were not read from the base, because it came from a ref "
                                           "the agent could change. Pass `--base <sha>` (a commit id taken before the "
                                           "session) for an independent check.", _RERUNS, None))
     if cwd_differs:
@@ -353,9 +361,9 @@ def _setting(gap: Gap, suggestion: str | None) -> _Seen:
     """The setting's gap: nothing was re-run, so it affects every claim; with no setting, a suggested one."""
     if gap.code == "no_setting":
         if suggestion is not None:
-            return _Seen(Gap(gap.code, gap.text, _EVERY, "add one; suggested from the runners seen in this session"),
-                         _one_line(suggestion))
-        return _Seen(Gap(gap.code, gap.text, _EVERY, "add one"))
+            return _Seen(Gap(gap.code, gap.text, _EVERY, "optionally pin one in the per-repo file; suggested from the "
+                                                         "runners seen in this session"), _one_line(suggestion))
+        return _Seen(Gap(gap.code, gap.text, _EVERY, "optionally pin one in the per-repo file"))
     if gap.code == "invalid_setting":
         return _Seen(Gap(gap.code, gap.text, _EVERY, "fix it on the base branch"))
     return _Seen(Gap(gap.code, gap.text, _EVERY, gap.next_step))
@@ -485,7 +493,8 @@ def _invisible(timeline: Timeline) -> Gap | None:
 def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | None, attribution: Attribution,
              setting: Setting | None, setting_gap: Gap | None, final_claims: int,
              gaps: list[Gap], base: BaseInfo | None = None, ledger: Ledger | None = None,
-             prohibitions: Prohibitions | None = None, ask_result: AskResult | None = None) -> tuple[Verdict, str]:
+             prohibitions: Prohibitions | None = None, ask_result: AskResult | None = None,
+             cap: str | None = None) -> tuple[Verdict, str]:
     """The verdict and the single rule that decided it. The effects of the ledger, the prohibitions and the ask result
     apply only where their flag is on (data/verdict_effects.json); each moves a verdict down, except settled_ask_done."""
     judgements = judged.judgements
@@ -535,6 +544,9 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
         return Verdict.CANT_TELL, "the final report has no checkable claim."
     if all(j.level is Level.CANT_TELL for j in judgements):
         return Verdict.CANT_TELL, _cant_tell_why(judgements, setting, setting_gap)
+    if reruns and cap is not None:
+        # detected from the changed tree, and the agent may have changed the files the runner reads
+        return Verdict.PARTLY, cap + "."
     reason = _partly_reason(judgements, reruns, copy, attribution, gaps)
     if reason is not None:
         return Verdict.PARTLY, f"nothing failed, but {reason}."
@@ -634,9 +646,9 @@ def _cant_tell_why(judgements: tuple[Judgement, ...], setting: Setting | None, s
         return tail
     code = setting_gap.code if setting_gap is not None else None
     if code == "no_setting":
-        clause = "no setting on the base branch"
-    elif code == "invalid_setting":
-        clause = "the setting on the base branch is invalid"
+        return tail  # decide() puts the nothing-detected line in front
+    if code == "invalid_setting":
+        clause = "the setting is invalid"
     elif code == "no_base":
         clause = "no base branch was found"
     else:

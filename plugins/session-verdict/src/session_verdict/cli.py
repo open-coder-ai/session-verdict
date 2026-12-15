@@ -13,6 +13,7 @@ from pathlib import Path
 
 from . import __version__, fsops, recorded_check, vendor_check
 from . import asks as asks_mod
+from . import detect as detect_mod
 from .attribution import Attribution, attribute
 from .claims import Claims, collect, in_session_cutoff
 from .export import MAX_ARTIFACT_BYTES, bounded_record, run_info_json
@@ -61,7 +62,7 @@ from .records import read_repo_file
 from .report import Outcome, RunFacts, activity_line
 from .rerun import CopyInfo, rerun_all
 from .risk import ReadFirst, read_first
-from .setting import Setting, load_setting, suggest
+from .setting import Setting, load_setting, source_line, suggest
 from .text import controls, escape, inline, quote, short_id, untrusted
 from .verdict import (
     Decision,
@@ -72,6 +73,7 @@ from .verdict import (
     lookup_failed_gap,
     submodule_gap,
 )
+from .verdict import _paths as _shown_paths
 
 # the state folder and the report's session id when no session was read
 NO_SESSION = "no-session"
@@ -258,6 +260,21 @@ def _asks(side: _Side, out: Path, timeline: Timeline, ledger) -> asks_mod.Asks:
     return asks_mod.check(raw, side.reruns, side.top, hunks, side.base.commit or "HEAD", timeline.events, ledger)
 
 
+def _cap_reason(side: _Side) -> str | None:
+    """With the commands detected from the changed tree: why the verdict is capped at Partly done, or None. The
+    session changed a runner-config file (the diff from the base), or there is no base to tell it from."""
+    if side.setting is None or side.setting.source != "head" or side.unsafe is not None or side.failed is not None:
+        return None
+    if side.base.commit is None:
+        return detect_mod.WORDS["capped_no_base"]
+    try:
+        paths = [h.path for h in hunks_since(side.top, side.base.commit)]
+    except (GitError, UnsafeRepoConfig):
+        return detect_mod.WORDS["capped_no_base"]
+    files = detect_mod.config_changed(side.setting.commands, paths)
+    return detect_mod.WORDS["capped"].format(files=_shown_paths(files)) if files else None
+
+
 def _transcript_exists(config: Path, session_id: str) -> bool:
     """Whether a Claude Code main transcript <config>/projects/*/<id>.jsonl is there (a file, not checked further)."""
     return any(p.is_file() for p in (Path(config) / "projects").glob(f"*/{session_id}.jsonl"))
@@ -383,7 +400,7 @@ def _repo_side(repo: Path, base: str | None, timeline: Timeline, session_id: str
             side.base_chosen = "--base-ref"
         if side.base.recorded:
             side.base_chosen = "recorded"
-        side.setting, side.setting_gap = load_setting(side.top, side.base)
+        side.setting, side.setting_gap = load_setting(side.top, side.base, side.facts.has_commits)
         if side.setting is not None:
             side.reruns, side.copy = rerun_all(side.top, side.setting)
             # a re-run executes the change's own code, which could have written to the repo's config meanwhile
@@ -468,7 +485,8 @@ def _outcome(side: _Side, timeline: Timeline, claims: Claims, judged: Judged, at
                       suggestion=suggest(timeline.events) if no_setting else None, facts=side.facts,
                       cwd_differs=differs, final_claims=len(claims.final),
                       extra_gaps=extra, base_chosen=side.base_chosen, in_session=in_session, earlier_ids=earlier_ids,
-                      ledger=ledger, prohibitions=prohibitions, ask_result=asks)
+                      ledger=ledger, prohibitions=prohibitions, ask_result=asks,
+                      cap=_cap_reason(side))
     facts = RunFacts(session_id, side.facts.branch, side.facts.head, side.facts.tree, side.base.ref,
                      side.base.commit, "in-session" if in_session else "independently",
                      _record_display(out / "record.json", session_id), side.base_chosen,
@@ -477,7 +495,7 @@ def _outcome(side: _Side, timeline: Timeline, claims: Claims, judged: Judged, at
     first = read_first(side.top, side.base.commit, side.facts.has_commits) if side.facts.is_repo and \
         side.unsafe is None and side.failed is None else ReadFirst((), unlisted="git was not run on the repo")
     return Outcome(decision, judged.judgements, side.reruns, judged.mismatches, subagents, len(claims.earlier), facts,
-                   first, asks=asks, ledger=ledger, prohibitions=prohibitions)
+                   first, asks=asks, ledger=ledger, prohibitions=prohibitions, commands=source_line(side.setting))
 
 
 def _vet_state(root: Path, parts: tuple[str, ...]) -> None:

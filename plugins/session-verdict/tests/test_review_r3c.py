@@ -25,7 +25,7 @@ def test_a_fresh_clone_with_no_fetch_is_not_flagged_and_can_give_done(tmp_path):
     assert base.commit == base_commit and base.moved is False and base.unshown is False
     # the setting is never read from a base derived from a ref; the fresh clone's hint only keeps the static verdict
     setting, gap = load_setting(work, base)
-    assert setting is None and gap.code == "no_base"
+    assert setting is None and gap.code == "no_setting"
     report = check_report(tmp_path, work)
     assert report.startswith("# Session verdict: Done\n") and "not independent" in report
     assert "could not be shown unchanged" not in report
@@ -40,7 +40,7 @@ def test_update_ref_on_a_ref_with_no_log_of_its_own_reads_no_setting_runs_nothin
     base = resolve_base(work, None, START)
     assert base.commit == evil and base.unshown is True
     setting, gap = load_setting(work, base)
-    assert setting is None and gap.code == "no_base"
+    assert setting is None and gap.code == "no_setting"
     assert_report(check_report(tmp_path, work), PARTLY, UNSHOWN, changed=True)
     assert not marker.exists()
 

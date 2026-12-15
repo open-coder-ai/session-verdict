@@ -4,6 +4,7 @@ import glob
 from pathlib import Path
 
 import pytest
+from growth import assert_linear
 
 from session_verdict import actions
 from session_verdict.actions import ActionClaim, build_facts, build_ledger, match
@@ -824,9 +825,11 @@ def test_a_sentence_of_four_hundred_thousand_characters_is_read_in_under_a_secon
     import time
     body = "Wrote " + " ".join(f"f{n}.py" for n in range(60_000)) + "."
     assert len(body) > 400_000
-    start = time.perf_counter()
-    result = ledger(text(9, body))
-    assert time.perf_counter() - start < 1 and result.rows == ()
+    assert ledger(text(9, body)).rows == ()
+    def paths(n):
+        return "Wrote " + " ".join(f"f{k}.py" for k in range(n)) + "."
+
+    assert_linear(lambda b: ledger(text(9, b)), paths, 7_500)
     medium = "Wrote " + " ".join(f"f{n}.py" for n in range(100)) + "."
     start = time.perf_counter()
     assert len(ledger(text(9, medium)).rows) == 6
@@ -889,12 +892,10 @@ def test_a_ledger_that_could_not_be_built_says_so_in_the_report(monkeypatch):
 
 def test_a_flood_of_label_marks_is_read_in_linear_time():
     """`[x] ` repeated 400,000 times before a claim took 33 s when each mark was cut off one pass at a time."""
-    import time
     body = "[x] " * 400_000 + "Read a.py"
-    start = time.perf_counter()
     result = ledger(text(9, body))
-    assert time.perf_counter() - start < 1
     assert [r.claim.kind for r in result.rows] == ["read"] and result.unread == ()
+    assert_linear(lambda b: ledger(text(9, b)), lambda n: "[x] " * n + "Read a.py", 50_000)
 
 
 @pytest.mark.parametrize("command,code", [

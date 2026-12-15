@@ -5,6 +5,7 @@ import time
 
 import pytest
 from gitfix import commit_all, make_repo, write
+from growth import assert_linear
 from test_attribution import T0, T1, T2, T3, shell, timeline
 from test_formatter_rule import same
 from test_review_b_base import isolated  # noqa: F401
@@ -31,22 +32,14 @@ def _judge_module():
     return module
 
 
-def _cpu(judge, src):
-    """Best of three CPU seconds for one same-file compare."""
-    best = None
-    for _ in range(3):
-        started = time.process_time()
-        assert judge(src, src) == "same"
-        took = time.process_time() - started
-        best = took if best is None else min(best, took)
-    return best
-
-
 def test_a_one_line_file_is_compared_in_linear_time():
-    """CPU time at 80 KB over 20 KB is about 5 for the real compare and about 15 for a quadratic one; the bound is 10."""
+    """Eight times the file takes about eight times the CPU for the real compare, sixty-four for a quadratic one.
+
+    The bound is a ratio of two runs in this process (see growth.py), so a busy runner moves both sides together.
+    """
     judge = _judge_module().judge
-    small, large = _cpu(judge, one_line(20)), _cpu(judge, one_line(80))
-    assert large / max(small, 1e-4) < 10, f"80 KB took {large:.3f} s CPU against {small:.3f} s for 20 KB"
+    assert judge(one_line(10), one_line(10)) == "same"
+    assert_linear(lambda src: judge(src, src), one_line, 10, clock=time.process_time, label="one-line compare:")
 
 
 def test_one_pathological_file_does_not_change_the_answers_for_five_normal_ones(monkeypatch):

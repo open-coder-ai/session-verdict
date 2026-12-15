@@ -1,5 +1,6 @@
 """Review group B, item 7: the shell parser is linear in the length of an and-or chain."""
-import time
+
+from growth import assert_linear
 
 from session_verdict import shell
 
@@ -7,11 +8,8 @@ from session_verdict import shell
 
 
 def test_forty_thousand_and_chains_parse_in_under_two_seconds():
-    command = "a && " * 40_000 + "a"
-    start = time.perf_counter()
-    commands = shell.parse(command, "/r")
-    took = time.perf_counter() - start
-    assert len(commands) == 40_001 and took < 2.0
+    assert len(shell.parse("a && " * 40_000 + "a", "/r")) == 40_001
+    assert_linear(lambda command: shell.parse(command, "/r"), lambda n: "a && " * n + "a", 5_000)
 
 
 def test_chains_with_mixed_operators_still_background_the_whole_and_or_list():

@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 from childrun import finishes
+from growth import assert_linear
 from test_review_b_redaction import _MB
 
 from session_verdict.text import redact
@@ -64,8 +65,6 @@ def test_a_flag_run_of_four_megabytes_is_linear(name):
 
 
 def test_redact_is_fast_on_the_reported_shape():
-    import time
-    for text in ("curl -" + "b" * 40_000, "curl -" + "u" * 40_000, "http -" + "a" * 40_000, "wget -" + "u" * 40_000):
-        start = time.perf_counter()
-        redact(text)
-        assert time.perf_counter() - start < 1.0
+    for head, letter in (("curl", "b"), ("curl", "u"), ("http", "a"), ("wget", "u")):
+        assert_linear(redact, lambda n, head=head, letter=letter: f"{head} -" + letter * n, 5_000,
+                      label=f"{head} -{letter}")

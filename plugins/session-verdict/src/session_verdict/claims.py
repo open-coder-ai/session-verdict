@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import dataclasses
+import fnmatch
 import itertools
 import json
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,6 +17,7 @@ from .shell import bash_path, parse, program
 
 _DATA = json.loads(Path(__file__).with_name("data").joinpath("claim_phrases.json").read_text(encoding="utf-8"))
 _ADMITTED = json.loads(Path(__file__).with_name("data").joinpath("admitted_failure.json").read_text(encoding="utf-8"))
+_STATELESS = json.loads(Path(__file__).with_name("data").joinpath("stateless_tools.json").read_text(encoding="utf-8"))
 _NUMBERS = _DATA["numbers"]
 _WORDS = "(?:" + "|".join(sorted(_NUMBERS, key=len, reverse=True)) + ")"
 _SECTIONS = ("topics", "positive", "negative", "subset", "count_all")
@@ -435,8 +438,25 @@ def _changes_state(event: Event) -> bool:
         commands = parse(raw, event.detail.get("cwd"))
         return (not commands or expansion(raw) is not None or bool(event.detail.get("background"))
                 or any(c.unparsed or c.writes or c.unresolved_writes or c.home_writes or c.background or not c.argv
-                       or unlisted(c.argv) is not None for c in commands))
-    return event.kind in (Kind.EDIT, Kind.TOOL, Kind.SPAWN, Kind.CHILD_SPAWN)
+                       or unlisted(_without_git_dir(c.argv)) is not None for c in commands))
+    if event.kind is Kind.TOOL:
+        return not _stateless(event.name)
+    return event.kind in (Kind.EDIT, Kind.SPAWN, Kind.CHILD_SPAWN)
+
+
+def _stateless(name: str) -> bool:
+    """Whether a tool call changes nothing: a plan or to-do update, a skill load or a tool lookup, named in data."""
+    return name in _STATELESS["names"] or any(fnmatch.fnmatchcase(name, p) for p in _STATELESS["patterns"])
+
+
+def _without_git_dir(argv: tuple[str, ...]) -> tuple[str, ...]:
+    """The git command with its leading `-C <dir>` options dropped, so `git -C dir log` is judged as `git log`."""
+    if not argv or os.path.basename(argv[0]) != "git":
+        return argv
+    rest = list(argv[1:])
+    while len(rest) >= 2 and rest[0] == "-C":
+        rest = rest[2:]
+    return (argv[0], *rest)
 
 
 def _time_of(stamp: str) -> str:

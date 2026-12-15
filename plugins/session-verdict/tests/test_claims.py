@@ -1153,3 +1153,49 @@ def test_nothing_is_carried_over_an_admitted_failure(tmp_path):
     w.say("The tests still fail on the second run.")
     t = timeline(w)
     assert collect(t, None).final == []
+
+
+def test_claim_carries_over_the_owners_real_read_only_turns(tmp_path):
+    """The owner's lead transcript, anonymised: git -C status; git -C log, text, three Greps, then the invocation."""
+    w = SessionWriter(tmp_path / "config", CWD, SID, start="2026-12-15T01:21:30Z")
+    w.human("Merge PR #3.")
+    w.say("PR #3 is merged, and all tests pass on the merged `main` (`37677a0`): 598 passed, 3 skipped.")
+    tally = "/work/sandbox/tally-sandbox"
+    w.bash(f'git -C "{tally}" status -sb; git -C "{tally}" log --oneline -1', "## main\n37677a0 merge")
+    for note in ("Checking the sandbox.", "It is on main.", "Looking at the tests."):
+        w.say(note)
+    for pattern in ("def test_add", "def test_sub", "def test_mul"):
+        w.tool("Grep", {"pattern": pattern}, "tests/test_calc.py")
+    w.say("Nothing else is needed. The four tests that were missing for add are now written too.")
+    w.human("/session-verdict")
+    w.bash(CHECKER, "Session verdict: Can't tell")
+    w.tool("mcp__ccd_turn__update_plan", {"plan": "check"}, "ok")
+    t = timeline(w)
+    c = collect(t, in_session_cutoff(t))
+    assert [x.carried_from for x in c.final] == ["01:21:31 UTC"]
+    assert "598 passed, 3 skipped" in c.final[0].text
+
+
+@pytest.mark.parametrize("command,changes", [
+    ('git -C "/w/r" status -sb; git -C /w/r log --oneline -1', False),
+    ("git -C /w/r -C sub diff --stat", False),
+    ("git -C /w/r commit -m x", True),
+    ("git -C /w/r status; git -C /w/r checkout main", True),
+    ("git -C /w/r status; rm a.py", True),
+])
+def test_git_dir_option_does_not_change_what_is_read_only(tmp_path, command, changes):
+    w = session(tmp_path)
+    w.bash(command, "")
+    t = timeline(w)
+    assert claims._changes_state(next(e for e in t.events if e.kind is Kind.SHELL)) is changes
+
+
+@pytest.mark.parametrize("name,changes", [
+    ("TodoWrite", False), ("Skill", False), ("ToolSearch", False), ("mcp__ccd_turn__update_plan", False),
+    ("mcp__github__create_pull_request", True), ("mcp__x__update_plan_now", True),
+])
+def test_tool_calls_that_change_nothing_do_not_block_a_carry(tmp_path, name, changes):
+    w = session(tmp_path)
+    w.tool(name, {}, "ok")
+    t = timeline(w)
+    assert claims._changes_state(next(e for e in t.events if e.kind is Kind.TOOL)) is changes

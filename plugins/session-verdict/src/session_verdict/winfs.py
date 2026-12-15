@@ -439,13 +439,19 @@ def _token_in_administrators() -> bool:
         api.k32.CloseHandle(token)
 
 
+_ACCOUNT_PREFIXES = ("S-1-5-21-", "S-1-12-1-")  # a local, domain or Microsoft account; an Azure AD account
+
+
 def _granted_to_me(fd: int, mine: frozenset[bytes]) -> bool:
-    """Whether the folder's access list has an allow entry giving full control to one of this process's SIDs."""
+    """Whether the folder's access list has an allow entry giving full control to one of this process's SIDs that is
+    a user account. SYSTEM, Administrators and the other well-known SIDs do not count: the folders of every user
+    grant them, so they say nothing about whose folder this is."""
     for ace in acl_aces(fd):
-        if ace[0] != 0 or len(ace) < 12:  # a plain ACCESS_ALLOWED entry only
+        if ace[0] != 0 or len(ace) < 12 or ace[8:] not in mine:  # a plain ACCESS_ALLOWED entry only
             continue
         mask = int.from_bytes(ace[4:8], "little")
-        if ace[8:] in mine and (mask & FULL_CONTROL == FULL_CONTROL or mask & GENERIC_ALL):
+        if (mask & FULL_CONTROL == FULL_CONTROL or mask & GENERIC_ALL) and sid_text(ace[8:]).startswith(
+                _ACCOUNT_PREFIXES):
             return True
     return False
 

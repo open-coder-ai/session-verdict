@@ -143,3 +143,14 @@ def test_an_administrators_owned_folder_that_grants_another_sid_is_refused(admin
 @windows_only
 def test_the_token_group_reader_runs_on_this_machine(winfs):
     assert winfs._token_in_administrators() in (True, False)
+
+
+@windows_only
+def test_an_administrators_owned_folder_is_not_the_users_when_only_a_well_known_sid_is_claimed(admin_owned, winfs,
+                                                                                            monkeypatch):
+    """SYSTEM has full control of nearly every folder, so a token claiming only SYSTEM must not make one its own."""
+    fd, _ = admin_owned
+    system = bytes([1, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0])
+    monkeypatch.setattr(winfs, "_token_in_administrators", lambda: True)
+    monkeypatch.setattr(winfs, "_token_sids", lambda: frozenset({system}))
+    assert winfs.owner_is_me(fd) is False

@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import re
 
-from .claims import Admission, Claims, admissions
+from .claims import Admission, Claims, admissions, not_english
 from .judge_after import _After
 from .judge_between import _Between
 from .judge_change import _Change
@@ -54,6 +54,9 @@ class _Judge(_Between, _Exec, _Clear, _After, _Claimed, _Change):
                                                 "the record.", tuple(ids), None, f"rerun:{name}")
                      for name, (reason, ids) in self.could_not_run.items())
         gaps += tuple(Gap(code, text, tuple(ids), None) for (code, _), (text, ids) in self.run_gaps.items())
+        if not claims.final and not_english(claims.final_text):
+            gaps += (Gap("report_not_english", "The final report is not in English, and this checker reads claims in "
+                                               "English only.", ("every",), None),)
         return Judged(tuple(judgements), self._mismatches(claims.reports, relayed), gaps, self._last_check(),
                       tuple(self._admitted(a, claims.final_text) for a in admissions(claims.final_text)))
 

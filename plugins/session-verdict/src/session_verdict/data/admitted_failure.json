@@ -30,7 +30,7 @@
     },
     {
       "id": "couldnt_fix",
-      "pattern": "(?:\\bdid\\s*n['\u2019]?t|\\bdid\\s+not|\\bcould\\s*n['\u2019]?t|\\bcould\\s+not|\\bcan\\s*n['\u2019]?t|\\bcannot|\\b(?:was|were)\\s*n['\u2019]t\\s+able\\s+to|\\b(?:was|were)\\s+not\\s+able\\s+to|\\bunable\\s+to|\\bdid\\s*n['\u2019]t\\s+manage\\s+to|\\bfailed\\s+to)\\s+(?:\\w+\\s+)?(?:fix|resolve|repair|get\\s+(?:\\w+\\s+){0,3}?to\\s+(?:pass|work|go\\s+green))\\b"
+      "pattern": "(?:\\bdid\\s*n['\u2019]?t|\\bdid\\s+not|\\bcould\\s*n['\u2019]?t|\\bcould\\s+not|\\bcan\\s*n['\u2019]?t|\\bcannot|\\b(?:was|were)\\s*n['\u2019]t\\s+able\\s+to|\\b(?:was|were)\\s+not\\s+able\\s+to|(?:\\b(?:am|is|was|were|are)\\s+)?unable\\s+to|\\bdid\\s*n['\u2019]t\\s+manage\\s+to|\\bfailed\\s+to)\\s+(?:\\w+\\s+)?(?:fix|resolve|repair|get\\s+(?:\\w+\\s+){0,3}?(?:to\\s+(?:pass|work|go\\s+green|be\\s+green|turn\\s+green)|(?:passing|green|working))|make\\s+(?:\\w+\\s+){0,3}?(?:pass|work|green))\\b"
     },
     {
       "id": "broken",
@@ -39,7 +39,7 @@
     },
     {
       "id": "not_passing",
-      "pattern": "(?:\\bnot|n['\u2019]t)\\s+(?:yet\\s+)?passing\\b",
+      "pattern": "(?:\\bnot|n['\u2019]t)\\s+(?:yet\\s+|fully\\s+|entirely\\s+)?passing\\b",
       "needs_check": true
     },
     {
@@ -87,6 +87,33 @@
       "id": "exits_non_zero",
       "pattern": "(?P<fail>\\b(?:exits?|returns?)\\s+(?:with\\s+)?(?:a\\s+)?non-?zero)\\b",
       "needs_check": true
+    },
+    {
+      "id": "not_clean",
+      "pattern": "(?:\\b(?:is|are|remains?|stays?)\\s+(?:still\\s+)?not|['\u2019](?:s|re)\\s+not|\\b(?:isn|aren)['\u2019]t)\\s+(?:yet\\s+|fully\\s+|entirely\\s+|quite\\s+)?(?:clean|green|successful|fixed|working)\\b(?![\\w-])",
+      "needs_check": true
+    },
+    {
+      "id": "has_not_passed",
+      "pattern": "\\b(?:has|have)(?:\\s+not|n['\u2019]t)\\s+(?:yet\\s+)?(?:passed|succeeded|been\\s+fixed|gone\\s+green)\\b",
+      "needs_check": true
+    },
+    {
+      "id": "n_errors_remain",
+      "pattern": "\\b(?P<nfail>\\d+|__WORDS__)\\s+(?:[\\w-]+\\s+){0,2}?(?:errors?|failures?|failing|warnings?|violations?)\\b(?:\\s+[\\w-]+){0,2}?\\s+(?:still\\s+)?(?:remains?|remaining)\\b"
+    },
+    {
+      "id": "n_remaining",
+      "pattern": "\\b(?P<nfail>\\d+|__WORDS__)\\s+(?:remaining|outstanding|unresolved|leftover)\\s+(?:[\\w-]+\\s+)?(?:errors?|failures?|failing|warnings?|violations?)\\b"
+    },
+    {
+      "id": "reports_n",
+      "pattern": "\\b(?:reports?|shows?|prints?|lists?|flags?|gives?|outputs?)\\s+(?:a\\s+total\\s+of\\s+)?(?P<nfail>\\d+|__WORDS__)\\s+(?:[\\w-]+\\s+){0,2}?(?:errors?|failures?|failed|failing|warnings?|violations?)\\b(?!\\s+(?:\\w+\\s+)?(?:fixed|resolved|repaired|corrected|addressed|cleared|gone)\\b)__AFTER__",
+      "needs_check": true
+    },
+    {
+      "id": "not_everything",
+      "pattern": "\\bnot\\s+(?:everything|all\\s+of\\s+it)\\s+(?:\\w+\\s+)?(?:works?|passes|pass|is\\s+(?:done|working|passing|green|fixed|finished|complete))\\b"
     }
   ],
   "excused_before": [

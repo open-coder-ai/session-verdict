@@ -71,6 +71,13 @@ _CONDITIONAL = _compile(_ADMITTED["persistence_conditional"])
 _NEGATED = _compile(_ADMITTED["persistence_negated"])
 _REPAIR_RULES = frozenset(_ADMITTED["repair_rules"])
 _CODE_SPAN = re.compile(r"`[^`\n]*`")
+_FENCE = re.compile(r"```.*?```", re.DOTALL)
+_LANGUAGES = json.loads(Path(__file__).with_name("data").joinpath("languages.json").read_text(encoding="utf-8"))
+_ENGLISH_WORDS = frozenset(_LANGUAGES["english"])
+_OTHER_WORDS = frozenset(_LANGUAGES["other"]) - _ENGLISH_WORDS
+_PART_BREAK = _compile(_DATA["part_break"])
+_PART_NEGATIONS = frozenset(_DATA["part_negations"])
+_TOPIC_FILLER = _compile(_DATA["topic_filler"])
 
 
 @dataclass(frozen=True)
@@ -113,7 +120,24 @@ def _sentences(text: str):
 
 def extract(text: str) -> list[ClaimDraft]:
     """Every claim sentence in text, in order; the text is only matched, never acted on."""
-    return [draft for sentence in _sentences(text) if (draft := _claim(sentence)) is not None]
+    return [draft for sentence in _sentences(text) for draft in _claims(sentence)]
+
+
+def not_english(text: str) -> bool:
+    """Whether the report is written in a language the claim patterns do not read: mostly a non-Latin script, or Latin
+    words that are function words of Spanish, German, French, Italian, Portuguese, Dutch or Swedish and not English.
+
+    A best-effort guess from word lists in data/languages.json; it only adds a reason to a report that has no claim.
+    """
+    text = _CODE_SPAN.sub(" ", _FENCE.sub(" ", text))
+    letters = [c for c in text if c.isalpha()]
+    if not letters:
+        return False
+    if sum(ord(c) > 0x24F for c in letters) / len(letters) >= _LANGUAGES["non_latin_share"]:
+        return True
+    words = re.findall(r"[^\W\d_]+", text.lower())
+    other = sum(w in _OTHER_WORDS for w in words)
+    return other >= _LANGUAGES["min_words"] and other > sum(w in _ENGLISH_WORDS for w in words)
 
 
 def admissions(text: str) -> list[Admission]:
@@ -246,23 +270,65 @@ def _short(match: re.Match) -> bool:
     return _number(groups["count"]) < _number(groups["total"])
 
 
-def _claim(sentence: str) -> ClaimDraft | None:
-    """The sentence's first claim clause as a claim, with the sentence as its text."""
+def _claims(sentence: str) -> list[ClaimDraft]:
+    """Every claim of the sentence, one per topic of a compound ("tests pass and lint is clean"), in order.
+
+    One claim keeps the sentence as its text; several each keep the clause that makes them.
+    """
     end = sentence[-1] if sentence[-1] in ".!?" else ""
-    carried = None
+    carried, found = None, []
     for clause in _CLAUSE_BREAK.split(sentence):
         # each clause keeps the sentence's closing mark, so a question stays a question
         clause = clause if not end or clause.endswith(end) else clause + end
-        subjects = [(m.start(), order, _TOPIC_OF[i]) for order, (i, rx) in enumerate(_TABLES["topics"])
-                    for m in rx.finditer(clause)]
-        draft = _clause_claim(clause, sentence, subjects, carried) if clause else None
-        if draft is not None:
-            return draft
+        subjects = _subjects(clause)
+        whole = _clause_claim(clause, sentence, subjects, carried) if clause else None
+        if whole is not None:
+            found.append(dataclasses.replace(whole, text=clause))
+        found += _compound(clause, whole, carried, end) if clause else []
         if _NO_BORROW.search(clause):
             carried = None  # a clause that disclaims or reports failure lends no subject
         elif subjects:
             carried = max(subjects, key=lambda s: (s[0], -s[1]))[2]
-    return None
+    drafts = list(dict.fromkeys(d for d in found if d.text))
+    return [dataclasses.replace(drafts[0], text=sentence)] if len(drafts) == 1 else drafts
+
+
+def _subjects(clause: str) -> list[tuple[int, int, str]]:
+    """Where the clause names a topic: its position, the table order and the topic."""
+    return [(m.start(), order, _TOPIC_OF[i]) for order, (i, rx) in enumerate(_TABLES["topics"]) for m in rx.finditer(clause)]
+
+
+def _compound(clause: str, whole: ClaimDraft | None, carried: str | None, end: str) -> list[ClaimDraft]:
+    """The claims of a clause's parts ("A and B", "A, B, and C") on topics its whole-clause claim does not make.
+
+    A part that is only a topic ("lint" in "lint and tests pass") takes the predicate of the next part that has one.
+    """
+    parts = [p.strip() for p in _PART_BREAK.split(clause) if p and p.strip()]
+    # a condition, a promise, a request or an exception anywhere in the clause colours every part of it
+    if len(parts) < 2 or any(i not in _PART_NEGATIONS and rx.search(clause) for i, rx in _TABLES["negative"]):
+        return []
+    drafts, bare = [], []
+    for part in parts:
+        part = part if not end or part.endswith(end) else part + end
+        subjects = _subjects(part)
+        draft = _clause_claim(part, part, subjects, carried)
+        if draft is None:
+            if subjects and not _TOPIC_FILLER.sub(" ", _without_topics(part)).strip(" " + end):
+                bare += [s[2] for s in subjects]
+            elif _NO_BORROW.search(part):
+                bare = []
+            continue
+        drafts += [dataclasses.replace(draft, text=clause, topic=t, count=None, scope="all") for t in dict.fromkeys(bare) if t != draft.topic]
+        drafts.append(draft)
+        bare = []
+        carried = draft.topic
+    return [d for d in drafts if whole is None or d.topic != whole.topic]
+
+
+def _without_topics(part: str) -> str:
+    """The part with every topic phrase cut out."""
+    spans = [m.span() for _, rx in _TABLES["topics"] for m in rx.finditer(part)]
+    return "".join(c if not any(a <= i < b for a, b in spans) else " " for i, c in enumerate(part))
 
 
 def _clause_claim(clause: str, sentence: str, subjects: list, carried: str | None) -> ClaimDraft | None:

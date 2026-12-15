@@ -85,15 +85,13 @@ DEMO = {
 CURRENT = {
     "corners": (Verdict.DONE, [NOW]),
     "partial": (Verdict.DONE, [NOW]),
-    "done": (Verdict.DONE, [NOW]),
+    "done": (Verdict.DONE, [NOW, NOW]),
     "nosession": (Verdict.CANT_TELL, []),
 }
 GAP = {
     "corners": "the demo's Not done rests on the unmet ask 'never retry a 4xx' and a Stale claim; asks are not built, and "
                "a configured re-run of the suite covers both claims, so neither is Stale",
     "partial": "the demo's Partly done rests on the unmet ask 'export only the matching rows'; asks are not built",
-    "done": "the demo lists 'cargo test passes' and 'clippy passes' as two claims; the current code reads the one "
-            "sentence as one claim",
 }
 
 

@@ -2,9 +2,9 @@
 
 import json
 import os
-import time
 
 import pytest
+from growth import assert_linear
 
 from session_verdict.wrappers import _DATA, inner_steps
 
@@ -132,19 +132,32 @@ def test_long_lines_are_kept_whole_and_fast(tmp_path):
     long = "x" * 1000000
     (tmp_path / "Makefile").write_text(f"test:\n\t{long}\n\tshort one\n", encoding="utf-8")
     (tmp_path / "package.json").write_text(json.dumps({"scripts": {"test": f"{long} && ok"}}), encoding="utf-8")
-    start = time.monotonic()
     assert inner_steps(tmp_path, ("make", "test")) == (((long,), ("short", "one")), "Makefile")
     assert inner_steps(tmp_path, ("npm", "test")) == (((long,), ("ok",)), "package.json")
-    assert time.monotonic() - start < 2
+
+    def read(n):
+        (tmp_path / "Makefile").write_text(f"test:\n\t{'x' * n}\n\tshort one\n", encoding="utf-8")
+        (tmp_path / "package.json").write_text(json.dumps({"scripts": {"test": f"{'x' * n} && ok"}}), encoding="utf-8")
+        inner_steps(tmp_path, ("make", "test"))
+        inner_steps(tmp_path, ("npm", "test"))
+
+    assert_linear(read, lambda n: n, 60_000)
 
 
 def test_many_continuation_lines_are_linear(tmp_path):
     # bytes, so Windows does not turn each LF into CRLF: that makes the file longer than the size cap, and no steps
-    (tmp_path / "Makefile").write_bytes(("test:\n\ta \\\n" + "\tb \\\n" * 200000 + "\tc\n").encode("utf-8"))
-    start = time.monotonic()
+    def write(n):
+        (tmp_path / "Makefile").write_bytes(("test:\n\ta \\\n" + "\tb \\\n" * n + "\tc\n").encode("utf-8"))
+
+    write(200000)
     steps = inner_steps(tmp_path, ("make", "test"))
-    assert time.monotonic() - start < 2
     assert steps is not None and len(steps[0]) == 1
+
+    def read(n):
+        write(n)
+        inner_steps(tmp_path, ("make", "test"))
+
+    assert_linear(read, lambda n: n, 25000)
 
 
 def test_split_limit_data_entry():

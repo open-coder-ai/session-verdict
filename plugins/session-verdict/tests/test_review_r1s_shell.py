@@ -2,6 +2,7 @@
 import time
 
 from builders import SessionWriter
+from growth import assert_linear
 from review_c import PASS, SID, check_main, repo_with, state
 
 from session_verdict import shell
@@ -53,13 +54,13 @@ def test_a_command_just_under_the_length_cap_is_parsed():
 
 def test_eighty_thousand_assignments_unwrap_in_linear_time():
     words = [("A=1", False)] * 80_000 + [("pytest", False)]
-    start = time.perf_counter()
     assert shell._unwrap(words) == [("pytest", False)]
-    assert time.perf_counter() - start < 10.0
-    result, took = timed("A=1 " * 80_000 + "pytest")
-    assert took < 10.0 and (unparsed(result) or result[0].argv == ("pytest",))
-    result, took = timed("A=1 " * 60_000 + "pytest")
-    assert took < 10.0 and result[0].argv == ("pytest",)
+    assert_linear(shell._unwrap, lambda n: [("A=1", False)] * n + [("pytest", False)], 10_000)
+    result, _ = timed("A=1 " * 80_000 + "pytest")
+    assert unparsed(result) or result[0].argv == ("pytest",)
+    result, _ = timed("A=1 " * 60_000 + "pytest")
+    assert result[0].argv == ("pytest",)
+    assert_linear(lambda text: shell.parse(text, "/r"), lambda n: "A=1 " * n + "pytest", 6_000)
 
 
 def test_a_command_too_large_to_read_is_a_gap_and_the_run_still_ends(tmp_path, monkeypatch):

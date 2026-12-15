@@ -1,9 +1,9 @@
 """Read before you commit: every level comes from a stated signal, HIGH never lands on an ordinary file."""
 import copy
-import time
 
 import pytest
 from gitfix import commit_all, run, write
+from growth import assert_linear
 
 from session_verdict.risk import (
     HIGH,
@@ -307,9 +307,13 @@ def test_matching_tests_scales_with_total_text_not_files_times_tests():
     words = [f"w{i}" for i in range(40000)]
     tests = {f"tests/test_{i}.py": " ".join(words[i:] + words[:i])[:252_000] for i in range(40)}
     changes = [Change(f"src/mod{i}.py", 5, 0) for i in range(40)]
-    start = time.perf_counter()
     rank(changes, tests=tests)
-    assert time.perf_counter() - start < 3.0
+
+    def ranked(n):
+        files = {f"tests/test_{i}.py": " ".join(words[i:] + words[:i])[:6_000] for i in range(n)}
+        rank([Change(f"src/mod{i}.py", 5, 0) for i in range(n)], tests=files)
+
+    assert_linear(ranked, lambda n: n, 5)
 
 
 def test_removed_interface_outranks_a_test_mention():

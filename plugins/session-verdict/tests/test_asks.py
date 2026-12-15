@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from builders import SessionWriter
 from gitfix import make_repo, sha, write
+from growth import assert_linear
 from htmltext import report_text
 
 from session_verdict.asks import MET, NOT_MET, NOT_SHOWN, Asks, check, collected, parse, resolve
@@ -605,14 +606,12 @@ def test_no_verdict_code_reads_the_asks_module_and_every_status_has_a_page_class
 # -- review round 1 -------------------------------------------------------------------------------------------------
 
 def test_a_hostile_brief_line_is_read_in_linear_time():
-    import time
-
     from session_verdict.asks import _labelled
-    for line in ("*" * 200_000 + "x", " " * 200_000 + "x", "- " * 100_000, "1" * 200_000, "\t" * 200_000,
-                 "*" * 100_000 + "Done when: a.py exists", "> " * 100_000):
-        began = time.perf_counter()
-        list(_labelled(line))
-        assert time.perf_counter() - began < 1.0, line[:8]
+    shapes = {"*": lambda n: "*" * n + "x", " ": lambda n: " " * n + "x", "- ": lambda n: "- " * (n // 2),
+              "1": lambda n: "1" * n, "\t": lambda n: "\t" * n,
+              "*+done": lambda n: "*" * (n // 2) + "Done when: a.py exists", "> ": lambda n: "> " * (n // 2)}
+    for name, make in shapes.items():
+        assert_linear(lambda line: list(_labelled(line)), make, 25_000, label=repr(name))
 
 
 def test_a_command_run_in_another_folder_is_cant_tell(tmp_path):

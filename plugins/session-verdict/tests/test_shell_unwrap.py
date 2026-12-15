@@ -4,6 +4,7 @@ import os
 import subprocess
 
 import pytest
+from growth import assert_linear
 
 from session_verdict import shell
 from session_verdict.shell import parse
@@ -244,7 +245,4 @@ def test_what_the_exit_status_shows_for_a_commit(command, settled, final):
 
 def test_a_long_chain_is_linear():
     """Fifty thousand links are read in one pass, not rescanned from each command."""
-    import time
-    start = time.perf_counter()
-    unwrapped(" && ".join(["a"] * 30000), "/w")
-    assert time.perf_counter() - start < 5
+    assert_linear(lambda command: unwrapped(command, "/w"), lambda n: " && ".join(["a"] * n), 4000)

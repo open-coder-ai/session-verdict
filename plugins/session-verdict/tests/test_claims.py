@@ -2,11 +2,11 @@
 
 import json
 import re
-import time
 from pathlib import Path
 
 import pytest
 from builders import SessionWriter
+from growth import assert_linear
 
 from session_verdict import claims
 from session_verdict.claims import collect, extract, in_session_cutoff
@@ -177,11 +177,16 @@ def test_question_then_answer():
 
 
 def test_long_whitespace_is_linear():
-    start = time.monotonic()
     assert extract(" " * 100_000) == []
     assert drafts("All tests pass" + " " * 100_000 + "now.") == [("test", "all", None)]
     assert extract("a" + " \t" * 50_000 + "b") == []
-    assert time.monotonic() - start < 1.0
+
+    def read(n):
+        extract(" " * n)
+        drafts("All tests pass" + " " * n + "now.")
+        extract("a" + " \t" * (n // 2) + "b")
+
+    assert_linear(read, lambda n: n, 12_500)
 
 
 def test_instruction_shaped_text_is_only_text():

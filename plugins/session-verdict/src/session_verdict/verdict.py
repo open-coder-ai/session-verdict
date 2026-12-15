@@ -20,6 +20,8 @@ if TYPE_CHECKING:
 
 _EVERY = ("every",)
 _RERUNS = ("reruns",)
+# the Why line is one short sentence: text from the repo or the transcript that reaches it is cut here
+MAX_WHY = 500
 _PASS_SHA = "pass `--base <sha>` yourself, a commit taken before the session"
 _SHOWN_PATHS = 10
 _PASSED_STEP = "passed_in_session_fails_now_step="
@@ -65,6 +67,13 @@ def config_gap(error: UnsafeRepoConfig) -> Gap:
     key = _plain(error.key)
     return Gap("repo_config_unsafe", f"could not check: repo config can run programs (`{key}`).", _EVERY,
                "remove the key from the repo's `.git/config` if you did not set it", f"config_key:{key}")
+
+
+def no_change_gap() -> Gap:
+    """The note that the working tree matches the base: no change was made, so the work the report claims is not shown
+    by a diff. It touches no claim and moves no verdict."""
+    return Gap("no_change", "No change was made since the base: the work tree matches it, so a claim that work was done "
+                            "is not shown by a diff.", (), None)
 
 
 def git_failed_gap(error: GitError) -> Gap:
@@ -139,10 +148,13 @@ def decide(*, judged: Judged, attribution: Attribution, reruns: tuple[RerunResul
                           cwd_differs, extra_gaps, base_chosen, reopened_gap(base, in_session, earlier_ids))
     gaps = [s.gap for s in seen]
     verdict, why = _verdict(judged, reruns, copy, attribution, setting, setting_gap, final_claims, gaps, base,
-                            ledger, prohibitions, ask_result, cap)
+                            ledger, prohibitions, ask_result, cap, facts.is_repo)
     if setting is None and setting_gap is not None and setting_gap.code == "no_setting":
         # nothing detected: the top line says so and names the optional per-repo file, whatever else it says
         why = f"{_one_line(setting_gap.text.rstrip('.'))}; {why}"
+    if len(why) > MAX_WHY:
+        why = why[:MAX_WHY - 3].rstrip() + "..."
+        why += "`" if why.count("`") % 2 else ""
     claims = {j.claim.id: claim_text(j.claim.text) for j in judged.judgements}
     lines = tuple(dict.fromkeys(_line(s, claims) for s in seen))
     return Decision(verdict, why, _attention(judged, reruns, attribution), lines, tuple(dict.fromkeys(gaps)))
@@ -494,7 +506,7 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
              setting: Setting | None, setting_gap: Gap | None, final_claims: int,
              gaps: list[Gap], base: BaseInfo | None = None, ledger: Ledger | None = None,
              prohibitions: Prohibitions | None = None, ask_result: AskResult | None = None,
-             cap: str | None = None) -> tuple[Verdict, str]:
+             cap: str | None = None, is_repo: bool = True) -> tuple[Verdict, str]:
     """The verdict and the single rule that decided it. The effects of the ledger, the prohibitions and the ask result
     apply only where their flag is on (data/verdict_effects.json); each moves a verdict down, except settled_ask_done."""
     judgements = judged.judgements
@@ -525,6 +537,9 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
     mismatch = next((g for g in gaps if g.code == "repo_mismatch"), None)
     if mismatch is not None:
         return Verdict.CANT_TELL, f"{mismatch.text[:1].lower()}{mismatch.text[1:]}."
+    if not is_repo:
+        return Verdict.CANT_TELL, ("the folder checked is not a git repository, so nothing was checked; run the check "
+                                   "inside the repo, or pass `--repo`.")
     if any(g.code == "git_failed" for g in gaps):
         return Verdict.CANT_TELL, "git could not be run on the repo, so nothing in it was checked."
     if any(g.code == "global_ignore_written" for g in gaps):
@@ -553,14 +568,25 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
     if "unmatched_action_partly" in on and _unmatched_seen(ledger):
         return Verdict.PARTLY, "nothing failed, but a claimed action is not on the record."
     if reruns:
-        return Verdict.DONE, DONE_WHY
+        return Verdict.DONE, _done_why(DONE_WHY, ledger)
     if any(g.code == "base_dependent" for g in gaps):
         cause = _dependent_cause(base)
     elif setting is None:
         cause = " because there is no setting to re-run"
     else:
         cause = " because the setting configures no command"
-    return Verdict.DONE, f"{DONE_WHY_NO_RERUN}{cause}."
+    return Verdict.DONE, _done_why(f"{DONE_WHY_NO_RERUN}{cause}.", ledger)
+
+
+def _done_why(why: str, ledger: Ledger | None) -> str:
+    """The Done reason, worded for tests and checks only when a claimed action failed on the record: the verdict does not
+    yet move for an action (data/verdict_effects.json), so the line must not say every final claim is backed."""
+    failed = ledger.counts()[1] if ledger is not None else 0
+    if not failed:
+        return why
+    plural = "claimed action" if failed == 1 else "claimed actions"
+    tail = f" (tests and checks only: {failed} {plural} failed on the record)"
+    return why.replace("every final claim", "every test and check claim").rstrip(".") + tail + "."
 
 
 # the prohibitions read from the person's own words (an instruction file can be written by the agent, so it is not one)
@@ -601,6 +627,7 @@ def _no_claim(ask_result: AskResult | None, reruns: tuple[RerunResult, ...], led
     """With no completion claim, what was asked decides: an ask settled Met, or a re-run that passes, gives Done when
     no gap is open. Matched actions alone stay Can't tell."""
     met = verdict_effects.settled_texts(ask_result)
+    gaps = [g for g in gaps if g.code != "no_change"]  # a note on what the session did, not a gap in the record
     if met and not gaps:
         shown = ", ".join(claim_text(text) for text in met[:_SHOWN_MET])
         more = f" and {len(met) - _SHOWN_MET} more" if len(met) > _SHOWN_MET else ""

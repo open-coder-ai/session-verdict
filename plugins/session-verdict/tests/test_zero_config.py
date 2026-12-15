@@ -19,6 +19,7 @@ from session_verdict.rerun import rerun_all
 from session_verdict.setting import (
     DETECTED_BASE,
     DETECTED_HEAD,
+    PINNED_WORDS,
     Setting,
     Step,
     load_setting,
@@ -334,16 +335,17 @@ def test_nothing_detected_says_so_in_the_top_line_and_names_the_optional_file(tm
 def test_the_optional_per_repo_file_pins_commands_outside_the_repo(tmp_path):
     from session_verdict.setting import pinned_path
 
-    repo, start = repo_with_work(tmp_path, {"app.py": "x = 1\n"}, {"app.py": "x = 2\n"})
+    repo, _ = repo_with_work(tmp_path, {"app.py": "x = 1\n"}, {"app.py": "x = 2\n"})
     pinned = pinned_path(repo)
     assert tmp_path / "state" in pinned.parents and repo not in pinned.parents
     pinned.parent.mkdir(parents=True, mode=0o700)
     pinned.write_text(json.dumps({"schema": 1, "commands": {"test": [sys.executable, "-c", "print('3 passed in 0.1s')"]}}),
                       encoding="utf-8")
-    report, record = checked(tmp_path, repo, "--base", start)
+    report, record = checked(tmp_path, repo)  # a typed independent base never reads this file (see below)
     assert [r["name"] for r in record["reruns"]] == ["test"] and record["reruns"][0]["outcome"] == "pass"
-    assert record["commands_from"] == "Commands from the per-repo file in session-verdict's state folder."
-    assert "Commands from the per-repo file in session-verdict's state folder." in flat(report)
+    assert record["commands_from"] == f"Commands {PINNED_WORDS}."
+    assert "a file the agent could have written" in flat(report)
+    assert any(g["code"] in ("pinned_used", "pinned_changed") for g in record["gaps"])
 
 
 def test_the_per_repo_file_is_keyed_by_repo(tmp_path):
@@ -359,11 +361,11 @@ def test_the_per_repo_file_is_keyed_by_repo(tmp_path):
 def test_an_invalid_per_repo_file_is_named_and_nothing_is_re_run(tmp_path):
     from session_verdict.setting import pinned_path
 
-    repo, start = repo_with_work(tmp_path, {"app.py": "x = 1\n", **PASSING}, {"app.py": "x = 2\n"})
+    repo, _ = repo_with_work(tmp_path, {"app.py": "x = 1\n", **PASSING}, {"app.py": "x = 2\n"})
     pinned = pinned_path(repo)
     pinned.parent.mkdir(parents=True, mode=0o700)
     pinned.write_text('{"schema": 1, "commands": {"test": "pytest"}}', encoding="utf-8")
-    _, record = checked(tmp_path, repo, "--base", start)
+    _, record = checked(tmp_path, repo)
     assert record["reruns"] == [] and any(g["code"] == "invalid_setting" for g in record["gaps"])
 
 
@@ -481,12 +483,13 @@ def test_unchanged_config_with_a_changed_tree_detection_gives_no_cap(tmp_path):
     assert record["verdict"] in ("Done", "Partly done")  # whatever the other rules say, not this cap
 
 
-def test_a_base_detected_command_is_never_capped_by_this_rule(tmp_path):
+def test_a_base_detected_command_is_capped_when_the_session_changed_a_runner_config_that_can_skip_tests(tmp_path):
     base = {"pytest.ini": "[pytest]\n", **PASSING}
     repo, start = repo_with_work(tmp_path, base, {"pytest.ini": "[pytest]\naddopts = -q\n", "conftest.py": "\n"})
     _, record = checked(tmp_path, repo, "--base", start)
     assert record["commands_from"] == "Commands detected from the base commit."
-    assert "which the agent controls" not in record["why"]
+    assert "which the agent controls" not in record["why"]  # that wording is for commands read from the changed tree
+    assert record["verdict"] == "Partly done" and "`pytest.ini`" in record["why"]
 
 
 def test_no_base_with_commands_from_the_changed_tree_is_capped_and_says_why(tmp_path):

@@ -10,7 +10,9 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from dataclasses import dataclass, replace
+from datetime import datetime, timezone
 from pathlib import Path
 
 from . import fsops, shell
@@ -23,6 +25,11 @@ _DEFAULT_TIMEOUT = 600
 _MAX_TIMEOUT = 86400
 # the setup steps' row in the report's Re-runs table
 RESERVED = "setup"
+# a command's name is shown in the verdict's Why line, so it is short and plain; real names are `test`, `lint`, `build`
+_NAME = re.compile(r"[A-Za-z0-9_.-]{1,40}")
+_MAX_STEPS = 32
+PINNED_WORDS = ("from the per-repo file in session-verdict's state folder, a file the agent could have written (so "
+                "the re-run is not independent)")
 
 
 @dataclass(frozen=True)
@@ -112,6 +119,11 @@ def parse_setting(raw: bytes) -> Setting:
         raise SettingError("a command has an empty name")
     if RESERVED in commands:
         raise SettingError(f"`{RESERVED}` is a reserved name: the report's Re-runs table uses it for the setup steps")
+    if len(commands) > _MAX_STEPS or len(setup) > _MAX_STEPS:
+        raise SettingError(f"more than {_MAX_STEPS} commands or setup steps")
+    for name in commands:
+        if _NAME.fullmatch(name) is None:
+            raise SettingError("a command's name must be 1 to 40 characters from letters, digits, `_`, `.` and `-`")
     return Setting(
         tuple(_step(f"setup {i}", entry) for i, entry in enumerate(setup, 1)),
         tuple(_step(name, entry) for name, entry in commands.items()),
@@ -155,10 +167,11 @@ def _inside(path: Path, top: Path) -> bool:
     return here == root or here.startswith(root + os.sep)
 
 
-def _read_pinned(top: Path) -> bytes | None:
-    """The per-repo file's bytes, or None when there is none or it is not safe to use. It is read only when no part
-    of its path is a link, it is a plain file of the user's own, and it is outside the repo: it can name commands, so
-    anyone else's file, or one the agent could plant in the repo, is ignored. Nothing is made or changed."""
+def _read_pinned(top: Path) -> tuple[bytes, float] | None:
+    """The per-repo file's bytes and modification time, or None when there is none or it is not safe to use. It is
+    read only when no part of its path is a link, it is a plain file of the user's own, and it is outside the repo: it
+    can name commands, so anyone else's file, or one the agent could plant in the repo, is ignored. Nothing is made or
+    changed. The user's own folder is also the agent's shell's, so a file it holds may be the agent's."""
     path = pinned_path(top)
     if _inside(path, top):
         return None
@@ -174,7 +187,7 @@ def _read_pinned(top: Path) -> bytes | None:
         if not fsops.mine(info, fd) or info.st_size > _PINNED_CAP:
             return None
         with os.fdopen(fd, "rb", closefd=False) as f:
-            return f.read(_PINNED_CAP + 1)[:_PINNED_CAP]
+            return f.read(_PINNED_CAP + 1)[:_PINNED_CAP], info.st_mtime
     except OSError:
         return None
     finally:
@@ -188,19 +201,62 @@ def _trusted(base: BaseInfo) -> bool:
             and (base.independent or base.recorded))
 
 
-def load_setting(repo: Path, base: BaseInfo, has_commits: bool = True) -> tuple[Setting | None, Gap | None]:
+def _epoch(stamp: str | None) -> float | None:
+    """A transcript timestamp (ISO 8601, `Z` or an offset) as epoch seconds; None when it is not one."""
+    try:
+        when = datetime.fromisoformat((stamp or "").strip().replace("Z", "+00:00").replace("z", "+00:00"))
+    except ValueError:
+        return None
+    return (when if when.tzinfo else when.replace(tzinfo=timezone.utc)).timestamp()
+
+
+def _pinned_gaps(top: Path, data: bytes, mtime: float, session_start: str | None) -> Gap:
+    """The gap that says the commands came from the per-repo file, which the agent's shell could have written; one
+    changed after the session began is not the user's earlier pin, so it is flagged as touching every claim."""
+    from .gitrepo import iso
+
+    note = f"sha256 {hashlib.sha256(data).hexdigest()[:16]}, modified {iso(mtime)}"
+    began = _epoch(session_start)
+    if began is not None and mtime > began:
+        return Gap("pinned_changed", scrub(f"The per-repo file {pinned_display(top)} ({note}) was changed after the "
+                                           "session began, so it may be the agent's, not an earlier pin of yours; the "
+                                           "commands it names are not independent.")[0], ("every",),
+                   "check again with `--base <sha>`, a commit taken before the session, which the file never "
+                   "overrides")
+    return Gap("pinned_used", scrub(f"The re-run commands came from the per-repo file {pinned_display(top)} ({note}), "
+                                    "a file the agent's shell could have written; the re-run is not independent.")[0],
+               (), None)
+
+
+def load_setting(repo: Path, base: BaseInfo, has_commits: bool = True,
+                 session_start: str | None = None) -> tuple[Setting | None, Gap | None]:
     """What to re-run, and a gap. The gap says why there is none, or (code detected_head) that the commands were
-    detected from the changed tree (read when there is no trusted base, or when the base holds no runner files)."""
+    detected from the changed tree (read when there is no trusted base, or when the base holds no runner files), or
+    (pinned_used, pinned_changed) that they came from the per-repo file. A typed independent base is never overridden
+    by that file: with one, the file is not read and the gap pinned_ignored says so."""
     from .detect import BaseTree, WorkTree, detect
 
     words = _words()
-    raw = _read_pinned(repo)
-    if raw is not None:
+    pinned = _read_pinned(repo)
+    ignored = None
+    if pinned is not None and base.independent and _trusted(base):
+        ignored = Gap("pinned_ignored", f"The per-repo file {pinned_display(repo)} was not used: `--base <sha>` names an "
+                                        "independent base, and the agent's shell could have written that file. The "
+                                        "repo's own files at the base were read instead.", (), None)
+        pinned = None
+    if pinned is not None:
+        raw, mtime = pinned
         try:
-            return replace(parse_setting(raw), source=PINNED), None
+            return replace(parse_setting(raw), source=PINNED), _pinned_gaps(repo, raw, mtime, session_start)
         except SettingError as exc:
             return None, _gap("invalid_setting", f"nothing was re-run: the per-repo file {pinned_display(repo)} is "
                                                  f"invalid: {exc}")
+    found, gap = _from_repo(repo, base, has_commits, words, detect, BaseTree, WorkTree)
+    return found, (gap if gap is not None else ignored)
+
+
+def _from_repo(repo: Path, base: BaseInfo, has_commits: bool, words, detect, BaseTree, WorkTree):
+    """The setting from the repo's own files: .session-verdict.json or detection, at the base when it is trusted."""
     if _trusted(base):
         where = untrusted(base.ref or base.commit[:12])
         raw = show_file(repo, base.commit, FILE)
@@ -225,7 +281,9 @@ def load_setting(repo: Path, base: BaseInfo, has_commits: bool = True) -> tuple[
 
 def source_line(setting: Setting | None) -> str | None:
     """The report's one line naming where the re-run commands came from; None when nothing was re-run."""
-    return None if setting is None else f"Commands {_words()[setting.source]}."
+    if setting is None:
+        return None
+    return f"Commands {PINNED_WORDS if setting.source == PINNED else _words()[setting.source]}."
 
 
 def suggest(events: list[Event]) -> str | None:

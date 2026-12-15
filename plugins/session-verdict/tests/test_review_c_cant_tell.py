@@ -133,7 +133,9 @@ def test_a_state_folder_swapped_for_a_link_after_the_vet_is_not_followed(tmp_pat
     def swap(root, parts):
         real(root, parts)
         root.mkdir(parents=True, exist_ok=True)
-        os.symlink(elsewhere, root / "session-verdict")
+        # the first folder below the root: session-verdict on POSIX, the session's own folder on Windows, where the
+        # root is session-verdict itself
+        os.symlink(elsewhere, root / parts[0])
 
     monkeypatch.setattr(cli, "_vet_state", swap)
     assert check_main(repo) == 2

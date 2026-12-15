@@ -1004,6 +1004,15 @@ exists and `python` otherwise, and `python3` elsewhere. The hook runs `python3 -
 absolute path, it is `%USERPROFILE%\AppData\Local\session-verdict\<session-id>\`. An absolute `XDG_STATE_HOME` is used
 first, as on Linux.
 
+**What is made private.** On Windows the folder that is vetted is session-verdict's own, `<root>\session-verdict`, not
+`%LOCALAPPDATA%` (or `XDG_STATE_HOME`) itself, so a parent that other users or an app sandbox can write to no longer stops
+the checker. When session-verdict creates that folder, the creating call sets a protected access list that inherits
+nothing: full control for your user, SYSTEM and Administrators, and nobody else, so it is never open in between. A folder
+that already exists is vetted as it stands and is never repaired: if it fails, the message names it and says to delete it
+so session-verdict can create it privately. The parent may still let others delete or rename the folder; the open folder
+is held so it cannot be renamed while in use, a swap before the open is caught, and a replacement made by someone else is
+refused because it is not owned by you.
+
 **What is checked on it.** The owner test and the link test are the ones described for the state folder earlier in this file. "Not writable by others" is an
 access-list check: the folder is refused when an entry in its access list allows a write right to a SID that is not
 SYSTEM, Administrators, TrustedInstaller, CREATOR OWNER, OWNER RIGHTS, your user or the process's default owner. An entry

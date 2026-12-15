@@ -362,7 +362,7 @@ def test_child_export_no_spawn_names_is_unlinked(tmp_path):
     assert t.gaps[0].affects == () and t.gaps[0].next_step is None
 
 
-def test_unknown_record_types_one_gap_per_file(tmp_path):
+def test_unknown_record_types_one_line_for_the_session(tmp_path):
     w = session(tmp_path)
     w.human("go")
     w.raw({"type": "zz-invented", "timestamp": "2026-12-02T09:00:05.000Z"})
@@ -373,10 +373,9 @@ def test_unknown_record_types_one_gap_per_file(tmp_path):
     sub.finish()
     t = build_timeline(w.finish(), {})
     gaps = [g for g in t.gaps if g.code == "unknown_record_types"]
-    assert len(gaps) == 2 and codes(t) == ["unknown_record_types", "unknown_record_types"]
-    assert f"{SID}.jsonl" in gaps[0].text and "aa-invented (1), zz-invented (2)" in gaps[0].text
-    assert f"agent-{sub.agent_id}.jsonl" in gaps[1].text and "aa-invented (1)" in gaps[1].text
-    assert all(g.affects == () and g.next_step is None for g in gaps)
+    assert codes(t) == ["unknown_record_types"]
+    assert gaps[0].text == ("Record types this reader does not know (2 files): aa-invented (2), zz-invented (2).")
+    assert gaps[0].affects == () and gaps[0].next_step is None
 
 
 def test_held_last_line_gap(tmp_path):

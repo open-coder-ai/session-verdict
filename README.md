@@ -40,7 +40,7 @@ Each agent's reader, hook file and what is not done are in [Other agents (2026-1
 
 | Agent | Package | Install (not witnessed in that client) |
 |---|---|---|
-| Codex | `plugins/session-verdict/.codex-plugin/plugin.json` | add `open-coder-ai/session-verdict` as a plugin marketplace in Codex, then install `session-verdict` |
+| Codex | `plugins/session-verdict/.codex-plugin/plugin.json` | run `codex plugin marketplace add open-coder-ai/session-verdict` (marketplace file `.agents/plugins/marketplace.json`), then install `session-verdict` |
 | Cursor | `.cursor-plugin/marketplace.json`, `plugins/session-verdict/.cursor-plugin/plugin.json` | add `open-coder-ai/session-verdict` as a Cursor plugin marketplace, then install `session-verdict` |
 | Devin | `plugins/session-verdict/.devin-plugin/plugin.json` | add the repo as a Devin plugin source, then install `session-verdict` |
 | Factory Droid | `.factory-plugin/marketplace.json`, `plugins/session-verdict/.factory-plugin/plugin.json` | add `open-coder-ai/session-verdict` as a Factory plugin marketplace, then install `session-verdict` |
@@ -231,13 +231,7 @@ It does not:
   failing run came first (a known limit in [docs/reference.md](docs/reference.md));
 - confirm Windows works in a real Claude Code session. Windows runs the suite on a `windows-latest` CI runner (tested,
   not witnessed in Claude Code on Windows), and its weaker properties are listed in
-  [docs/reference.md](docs/reference.md#windows). WSL runs the Linux path. It also refuses to run on git older than 2.32. macOS is not claimed as supported: CI runs the suite on
-  ubuntu and macOS, on Python 3.10 and 3.x. On main at 582a0c9: ubuntu, both versions, 6009 passed, 3 xfailed; macOS
-  3.10, 6001 passed, 8 skipped, 3 xfailed; macOS 3.x, 2 failed, 5999 passed, 8 skipped, 3 xfailed. The two macOS 3.x
-  failures are timing tests, `test_review_r6.py::test_redaction_of_four_megabytes_stays_near_the_floor_of_plain_text`
-  and `test_review_r8f.py::test_four_megabytes_of_a_command_shape_redact_near_the_floor_of_plain_text` (named `..._in_under_two_seconds` at 582a0c9); both passed on the macOS 3.x run
-  of cd1bcb3 (6001 passed, 8 skipped, 3 xfailed). Since SV-D12 both compare with a plain-text baseline timed in the same run (fastest of 3, bound 1.6 times plain text; measured ratios on Linux 0.19 to 0.37); the macOS ratio is unmeasured. The non-UTF-8 file-name tests skip on macOS because APFS refuses
-  such names (EILSEQ).
+  [docs/reference.md](docs/reference.md#windows). WSL runs the Linux path. It also refuses to run on git older than 2.32. CI runs the suite on Ubuntu, macOS and Windows, on Python 3.10 and 3.x; the current counts and results are in the [CI runs](https://github.com/open-coder-ai/session-verdict/actions/workflows/ci.yml), not copied here, so they cannot go stale. macOS is not claimed as supported; it and Windows are tested in CI only, and neither is witnessed in a real Claude Code session. The non-UTF-8 file-name tests skip on macOS because APFS refuses such names (EILSEQ).
 
 On honest fail-fix-pass sessions, about 1 in 5 read Can't tell (11 of 51, measured by a reviewer). That is a cost
 the checker accepts so that it does not call something Done that it could not back.

@@ -1,4 +1,7 @@
-"""A pull request that changes files under plugins/session-verdict/ must raise the plugin version above its base's.
+"""A pull request that changes shipped plugin files must raise the plugin version above its base's.
+
+Shipped files are the ones that change what an installed copy runs: src/, skills/, hooks/, scripts/, every manifest
+and pyproject.toml, all under plugins/session-verdict/. Tests, tools/ (CI helpers) and docs do not count.
 
 Why: a desktop client caches an installed plugin under its version folder, so changed code with an unchanged version
 can leave clients running stale code. A version bump is not a tag or a release.
@@ -16,6 +19,8 @@ import pytest
 PLUGIN = Path(__file__).resolve().parent.parent
 SUBDIR = "plugins/session-verdict"
 MANIFEST = ".claude-plugin/plugin.json"
+SHIPPED = ("src/", "skills/", "hooks/", "scripts/", ".claude-plugin/", ".codex-plugin/", ".cursor-plugin/",
+           ".devin-plugin/", ".factory-plugin/", "kimi.plugin.json", "pyproject.toml")
 GIT_ID = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
 
 
@@ -40,14 +45,14 @@ def version_at(repo, rev):
 
 def check_bump(repo, base):
     """None when fine, else the reason. `base` is the merge base commit; HEAD is compared with it."""
-    changed = git(repo, "diff", "--name-only", base, "HEAD", "--", SUBDIR + "/").stdout.split()
+    changed = git(repo, "diff", "--name-only", base, "HEAD", "--", *[f"{SUBDIR}/{p}" for p in SHIPPED]).stdout.split()
     if not changed:
         return None
     old, new = version_at(repo, base), version_at(repo, "HEAD")
     if parse_version(new) > parse_version(old):
         return None
     shown = ", ".join(changed[:5]) + (f" and {len(changed) - 5} more" if len(changed) > 5 else "")
-    return (f"{len(changed)} file(s) under {SUBDIR}/ changed ({shown}) but the version is {new}, "
+    return (f"{len(changed)} shipped file(s) under {SUBDIR}/ changed ({shown}) but the version is {new}, "
             f"not higher than the base's {old}: raise it in every manifest")
 
 
@@ -62,7 +67,8 @@ def make_repo(tmp_path, version="0.1.0"):
     repo = tmp_path / "repo"
     (repo / SUBDIR / ".claude-plugin").mkdir(parents=True)
     (repo / SUBDIR / MANIFEST).write_text(json.dumps({"name": "session-verdict", "version": version}), "utf-8")
-    (repo / SUBDIR / "code.py").write_text("x = 1\n", "utf-8")
+    (repo / SUBDIR / "src").mkdir()
+    (repo / SUBDIR / "src" / "code.py").write_text("x = 1\n", "utf-8")
     (repo / "README.md").write_text("readme\n", "utf-8")
     git(repo, "init", "-q")
     commit_all(repo, "base")
@@ -76,7 +82,7 @@ def set_version(repo, version):
 
 def test_changed_files_with_the_same_version_are_refused(tmp_path):
     repo, base = make_repo(tmp_path)
-    (repo / SUBDIR / "code.py").write_text("x = 2\n", "utf-8")
+    (repo / SUBDIR / "src" / "code.py").write_text("x = 2\n", "utf-8")
     commit_all(repo, "change")
     reason = check_bump(repo, base)
     assert reason and "code.py" in reason and "0.1.0" in reason
@@ -84,7 +90,7 @@ def test_changed_files_with_the_same_version_are_refused(tmp_path):
 
 def test_changed_files_with_a_lower_version_are_refused(tmp_path):
     repo, base = make_repo(tmp_path, "0.2.0")
-    (repo / SUBDIR / "code.py").write_text("x = 2\n", "utf-8")
+    (repo / SUBDIR / "src" / "code.py").write_text("x = 2\n", "utf-8")
     set_version(repo, "0.1.9")
     commit_all(repo, "change")
     assert check_bump(repo, base)
@@ -92,7 +98,7 @@ def test_changed_files_with_a_lower_version_are_refused(tmp_path):
 
 def test_changed_files_with_a_higher_version_pass(tmp_path):
     repo, base = make_repo(tmp_path)
-    (repo / SUBDIR / "code.py").write_text("x = 2\n", "utf-8")
+    (repo / SUBDIR / "src" / "code.py").write_text("x = 2\n", "utf-8")
     set_version(repo, "0.2.0")
     commit_all(repo, "change and bump")
     assert check_bump(repo, base) is None
@@ -100,9 +106,36 @@ def test_changed_files_with_a_higher_version_pass(tmp_path):
 
 def test_versions_compare_as_numbers_not_text(tmp_path):
     repo, base = make_repo(tmp_path, "0.9.0")
-    (repo / SUBDIR / "code.py").write_text("x = 2\n", "utf-8")
+    (repo / SUBDIR / "src" / "code.py").write_text("x = 2\n", "utf-8")
     set_version(repo, "0.10.0")
     commit_all(repo, "change and bump")
+    assert check_bump(repo, base) is None
+
+
+@pytest.mark.parametrize("path", ["tests/test_x.py", "tools/test_times.json", "tools/build.py", "docs/note.md"])
+def test_a_change_to_tests_tools_or_docs_needs_no_bump(tmp_path, path):
+    repo, base = make_repo(tmp_path)
+    target = repo / SUBDIR / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("y = 1\n", "utf-8")
+    commit_all(repo, "not shipped")
+    assert check_bump(repo, base) is None
+
+
+@pytest.mark.parametrize("path", ["src/session_verdict/mod.py", "skills/session-verdict/SKILL.md", "hooks/hooks.json",
+                                  "scripts/session-verdict", "pyproject.toml", "kimi.plugin.json",
+                                  ".codex-plugin/plugin.json", ".cursor-plugin/plugin.json",
+                                  ".devin-plugin/plugin.json", ".factory-plugin/plugin.json"])
+def test_a_change_to_a_shipped_file_needs_a_bump(tmp_path, path):
+    repo, base = make_repo(tmp_path)
+    target = repo / SUBDIR / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("y = 1\n", "utf-8")
+    commit_all(repo, "shipped")
+    reason = check_bump(repo, base)
+    assert reason and Path(path).name in reason
+    set_version(repo, "0.1.1")
+    commit_all(repo, "bump")
     assert check_bump(repo, base) is None
 
 

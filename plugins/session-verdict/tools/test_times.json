@@ -1,6 +1,6 @@
 {
  "unit": "seconds",
- "source": "CI run 49191496158 on PR #68 (head 3eff196): pytest --durations=0 --durations-min=0, setup+call+teardown summed per test file, the larger of Python 3.10 and 3.x; tests/test_review_b_redaction*.py: the same run's per-test durations (ubuntu 3.10/3.x jobs 151327520078/151327520317, macOS shard 0 jobs 151327520637/151327520331, Windows shard 7 jobs 151327520722/151327520731), summed per new file, the larger of the two Pythons; tests/test_zero_config.py (ubuntu-latest only): 8.97 s, pytest's own total for the file run alone on a Linux container (SV-D1); no Windows or macOS time is recorded for it yet, so those shards place it by size",
+ "source": "CI run 49191496158 on PR #68 (head 3eff196): pytest --durations=0 --durations-min=0, setup+call+teardown summed per test file, the larger of Python 3.10 and 3.x; tests/test_review_b_redaction*.py: the same run's per-test durations (ubuntu 3.10/3.x jobs 151327520078/151327520317, macOS shard 0 jobs 151327520637/151327520331, Windows shard 7 jobs 151327520722/151327520731), summed per new file, the larger of the two Pythons; tests/test_zero_config.py (ubuntu-latest only): 8.97 s, pytest's own total for the file run alone on a Linux container (SV-D1); no Windows or macOS time is recorded for it yet, so those shards place it by size; 2026-12-15, ubuntu-latest only: tests/test_winfs_private.py, test_asks_path.py, test_growth.py, test_reader_noise.py, test_version_bump.py and test_readme_quick_start.py are pytest's own total for each file run alone on a Linux container; macOS and Windows record no time for them yet (unmeasured), so those shards place them by size",
  "os": {
   "ubuntu-latest": {
    "tests/test_acceptance.py": 53.79,
@@ -10,6 +10,7 @@
    "tests/test_agent_plugins.py": 0.0,
    "tests/test_asks.py": 43.64,
    "tests/test_asks_fixtures.py": 4.73,
+   "tests/test_asks_path.py": 0.86,
    "tests/test_asks_review.py": 19.72,
    "tests/test_attribution.py": 7.16,
    "tests/test_basefile.py": 19.71,
@@ -28,6 +29,7 @@
    "tests/test_fsops.py": 0.0,
    "tests/test_git_config_guard.py": 1.14,
    "tests/test_gitrepo.py": 1.24,
+   "tests/test_growth.py": 2.38,
    "tests/test_html_report.py": 0.14,
    "tests/test_judge.py": 0.08,
    "tests/test_ledger_cli.py": 0.89,
@@ -38,7 +40,9 @@
    "tests/test_next_note.py": 0.02,
    "tests/test_printed_lines.py": 1.98,
    "tests/test_prohibitions.py": 2.07,
+   "tests/test_reader_noise.py": 0.12,
    "tests/test_readers.py": 0.01,
+   "tests/test_readme_quick_start.py": 0.75,
    "tests/test_recorded_base.py": 9.87,
    "tests/test_recorded_check.py": 2.16,
    "tests/test_recorded_reader.py": 0.19,
@@ -149,6 +153,7 @@
    "tests/test_vendor_openhands_events.py": 0.01,
    "tests/test_verdict.py": 0.0,
    "tests/test_verdict_effects.py": 3.13,
+   "tests/test_version_bump.py": 0.81,
    "tests/test_windows_entry.py": 0.0,
    "tests/test_windows_paths.py": 0.0,
    "tests/test_windows_paths_w6b.py": 0.0,
@@ -156,6 +161,7 @@
    "tests/test_windows_refused.py": 0.58,
    "tests/test_winfs.py": 0.7,
    "tests/test_winfs_acl.py": 0.0,
+   "tests/test_winfs_private.py": 0.31,
    "tests/test_wrappers.py": 0.12,
    "tests/test_zero_config.py": 8.97
   },

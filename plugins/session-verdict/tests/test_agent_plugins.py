@@ -17,7 +17,7 @@ MANIFESTS = [
     PLUGIN / "kimi.plugin.json",
 ]
 MARKETPLACES = [REPO / ".claude-plugin" / "marketplace.json", REPO / ".cursor-plugin" / "marketplace.json",
-                REPO / ".factory-plugin" / "marketplace.json"]
+                REPO / ".factory-plugin" / "marketplace.json", REPO / ".agents" / "plugins" / "marketplace.json"]
 HOOK_FILES = sorted((PLUGIN / "hooks").glob("*.json"))
 ADAPTERS = json.loads((PLUGIN / "src" / "session_verdict" / "data" / "hook_adapters.json").read_text(encoding="utf-8"))
 COMMAND_KEYS = ("command", "bash", "powershell")  # Copilot names its shell commands `bash` and `powershell`
@@ -82,7 +82,22 @@ def test_agent_manifest_names_its_agent_not_claude(path):
 def test_marketplace_parses_and_its_sources_exist(path):
     data = load(path)
     for plugin in data["plugins"]:
-        assert (REPO / plugin["source"]).is_dir()
+        source = plugin["source"]
+        # Codex writes the source as {"source": "local", "path": "./..."}; the others as the path itself.
+        folder = source["path"] if isinstance(source, dict) else source
+        assert (REPO / folder).is_dir()
+
+
+@pytest.mark.parametrize("path", MARKETPLACES[:3], ids=lambda p: str(p.relative_to(REPO)))
+def test_marketplace_has_a_description(path):
+    data = load(path)
+    assert data.get("description") or data.get("metadata", {}).get("description")
+
+
+def test_codex_marketplace_uses_the_codex_shape():
+    plugin = load(REPO / ".agents" / "plugins" / "marketplace.json")["plugins"][0]
+    assert plugin["name"] == "session-verdict" and plugin["source"]["source"] == "local"
+    assert plugin["source"]["path"].startswith("./") and plugin["policy"]["installation"] == "AVAILABLE"
 
 
 @pytest.mark.parametrize("path", HOOK_FILES, ids=lambda p: p.name)

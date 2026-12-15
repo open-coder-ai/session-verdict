@@ -145,6 +145,7 @@
     "head_gap": "The re-run commands were detected from the changed tree, so the agent could have edited the files they came from",
     "nothing": "no test command was detected in the repo (looked for pytest, npm test, go, cargo, mvn, gradle and dotnet files), so nothing was re-run; the optional per-repo file {path} pins commands",
     "no_commit": "nothing was re-run: the repo has no commit to detect commands from",
-    "capped": "nothing failed, but the commands were detected from the changed tree and the session changed {files}, which the agent controls, so a green re-run is not independent evidence"
+    "capped": "nothing failed, but the commands were detected from the changed tree and the session changed {files}, which the agent controls, so a green re-run is not independent evidence",
+    "capped_no_base": "no recorded base, so a change to the test configuration cannot be ruled out"
   }
 }

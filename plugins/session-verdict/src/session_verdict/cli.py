@@ -73,6 +73,7 @@ from .verdict import (
     lookup_failed_gap,
     submodule_gap,
 )
+from .verdict import _paths as _shown_paths
 
 # the state folder and the report's session id when no session was read
 NO_SESSION = "no-session"
@@ -259,16 +260,19 @@ def _asks(side: _Side, out: Path, timeline: Timeline, ledger) -> asks_mod.Asks:
     return asks_mod.check(raw, side.reruns, side.top, hunks, side.base.commit or "HEAD", timeline.events, ledger)
 
 
-def _config_changed(side: _Side) -> tuple[str, ...]:
-    """With the commands detected from the changed tree: the runner-config files the session changed (the diff from
-    the base, else from HEAD). Nothing otherwise."""
+def _cap_reason(side: _Side) -> str | None:
+    """With the commands detected from the changed tree: why the verdict is capped at Partly done, or None. The
+    session changed a runner-config file (the diff from the base), or there is no base to tell it from."""
     if side.setting is None or side.setting.source != "head" or side.unsafe is not None or side.failed is not None:
-        return ()
+        return None
+    if side.base.commit is None:
+        return detect_mod.WORDS["capped_no_base"]
     try:
-        paths = [h.path for h in hunks_since(side.top, side.base.commit or "HEAD")]
+        paths = [h.path for h in hunks_since(side.top, side.base.commit)]
     except (GitError, UnsafeRepoConfig):
-        return ()
-    return detect_mod.config_changed(side.setting.commands, paths)
+        return detect_mod.WORDS["capped_no_base"]
+    files = detect_mod.config_changed(side.setting.commands, paths)
+    return detect_mod.WORDS["capped"].format(files=_shown_paths(files)) if files else None
 
 
 def _transcript_exists(config: Path, session_id: str) -> bool:
@@ -482,7 +486,7 @@ def _outcome(side: _Side, timeline: Timeline, claims: Claims, judged: Judged, at
                       cwd_differs=differs, final_claims=len(claims.final),
                       extra_gaps=extra, base_chosen=side.base_chosen, in_session=in_session, earlier_ids=earlier_ids,
                       ledger=ledger, prohibitions=prohibitions, ask_result=asks,
-                      config_changed=_config_changed(side))
+                      cap=_cap_reason(side))
     facts = RunFacts(session_id, side.facts.branch, side.facts.head, side.facts.tree, side.base.ref,
                      side.base.commit, "in-session" if in_session else "independently",
                      _record_display(out / "record.json", session_id), side.base_chosen,

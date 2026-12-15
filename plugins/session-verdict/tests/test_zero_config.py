@@ -487,3 +487,11 @@ def test_a_base_detected_command_is_never_capped_by_this_rule(tmp_path):
     _, record = checked(tmp_path, repo, "--base", start)
     assert record["commands_from"] == "Commands detected from the base commit."
     assert "which the agent controls" not in record["why"]
+
+
+def test_no_base_with_commands_from_the_changed_tree_is_capped_and_says_why(tmp_path):
+    repo, _ = repo_with_work(tmp_path, {"README.md": "hi\n"}, {**PASSING, "app.py": "x = 1\n"})
+    _, record = checked(tmp_path, repo)  # no --base, no remote, no recorded base
+    assert record["commands_from"] == "Commands detected from the changed tree."
+    assert record["verdict"] == "Partly done"
+    assert record["why"] == "no recorded base, so a change to the test configuration cannot be ruled out."

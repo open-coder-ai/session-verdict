@@ -80,9 +80,15 @@ NOT_DETECTED = [
     ("package.json with an empty test script", {"package.json": package("  ")}),
     ("package.json that is not JSON", {"package.json": "{not json"}),
     ("package.json whose scripts is a list", {"package.json": json.dumps({"scripts": ["test"]})}),
-    ("a marker below the top", {"sub/go.mod": "module x\n", "src/pom.xml": "<project/>\n"}),
     ("tests/ with no test file", {"tests/helper.py": "x = 1\n", "tests/data.txt": "x\n"}),
-    ("test files outside tests/", {"test_top.py": "def test_a():\n    pass\n"}),
+    ("a marker two levels down", {"a/b/go.mod": "module x\n"}),
+    ("a hidden or skipped folder", {".hidden/go.mod": "module x\n", "node_modules/pkg/pom.xml": "<project/>\n"}),
+]
+# F-SV-RERUN (R-SV1 M7): a project one level down, and test files in the other usual places, are detected
+DETECTED_LATER = [
+    ("a marker below the top", {"sub/go.mod": "module x\n", "src/pom.xml": "<project/>\n"},
+     [("mvn test (src)", ("mvn", "-q", "test")), ("go test (sub)", ("go", "test", "./..."))]),
+    ("test files outside tests/", {"test_top.py": "def test_a():\n    pass\n"}, [("pytest", ("python", "-m", "pytest", "-q"))]),
 ]
 
 
@@ -96,6 +102,12 @@ def tree_of(tmp_path, files, kind):
 @pytest.mark.parametrize("kind", ["work", "base"])
 @pytest.mark.parametrize(("label", "files", "expected"), DETECTORS, ids=[d[0] for d in DETECTORS])
 def test_each_detector_gives_its_fixed_argument_list(tmp_path, kind, label, files, expected):
+    assert found(tree_of(tmp_path, files, kind)) == expected
+
+
+@pytest.mark.parametrize("kind", ["work", "base"])
+@pytest.mark.parametrize(("label", "files", "expected"), DETECTED_LATER, ids=[d[0] for d in DETECTED_LATER])
+def test_a_project_below_the_top_and_other_test_file_places_are_detected(tmp_path, kind, label, files, expected):
     assert found(tree_of(tmp_path, files, kind)) == expected
 
 

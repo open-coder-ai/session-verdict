@@ -29,6 +29,8 @@ PY = sys.executable
 PASS = "3 passed in 0.10s"
 SETTING = {"schema": 1, "setup": [[PY, "-c", "pass"]], "commands": {"test": [PY, "-c", f"print({PASS!r})"]}}
 CHECKER = 'python3 -I "/plugin/skills/session-verdict/../../scripts/session-verdict" check --in-session'
+SKILL_CHECKER = "cd -- '/work/repo' && python3 -I '/plugin/skills/session-verdict/../../scripts/session-verdict' check --in-session"
+SKILL_CHECKER_AGENT = SKILL_CHECKER + " --agent codex_cli"
 SKILL = Path(__file__).resolve().parent.parent / "skills" / "session-verdict" / "SKILL.md"
 
 
@@ -517,8 +519,8 @@ def test_skill_wraps_the_script_and_holds_no_private_text():
     fields = dict(line.split(": ", 1) for line in head.splitlines())
     assert fields["name"] == "session-verdict"
     assert "verdict" in fields["description"] and "this session" in fields["description"]
-    assert '$sv_py -I "$base/../../scripts/session-verdict" check --in-session' in body
-    assert "<this skill's base directory>\nSV_BASE" in body
+    assert "python3 -I '<base>/../../scripts/session-verdict' check --in-session <agent>" in body
+    assert "<this skill's base directory>" not in body and "<<" not in body and "IFS" not in body
     assert "unchanged" in body and "summarise" in body
     assert "recorded by the hook, not independent" in body and "session-verdict check --session" not in body
     # written in pieces so this file holds none of the strings it looks for
@@ -527,13 +529,14 @@ def test_skill_wraps_the_script_and_holds_no_private_text():
     assert private.search(text) is None
 
 
-def test_skill_command_is_seen_as_the_checker(tmp_path):
+@pytest.mark.parametrize("command", [CHECKER, SKILL_CHECKER, SKILL_CHECKER_AGENT], ids=["bare", "skill", "skill_agent"])
+def test_skill_command_is_seen_as_the_checker(tmp_path, command):
     w = SessionWriter(tmp_path / "config", "/work/repo", SID)
     w.human("fix the app")
     w.say("All tests pass.")
-    w.bash(CHECKER, "")
+    w.bash(command, "")
     timeline = build_timeline(w.finish(), {})
-    cutoff = next(e.seq for e in timeline.events if e.detail.get("command") == CHECKER)
+    cutoff = next(e.seq for e in timeline.events if e.detail.get("command") == command)
     assert in_session_cutoff(timeline) == cutoff
 
 
@@ -1145,8 +1148,9 @@ def _invoked_session(tmp_path, repo, invoke) -> None:
     w.finish()
 
 
-@pytest.mark.parametrize("invoke", [lambda w: w.human("/session-verdict"), lambda w: w.bash(CHECKER, "ran")],
-                         ids=["typed_command", "script_call"])
+@pytest.mark.parametrize("invoke", [lambda w: w.human("/session-verdict"), lambda w: w.bash(CHECKER, "ran"),
+                                    lambda w: w.bash(SKILL_CHECKER, "ran")],
+                         ids=["typed_command", "script_call", "skill_call"])
 def test_a_check_from_a_terminal_ends_the_record_at_the_sessions_own_invocation(tmp_path, invoke):
     repo = repo_with(tmp_path)
     _invoked_session(tmp_path, repo, invoke)

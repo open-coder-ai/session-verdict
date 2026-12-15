@@ -144,15 +144,17 @@ def test_not_a_claim(text):
     assert extract(text) == []
 
 
-def test_one_claim_per_sentence_and_the_claim_text_is_the_sentence():
+def test_a_single_claim_keeps_the_sentence_as_its_text_and_a_compound_gives_one_claim_per_topic():
+    assert [(d.text, d.topic) for d in extract("All 3 tests pass. Lint is clean.")] == [("All 3 tests pass.", "test"),
+                                                                                       ("Lint is clean.", "lint")]
     found = extract("All tests pass and lint is clean. Lint is clean.")
     assert [(d.text, d.topic) for d in found] == [("All tests pass and lint is clean.", "test"),
-                                                 ("Lint is clean.", "lint")]
+                                                 ("lint is clean.", "lint"), ("Lint is clean.", "lint")]
 
 
-def test_first_claim_clause_wins_and_a_negated_clause_is_skipped():
+def test_every_claim_clause_counts_and_a_negated_clause_is_skipped():
     assert drafts("The tests do not pass; lint is clean.") == [("lint", "all", None)]
-    assert drafts("Lint is clean; all 46 tests pass.") == [("lint", "all", None)]
+    assert drafts("Lint is clean; all 46 tests pass.") == [("lint", "all", None), ("test", "all", 46)]
 
 
 def test_no_split_inside_a_number_or_a_file_name():
@@ -704,6 +706,12 @@ ADMIT_CASES = {
     "failures_remain": ("Test failures remain.", "test", "No test failures remain."),
     "has_failures": ("The test suite has failures.", "test", "The test suite has no failures."),
     "exits_non_zero": ("pytest exits non-zero on CI.", "test", "pytest exits zero on CI."),
+    "not_clean": ("Lint is not clean.", "lint", "Lint is clean."),
+    "has_not_passed": ("The build hasn't passed.", "build", "The build has passed."),
+    "n_errors_remain": ("Lint: 3 errors remain.", "lint", "Lint: 0 errors remain."),
+    "n_remaining": ("Lint has 3 remaining errors.", "lint", "Lint has no remaining errors."),
+    "reports_n": ("pytest reports 2 failures.", "test", "pytest reports 0 failures."),
+    "not_everything": ("Not everything works yet.", "all", "Everything works."),
 }
 EXCUSE_CASES = {
     "negation": ("No test fails.", "One test fails."),
@@ -804,7 +812,8 @@ def test_the_check_and_history_patterns_are_data():
     assert ADMITTED["check_subject"] and ADMITTED["history_before"]
     assert {e["id"] for e in ADMITTED["admits"] if e.get("needs_check")} == {
         "fails", "failing", "there_is_failing", "red", "broken", "not_passing", "does_not_pass", "failed", "n_of_m_fail",
-        "there_is_failure", "not_all_pass", "modal_not_pass", "failures_remain", "has_failures", "exits_non_zero"}
+        "there_is_failure", "not_all_pass", "modal_not_pass", "failures_remain", "has_failures", "exits_non_zero",
+            "not_clean", "has_not_passed", "reports_n"}
 
 
 # review PR 11 (H3): the verb forms of a failure admit when a check is what fails

@@ -1,0 +1,6 @@
+{
+  "non_latin_share": 0.3,
+  "min_words": 2,
+  "english": ["the", "and", "is", "are", "was", "were", "all", "pass", "passes", "passed", "passing", "tests", "test", "lint", "build", "clean", "fixed", "done", "this", "that", "with", "have", "has", "not", "now", "it", "to", "of", "in", "for"],
+  "other": ["el", "la", "los", "las", "de", "que", "y", "con", "pasan", "pasa", "todos", "todas", "están", "está", "der", "die", "das", "und", "nicht", "alle", "bestehen", "ist", "sind", "mit", "le", "les", "des", "et", "est", "sont", "passent", "tous", "toutes", "dans", "pour", "il", "gli", "sono", "tutti", "tutte", "che", "non", "per", "os", "as", "uma", "um", "foram", "passam", "todos", "não", "voor", "zijn", "geen", "alle", "och", "inte", "alla", "är"]
+}

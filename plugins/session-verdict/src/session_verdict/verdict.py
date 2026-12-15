@@ -564,6 +564,9 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
     if any(g.code in _UNREAD_FILE for g in gaps):
         return Verdict.CANT_TELL, "a transcript line or file was not read, so what it said could change the verdict."
     if final_claims == 0 or not judgements:
+        if any(g.code == "report_not_english" for g in gaps):
+            return Verdict.CANT_TELL, ("the final report is not in English, and this checker reads claims in English "
+                                       "only.")
         if "settled_ask_done" in on:
             return _no_claim(ask_result, reruns, ledger, gaps)
         return Verdict.CANT_TELL, "the final report has no checkable claim."

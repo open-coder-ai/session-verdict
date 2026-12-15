@@ -4,9 +4,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from . import verdict_effects
+from . import records, verdict_effects
 from .attribution import Attribution
-from .gitrepo import BaseInfo, GitError, RepoFacts, UnsafeRepoConfig
+from .gitrepo import BaseInfo, CloneTimeout, GitError, GitOutputTooLarge, RepoFacts, UnsafeRepoConfig
 from .judge import PART_OF_FAILED_RUN, RERUN_REASONS, Admitted, Judged
 from .model import Actor, Gap, Judgement, Kind, Level, Mismatch, RerunResult, Timeline, Verdict
 from .rerun import SETUP, CopyInfo
@@ -69,8 +69,11 @@ def config_gap(error: UnsafeRepoConfig) -> Gap:
 
 def git_failed_gap(error: GitError) -> Gap:
     """The gap for git failing on the repo (missing, hanging); it caps the verdict at Can't tell."""
+    # a clone that did not finish in time, or git output over the limit, says so in the Why line: it is the repo's size
+    kind = "clone_timeout" if isinstance(error, CloneTimeout) else \
+        "too_large" if isinstance(error, GitOutputTooLarge) else None
     return Gap("git_failed", f"Git could not be run on the repo ({plain(redact(str(error)))}).", _EVERY,
-               "check that git runs in the repo, then check again")
+               "check that git runs in the repo, then check again", kind)
 
 
 def lookup_failed_gap(code: str, text: str) -> Gap:
@@ -525,8 +528,11 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
     mismatch = next((g for g in gaps if g.code == "repo_mismatch"), None)
     if mismatch is not None:
         return Verdict.CANT_TELL, f"{mismatch.text[:1].lower()}{mismatch.text[1:]}."
-    if any(g.code == "git_failed" for g in gaps):
-        return Verdict.CANT_TELL, "git could not be run on the repo, so nothing in it was checked."
+    failed = next((g for g in gaps if g.code == "git_failed"), None)
+    if failed is not None:
+        cause = {"clone_timeout": " (copying it did not finish in time; the repo may be too large to copy)",
+                 "too_large": " (a git command wrote more than the limit on its output)"}.get(failed.subject or "", "")
+        return Verdict.CANT_TELL, f"git could not be run on the repo{cause}, so nothing in it was checked."
     if any(g.code == "global_ignore_written" for g in gaps):
         return Verdict.CANT_TELL, ("the session wrote to the user's global git config or ignore file, so untracked "
                                    "work could be hidden.")
@@ -536,6 +542,9 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
     if attribution.uncompared:
         return Verdict.CANT_TELL, (f"a formatter's change to {_paths(attribution.uncompared)} could not be compared, "
                                    "so it is not known to be only formatting.")
+    if any(g.code == "record_cap" for g in gaps):
+        return Verdict.CANT_TELL, (f"the session has more than the {records.MAX_RECORDS} records this reads, so the rest was "
+                                   "not read and what it said could change the verdict.")
     if any(g.code in _UNREAD_FILE for g in gaps):
         return Verdict.CANT_TELL, "a transcript line or file was not read, so what it said could change the verdict."
     if final_claims == 0 or not judgements:

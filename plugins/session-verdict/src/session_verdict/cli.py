@@ -198,7 +198,9 @@ def _check_in(root_fd, target, session_id, repo, base, children, session_file, i
     else:
         timeline = _empty_timeline()
     has_events = session_file is not None or recording is not None or source is not None
-    cutoff = in_session_cutoff(timeline) if in_session and has_events else None
+    # an invocation of the checker the transcript shows ends the record in either mode: a check run afterwards from a
+    # terminal on a session that ran it itself must not count that run and its set-up as later work
+    cutoff = in_session_cutoff(timeline) if has_events else None
     if cutoff is not None:
         # the checker's own calls and everything after them are left out of the judgement
         timeline = dataclasses.replace(timeline, events=[e for e in timeline.events if e.seq < cutoff])

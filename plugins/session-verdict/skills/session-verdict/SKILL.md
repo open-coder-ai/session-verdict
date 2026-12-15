@@ -1,6 +1,6 @@
 ---
 name: session-verdict
-description: Gives a verdict on whether this session's work was really done (Done, Partly done, Not done or Can't tell), from the session's own record and a clean re-run of the repo's configured checks.
+description: Gives a verdict on whether this session's work was really done (Done, Partly done, Not done or Can't tell), from the session's own record and a clean re-run of the repo's own test commands.
 ---
 
 # Session verdict

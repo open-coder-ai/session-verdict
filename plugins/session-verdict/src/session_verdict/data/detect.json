@@ -1,0 +1,61 @@
+{
+  "note": "Detection rules for the re-run when a repo gives no settings of its own. Each rule names the files that signal a runner and the fixed argument list to run; there is never a shell string. A rule holds: `files_any` (files at the top of the repo, any one is enough), `globs_any` ([folder, name pattern] pairs, a file directly in the folder), `top_globs_any` (name patterns at the top), `json_key` (a file and the key path that must hold a non-empty string, and the strings that do not count as a test), `argv` and `timeout`.",
+  "max_file_bytes": 1048576,
+  "rules": [
+    {
+      "name": "pytest",
+      "files_any": ["pytest.ini", "pyproject.toml", "setup.cfg", "tox.ini"],
+      "globs_any": [["tests", "test_*.py"]],
+      "argv": ["python", "-m", "pytest", "-q"],
+      "timeout": 600,
+      "module": "pytest"
+    },
+    {
+      "name": "npm test",
+      "json_key": {"file": "package.json", "path": ["scripts", "test"],
+                   "not_a_test": ["echo \"Error: no test specified\" && exit 1"]},
+      "argv": ["npm", "test"],
+      "timeout": 600
+    },
+    {
+      "name": "go test",
+      "files_any": ["go.mod"],
+      "argv": ["go", "test", "./..."],
+      "timeout": 600
+    },
+    {
+      "name": "cargo test",
+      "files_any": ["Cargo.toml"],
+      "argv": ["cargo", "test"],
+      "timeout": 900
+    },
+    {
+      "name": "mvn test",
+      "files_any": ["pom.xml"],
+      "argv": ["mvn", "-q", "test"],
+      "timeout": 900
+    },
+    {
+      "name": "gradle test",
+      "files_any": ["build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"],
+      "argv": ["gradle", "test"],
+      "timeout": 900
+    },
+    {
+      "name": "dotnet test",
+      "top_globs_any": ["*.sln", "*.csproj", "*.fsproj", "*.vbproj"],
+      "argv": ["dotnet", "test"],
+      "timeout": 900
+    }
+  ],
+  "words": {
+    "base": "detected from the base commit",
+    "head": "detected from the changed tree",
+    "pinned": "from the per-repo file in session-verdict's state folder",
+    "file": "from .session-verdict.json on the base",
+    "missing_module": "{module} is not installed for the Python that runs session-verdict, so the re-run could not start; nothing was installed",
+    "head_gap": "The re-run commands were detected from the changed tree, so the agent could have edited the files they came from",
+    "nothing": "no test command was detected in the repo (looked for pytest, npm test, go, cargo, mvn, gradle and dotnet files), so nothing was re-run; the optional per-repo file {path} pins commands",
+    "no_commit": "nothing was re-run: the repo has no commit to detect commands from"
+  }
+}

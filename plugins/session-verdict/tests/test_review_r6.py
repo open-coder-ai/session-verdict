@@ -64,4 +64,4 @@ def test_an_independent_base_with_no_setting_does_not_say_the_base_is_not_indepe
     report = " ".join(checked(tmp_path, work, "--base", sha(work)).split())
     assert "because the base is not independent" not in report
     if "nothing was re-run" in report.split("**Why:**")[1].split("##")[0]:
-        assert "no setting to re-run" in report
+        assert "no test command was detected in the repo" in report

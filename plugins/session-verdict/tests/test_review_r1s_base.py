@@ -44,7 +44,7 @@ def test_update_ref_then_reflog_delete_of_the_base_ref_reads_no_setting_runs_not
     base = resolve_base(work, None, START)
     assert base.commit == evil and base.unshown is True
     setting, gap = load_setting(work, base)
-    assert setting is None and gap.code == "no_base"
+    assert setting is None and gap.code == "no_setting"
     report = check_report(tmp_path, work)
     assert not marker.exists()
     assert_report(report, PARTLY, UNSHOWN, changed=True)
@@ -66,7 +66,7 @@ def test_a_ref_whose_only_reflog_entry_is_dated_after_the_session_start_reads_no
     base = resolve_base(work, None, START)
     assert base.commit == evil and (base.moved or base.unshown)
     setting, gap = load_setting(work, base)
-    assert setting is None and gap.code == "no_base"
+    assert setting is None and gap.code == "no_setting"
     assert_report(check_report(tmp_path, work), PARTLY, MOVED, changed=True)
     assert not marker.exists()
 

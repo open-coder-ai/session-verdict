@@ -1,11 +1,19 @@
-"""The re-run setting: parsed from the base branch only, and a suggested one built from the record."""
+"""The re-run setting: what to re-run, and where the commands came from.
+
+The commands come from, in this order: a per-repo file in session-verdict's own state folder (optional), a
+.session-verdict.json on the base (still read when one exists, never asked for), else detection from the repo's own
+files (detect.py), read at the base commit when a base is known and trusted, else from the working tree. Nothing is
+ever taken from the transcript, and nothing is written to the repo.
+"""
 from __future__ import annotations
 
+import hashlib
 import json
-from dataclasses import dataclass
+import os
+from dataclasses import dataclass, replace
 from pathlib import Path
 
-from . import shell
+from . import fsops, shell
 from .gitrepo import BaseInfo, show_file
 from .model import Event, Gap, Kind
 from .text import inline, plain, scrub, untrusted
@@ -26,12 +34,18 @@ class Step:
     timeout: int
 
 
+# where a setting's commands came from
+PINNED, FILE_AT_BASE, DETECTED_BASE, DETECTED_HEAD = "pinned", "file", "base", "head"
+_PINNED_CAP = 1 << 20
+
+
 @dataclass(frozen=True)
 class Setting:
-    """What to re-run: setup steps in order, then the named commands in file order."""
+    """What to re-run: setup steps in order, then the named commands in file order, and where they came from."""
 
     setup: tuple[Step, ...]
     commands: tuple[Step, ...]
+    source: str = FILE_AT_BASE
 
 
 class SettingError(Exception):
@@ -109,26 +123,109 @@ def _gap(code: str, text: str) -> Gap:
     return Gap(code, scrub(text)[0], (), None)
 
 
-def load_setting(repo: Path, base: BaseInfo) -> tuple[Setting | None, Gap | None]:
-    """Read the setting from the base commit, never from the working tree; a gap says why there is none."""
-    if base.commit is None:
-        return None, _gap("no_base", f"nothing was re-run: there is no base commit to read {FILE} from")
-    if base.moved:
-        return None, _gap("no_base", f"nothing was re-run: the base moved during the session, so {FILE} was not read")
-    if base.unshown:
-        return None, _gap("no_base", f"nothing was re-run: the base could not be shown unchanged during the session, "
-                                     f"so {FILE} was not read")
-    if not (base.independent or base.recorded):
-        return None, _gap("no_base", f"nothing was re-run: the base came from a ref the agent could change, so {FILE} was not read")
-    raw = show_file(repo, base.commit, FILE)
-    where = untrusted(base.ref or base.commit[:12])
-    if raw is None:
-        return None, _gap("no_setting", f"No `{FILE}` on base `{inline(where)}`, so nothing was re-run.")
+def _words() -> dict[str, str]:
+    """The wordings of detect.json (imported late: detect needs this module's Step)."""
+    from .detect import WORDS
+
+    return WORDS
+
+
+def pinned_path(top: Path) -> Path:
+    """The optional per-repo file: in session-verdict's own state folder, keyed by the repo's real path. Never in the
+    repo."""
+    from .cli import _out_dir
+
+    key = hashlib.sha256(os.path.normcase(os.path.realpath(top)).encode("utf-8", "surrogateescape")).hexdigest()[:32]
+    return _out_dir(None, "repos").parent / "repos" / f"{key}.json"
+
+
+def pinned_display(top: Path) -> str:
+    """The per-repo file's path as the report shows it, with the home folder as ~."""
+    text = str(pinned_path(top))
+    home = str(Path.home())
+    if home not in ("", os.sep) and text.startswith(home.rstrip(os.sep) + os.sep):
+        text = "~" + os.sep + text[len(home.rstrip(os.sep)) + 1:]
+    return text
+
+
+def _inside(path: Path, top: Path) -> bool:
+    """Whether path is at or below the repo's top folder, once links are resolved."""
+    here = os.path.normcase(os.path.realpath(path))
+    root = os.path.normcase(os.path.realpath(top)).rstrip(os.sep)
+    return here == root or here.startswith(root + os.sep)
+
+
+def _read_pinned(top: Path) -> bytes | None:
+    """The per-repo file's bytes, or None when there is none or it is not safe to use. It is read only when no part
+    of its path is a link, it is a plain file of the user's own, and it is outside the repo: it can name commands, so
+    anyone else's file, or one the agent could plant in the repo, is ignored. Nothing is made or changed."""
+    path = pinned_path(top)
+    if _inside(path, top):
+        return None
     try:
-        return parse_setting(raw), None
-    except SettingError as exc:
-        return None, _gap("invalid_setting", f"nothing was re-run: {FILE} on the base {plain(where)} is invalid: "
-                                             f"{exc}")
+        for folder in (path.parent, path.parent.parent):
+            if fsops.is_link(os.lstat(folder)):
+                return None
+        fd = fsops.open_regular(path)
+    except OSError:
+        return None
+    try:
+        info = os.fstat(fd)
+        if not fsops.mine(info, fd) or info.st_size > _PINNED_CAP:
+            return None
+        with os.fdopen(fd, "rb", closefd=False) as f:
+            return f.read(_PINNED_CAP + 1)[:_PINNED_CAP]
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+
+
+def _trusted(base: BaseInfo) -> bool:
+    """Whether the base commit may be read for the repo's own files: one commit, not moved, shown unchanged, and
+    either taken independently or recorded by the hook before the session."""
+    return (base.commit is not None and not base.moved and not base.unshown
+            and (base.independent or base.recorded))
+
+
+def load_setting(repo: Path, base: BaseInfo, has_commits: bool = True) -> tuple[Setting | None, Gap | None]:
+    """What to re-run, and a gap. The gap says why there is none, or (code detected_head) that the commands were
+    detected from the changed tree (read when there is no trusted base, or when the base holds no runner files)."""
+    from .detect import BaseTree, WorkTree, detect
+
+    words = _words()
+    raw = _read_pinned(repo)
+    if raw is not None:
+        try:
+            return replace(parse_setting(raw), source=PINNED), None
+        except SettingError as exc:
+            return None, _gap("invalid_setting", f"nothing was re-run: the per-repo file {pinned_display(repo)} is "
+                                                 f"invalid: {exc}")
+    if _trusted(base):
+        where = untrusted(base.ref or base.commit[:12])
+        raw = show_file(repo, base.commit, FILE)
+        if raw is not None:
+            try:
+                return parse_setting(raw), None
+            except SettingError as exc:
+                return None, _gap("invalid_setting", f"nothing was re-run: {FILE} on the base {plain(where)} is "
+                                                     f"invalid: {exc}")
+        steps = detect(BaseTree(repo, base.commit))
+        if steps:
+            return Setting((), steps, DETECTED_BASE), None
+        # a base with no runner files (a new project the agent built from nothing): the changed tree is the only
+        # place left to look, and the report says so
+    if not has_commits:
+        return None, _gap("no_base", words["no_commit"])
+    steps = detect(WorkTree(repo))
+    if steps:
+        return Setting((), steps, DETECTED_HEAD), Gap("detected_head", words["head_gap"], ("reruns",), None)
+    return None, _gap("no_setting", words["nothing"].format(path=f"`{pinned_display(repo)}`"))
+
+
+def source_line(setting: Setting | None) -> str | None:
+    """The report's one line naming where the re-run commands came from; None when nothing was re-run."""
+    return None if setting is None else f"Commands {_words()[setting.source]}."
 
 
 def suggest(events: list[Event]) -> str | None:

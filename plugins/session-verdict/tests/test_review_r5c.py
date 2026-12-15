@@ -34,7 +34,7 @@ def not_read(tmp_path, work, marker, *args):
     """The check reads no setting and runs nothing, and says why."""
     report = checked(tmp_path, work, *args)
     assert not marker.exists()
-    assert "nothing was re-run: the base came from a ref the agent could change" in " ".join(report.split())
+    assert "came from a ref the agent could change" in " ".join(report.split())
     return report
 
 

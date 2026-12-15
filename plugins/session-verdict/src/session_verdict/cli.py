@@ -61,7 +61,7 @@ from .records import read_repo_file
 from .report import Outcome, RunFacts, activity_line
 from .rerun import CopyInfo, rerun_all
 from .risk import ReadFirst, read_first
-from .setting import Setting, load_setting, suggest
+from .setting import Setting, load_setting, source_line, suggest
 from .text import controls, escape, inline, quote, short_id, untrusted
 from .verdict import (
     Decision,
@@ -383,7 +383,7 @@ def _repo_side(repo: Path, base: str | None, timeline: Timeline, session_id: str
             side.base_chosen = "--base-ref"
         if side.base.recorded:
             side.base_chosen = "recorded"
-        side.setting, side.setting_gap = load_setting(side.top, side.base)
+        side.setting, side.setting_gap = load_setting(side.top, side.base, side.facts.has_commits)
         if side.setting is not None:
             side.reruns, side.copy = rerun_all(side.top, side.setting)
             # a re-run executes the change's own code, which could have written to the repo's config meanwhile
@@ -477,7 +477,7 @@ def _outcome(side: _Side, timeline: Timeline, claims: Claims, judged: Judged, at
     first = read_first(side.top, side.base.commit, side.facts.has_commits) if side.facts.is_repo and \
         side.unsafe is None and side.failed is None else ReadFirst((), unlisted="git was not run on the repo")
     return Outcome(decision, judged.judgements, side.reruns, judged.mismatches, subagents, len(claims.earlier), facts,
-                   first, asks=asks, ledger=ledger, prohibitions=prohibitions)
+                   first, asks=asks, ledger=ledger, prohibitions=prohibitions, commands=source_line(side.setting))
 
 
 def _vet_state(root: Path, parts: tuple[str, ...]) -> None:

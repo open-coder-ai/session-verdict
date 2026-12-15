@@ -51,6 +51,7 @@ class Outcome:
     asks: Asks | None = None
     ledger: Ledger | None = None
     prohibitions: Prohibitions | None = None
+    commands: str | None = None  # where the re-run commands came from, as one sentence; None when nothing was re-run
 
 
 def _numbers(ns: list[int]) -> str:
@@ -246,6 +247,7 @@ def _footer(outcome: Outcome) -> str:
     facts = " | ".join((f"Session {plain(short_id('session', redact(f.session_id)))}", branch, head, tree, base,
                         f"run {_run(f)}"))
     run = "\nThe re-run is not a sandbox, and cleanup of what it started is best effort." if outcome.reruns else ""
+    run += f"\n{outcome.commands}" if outcome.reruns and outcome.commands else ""
     source = f"\nTranscript read from the file {_value(f.read_from)}." if f.read_from is not None else ""
     return f"{earlier}{run}\n{facts}{source}\nReport schema {SCHEMA} | record: {_value(f.record_path_display)}{f.record_note}"
 

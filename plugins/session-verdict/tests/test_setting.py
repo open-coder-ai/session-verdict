@@ -91,11 +91,14 @@ def test_setting_from_base_not_from_change(tmp_path):
 def test_no_base_no_setting_and_invalid_setting_are_gaps(tmp_path):
     repo = tmp_path / "r"
     bare = make_repo(repo, {"a.txt": "a\n"}, when=WHEN)
-    s, gap = load_setting(repo, BaseInfo(None, None, ("origin/HEAD is not set",)))
+    s, gap = load_setting(repo, BaseInfo(None, None, ("origin/HEAD is not set",)), has_commits=False)
     assert s is None and gap.code == "no_base" and gap.affects == () and gap.next_step is None
+    s, gap = load_setting(repo, BaseInfo(None, None, ("origin/HEAD is not set",)))
+    assert s is None and gap.code == "no_setting"
     s, gap = load_setting(repo, BaseInfo("main", bare, (), independent=True))
     assert s is None and gap.code == "no_setting"
-    assert gap.text == "No `.session-verdict.json` on base `main`, so nothing was re-run."
+    assert gap.text.startswith("no test command was detected in the repo (looked for pytest, npm test, go, cargo, ")
+    assert "the optional per-repo file `" in gap.text and gap.text.endswith(".json` pins commands")
     write(repo, {".session-verdict.json": '{"schema": 1, "commands": {"test": "pytest"}}'})
     bad = commit_all(repo, "bad setting", WHEN)
     s, gap = load_setting(repo, BaseInfo("main", bad, (), independent=True))

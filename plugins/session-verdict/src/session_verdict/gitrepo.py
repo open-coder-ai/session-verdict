@@ -877,6 +877,24 @@ def show_file(repo: Path, rev: str, path: str) -> bytes | None:
     return done.stdout if done.returncode == 0 else None
 
 
+def list_tree(repo: Path, rev: str, folder: str = "") -> dict[str, str] | None:
+    """The plain files directly in folder at rev ("" is the top), name to git mode; None when rev or folder is not
+    there. Links, folders and submodules are left out, so only a regular file's bytes are ever read from the result."""
+    if not rev or rev.startswith("-") or folder.startswith(("-", "/")) or "\0" in folder:
+        return None
+    spec = f"{rev}:{folder}" if folder else rev
+    done = _git(repo, ("ls-tree", "-z", spec), False)
+    if done.returncode != 0:
+        return None
+    found = {}
+    for entry in done.stdout.decode("utf-8", errors="surrogateescape").split("\0"):
+        head, _, name = entry.partition("\t")
+        fields = head.split()
+        if len(fields) == 3 and fields[1] == "blob" and fields[0] in ("100644", "100755") and name:
+            found[name] = fields[0]
+    return found
+
+
 def head_at(repo: Path, iso_time: str) -> str | None:
     """The commit HEAD pointed at at iso_time by HEAD's reflog, or None when the reflog has no entry that old."""
     when = epoch(iso_time)

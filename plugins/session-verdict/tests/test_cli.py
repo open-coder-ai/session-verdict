@@ -1118,3 +1118,49 @@ def test_an_oversize_transcript_file_is_bounded_and_not_trusted(tmp_path, monkey
     [folder] = path_folders(tmp_path)
     report = report_text(tmp_path / "state" / "session-verdict" / folder / "report.html")
     assert report.splitlines()[0] == "# Session verdict: Can't tell"
+
+
+# the cutoff at the checker's own invocation applies in both modes (SV-F3)
+
+REPORT = "All 3 tests pass."
+
+
+def _final_texts(tmp_path, repo, in_session) -> list[str]:
+    """The texts of the final claims a check of the session wrote to its record."""
+    out = tmp_path / ("in" if in_session else "ind")
+    result = check(session_id=SID, repo=repo, base=sha(repo), children={}, out_dir=out, config=tmp_path / "config",
+                   in_session=in_session)
+    return [c["text"] for c in json.loads(result.record_path.read_text())["claims"]["final"]]
+
+
+def _invoked_session(tmp_path, repo, invoke) -> None:
+    """A session with a real report, then an invocation of the checker, then chatter about it."""
+    w = session(tmp_path, repo)
+    w.say(REPORT)
+    invoke(w)
+    w.say("I will set up the asks file for session-verdict first.")
+    w.bash("mkdir -p ~/.local/state/session-verdict/run", "", exit_code=1)
+    w.say("Everything is set for the checker; running it now.")
+    w.finish()
+
+
+@pytest.mark.parametrize("invoke", [lambda w: w.human("/session-verdict"), lambda w: w.bash(CHECKER, "ran")],
+                         ids=["typed_command", "script_call"])
+def test_a_check_from_a_terminal_ends_the_record_at_the_sessions_own_invocation(tmp_path, invoke):
+    repo = repo_with(tmp_path)
+    _invoked_session(tmp_path, repo, invoke)
+    independent = _final_texts(tmp_path, repo, False)
+    assert independent == _final_texts(tmp_path, repo, True)
+    assert independent and all(REPORT in t for t in independent)
+    assert not any("asks file" in t or "Everything is set" in t for t in independent)
+
+
+def test_a_session_that_never_invoked_the_checker_is_judged_the_same_in_both_modes(tmp_path):
+    repo = repo_with(tmp_path)
+    w = session(tmp_path, repo)
+    w.say(REPORT)
+    w.say("Thanks, that is all from me.")
+    w.finish()
+    independent = _final_texts(tmp_path, repo, False)
+    assert independent == _final_texts(tmp_path, repo, True)
+    assert any("Thanks, that is all" in t or REPORT in t for t in independent)

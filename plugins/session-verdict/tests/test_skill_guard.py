@@ -30,6 +30,7 @@ VERBS = {
     "check --in-session": "check --in-session",
     "check --session": "check --session <id or path>",
     "list": 'session-verdict" list',
+    "asks-path": 'session-verdict" asks-path',
 }
 
 
@@ -62,8 +63,8 @@ def repo(tmp_path):
     return r
 
 
-def test_the_three_commands_are_found():
-    assert len(_commands()) == 3
+def test_the_four_commands_are_found():
+    assert len(_commands()) == 4
     for verb in VERBS:
         _command(verb)
 

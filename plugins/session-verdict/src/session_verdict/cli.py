@@ -772,6 +772,10 @@ def _parser() -> argparse.ArgumentParser:
                                             "input on stdin; prints nothing and exits 0")
     commands.add_parser("record-event", help="for another agent's tool hook: record one tool event from the hook input "
                                              "on stdin; prints nothing and exits 0")
+    where = commands.add_parser("asks-path", help="print the folder `check --in-session` reads asks.json from for the "
+                                                  "running session, making it private when it is missing")
+    where.add_argument("--agent", metavar="NAME", default=CLAUDE,
+                       help="the agent whose session is running (default claude_code)")
     show = commands.add_parser("list", help="for auditing another session: list the sessions recorded for a repo")
     show.add_argument("--repo", metavar="DIR", help="the repo (default: the current folder)")
     show.add_argument("--config-dir", metavar="DIR", help="the Claude Code config folder (default: ~/.claude)")
@@ -823,11 +827,38 @@ def _recorded_sessions(repo: Path) -> list[str]:
     return [name for name in names if valid_session_id(name) and read_record(name, top, repo).state == "found"]
 
 
+def _top_of(folder: Path) -> Path:
+    """The folder a command was run in, or the nearest one above it that holds a .git entry, found without git: a
+    skill command needs no `cd` to the top of the repo."""
+    folder = folder.absolute()
+    return next((d for d in (folder, *folder.parents) if os.path.lexists(d / ".git")), folder)
+
+
+def _asks_path(args: argparse.Namespace) -> int:
+    """asks-path: print the folder `check --in-session` reads asks.json from, made and vetted the way check does."""
+    info = _agent_record(args.agent)
+    repo = _top_of(Path.cwd())
+    session_id = _in_session_id(args.agent, info, repo)
+    if not valid_session_id(session_id):
+        raise UsageError("not a valid session id")
+    target = _out_dir(None, session_id)
+    root = _state_split(target)
+    root_fd = _open_state_root(root[0], repo)
+    try:
+        _vet_state(*root)
+        out = _refuse_inside(target, repo)
+        os.close(_open_state(root_fd, *root))
+    finally:
+        os.close(root_fd)
+    print(out)
+    return 0
+
+
 def _run_check(args: argparse.Namespace) -> int:
     """The check command: resolve the session and the repo, check, and print the result."""
     info = _agent_record(args.agent)
     config = config_dir(args.config_dir)
-    repo = Path(args.repo) if args.repo is not None else Path.cwd()
+    repo = Path(args.repo) if args.repo is not None else _top_of(Path.cwd())
     session_id = args.session
     if args.in_session:
         if args.session is not None or args.repo is not None:
@@ -929,8 +960,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "check":
             return _run_check(args)
+        if args.command == "asks-path":
+            return _asks_path(args)
         if args.command == "list":
-            repo = Path(args.repo) if args.repo is not None else Path.cwd()
+            repo = Path(args.repo) if args.repo is not None else _top_of(Path.cwd())
             if not repo.is_dir():
                 raise UsageError(f"the repo is not a folder: {repo}")
             _list(config_dir(args.config_dir), repo.absolute())

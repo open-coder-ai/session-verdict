@@ -20,6 +20,11 @@ Both commands must pass before you open a pull request. Lines stay within 120 ch
 - Keep one change per pull request, with a test for any behaviour you change.
 - A claim the checker cannot back should give "Can't tell" with a named reason, never a guess.
 - Do not lower a check or weaken a test to make a run pass.
+- A pull request that changes any file under `plugins/session-verdict/` must raise the plugin version above its merge
+  base's, in every manifest, `pyproject.toml` and `__version__` together. The desktop app caches an installed plugin
+  under its version folder, so changed code with an unchanged version can run stale. `tests/test_version_bump.py`
+  checks it against the merge base and skips, saying why, when no base is available. A version bump is not a tag or
+  a release.
 - The pictures in the README are generated: edit `docs/assets/cover.json`, `docs/assets/flow.json` or
   `docs/assets/palette.json`, then run `node docs/assets/render.mjs cover` and `node docs/assets/render.mjs flow`
   (Node only), and commit the new SVGs.

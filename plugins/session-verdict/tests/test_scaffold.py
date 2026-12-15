@@ -16,7 +16,8 @@ def test_entry_runs_isolated(plugin_root):
         check=False, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30,
     )
     assert out.returncode == 0
-    assert out.stdout.strip() == "session-verdict 0.1.0"
+    declared = json.loads((plugin_root / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
+    assert out.stdout.strip() == f"session-verdict {declared}"
 
 
 def test_level_words_are_the_report_words():

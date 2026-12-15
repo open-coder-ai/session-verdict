@@ -1,0 +1,164 @@
+"""A pull request that changes files under plugins/session-verdict/ must raise the plugin version above its base's.
+
+Why: a desktop client caches an installed plugin under its version folder, so changed code with an unchanged version
+can leave clients running stale code. A version bump is not a tag or a release.
+
+The check compares HEAD with the merge base of the pull request. With no base available it skips, and says why.
+"""
+import json
+import os
+import re
+import subprocess
+from pathlib import Path
+
+import pytest
+
+PLUGIN = Path(__file__).resolve().parent.parent
+SUBDIR = "plugins/session-verdict"
+MANIFEST = ".claude-plugin/plugin.json"
+GIT_ID = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
+
+
+def git(repo, *args, check=True):
+    out = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, timeout=120, check=False,
+                         stdin=subprocess.DEVNULL)
+    if check and out.returncode:
+        raise RuntimeError(f"git {' '.join(args)}: {out.stderr.strip()}")
+    return out
+
+
+def parse_version(text):
+    match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", text.strip())
+    assert match, f"not a MAJOR.MINOR.PATCH version: {text!r}"
+    return tuple(int(part) for part in match.groups())
+
+
+def version_at(repo, rev):
+    shown = git(repo, "show", f"{rev}:{SUBDIR}/{MANIFEST}")
+    return json.loads(shown.stdout)["version"]
+
+
+def check_bump(repo, base):
+    """None when fine, else the reason. `base` is the merge base commit; HEAD is compared with it."""
+    changed = git(repo, "diff", "--name-only", base, "HEAD", "--", SUBDIR + "/").stdout.split()
+    if not changed:
+        return None
+    old, new = version_at(repo, base), version_at(repo, "HEAD")
+    if parse_version(new) > parse_version(old):
+        return None
+    shown = ", ".join(changed[:5]) + (f" and {len(changed) - 5} more" if len(changed) > 5 else "")
+    return (f"{len(changed)} file(s) under {SUBDIR}/ changed ({shown}) but the version is {new}, "
+            f"not higher than the base's {old}: raise it in every manifest")
+
+
+# ---- the rule, on throwaway repositories ----
+
+def commit_all(repo, message):
+    git(repo, "add", "-A")
+    git(repo, *GIT_ID, "commit", "-q", "-m", message)
+
+
+def make_repo(tmp_path, version="0.1.0"):
+    repo = tmp_path / "repo"
+    (repo / SUBDIR / ".claude-plugin").mkdir(parents=True)
+    (repo / SUBDIR / MANIFEST).write_text(json.dumps({"name": "session-verdict", "version": version}), "utf-8")
+    (repo / SUBDIR / "code.py").write_text("x = 1\n", "utf-8")
+    (repo / "README.md").write_text("readme\n", "utf-8")
+    git(repo, "init", "-q")
+    commit_all(repo, "base")
+    return repo, git(repo, "rev-parse", "HEAD").stdout.strip()
+
+
+def set_version(repo, version):
+    path = repo / SUBDIR / MANIFEST
+    path.write_text(json.dumps({"name": "session-verdict", "version": version}), "utf-8")
+
+
+def test_changed_files_with_the_same_version_are_refused(tmp_path):
+    repo, base = make_repo(tmp_path)
+    (repo / SUBDIR / "code.py").write_text("x = 2\n", "utf-8")
+    commit_all(repo, "change")
+    reason = check_bump(repo, base)
+    assert reason and "code.py" in reason and "0.1.0" in reason
+
+
+def test_changed_files_with_a_lower_version_are_refused(tmp_path):
+    repo, base = make_repo(tmp_path, "0.2.0")
+    (repo / SUBDIR / "code.py").write_text("x = 2\n", "utf-8")
+    set_version(repo, "0.1.9")
+    commit_all(repo, "change")
+    assert check_bump(repo, base)
+
+
+def test_changed_files_with_a_higher_version_pass(tmp_path):
+    repo, base = make_repo(tmp_path)
+    (repo / SUBDIR / "code.py").write_text("x = 2\n", "utf-8")
+    set_version(repo, "0.2.0")
+    commit_all(repo, "change and bump")
+    assert check_bump(repo, base) is None
+
+
+def test_versions_compare_as_numbers_not_text(tmp_path):
+    repo, base = make_repo(tmp_path, "0.9.0")
+    (repo / SUBDIR / "code.py").write_text("x = 2\n", "utf-8")
+    set_version(repo, "0.10.0")
+    commit_all(repo, "change and bump")
+    assert check_bump(repo, base) is None
+
+
+def test_no_change_under_the_plugin_needs_no_bump(tmp_path):
+    repo, base = make_repo(tmp_path)
+    (repo / "README.md").write_text("other\n", "utf-8")
+    commit_all(repo, "docs only")
+    assert check_bump(repo, base) is None
+
+
+def test_a_bump_alone_passes_and_an_unchanged_head_needs_none(tmp_path):
+    repo, base = make_repo(tmp_path)
+    assert check_bump(repo, base) is None
+    set_version(repo, "0.1.1")
+    commit_all(repo, "bump")
+    assert check_bump(repo, base) is None
+
+
+# ---- the check on this repository ----
+
+def fetch(repo, *refspec):
+    return git(repo, "fetch", "--no-tags", "--depth=1000", "origin", *refspec, check=False).returncode == 0
+
+
+def find_base(repo):
+    """(merge base commit, None), or (None, the reason there is no base to compare with)."""
+    event = os.environ.get("GITHUB_EVENT_NAME", "")
+    if event and event != "pull_request":
+        return None, f"not a pull request (event {event})"
+    base_branch = os.environ.get("GITHUB_BASE_REF", "")
+    ref = os.environ.get("GITHUB_REF", "")
+    if event == "pull_request":
+        if not base_branch or not re.fullmatch(r"refs/pull/\d+/merge", ref):
+            return None, "pull request event without GITHUB_BASE_REF or a pull request merge ref"
+        # actions/checkout is shallow (depth 1): fetch the merge commit with its history, and the base branch.
+        if not fetch(repo, ref) or not fetch(repo, base_branch):
+            return None, f"could not fetch {ref} and {base_branch} from origin"
+        tip = git(repo, "rev-parse", "FETCH_HEAD").stdout.strip()
+    else:
+        tip = git(repo, "rev-parse", "--verify", "-q", "origin/main", check=False).stdout.strip()
+        if not tip:
+            return None, "no origin/main to compare with"
+    merged = git(repo, "merge-base", "HEAD", tip, check=False)
+    if merged.returncode or not merged.stdout.strip():
+        return None, "no merge base found with the base branch (shallow or unrelated history)"
+    return merged.stdout.strip(), None
+
+
+def test_changed_plugin_files_come_with_a_higher_version():
+    top = git(PLUGIN, "rev-parse", "--show-toplevel", check=False)
+    if top.returncode:
+        pytest.skip("not inside a git checkout")
+    repo = Path(top.stdout.strip())
+    if not (repo / SUBDIR / MANIFEST).is_file():
+        pytest.skip(f"{SUBDIR} is not at the top of this checkout")
+    base, why = find_base(repo)
+    if base is None:
+        pytest.skip(f"no base to compare with: {why}")
+    assert check_bump(repo, base) is None, check_bump(repo, base)

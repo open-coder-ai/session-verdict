@@ -145,7 +145,7 @@ def decide(*, judged: Judged, attribution: Attribution, reruns: tuple[RerunResul
         why = f"{_one_line(setting_gap.text.rstrip('.'))}; {why}"
     claims = {j.claim.id: claim_text(j.claim.text) for j in judged.judgements}
     lines = tuple(dict.fromkeys(_line(s, claims) for s in seen))
-    return Decision(verdict, why, _attention(judged, reruns, attribution), lines, tuple(dict.fromkeys(gaps)))
+    return Decision(verdict, why, _attention(judged, reruns, attribution, copy), lines, tuple(dict.fromkeys(gaps)))
 
 
 def _one_line(text: str) -> str:
@@ -687,9 +687,14 @@ def _partly_reason(judgements: tuple[Judgement, ...], reruns: tuple[RerunResult,
     return None
 
 
-def _attention(judged: Judged, reruns: tuple[RerunResult, ...], attribution: Attribution) -> tuple[str, ...]:
+def _attention(judged: Judged, reruns: tuple[RerunResult, ...], attribution: Attribution,
+               copy: CopyInfo | None = None) -> tuple[str, ...]:
     """Items that lower the verdict or are always shown, most severe first."""
     items = [_fails_now(r, judged.judgements) for r in reruns if r.outcome == "failed"]
+    if items and copy is not None and copy.ignored:
+        # a hint only: names, never contents, and it changes no verdict
+        names = ", ".join(f"`{_plain(n)}`" for n in copy.ignored)
+        items.append(f"The clean copy does not have these ignored files the tests may need: {names}.")
     items += [_mismatch(m) for m in judged.mismatches if m.relayed]
     items += [f"**The agent reports a failure:** {claim_text(a.admission.text)}." for a in judged.admitted
               if not a.answered]

@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import fsops
+from .detect import _DATA as _DETECT
 from .detect import WORDS, default_ignored
 from .gitrepo import GitError, UnsafeRepoConfig, absolute_path, git, repo_facts, uncommitted
 from .model import RerunResult
@@ -38,6 +39,7 @@ PLUGIN_RUN = ("the suite passes only with the pytest plugins the user has instal
               "and shows no per-test result")
 _NO_PLUGIN_CODES = frozenset({2, 3, 4})
 _NO_AUTOLOAD = {"PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"}
+_IGNORED_SKIP = _DETECT["ignored_hint_skip"]
 _MAX_STEPS = 20
 _MAX_SECONDS = 7200
 _TOOLCHAIN = ("the toolchain was not found in the re-run's own environment (it runs with a HOME of its own); this is not "
@@ -64,6 +66,7 @@ class CopyInfo:
     head: str
     uncommitted: tuple[str, ...]
     outside_links: tuple[str, ...]
+    ignored: tuple[str, ...] = ()  # names (never contents) of up to 5 gitignored files or folders the copy lacks
 
 
 @dataclass(frozen=True)
@@ -333,7 +336,26 @@ def prepare_copy(repo: Path, dest: Path, commit: str | None = None) -> CopyInfo:
             used += size
             if not default_ignored(path):
                 laid.append(path)
-    return CopyInfo(facts.head, tuple(laid), tuple(sorted({*_outside_links(dest), *skipped})))
+    return CopyInfo(facts.head, tuple(laid), tuple(sorted({*_outside_links(dest), *skipped})), _ignored_here(top))
+
+
+def _ignored_here(top: Path) -> tuple[str, ...]:
+    """Up to 5 names of gitignored files or folders in the work tree, at its top two levels, that a clean copy does
+    not have: build output and environments (data/detect.json `ignored_hint_skip`) are left out. Names only."""
+    try:
+        raw = git(top, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory", "--full-name")
+    except GitError:
+        return ()
+    skip = set(_IGNORED_SKIP)
+    found = []
+    entries = sorted(e for e in raw.split("\0") if e)
+    for entry in entries:
+        if entry.endswith("/") and any(e != entry and e.startswith(entry) for e in entries):
+            continue  # a folder git lists only because it holds a more specific ignored entry
+        path = entry.rstrip("/")
+        if path.count("/") <= 1 and not default_ignored(entry) and not any(p in skip for p in path.split("/")):
+            found.append(path)
+    return tuple(found[:5])
 
 
 def _env(run_root: Path, repo: Path | None = None, extra: dict[str, str] | None = None) -> dict[str, str]:

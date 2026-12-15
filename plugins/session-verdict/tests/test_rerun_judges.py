@@ -487,3 +487,35 @@ def test_summarize_marks_exit_zero_contradictions_only_for_result_lines():
     assert summarize("Tests:       1 failed, 1 passed, 2 total\n").contradicted
     assert not summarize("make: *** [x] Error 1 (ignored)\n").contradicted
     assert not summarize("5 passed in 0.1s\n").contradicted
+
+
+# -- v M4: the hint that a clean copy lacks ignored files ---------------------------------------------------------------
+
+
+def test_ignored_files_the_copy_lacks_are_named_without_contents(tmp_path):
+    repo = tmp_path / "repo"
+    make_repo(repo, {".gitignore": ".env.test\nfixtures/local.json\ngen/\n.venv/\n__pycache__/\n", **PASSING}, when=WHEN)
+    write(repo, {".env.test": "SECRET=1\n", "fixtures/local.json": "{}", "gen/data.txt": "x", ".venv/bin/python": "",
+                 "tests/__pycache__/a.pyc": "x", "a/b/c/deep.json": "x"})
+    info = rerun.prepare_copy(repo, tmp_path / "copy")
+    assert info.ignored == (".env.test", "fixtures/local.json", "gen")
+    assert "SECRET" not in repr(info)
+
+
+def test_at_most_five_ignored_names_are_kept(tmp_path):
+    repo = tmp_path / "repo"
+    make_repo(repo, {".gitignore": "*.loc\n", "a.txt": "a\n"}, when=WHEN)
+    write(repo, {f"f{i}.loc": "x" for i in range(9)})
+    assert len(rerun.prepare_copy(repo, tmp_path / "copy").ignored) == 5
+
+
+def test_the_hint_is_a_line_only_when_a_re_run_failed_and_never_moves_the_verdict():
+    from test_verdict import COPY, HEAD, rr, run
+
+    hinted = rerun.CopyInfo(HEAD, (), (), (".env.test", "fixtures/local.json"))
+    failed = run(reruns=(rr("test", "failed", "exit 1"),), copy=hinted)
+    plain = run(reruns=(rr("test", "failed", "exit 1"),), copy=COPY)
+    assert failed.verdict == plain.verdict
+    line = "The clean copy does not have these ignored files the tests may need: `.env.test`, `fixtures/local.json`."
+    assert line in failed.attention and line not in plain.attention
+    assert not any("ignored files" in a for a in run(reruns=(rr("test", "pass", ""),), copy=hinted).attention)

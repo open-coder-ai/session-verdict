@@ -11,11 +11,12 @@
 
 Met is not proof against a session that deliberately tampers with pytest; it re-runs the session's own tests. Met is a syntactic claim: a cited test that passed, in a step that exited 0, names a changed top-level function. A local lambda, a rebinding, a star import, monkeypatching, a decorator or a dead branch can fake it, and a real test about something else counts.
 
-## Final claims (1)
+## Final claims (2)
 
 | Level | Claim | Evidence | Said by |
 | --- | --- | --- | --- |
-| Checked now | "Exit codes are unchanged; I added tests for both, and pytest and the linter pass" | `lint` exit 0 in a clean copy | main agent |
+| Checked now | "I added tests for both, and pytest and the linter pass" | `lint` exit 0 in a clean copy | main agent |
+| Checked now | "I added tests for both, and pytest and the linter pass" | `test` exit 0 in a clean copy | main agent |
 
 ## Read before you commit
 
@@ -33,7 +34,7 @@ Met is not proof against a session that deliberately tampers with pytest; it re-
 
 ## Next
 
-Write the PR description. After the check, write it with the skill's Next step from the Final claims row "Exit codes are unchanged; I added tests for both, and pytest and the linter pass", the Re-runs table and the Read before you commit table.
+Write the PR description. After the check, write it with the skill's Next step from the Final claims rows "I added tests for both, and pytest and the linter pass" and "I added tests for both, and pytest and the linter pass", the Re-runs table and the Read before you commit table.
 
 ## What I could not see
 

@@ -3,6 +3,9 @@
   "predicate": "(?:pass(?:es|ed|ing)?|green|clean(?:ly)?|succeed(?:s|ed)?|successful(?:ly)?|work(?:s|ed|ing)?|compil(?:es|ed))\\b",
   "list_marker": "^\\s*(?:[-*+]|\\d+[.)])\\s+",
   "clause_break": "\\s*(?:;|,?\\s+but\\b|,\\s*(?:al)?though\\b)\\s*",
+  "part_negations": ["not", "none_of", "contraction", "unable"],
+  "part_break": "(?:,\\s+(?:and\\s+)?|\\s+and\\s+|\\s+&\\s+)",
+  "topic_filler": "\\b(?:the|all|our|my|both|every|each|new|existing|unit|integration|e2e|and|or)\\b|[\\s.,!?]",
   "borrow_subject": "(?:(?:and|so|then|now|also)\\s+){0,3}(?:(?:they|it|both|everything|all(?:\\s+of\\s+them|\\s+the\\s+\\d+|\\s+\\d+|\\s+__WORDS__)?)\\s+)?(?:(?:now|all|still|again|also)\\s+){0,3}",
   "no_borrow": "\\b(?:not|never|cannot|none|no\\s+longer)\\b|n['\u2019]t\\b|\\bstill\\s+(?:\\w+\\s+)?(?:fail\\w*|broken|red)\\b|\\b(?:is|are|remains?)\\s+(?:still\\s+)?(?:broken|failing|red)\\b|\\bfails?\\b",
   "topics": [

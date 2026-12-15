@@ -406,7 +406,7 @@ def test_ac06_halfwritten_compaction_old_version(tmp_path):
     assert levels(record) == [("Ran pytest: All 12 tests pass.", "In session")]
     marker = line_of(record, subtype="compact_boundary")
     assert seen(report) == [
-        f"{SID}.jsonl: Claude Code version 2.1.59 is not one this reader was tested on. Affects: no final claim.",
+        "Claude Code version 2.1.59 is not one this reader was tested on (1 file). Affects: no final claim.",
         f"{SID}.jsonl: the last line was half-written and was held back. Affects: no final claim.",
         (f"1 compaction: earlier turns were summarized. The original ask is read from line 1, before the marker at "
          f"line {marker}. Affects: no final claim.")]

@@ -3,7 +3,6 @@
 The commands are read out of SKILL.md, so the doc and the test cannot drift. They run in bash, on Windows in Git Bash.
 """
 
-import io
 import json
 import os
 import re
@@ -199,7 +198,7 @@ MANIFEST_AGENTS = {
 
 
 def test_the_table_has_a_row_for_the_default_and_for_every_manifest_that_ships_the_skill():
-    rows = dict((name, client) for client, name in _agent_rows())
+    rows = {name: client for client, name in _agent_rows()}
     assert None in rows and rows[None] == "Claude Code"
     agents = json.loads((PLUGIN / "src" / "session_verdict" / "data" / "agents.json").read_text(encoding="utf-8"))
     for name in (n for n in rows if n):

@@ -374,7 +374,10 @@ def test_children_left_behind_are_killed(tmp_path):
     assert raw.exit_code == 0 and not raw.timed_out and not child_pid_alive(pid_file.read_text())
 
 
-def test_minimal_env(tmp_path):
+def test_minimal_env(tmp_path, monkeypatch):
+    # a user's own toolchain folders are passed through (tests below); this one has none
+    for name in ("HOME", "USERPROFILE", "RUSTUP_HOME", "PYENV_ROOT", "ASDF_DATA_DIR", "VOLTA_HOME"):
+        monkeypatch.setenv(name, str(tmp_path / "nohome"))
     wd, rr = dirs(tmp_path)
     env = rerun._env(rr)
     # on Windows the list in data/rerun_env.json is added (names compared in upper case there)

@@ -499,9 +499,10 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
     apply only where their flag is on (data/verdict_effects.json); each moves a verdict down, except settled_ask_done."""
     judgements = judged.judgements
     on = verdict_effects.enabled()
-    failed = next((r for r in reruns if r.outcome == "failed"), None)
+    failed = next((r for r in reruns if r.outcome == "failed" and not r.fails_at_base), None)
     if failed is not None:
         return Verdict.NOT_DONE, f"the configured `{_plain(failed.name)}` command fails in a clean copy."
+    already = next((r for r in reruns if r.outcome == "failed"), None)
     if any(j.level is Level.FAILED for j in judgements):
         return Verdict.NOT_DONE, "a final claim is contradicted by the record."
     if any(m.relayed for m in judged.mismatches):
@@ -544,6 +545,10 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
         return Verdict.CANT_TELL, "the final report has no checkable claim."
     if all(j.level is Level.CANT_TELL for j in judgements):
         return Verdict.CANT_TELL, _cant_tell_why(judgements, setting, setting_gap)
+    if already is not None:
+        # every failing test also fails at the base: the session did not break it, and did not fix it either
+        return Verdict.PARTLY, (f"nothing the session changed fails, but the configured `{_plain(already.name)}` command "
+                                "already failed the same way at the base commit.")
     if reruns and cap is not None:
         # detected from the changed tree, and the agent may have changed the files the runner reads
         return Verdict.PARTLY, cap + "."
@@ -725,6 +730,8 @@ def _fails_now(rerun: RerunResult, judgements: tuple[Judgement, ...]) -> str:
     shown = ", ".join(counts) or plain(redact(rerun.reason))
     line = _passed_line(rerun, judgements)
     head = f"**`{_plain(rerun.name)}` fails now.**"
+    if rerun.fails_at_base:
+        return f"{head} {shown}. The same tests also fail at the base commit, so the session did not break them."
     if line is None:
         return f"{head} It fails in a clean copy: {shown}."
     return f"{head} Passed in session (record line {line}), fails in a clean copy: {shown}. The session run likely " \

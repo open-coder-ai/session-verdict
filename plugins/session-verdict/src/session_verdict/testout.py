@@ -1,6 +1,7 @@
 """Test-output reader: pass and fail counts, no-tests, collection errors and per-test results."""
 
 import json
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -14,6 +15,9 @@ _FLAGS = {e["id"]: e["flag"] for e in _DATA["patterns"] if e["kind"] == "flag"}
 _STATUS = _DATA["status"]
 # other runners' own success and failure lines: no counts are read from them, only whether they print one
 _MARKERS = [(e["kind"], re.compile(e["pattern"], re.MULTILINE)) for e in _DATA["markers"]]
+# the failure lines that cannot appear in a run that exited 0 and passed
+_CONTRADICTS = [re.compile(e["pattern"], re.MULTILINE) for e in _DATA["markers"] if e["id"] in _DATA["contradicts_exit_zero"]]
+_COLLECT = {k: re.compile(v, re.MULTILINE) for k, v in _DATA["collection"].items() if k != "note"}
 _OK = {e["id"]: re.compile(e["pattern"], re.MULTILINE) for e in _DATA["markers"] if e["kind"] == "ok"}
 # a piped run's own final summary: per runner, the lines that prove a pass; output that shows a kill or a crash proves none
 _PIPED = _DATA["piped"]
@@ -38,6 +42,7 @@ class TestSummary:
     skipped: int | None = None
     ok: bool = False
     bad: bool = False
+    contradicted: bool = False
 
 
 def _num(rx, text):
@@ -108,7 +113,55 @@ def summarize(output: str) -> TestSummary:
     if runner is None:
         ok = any(rx.search(text) for kind, rx in _MARKERS if kind == "ok")
         bad = any(rx.search(text) for kind, rx in _MARKERS if kind == "bad")
-    return TestSummary(runner, *counts, flags["no_tests"], flags["collection_error"], per_test, skipped, ok, bad)
+    contradicted = runner is None and any(rx.search(text) for rx in _CONTRADICTS)
+    return TestSummary(runner, *counts, flags["no_tests"], flags["collection_error"], per_test, skipped, ok, bad,
+                       contradicted)
+
+
+def collection_cause(output: str, tree: str | None = None, is_repo_top=lambda name: False) -> str:
+    """What a pytest collection error was, from the failure text it printed: `code` when the repo's own code does not
+    load (a SyntaxError, an IndentationError, a TabError, or an import of a name its own module lacks), `missing` when a
+    module that is not installed was imported, else `unknown`.
+
+    A `cannot import name` that names a file outside tree (an installed package in another version) is the
+    environment's, not the repo's, and reads as `missing`. A missing module whose top-level name is a file or folder at
+    the top of the repo (is_repo_top says so) is the repo's own code, so `code`.
+    """
+    text = _ANSI.sub("", output).replace("\r\n", "\n").replace("\r", "\n")
+    if _COLLECT["broken_code"].search(text):
+        return "code"
+    cause = "unknown"
+    for m in _COLLECT["cannot_import"].finditer(text):
+        where = m.group(1)
+        if where is None or tree is None or not os.path.isabs(where) or os.path.realpath(where).startswith(tree):
+            return "code"
+        cause = "missing"
+    for m in _COLLECT["missing_module"].finditer(text):
+        if is_repo_top(m.group(1).split(".")[0]):
+            return "code"
+        cause = "missing"
+    return cause
+
+
+def junit_counts(data: bytes) -> tuple[int, int, int] | None:
+    """(failed, passed, skipped) from the test cases of a pytest --junitxml file; None when it does not parse or declares
+    entities. An error counts as a failure. Unlike junit_results it does not need to place each test in a file."""
+    if b"<!DOCTYPE" in data or b"<!ENTITY" in data:
+        return None
+    try:
+        root = ElementTree.fromstring(data)
+    except ElementTree.ParseError:
+        return None
+    failed = passed = skipped = 0
+    for case in root.iter("testcase"):
+        kinds = {child.tag for child in case}
+        if kinds & {"failure", "error"}:
+            failed += 1
+        elif "skipped" in kinds:
+            skipped += 1
+        else:
+            passed += 1
+    return failed, passed, skipped
 
 
 def final_pass(output: str, words: tuple[str, ...]) -> bool:

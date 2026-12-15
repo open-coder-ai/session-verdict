@@ -1,6 +1,16 @@
 {
   "note": "Detection rules for the re-run when a repo gives no settings of its own. Each rule names the files that signal a runner and the fixed argument list to run; there is never a shell string. A rule holds: `files_any` (files at the top of the repo, any one is enough), `globs_any` ([folder, name pattern] pairs, a file directly in the folder), `top_globs_any` (name patterns at the top), `json_key` (a file and the key path that must hold a non-empty string, and the strings that do not count as a test), `argv` and `timeout`. `config_files` are the runner-config files of a detector (matched on the file name, in any folder): when the commands were detected from the changed tree and one changed in the session, the verdict is at most Partly done.",
   "max_file_bytes": 1048576,
+  "folders": {
+    "note": "When no rule matches at the top of the repo, each folder directly under it is looked at the same way and a match runs the rule's own arguments with the folder as the working directory; at most `max` folders, and none of the `skip` names or a hidden one.",
+    "max": 5,
+    "skip": ["node_modules", "vendor", "venv", "env", "build", "dist", "target", "docs", "site-packages"]
+  },
+  "default_ignored": {
+    "note": "Build output a toolchain writes beside the code in a repo with no .gitignore. It is laid into the re-run's copy like any untracked file, but is not counted as uncommitted or unattributed work: `folders` are names of folders, `files` are name patterns.",
+    "folders": ["__pycache__", "node_modules", "target", ".pytest_cache", ".mypy_cache", ".ruff_cache"],
+    "files": ["*.pyc", "*.pyo", ".DS_Store"]
+  },
   "rules": [
     {
       "name": "pytest",
@@ -11,10 +21,12 @@
         "tox.ini"
       ],
       "globs_any": [
-        [
-          "tests",
-          "test_*.py"
-        ]
+        ["tests", "test_*.py"],
+        ["tests", "*_test.py"],
+        ["test", "test_*.py"],
+        ["test", "*_test.py"],
+        ["", "test_*.py"],
+        ["", "*_test.py"]
       ],
       "argv": [
         "python",

@@ -404,7 +404,7 @@ def _repo_side(repo: Path, base: str | None, timeline: Timeline, session_id: str
             side.base_chosen = "recorded"
         side.setting, side.setting_gap = load_setting(side.top, side.base, side.facts.has_commits)
         if side.setting is not None:
-            side.reruns, side.copy = rerun_all(side.top, side.setting)
+            side.reruns, side.copy = rerun_all(side.top, side.setting, side.base.commit)
             # a re-run executes the change's own code, which could have written to the repo's config meanwhile
             key = config_guard(side.top)
             if key is not None:

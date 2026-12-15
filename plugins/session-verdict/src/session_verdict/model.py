@@ -168,6 +168,7 @@ class RerunResult:
     skipped: int | None = None
     per_test: tuple[tuple[str, str], ...] = ()
     results_untrusted: bool = False
+    fails_at_base: bool = False  # the same tests also fail when the command is run at the base commit
 
 
 @dataclass(frozen=True)

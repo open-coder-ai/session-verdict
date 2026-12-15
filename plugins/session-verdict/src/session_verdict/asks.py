@@ -23,7 +23,7 @@ from .actions import Fact, Ledger, _is_path, _runs_script, _same
 from .gitrepo import GitError, Hunk, UnsafeRepoConfig, show_file
 from .model import Event, Kind, RerunResult, Status
 from .records import read_repo_file
-from .rerun import NEEDS_PLUGIN
+from .rerun import NEEDS_PLUGIN, PLUGIN_RUN
 from .risk import is_test
 from .shell import parse as parse_shell
 from .shell import unwrapped
@@ -952,6 +952,7 @@ def check(raw: bytes | None, reruns: tuple[RerunResult, ...], top: Path, hunks: 
     notes += [_W["records"]] * (not notes and _records_results(top))
     notes += [_W["changes"]] * (not notes and _changes_pytest(hunks))
     notes += [NEEDS_PLUGIN] * any(r.reason == NEEDS_PLUGIN for r in reruns)
+    notes += [PLUGIN_RUN] * any(r.reason == PLUGIN_RUN for r in reruns)
     tests = {} if notes else collected(reruns)
     changed = changed_functions(top, hunks, base) if hunks is not None else None
     listed, cut = _items(raw) or ([], _W["bad_file"] if raw is not None else None)

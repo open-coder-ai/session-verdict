@@ -168,7 +168,8 @@ def test_a_base_that_is_not_in_this_shell_stops_in_one_python_line_and_the_shell
     base = "/no/such/folder/skills/session-verdict"
     out, err = _run(_fill(_command(verb), base, repo), tmp_path, home)
     assert out.splitlines() == ["SHELL-ALIVE"]
-    assert "scripts/session-verdict" in err and "No such file" in err
+    flat_err = err.replace("\\", "/")  # Git Bash on Windows maps /no/such to a drive path and python shows backslashes
+    assert "scripts/session-verdict" in flat_err and "No such file" in flat_err
     assert not (repo / "CANARY").exists()
 
 
@@ -179,9 +180,9 @@ def test_the_real_script_through_the_command_prints_what_the_script_prints_direc
     script = SKILL.parent.parent / "scripts" / "session-verdict"
     direct = subprocess.run([sys.executable, "-I", str(script), *args], cwd=repo, env=_env(home, **session),
                             capture_output=True, text=True, timeout=120, check=False)
-    out, _ = _run(_fill(_command(verb), SKILL, repo), tmp_path, home, **session)
+    out, err = _run(_fill(_command(verb), SKILL, repo), tmp_path, home, **session)
     assert out.splitlines()[-1] == "SHELL-ALIVE"
-    assert out.splitlines()[:-1] == direct.stdout.replace("\r\n", "\n").splitlines()
+    assert out.splitlines()[:-1] == direct.stdout.replace("\r\n", "\n").splitlines(), err
     if verb != "check --in-session":
         assert direct.stdout.strip(), direct.stderr
 
@@ -238,9 +239,9 @@ def started(tmp_path, home, repo):
                          ids=lambda v: str(v))
 def test_each_clients_asks_path_and_check_find_the_session_with_its_own_agent_flag(client, agent, started, tmp_path,
                                                                                   home):
-    folder, _ = _run(_fill(_command("asks-path"), SKILL, started, agent), tmp_path, home)
+    folder, err = _run(_fill(_command("asks-path"), SKILL, started, agent), tmp_path, home)
     first = folder.splitlines()[0]
-    assert folder.splitlines()[-1] == "SHELL-ALIVE" and SID in first, (client, folder)
+    assert folder.splitlines()[-1] == "SHELL-ALIVE" and SID in first, (client, folder, err)
     check, _ = _run(_fill(_command("check --in-session"), SKILL, started, agent), tmp_path, home)
     assert check.splitlines()[0].startswith("Session verdict: "), (client, check)
     # without its flag the same client stops at the Claude Code variable: the failure this table removes

@@ -271,7 +271,8 @@ def test_a_planted_file_never_overrides_a_typed_independent_base(tmp_path):
     repo, start = worked(tmp_path, {**BASE, "tests/test_app.py": "def test_x():\n    assert 0\n"}, {"app.py": "x = 1\n"})
     plant(repo)
     report, record = checked(tmp_path, repo, "--base", start)
-    assert record["verdict"] == "Not done" and "pytest" in record["why"]
+    assert record["verdict"] == "Not done"
+    assert [(r["name"], r["outcome"]) for r in record["reruns"]] == [("pytest", "failed")]  # not the planted `test`
     assert record["commands_from"] == "Commands detected from the base commit."
     assert any(g["code"] == "pinned_ignored" for g in record["gaps"])
     assert "run independently" in flat(report) and "the agent's shell could have written that file" in flat(report)

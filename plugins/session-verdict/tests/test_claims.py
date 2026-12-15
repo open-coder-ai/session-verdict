@@ -1024,14 +1024,15 @@ def test_final_report_with_no_script_call_only_the_invocation(tmp_path):
     assert collect(t, in_session_cutoff(t)).final_text == REAL_REPORT
 
 
-def test_typed_command_with_a_plugin_prefix_and_the_record_form(tmp_path):
-    for typed in ("/session-verdict:session-verdict", "<command-name>/session-verdict</command-name>"):
-        w = session(tmp_path / typed.strip("</>").replace(":", "_"))
-        _work_then_report(w)
-        w.human(typed)
-        w.say("Everything works.")
-        t = timeline(w)
-        assert collect(t, in_session_cutoff(t)).final_text == REAL_REPORT, typed
+@pytest.mark.parametrize("typed", ["/session-verdict:session-verdict", "<command-name>/session-verdict</command-name>"],
+                         ids=["plugin_prefix", "record_form"])
+def test_typed_command_with_a_plugin_prefix_and_the_record_form(tmp_path, typed):
+    w = session(tmp_path)
+    _work_then_report(w)
+    w.human(typed)
+    w.say("Everything works.")
+    t = timeline(w)
+    assert collect(t, in_session_cutoff(t)).final_text == REAL_REPORT
 
 
 def test_a_session_that_ran_the_checker_twice_uses_the_report_before_the_first_run(tmp_path):

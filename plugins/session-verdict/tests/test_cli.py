@@ -326,9 +326,10 @@ def test_child_given_twice_is_refused(tmp_path, capsys):
     assert "more than once" in capsys.readouterr().err
 
 
-def test_version_still_works(capsys):
+def test_version_still_works(capsys, plugin_root):
+    declared = json.loads((plugin_root / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
     assert main(["--version"]) == 0
-    assert capsys.readouterr().out == "session-verdict 0.1.0\n"
+    assert capsys.readouterr().out == f"session-verdict {declared}\n"
 
 
 def test_list_command(tmp_path, capsys):

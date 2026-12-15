@@ -43,7 +43,20 @@ def hook_commands(node):
 
 def test_claude_manifest_is_the_reference():
     claude = load(CLAUDE)
-    assert (claude["name"], claude["version"]) == ("session-verdict", "0.1.0")
+    assert claude["name"] == "session-verdict"
+    assert re.fullmatch(r"\d+\.\d+\.\d+", claude["version"])
+
+
+def test_every_declared_version_agrees():
+    """The manifests, pyproject.toml and the package all declare the one version."""
+    from session_verdict import __version__
+
+    declared = re.search(r'^version = "([^"]+)"', (PLUGIN / "pyproject.toml").read_text(encoding="utf-8"), re.MULTILINE)
+    assert declared, "pyproject.toml declares no version"
+    versions = {str(p.relative_to(PLUGIN)): load(p)["version"] for p in MANIFESTS + [CLAUDE]}
+    versions["pyproject.toml"] = declared.group(1)
+    versions["src/session_verdict/__init__.py"] = __version__
+    assert len(set(versions.values())) == 1, versions
 
 
 @pytest.mark.parametrize("path", MANIFESTS + [CLAUDE], ids=lambda p: str(p.relative_to(PLUGIN)))

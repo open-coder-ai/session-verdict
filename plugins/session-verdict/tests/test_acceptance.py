@@ -189,7 +189,9 @@ def seen(report: str) -> list[str]:
     body = report.split("## What I could not see\n\n", 1)[1].split("\n\n---\n", 1)[0]
     if body == "Nothing.":
         return []
-    return [flat(item).removeprefix("- ") for item in re.split(r"\n(?=- )", body)]
+    lines = [flat(item).removeprefix("- ") for item in re.split(r"\n(?=- )", body)]
+    # these cases take their base at check time, so the tree always matches it; that note is tested in test_sv_tamper
+    return [line for line in lines if not line.startswith("No change was made since the base")]
 
 
 def line_of(record: dict, **detail) -> int:

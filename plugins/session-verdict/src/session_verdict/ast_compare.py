@@ -117,6 +117,66 @@ def judge(before: str, after: str) -> str:
         return "differ"
 
 
+def _trivial(test: ast.expr) -> bool:
+    """An assert (or a check) that cannot fail: a constant that is true."""
+    return isinstance(test, ast.Constant) and bool(test.value)
+
+
+def _checks(func: ast.AST) -> int:
+    """How many checks a test function makes: its asserts that can fail, its assert* and fail() calls, and its
+    `raises` and `warns` blocks."""
+    count = 0
+    for node in ast.walk(func):
+        if isinstance(node, ast.Assert):
+            count += not _trivial(node.test)
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            count += node.func.attr.startswith("assert") or node.func.attr == "fail"
+        elif isinstance(node, ast.withitem) and isinstance(node.context_expr, ast.Call):
+            name = getattr(node.context_expr.func, "attr", getattr(node.context_expr.func, "id", ""))
+            count += name in ("raises", "warns", "assertRaises", "assertWarns")
+    return count
+
+
+def _tests(text: str) -> dict[str, int] | None:
+    """Per test function (test*, at the top or in a class), its qualified name and its number of checks; None when the
+    text does not parse."""
+    tree = _parse(text.removeprefix(_BOM))
+    if tree is None:
+        return None
+    found: dict[str, int] = {}
+
+    def visit(body, prefix: str) -> None:
+        for node in body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test"):
+                found[prefix + node.name] = _checks(node)
+            elif isinstance(node, ast.ClassDef):
+                visit(node.body, f"{prefix}{node.name}.")
+
+    visit(tree.body, "")
+    return found
+
+
+def count_tests(before: str, after: str) -> str:
+    """`<tests before>:<checks before>:<tests after>:<checks after>:<w>` where w is 1 when a test that is in both has
+    fewer checks after; `skip` when either side does not parse or is too deep to read."""
+    try:
+        old, new = _tests(before), _tests(after)
+    except (RecursionError, MemoryError, _Late):
+        return "skip"
+    except (SyntaxError, ValueError):
+        return "skip"
+    if old is None or new is None:
+        return "skip"
+    weaker = any(new[name] < n for name, n in old.items() if name in new)
+    return f"{len(old)}:{sum(old.values())}:{len(new)}:{sum(new.values())}:{int(weaker)}"
+
+
+def _answer(entry: list) -> str:
+    """The child's answer for one request: [before, after] is a comparison of two sources, ["tests", before, after] a
+    count of the tests and checks in them."""
+    return count_tests(entry[1], entry[2]) if len(entry) == 3 and entry[0] == "tests" else judge(*entry)
+
+
 def _alarm(_signum, _frame) -> None:
     """Stop the pair being judged."""
     raise _Late
@@ -174,12 +234,12 @@ def _limit_memory(nbytes: int) -> None:
         sys.exit(71)
 
 
-def _judge_timed(before: str, after: str, seconds: float) -> str:
-    """judge() under a _Watch."""
+def _judge_timed(entry: list, seconds: float) -> str:
+    """_answer() under a _Watch."""
     watch = _Watch(seconds)
     try:
         try:
-            return judge(before, after)
+            return _answer(entry)
         finally:
             watch.stop()
     except _Late:
@@ -203,17 +263,17 @@ def main() -> None:
     if alarm:
         signal.signal(signal.SIGALRM, _alarm)
     started, answers = time.monotonic(), []
-    for before, after in json.loads(sys.stdin.read()):
+    for entry in json.loads(sys.stdin.read()):
         left = total_s - (time.monotonic() - started) if timed else 1.0
         if left <= 0:
             answers.append("skip")
             continue
         if not alarm:
-            answers.append(_judge_timed(before, after, min(pair_s, left)) if timed else judge(before, after))
+            answers.append(_judge_timed(entry, min(pair_s, left)) if timed else _answer(entry))
             continue
         signal.setitimer(signal.ITIMER_REAL, min(pair_s, left))
         try:
-            answers.append(judge(before, after))
+            answers.append(_answer(entry))
         except _Late:
             answers.append("skip")
         finally:

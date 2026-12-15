@@ -107,7 +107,7 @@ def test_no_base_no_setting_and_invalid_setting_are_gaps(tmp_path):
 
 def test_gap_text_is_scrubbed(tmp_path):
     repo = tmp_path / "r"
-    head = make_repo(repo, {".session-verdict.json": '{"schema": 1, "commands": {"te\\u200bst": "x"}}'}, when=WHEN)
+    head = make_repo(repo, {".session-verdict.json": '{"schema": 1, "te\\u200bst": "x"}'}, when=WHEN)
     _, gap = load_setting(repo, BaseInfo("main", head, (), independent=True))
     assert gap.code == "invalid_setting" and "\u200b" not in gap.text and "test" in gap.text
 

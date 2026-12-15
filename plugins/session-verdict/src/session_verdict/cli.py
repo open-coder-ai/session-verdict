@@ -12,13 +12,14 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import __version__, fsops, recorded_check, vendor_check
+from . import __version__, fsops, recorded_check, vendor_check, weaken
 from . import asks as asks_mod
 from . import detect as detect_mod
 from .attribution import Attribution, attribute
 from .claims import Claims, collect, in_session_cutoff
 from .export import MAX_ARTIFACT_BYTES, bounded_record, run_info_json
 from .findings import (
+    _work,
     branch_moved,
     changed_after_session,
     cwd_differs,
@@ -72,6 +73,7 @@ from .verdict import (
     decide,
     git_failed_gap,
     lookup_failed_gap,
+    no_change_gap,
     submodule_gap,
 )
 from .verdict import _paths as _shown_paths
@@ -120,6 +122,7 @@ class _Side:
     top_known: bool = False
     failed: GitError | None = None
     base_chosen: str = "origin/HEAD"
+    changes: list | None = None  # the hunks from the base to the work tree, read once (see _changes)
 
 
 class _Clock:
@@ -171,6 +174,9 @@ def check(*, session_id: str | None, repo: Path, base: str | None, children: dic
     # with no session the checks are still re-run and the changed files listed, but nothing more is judged
     if recording is None and source is None:
         session_id = NO_SESSION if session_file is None else session_file.stem
+    if out_dir is None and not _in_work_tree(repo):
+        # a folder that is no repo gets a report of its own: it must not replace the one made in the right folder
+        folder = f"{folder}-not-a-repo"
     target = _out_dir(out_dir, folder)
     root_fd = None
     if out_dir is None:
@@ -263,19 +269,48 @@ def _asks(side: _Side, out: Path, timeline: Timeline, ledger) -> asks_mod.Asks:
     return asks_mod.check(raw, side.reruns, side.top, hunks, side.base.commit or "HEAD", timeline.events, ledger)
 
 
-def _cap_reason(side: _Side) -> str | None:
-    """With the commands detected from the changed tree: why the verdict is capped at Partly done, or None. The
-    session changed a runner-config file (the diff from the base), or there is no base to tell it from."""
-    if side.setting is None or side.setting.source != "head" or side.unsafe is not None or side.failed is not None:
+def _changes(side: _Side) -> list | None:
+    """The hunks from the base commit to the working tree, read once; None with no base or when git cannot say."""
+    if side.base.commit is None or side.unsafe is not None or side.failed is not None:
         return None
+    if side.changes is None:
+        try:
+            side.changes = hunks_since(side.top, side.base.commit)
+        except (GitError, UnsafeRepoConfig):
+            return None
+    return side.changes
+
+
+def _cap_reason(side: _Side) -> str | None:
+    """Why a re-run that passed cannot reach Done, or None. With the commands detected from the changed tree: the
+    session changed a runner-config file (the diff from the base), or there is no base to tell it from. With any
+    commands: a runner-config file the base also had changed so it can skip tests, or a Python test file lost tests or
+    checks since the base (weaken.py; best-effort, named in the reason)."""
+    if side.setting is None or side.unsafe is not None or side.failed is not None:
+        return None
+    head = side.setting.source == "head"
     if side.base.commit is None:
-        return detect_mod.WORDS["capped_no_base"]
+        return detect_mod.WORDS["capped_no_base"] if head else None
+    hunks = _changes(side)
+    if hunks is None:
+        return detect_mod.WORDS["capped_no_base"] if head else None
+    changed = detect_mod.config_changed(side.setting.commands, [h.path for h in hunks]) if head else \
+        weaken.config_weakened(side.top, side.base.commit, side.setting, hunks)
+    tests = weaken.tests_weakened(side.top, side.base.commit, hunks)
+    if head and changed and not tests:
+        return detect_mod.WORDS["capped"].format(files=_shown_paths(changed))
+    if head and changed:
+        return (detect_mod.WORDS["capped"].format(files=_shown_paths(changed))
+                + f"; the session also removed tests or checks from {_shown_paths(tests)}")
+    return weaken.reason(() if head else changed, tests, _shown_paths) if changed or tests else None
+
+
+def _in_work_tree(repo: Path) -> bool:
+    """Whether git calls repo a work tree; True when git cannot say, so only a folder git refuses is set apart."""
     try:
-        paths = [h.path for h in hunks_since(side.top, side.base.commit)]
+        return repo_facts(repo).is_repo
     except (GitError, UnsafeRepoConfig):
-        return detect_mod.WORDS["capped_no_base"]
-    files = detect_mod.config_changed(side.setting.commands, paths)
-    return detect_mod.WORDS["capped"].format(files=_shown_paths(files)) if files else None
+        return True
 
 
 def _transcript_exists(config: Path, session_id: str) -> bool:
@@ -403,7 +438,8 @@ def _repo_side(repo: Path, base: str | None, timeline: Timeline, session_id: str
             side.base_chosen = "--base-ref"
         if side.base.recorded:
             side.base_chosen = "recorded"
-        side.setting, side.setting_gap = load_setting(side.top, side.base, side.facts.has_commits)
+        side.setting, side.setting_gap = load_setting(side.top, side.base, side.facts.has_commits,
+                                                       timeline.first_timestamp)
         if side.setting is not None:
             side.reruns, side.copy = rerun_all(side.top, side.setting, side.base.commit)
             # a re-run executes the change's own code, which could have written to the repo's config meanwhile
@@ -432,6 +468,18 @@ def _attribution(side: _Side, timeline: Timeline, judged: Judged) -> Attribution
     return Attribution((), (), None, ())
 
 
+def _nothing_changed(side: _Side, timeline: Timeline) -> bool:
+    """Whether the work tree matches a base that can be trusted and the record shows no edit, write or commit: a session
+    that changed nothing. A base that is a ref the agent could change says nothing about what the session did."""
+    base = side.base
+    if not (side.facts.has_commits and base.commit is not None and (base.independent or base.recorded)
+            and not base.moved and not base.unshown):
+        return False
+    if not timeline.events or any(_work(event, timeline) for event in timeline.events):
+        return False
+    return _changes(side) == []
+
+
 def _extra_gaps(side: _Side, timeline: Timeline, judged: Judged, differs: bool,
                 attribution: Attribution) -> tuple[Gap, ...]:
     """The unsafe config, submodule work, a moved branch, wrappers not in the record, and global ignore files."""
@@ -456,6 +504,8 @@ def _extra_gaps(side: _Side, timeline: Timeline, judged: Judged, differs: bool,
     if side.top_known and side.facts.is_repo:
         mismatch = repo_mismatch(timeline, side.top)
         gaps += [mismatch] if mismatch is not None else []
+    if _nothing_changed(side, timeline):
+        gaps.append(no_change_gap())
     gaps += wrapper_gaps(timeline, judged.judgements, side.top)
     gaps += unparsed_shell_gaps(timeline)
     gaps += global_ignore_gaps(timeline, global_ignore())
@@ -763,8 +813,9 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--base", metavar="SHA",
                      help="for auditing another session: a commit id taken before the session: the only independent "
                           "base, and it wins over the hook's record. Without it the base the plugin's hook recorded "
-                          "for the session is used, labelled not independent. A ref name or the default origin/HEAD "
-                          "is never read")
+                          "for the session is used, labelled not independent. A ref name (a branch, HEAD) or the default "
+                          "origin/HEAD is accepted but is a ref the agent could change: it is labelled not independent "
+                          "and the repo's own files are not read from it")
     run.add_argument("--child", metavar="ID=FILE", action="append", default=[],
                      help="for auditing another session: an exported child-session transcript and the child id it "
                           "belongs to")

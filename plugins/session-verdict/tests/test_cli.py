@@ -407,7 +407,8 @@ def test_submodule_with_no_work_gives_no_gap(tmp_path, capsys):
     assert check_main(repo) == 0
     report = report_text(state(tmp_path).joinpath("report.html"))
     assert report.startswith("# Session verdict: Done\n") and "work tree of submodule" not in report
-    assert "## What I could not see\n\nNothing.\n" in report
+    # the session changed nothing, and the report says only that
+    assert "No change was made since the base" in report
 
 
 def test_submodule_with_an_agent_edit_gives_the_gap(tmp_path, capsys):

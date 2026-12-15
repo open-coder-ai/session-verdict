@@ -441,3 +441,49 @@ def test_no_doc_or_skill_asks_for_a_json_file_in_the_repo():
         assert not ASKING.search(path.read_text(encoding="utf-8")), path.name
     for path in (p for p in (ROOT / "docs" / "demo").glob("*") if p.is_file()):
         assert not ASKING.search(path.read_text(encoding="utf-8")), path.name
+
+
+# -- a head-detected command whose runner config the session changed is capped ------------------------------------------
+
+def test_config_changed_names_only_the_runner_files_of_the_detectors_used():
+    steps = detect(WorkTree(Path(__file__).parent.parent))
+    assert [s.name for s in steps] == ["pytest"]
+    paths = ["src/x.py", "sub/conftest.py", "pyproject.toml", "package.json", "go.mod"]
+    assert detect_mod.config_changed(steps, paths) == ("sub/conftest.py", "pyproject.toml")
+    assert detect_mod.config_changed([Step("dotnet test", ("dotnet", "test"), 1)], ["a/b.csproj", "Directory.Build.props",
+                                                                                   "x.py"]) == (
+        "a/b.csproj", "Directory.Build.props")
+
+
+def test_a_conftest_change_caps_a_changed_tree_detection_at_partly_done(tmp_path):
+    base = {"README.md": "hi\n"}
+    work = {**PASSING, "conftest.py": "import pytest\n", "app.py": "x = 1\n"}
+    repo, start = repo_with_work(tmp_path, base, work)
+    _, record = checked(tmp_path, repo, "--base", start)
+    assert record["commands_from"] == "Commands detected from the changed tree."
+    assert record["verdict"] == "Partly done" and "`conftest.py`" in record["why"]
+    assert "which the agent controls" in record["why"]
+
+
+def test_a_pyproject_change_caps_it_too(tmp_path):
+    work = {**PASSING, "pyproject.toml": "[tool.pytest.ini_options]\naddopts = '-q'\n"}
+    repo, start = repo_with_work(tmp_path, {"README.md": "hi\n"}, work)
+    _, record = checked(tmp_path, repo, "--base", start)
+    assert record["verdict"] == "Partly done" and "`pyproject.toml`" in record["why"]
+
+
+def test_unchanged_config_with_a_changed_tree_detection_gives_no_cap(tmp_path):
+    # the tests dir signals pytest; no runner-config file changed, so only the labelled line remains
+    repo, start = repo_with_work(tmp_path, {"README.md": "hi\n"}, {**PASSING, "app.py": "x = 1\n"})
+    _, record = checked(tmp_path, repo, "--base", start)
+    assert record["commands_from"] == "Commands detected from the changed tree."
+    assert "which the agent controls" not in record["why"]
+    assert record["verdict"] in ("Done", "Partly done")  # whatever the other rules say, not this cap
+
+
+def test_a_base_detected_command_is_never_capped_by_this_rule(tmp_path):
+    base = {"pytest.ini": "[pytest]\n", **PASSING}
+    repo, start = repo_with_work(tmp_path, base, {"pytest.ini": "[pytest]\naddopts = -q\n", "conftest.py": "\n"})
+    _, record = checked(tmp_path, repo, "--base", start)
+    assert record["commands_from"] == "Commands detected from the base commit."
+    assert "which the agent controls" not in record["why"]

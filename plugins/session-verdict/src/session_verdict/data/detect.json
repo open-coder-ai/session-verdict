@@ -1,51 +1,139 @@
 {
-  "note": "Detection rules for the re-run when a repo gives no settings of its own. Each rule names the files that signal a runner and the fixed argument list to run; there is never a shell string. A rule holds: `files_any` (files at the top of the repo, any one is enough), `globs_any` ([folder, name pattern] pairs, a file directly in the folder), `top_globs_any` (name patterns at the top), `json_key` (a file and the key path that must hold a non-empty string, and the strings that do not count as a test), `argv` and `timeout`.",
+  "note": "Detection rules for the re-run when a repo gives no settings of its own. Each rule names the files that signal a runner and the fixed argument list to run; there is never a shell string. A rule holds: `files_any` (files at the top of the repo, any one is enough), `globs_any` ([folder, name pattern] pairs, a file directly in the folder), `top_globs_any` (name patterns at the top), `json_key` (a file and the key path that must hold a non-empty string, and the strings that do not count as a test), `argv` and `timeout`. `config_files` are the runner-config files of a detector (matched on the file name, in any folder): when the commands were detected from the changed tree and one changed in the session, the verdict is at most Partly done.",
   "max_file_bytes": 1048576,
   "rules": [
     {
       "name": "pytest",
-      "files_any": ["pytest.ini", "pyproject.toml", "setup.cfg", "tox.ini"],
-      "globs_any": [["tests", "test_*.py"]],
-      "argv": ["python", "-m", "pytest", "-q"],
+      "files_any": [
+        "pytest.ini",
+        "pyproject.toml",
+        "setup.cfg",
+        "tox.ini"
+      ],
+      "globs_any": [
+        [
+          "tests",
+          "test_*.py"
+        ]
+      ],
+      "argv": [
+        "python",
+        "-m",
+        "pytest",
+        "-q"
+      ],
       "timeout": 600,
-      "module": "pytest"
+      "module": "pytest",
+      "config_files": [
+        "pytest.ini",
+        "pyproject.toml",
+        "setup.cfg",
+        "tox.ini",
+        "conftest.py"
+      ]
     },
     {
       "name": "npm test",
-      "json_key": {"file": "package.json", "path": ["scripts", "test"],
-                   "not_a_test": ["echo \"Error: no test specified\" && exit 1"]},
-      "argv": ["npm", "test"],
-      "timeout": 600
+      "json_key": {
+        "file": "package.json",
+        "path": [
+          "scripts",
+          "test"
+        ],
+        "not_a_test": [
+          "echo \"Error: no test specified\" && exit 1"
+        ]
+      },
+      "argv": [
+        "npm",
+        "test"
+      ],
+      "timeout": 600,
+      "config_files": [
+        "package.json"
+      ]
     },
     {
       "name": "go test",
-      "files_any": ["go.mod"],
-      "argv": ["go", "test", "./..."],
-      "timeout": 600
+      "files_any": [
+        "go.mod"
+      ],
+      "argv": [
+        "go",
+        "test",
+        "./..."
+      ],
+      "timeout": 600,
+      "config_files": [
+        "go.mod"
+      ]
     },
     {
       "name": "cargo test",
-      "files_any": ["Cargo.toml"],
-      "argv": ["cargo", "test"],
-      "timeout": 900
+      "files_any": [
+        "Cargo.toml"
+      ],
+      "argv": [
+        "cargo",
+        "test"
+      ],
+      "timeout": 900,
+      "config_files": [
+        "Cargo.toml"
+      ]
     },
     {
       "name": "mvn test",
-      "files_any": ["pom.xml"],
-      "argv": ["mvn", "-q", "test"],
-      "timeout": 900
+      "files_any": [
+        "pom.xml"
+      ],
+      "argv": [
+        "mvn",
+        "-q",
+        "test"
+      ],
+      "timeout": 900,
+      "config_files": [
+        "pom.xml"
+      ]
     },
     {
       "name": "gradle test",
-      "files_any": ["build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"],
-      "argv": ["gradle", "test"],
-      "timeout": 900
+      "files_any": [
+        "build.gradle",
+        "build.gradle.kts",
+        "settings.gradle",
+        "settings.gradle.kts"
+      ],
+      "argv": [
+        "gradle",
+        "test"
+      ],
+      "timeout": 900,
+      "config_files": [
+        "build.gradle",
+        "build.gradle.kts",
+        "settings.gradle",
+        "settings.gradle.kts"
+      ]
     },
     {
       "name": "dotnet test",
-      "top_globs_any": ["*.sln", "*.csproj", "*.fsproj", "*.vbproj"],
-      "argv": ["dotnet", "test"],
-      "timeout": 900
+      "top_globs_any": [
+        "*.sln",
+        "*.csproj",
+        "*.fsproj",
+        "*.vbproj"
+      ],
+      "argv": [
+        "dotnet",
+        "test"
+      ],
+      "timeout": 900,
+      "config_files": [
+        "*.csproj",
+        "Directory.Build.props"
+      ]
     }
   ],
   "words": {
@@ -56,6 +144,7 @@
     "missing_module": "{module} is not installed for the Python that runs session-verdict, so the re-run could not start; nothing was installed",
     "head_gap": "The re-run commands were detected from the changed tree, so the agent could have edited the files they came from",
     "nothing": "no test command was detected in the repo (looked for pytest, npm test, go, cargo, mvn, gradle and dotnet files), so nothing was re-run; the optional per-repo file {path} pins commands",
-    "no_commit": "nothing was re-run: the repo has no commit to detect commands from"
+    "no_commit": "nothing was re-run: the repo has no commit to detect commands from",
+    "capped": "nothing failed, but the commands were detected from the changed tree and the session changed {files}, which the agent controls, so a green re-run is not independent evidence"
   }
 }

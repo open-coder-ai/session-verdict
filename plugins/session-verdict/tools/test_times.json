@@ -1,6 +1,6 @@
 {
  "unit": "seconds",
- "source": "CI run 49191496158 on PR #68 (head 3eff196): pytest --durations=0 --durations-min=0, setup+call+teardown summed per test file, the larger of Python 3.10 and 3.x; tests/test_review_b_redaction*.py: the same run's per-test durations (ubuntu 3.10/3.x jobs 151327520078/151327520317, macOS shard 0 jobs 151327520637/151327520331, Windows shard 7 jobs 151327520722/151327520731), summed per new file, the larger of the two Pythons; tests/test_zero_config.py (ubuntu-latest only): 7.34 s, pytest's own total for the file run alone on a Linux container (SV-D1); no Windows or macOS time is recorded for it yet, so those shards place it by size",
+ "source": "CI run 49191496158 on PR #68 (head 3eff196): pytest --durations=0 --durations-min=0, setup+call+teardown summed per test file, the larger of Python 3.10 and 3.x; tests/test_review_b_redaction*.py: the same run's per-test durations (ubuntu 3.10/3.x jobs 151327520078/151327520317, macOS shard 0 jobs 151327520637/151327520331, Windows shard 7 jobs 151327520722/151327520731), summed per new file, the larger of the two Pythons; tests/test_zero_config.py (ubuntu-latest only): 9.62 s, pytest's own total for the file run alone on a Linux container (SV-D1); no Windows or macOS time is recorded for it yet, so those shards place it by size",
  "os": {
   "ubuntu-latest": {
    "tests/test_acceptance.py": 53.79,
@@ -157,7 +157,7 @@
    "tests/test_winfs.py": 0.7,
    "tests/test_winfs_acl.py": 0.0,
    "tests/test_wrappers.py": 0.12,
-   "tests/test_zero_config.py": 7.34
+   "tests/test_zero_config.py": 9.62
   },
   "windows-latest": {
    "tests/test_acceptance.py": 324.37,

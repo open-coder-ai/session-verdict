@@ -102,3 +102,12 @@ def detect(tree: Tree) -> tuple[Step, ...]:
     """The steps the repo's own files call for, in the data's order; empty when none is recognised."""
     return tuple(Step(rule["name"], tuple(rule["argv"]), rule["timeout"]) for rule in _DATA["rules"]
                  if _matches(tree, rule))
+
+
+def config_changed(steps, paths) -> tuple[str, ...]:
+    """The changed paths that are runner-config files of the detectors behind these steps (by file name, in any
+    folder), in the order given."""
+    names = {step.name for step in steps}
+    patterns = [p for rule in _DATA["rules"] if rule["name"] in names for p in rule["config_files"]]
+    return tuple(dict.fromkeys(path for path in paths
+                               if any(fnmatch.fnmatchcase(path.rsplit("/", 1)[-1], pat) for pat in patterns)))

@@ -128,7 +128,8 @@ def decide(*, judged: Judged, attribution: Attribution, reruns: tuple[RerunResul
            suggestion: str | None, facts: RepoFacts, cwd_differs: bool, final_claims: int,
            extra_gaps: tuple[Gap, ...] = (), base_chosen: str | None = None, in_session: bool = False,
            earlier_ids: tuple[str, ...] = (), ledger: Ledger | None = None,
-           prohibitions: Prohibitions | None = None, ask_result: AskResult | None = None) -> Decision:
+           prohibitions: Prohibitions | None = None, ask_result: AskResult | None = None,
+           config_changed: tuple[str, ...] = ()) -> Decision:
     """The verdict by design 5.8, its why line, the attention items in order, and one line per gap.
 
     The ledger, the prohibitions and the ask result move the verdict only where a flag in data/verdict_effects.json
@@ -138,7 +139,7 @@ def decide(*, judged: Judged, attribution: Attribution, reruns: tuple[RerunResul
                           cwd_differs, extra_gaps, base_chosen, reopened_gap(base, in_session, earlier_ids))
     gaps = [s.gap for s in seen]
     verdict, why = _verdict(judged, reruns, copy, attribution, setting, setting_gap, final_claims, gaps, base,
-                            ledger, prohibitions, ask_result)
+                            ledger, prohibitions, ask_result, config_changed)
     if setting is None and setting_gap is not None and setting_gap.code == "no_setting":
         # nothing detected: the top line says so and names the optional per-repo file, whatever else it says
         why = f"{_one_line(setting_gap.text.rstrip('.'))}; {why}"
@@ -492,7 +493,8 @@ def _invisible(timeline: Timeline) -> Gap | None:
 def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | None, attribution: Attribution,
              setting: Setting | None, setting_gap: Gap | None, final_claims: int,
              gaps: list[Gap], base: BaseInfo | None = None, ledger: Ledger | None = None,
-             prohibitions: Prohibitions | None = None, ask_result: AskResult | None = None) -> tuple[Verdict, str]:
+             prohibitions: Prohibitions | None = None, ask_result: AskResult | None = None,
+             config_changed: tuple[str, ...] = ()) -> tuple[Verdict, str]:
     """The verdict and the single rule that decided it. The effects of the ledger, the prohibitions and the ask result
     apply only where their flag is on (data/verdict_effects.json); each moves a verdict down, except settled_ask_done."""
     judgements = judged.judgements
@@ -542,6 +544,11 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
         return Verdict.CANT_TELL, "the final report has no checkable claim."
     if all(j.level is Level.CANT_TELL for j in judgements):
         return Verdict.CANT_TELL, _cant_tell_why(judgements, setting, setting_gap)
+    if reruns and config_changed:
+        # detected from the changed tree, and the agent changed the files the runner reads: not independent evidence
+        from .detect import WORDS
+
+        return Verdict.PARTLY, WORDS["capped"].format(files=_paths(config_changed)) + "."
     reason = _partly_reason(judgements, reruns, copy, attribution, gaps)
     if reason is not None:
         return Verdict.PARTLY, f"nothing failed, but {reason}."

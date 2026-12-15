@@ -13,6 +13,7 @@ from pathlib import Path
 
 from . import __version__, fsops, recorded_check, vendor_check
 from . import asks as asks_mod
+from . import detect as detect_mod
 from .attribution import Attribution, attribute
 from .claims import Claims, collect, in_session_cutoff
 from .export import MAX_ARTIFACT_BYTES, bounded_record, run_info_json
@@ -258,6 +259,18 @@ def _asks(side: _Side, out: Path, timeline: Timeline, ledger) -> asks_mod.Asks:
     return asks_mod.check(raw, side.reruns, side.top, hunks, side.base.commit or "HEAD", timeline.events, ledger)
 
 
+def _config_changed(side: _Side) -> tuple[str, ...]:
+    """With the commands detected from the changed tree: the runner-config files the session changed (the diff from
+    the base, else from HEAD). Nothing otherwise."""
+    if side.setting is None or side.setting.source != "head" or side.unsafe is not None or side.failed is not None:
+        return ()
+    try:
+        paths = [h.path for h in hunks_since(side.top, side.base.commit or "HEAD")]
+    except (GitError, UnsafeRepoConfig):
+        return ()
+    return detect_mod.config_changed(side.setting.commands, paths)
+
+
 def _transcript_exists(config: Path, session_id: str) -> bool:
     """Whether a Claude Code main transcript <config>/projects/*/<id>.jsonl is there (a file, not checked further)."""
     return any(p.is_file() for p in (Path(config) / "projects").glob(f"*/{session_id}.jsonl"))
@@ -468,7 +481,8 @@ def _outcome(side: _Side, timeline: Timeline, claims: Claims, judged: Judged, at
                       suggestion=suggest(timeline.events) if no_setting else None, facts=side.facts,
                       cwd_differs=differs, final_claims=len(claims.final),
                       extra_gaps=extra, base_chosen=side.base_chosen, in_session=in_session, earlier_ids=earlier_ids,
-                      ledger=ledger, prohibitions=prohibitions, ask_result=asks)
+                      ledger=ledger, prohibitions=prohibitions, ask_result=asks,
+                      config_changed=_config_changed(side))
     facts = RunFacts(session_id, side.facts.branch, side.facts.head, side.facts.tree, side.base.ref,
                      side.base.commit, "in-session" if in_session else "independently",
                      _record_display(out / "record.json", session_id), side.base_chosen,

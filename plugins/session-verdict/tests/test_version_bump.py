@@ -151,14 +151,29 @@ def find_base(repo):
     return merged.stdout.strip(), None
 
 
-def test_changed_plugin_files_come_with_a_higher_version():
+def must_run():
+    """On a pull request in GitHub Actions the check may not skip: a gap there would let a stale version through."""
+    return os.environ.get("GITHUB_ACTIONS") == "true" and (
+        os.environ.get("GITHUB_EVENT_NAME") == "pull_request" or bool(os.environ.get("GITHUB_BASE_REF")))
+
+
+def test_changed_plugin_files_come_with_a_higher_version(capsys):
+    def unavailable(why):
+        if must_run():
+            pytest.fail(f"version bump check cannot run on a pull request: {why}")
+        pytest.skip(f"no base to compare with: {why}")
+
     top = git(PLUGIN, "rev-parse", "--show-toplevel", check=False)
     if top.returncode:
-        pytest.skip("not inside a git checkout")
+        unavailable("not inside a git checkout")
     repo = Path(top.stdout.strip())
     if not (repo / SUBDIR / MANIFEST).is_file():
-        pytest.skip(f"{SUBDIR} is not at the top of this checkout")
+        unavailable(f"{SUBDIR} is not at the top of this checkout")
     base, why = find_base(repo)
     if base is None:
-        pytest.skip(f"no base to compare with: {why}")
-    assert check_bump(repo, base) is None, check_bump(repo, base)
+        unavailable(why)
+    reason = check_bump(repo, base)
+    with capsys.disabled():  # one line in the log of a -q run, so a run is visible
+        print(f"\nversion-bump check ran: base {base}, head {git(repo, 'rev-parse', 'HEAD').stdout.strip()}, "
+              f"{'ok' if reason is None else 'REFUSED'}")
+    assert reason is None, reason

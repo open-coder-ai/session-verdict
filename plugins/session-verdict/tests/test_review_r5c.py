@@ -122,7 +122,7 @@ def test_a_commit_id_of_the_evil_commit_typed_by_the_user_runs(tmp_path):
 def test_the_help_text_names_only_a_commit_id(capsys):
     main(["check", "--help"])
     text = re.sub(r"\s+", " ", capsys.readouterr().out)
-    assert "a commit id taken before the session" in text and "never read" in text and "--base SHA" in text
+    assert "a commit id taken before the session" in text and "not independent" in text and "--base SHA" in text
 
 
 def test_a_done_with_no_rerun_never_says_a_rerun_happened(tmp_path):

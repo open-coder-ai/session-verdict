@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 _EVERY = ("every",)
 _RERUNS = ("reruns",)
 # the Why line is one short sentence: text from the repo or the transcript that reaches it is cut here
-MAX_WHY = 500
+MAX_WHY = 800
 _PASS_SHA = "pass `--base <sha>` yourself, a commit taken before the session"
 _SHOWN_PATHS = 10
 _PASSED_STEP = "passed_in_session_fails_now_step="

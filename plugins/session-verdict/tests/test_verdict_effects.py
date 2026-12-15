@@ -109,7 +109,9 @@ def test_failed_action_flag_on_gives_not_done_quoting_the_claim(monkeypatch):
 
 
 def test_failed_action_flag_off_leaves_the_verdict_unchanged():
-    assert decide_now(judged(Level.CHECKED_NOW), ledger=ledger_of(ROW_FAILED)) == BASE_DONE
+    verdict, why = decide_now(judged(Level.CHECKED_NOW), ledger=ledger_of(ROW_FAILED))
+    assert verdict is BASE_DONE[0]  # the verdict does not move; the line says it covers tests and checks only
+    assert "every final claim" not in why and why.endswith("(tests and checks only: 1 claimed action failed on the record).")
 
 
 # --- unmatched_action_partly

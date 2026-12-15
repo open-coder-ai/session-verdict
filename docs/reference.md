@@ -12,8 +12,12 @@ own state folder. The commands to re-run come from the first of these that appli
    to pin the commands. It is never required, and never in the repo. It sits at `<state folder>/session-verdict/repos/<key>.json`
    (`<state folder>` is `$XDG_STATE_HOME`, else `~/.local/state`; on Windows `%LOCALAPPDATA%`), and when nothing is
    detected the report's top line gives its exact path. It is read only when it is a plain file of your own, no part of
-   its path is a link, and it is outside the repo. Its shape is the one below. The report says "Commands from the
-   per-repo file in session-verdict's state folder."
+   its path is a link, and it is outside the repo. Its shape is the one below. The agent's shell can write to that folder,
+   so the file is **never read when you pass `--base <sha>`** (an independent base wins, and the report says the file was
+   not used); when it is used, the report says "Commands from the per-repo file in session-verdict's state folder, a
+   file the agent could have written (so the re-run is not independent)", gives its hash and time, and a file changed
+   after the session began caps the verdict at Partly done. Command names are 1 to 40 letters, digits, `_`, `.` or `-`
+   (at most 32 commands).
 2. **A `.session-verdict.json` that already exists at the base commit.** It is still read when it is there (same shape,
    below), and no document, skill or message asks for one. The report says "Commands from .session-verdict.json on the
    base."

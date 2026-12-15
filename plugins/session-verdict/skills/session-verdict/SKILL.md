@@ -7,8 +7,8 @@ description: Gives a verdict on whether this session's work was really done (Don
 
 ## What you asked
 
-Before the check, list what the user asked for. Write `asks.json` in the folder the check reads it from, named by this
-session's id. The script prints that folder (and makes it, private to you, when it is missing), so no shell computes it.
+Before the check, list what the user asked for. Write `asks.json` in the folder the check writes to, named by this
+session's id (it reads the file from there). The script prints that folder (and makes it, private to you, when it is missing), so no shell computes it.
 Run this one command with the Bash tool, filled in the way "The check" below says (the base directory, and the repo's
 path where `<the repo this session changed>` is). It prints one line, the folder's path:
 

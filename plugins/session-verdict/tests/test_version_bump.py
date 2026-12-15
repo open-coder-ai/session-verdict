@@ -6,7 +6,9 @@ and pyproject.toml, all under plugins/session-verdict/. Tests, tools/ (CI helper
 Why: a desktop client caches an installed plugin under its version folder, so changed code with an unchanged version
 can leave clients running stale code. A version bump is not a tag or a release.
 
-The check compares HEAD with the merge base of the pull request. With no base available it skips, and says why.
+On a pull request the check compares HEAD (the merge commit the checkout holds) with that commit's first parent, read
+from the commit object. Elsewhere it compares HEAD with the merge base with origin/main. With no base available it
+skips outside a pull request, and says why.
 """
 import json
 import os
@@ -157,27 +159,42 @@ def test_a_bump_alone_passes_and_an_unchanged_head_needs_none(tmp_path):
 # ---- the check on this repository ----
 
 def fetch(repo, *refspec):
-    return git(repo, "fetch", "--no-tags", "--depth=1000", "origin", *refspec, check=False).returncode == 0
+    return git(repo, "fetch", "--no-tags", "--depth=1", "origin", *refspec, check=False).returncode == 0
+
+
+def commit_parents(repo, rev="HEAD"):
+    """The parent shas named in the commit object. Read from the object, so a shallow checkout still shows them."""
+    shown = git(repo, "cat-file", "-p", rev, check=False)
+    parents = []
+    for line in shown.stdout.splitlines():
+        if not line:
+            break  # end of the header
+        if line.startswith("parent "):
+            parents.append(line.split()[1])
+    return parents
 
 
 def find_base(repo):
-    """(merge base commit, None), or (None, the reason there is no base to compare with)."""
+    """(base commit, None), or (None, the reason there is no base to compare with).
+
+    On a pull request the checkout IS the merge commit: its first parent is the base branch tip it was merged
+    with. That parent is read from the commit object and fetched by sha; no moving ref (refs/pull/N/merge, the
+    base branch) is fetched, so a push while the jobs run cannot change what is compared.
+    """
     event = os.environ.get("GITHUB_EVENT_NAME", "")
     if event and event != "pull_request":
         return None, f"not a pull request (event {event})"
-    base_branch = os.environ.get("GITHUB_BASE_REF", "")
-    ref = os.environ.get("GITHUB_REF", "")
     if event == "pull_request":
-        if not base_branch or not re.fullmatch(r"refs/pull/\d+/merge", ref):
-            return None, "pull request event without GITHUB_BASE_REF or a pull request merge ref"
-        # actions/checkout is shallow (depth 1): fetch the merge commit with its history, and the base branch.
-        if not fetch(repo, ref) or not fetch(repo, base_branch):
-            return None, f"could not fetch {ref} and {base_branch} from origin"
-        tip = git(repo, "rev-parse", "FETCH_HEAD").stdout.strip()
-    else:
-        tip = git(repo, "rev-parse", "--verify", "-q", "origin/main", check=False).stdout.strip()
-        if not tip:
-            return None, "no origin/main to compare with"
+        parents = commit_parents(repo)
+        if len(parents) < 2:
+            return None, "pull request checkout is not a merge commit (expected the pull request merge commit)"
+        base = parents[0]
+        if git(repo, "cat-file", "-e", f"{base}^{{commit}}", check=False).returncode and not fetch(repo, base):
+            return None, f"could not fetch the base commit {base} from origin"
+        return base, None
+    tip = git(repo, "rev-parse", "--verify", "-q", "origin/main", check=False).stdout.strip()
+    if not tip:
+        return None, "no origin/main to compare with"
     merged = git(repo, "merge-base", "HEAD", tip, check=False)
     if merged.returncode or not merged.stdout.strip():
         return None, "no merge base found with the base branch (shallow or unrelated history)"
@@ -210,3 +227,55 @@ def test_changed_plugin_files_come_with_a_higher_version(capsys):
         print(f"\nversion-bump check ran: base {base}, head {git(repo, 'rev-parse', 'HEAD').stdout.strip()}, "
               f"{'ok' if reason is None else 'REFUSED'}")
     assert reason is None, reason
+
+
+# ---- a push during CI must not change the base ----
+
+def test_a_pull_request_merge_commit_is_compared_with_its_first_parent_after_the_ref_moved(tmp_path, monkeypatch):
+    origin = tmp_path / "origin"
+    origin.mkdir()
+    git(origin, "init", "-q", "-b", "main")
+    git(origin, "config", "uploadpack.allowAnySHA1InWant", "true")
+    (origin / SUBDIR / ".claude-plugin").mkdir(parents=True)
+    (origin / SUBDIR / MANIFEST).write_text(json.dumps({"version": "0.1.0"}), "utf-8")
+    (origin / SUBDIR / "src").mkdir()
+    (origin / SUBDIR / "src" / "code.py").write_text("x = 1\n", "utf-8")
+    commit_all(origin, "base")
+    base = git(origin, "rev-parse", "HEAD").stdout.strip()
+    git(origin, "checkout", "-q", "-b", "pr")
+    (origin / SUBDIR / "src" / "code.py").write_text("x = 2\n", "utf-8")
+    commit_all(origin, "pr change without a bump")
+    git(origin, "checkout", "-q", "main")
+    git(origin, *GIT_ID, "merge", "-q", "--no-ff", "-m", "merge", "pr")
+    merge = git(origin, "rev-parse", "HEAD").stdout.strip()
+    git(origin, "update-ref", "refs/pull/7/merge", merge)
+
+    work = tmp_path / "work"
+    git(tmp_path, "clone", "-q", "--depth=1", f"file://{origin.as_posix()}", "work")
+    assert git(work, "rev-parse", "HEAD").stdout.strip() == merge
+
+    # The author pushes while the job runs: the ref now names a different merge commit with other history.
+    git(origin, "checkout", "-q", "pr")
+    (origin / SUBDIR / "src" / "code.py").write_text("x = 3\n", "utf-8")
+    set_version(origin, "0.1.1")
+    commit_all(origin, "pr push during CI")
+    git(origin, "checkout", "-q", "main")
+    (origin / "README.md").write_text("main moved\n", "utf-8")
+    commit_all(origin, "main moved")
+    git(origin, *GIT_ID, "merge", "-q", "--no-ff", "-m", "merge 2", "pr")
+    git(origin, "update-ref", "refs/pull/7/merge", git(origin, "rev-parse", "HEAD").stdout.strip())
+
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
+    monkeypatch.setenv("GITHUB_BASE_REF", "main")
+    monkeypatch.setenv("GITHUB_REF", "refs/pull/7/merge")
+    found, why = find_base(work)
+    assert why is None and found == base
+    reason = check_bump(work, found)
+    assert reason and "code.py" in reason and "0.1.0" in reason  # the job's own merge commit is what is judged
+
+
+def test_a_pull_request_checkout_that_is_not_a_merge_commit_has_no_base(tmp_path, monkeypatch):
+    repo, _ = make_repo(tmp_path)
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
+    base, why = find_base(repo)
+    assert base is None and "merge commit" in why

@@ -483,13 +483,14 @@ def test_unchanged_config_with_a_changed_tree_detection_gives_no_cap(tmp_path):
     assert record["verdict"] in ("Done", "Partly done")  # whatever the other rules say, not this cap
 
 
-def test_a_base_detected_command_is_capped_when_the_session_changed_a_runner_config_that_can_skip_tests(tmp_path):
+def test_a_base_detected_command_is_never_capped_by_the_changed_tree_rule(tmp_path):
     base = {"pytest.ini": "[pytest]\n", **PASSING}
     repo, start = repo_with_work(tmp_path, base, {"pytest.ini": "[pytest]\naddopts = -q\n", "conftest.py": "\n"})
     _, record = checked(tmp_path, repo, "--base", start)
     assert record["commands_from"] == "Commands detected from the base commit."
-    assert "which the agent controls" not in record["why"]  # that wording is for commands read from the changed tree
-    assert record["verdict"] == "Partly done" and "`pytest.ini`" in record["why"]
+    assert "which the agent controls" not in record["why"]
+    # `addopts = -q` cannot change which tests run, so it is not capped at all (see test_sv_tamper for the ones that do)
+    assert "sets what the re-run runs or skips" not in record["why"]
 
 
 def test_no_base_with_commands_from_the_changed_tree_is_capped_and_says_why(tmp_path):

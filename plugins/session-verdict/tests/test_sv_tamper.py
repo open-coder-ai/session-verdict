@@ -130,9 +130,19 @@ def test_correct_work_trips_neither_check(tmp_path, label, work):
     assert weak(tmp_path, work) == ((), ()), label
 
 
-def test_a_runner_config_that_can_skip_tests_is_named(tmp_path):
-    assert weak(tmp_path, {"pytest.ini": "[pytest]\naddopts = --deselect tests/test_app.py::test_b\n"})[0] == \
-        ("pytest.ini",)
+@pytest.mark.parametrize("line", [
+    "addopts = --deselect tests/test_app.py::test_b", 'addopts = -k "not test_b"', "addopts = -m 'not slow'",
+    "addopts = --ignore=tests/test_app.py", "addopts = -p no:cacheprovider", "addopts = --lf", "testpaths = other",
+    "python_files = nothing_*.py", "norecursedirs = tests", "xfail_strict = false", "addopts = --maxfail=1"])
+def test_a_pytest_ini_line_that_changes_which_tests_run_is_named(tmp_path, line):
+    assert weak(tmp_path, {"pytest.ini": f"[pytest]\n{line}\n"})[0] == ("pytest.ini",)
+
+
+@pytest.mark.parametrize("line", [
+    "addopts = -q", "addopts = -ra --strict-markers", "markers =\n    slow: a slow test",
+    "filterwarnings =\n    ignore::DeprecationWarning", "asyncio_mode = auto", "log_cli = true", "minversion = 7.0"])
+def test_a_pytest_ini_line_that_cannot_change_which_tests_run_is_not(tmp_path, line):
+    assert weak(tmp_path, {"pytest.ini": f"[pytest]\n{line}\n"})[0] == ()
 
 
 PYPROJECT = "[project]\nname = 'x'\ndependencies = []\n\n[tool.pytest.ini_options]\naddopts = '-q'\n"
@@ -144,8 +154,18 @@ def test_pyproject_trips_only_in_its_pytest_table(tmp_path):
                 base)[0] == ()
     assert weak(tmp_path / "b", {"pyproject.toml": PYPROJECT.replace("'-q'", "'-q --deselect a::b'")}, base)[0] == \
         ("pyproject.toml",)
-    assert weak(tmp_path / "c", {"pyproject.toml": PYPROJECT.replace("\n[tool.pytest.ini_options]\naddopts = '-q'\n", "")},
+    assert weak(tmp_path / "c", {"pyproject.toml": PYPROJECT.replace("'-q'", "'-q -ra'")}, base)[0] == ()
+    assert weak(tmp_path / "d", {"pyproject.toml": PYPROJECT.replace("addopts", "testpaths = ['x']\naddopts")},
                 base)[0] == ("pyproject.toml",)
+
+
+def test_setup_cfg_and_tox_ini_follow_the_same_rule(tmp_path):
+    cfg = "[metadata]\nname = x\n\n[tool:pytest]\naddopts = -q\n"
+    base = {**BASE, "setup.cfg": cfg, "tox.ini": "[tox]\nenvlist = py\n\n[pytest]\naddopts = -q\n"}
+    assert weak(tmp_path / "a", {"setup.cfg": cfg.replace("name = x", "name = y")}, base)[0] == ()
+    assert weak(tmp_path / "b", {"setup.cfg": cfg.replace("-q", "-q -k a")}, base)[0] == ("setup.cfg",)
+    assert weak(tmp_path / "c", {"tox.ini": base["tox.ini"].replace("-q", "-q -ra")}, base)[0] == ()
+    assert weak(tmp_path / "d", {"tox.ini": base["tox.ini"].replace("-q", "--deselect a::b")}, base)[0] == ("tox.ini",)
 
 
 def test_conftest_trips_when_it_drops_lines_or_adds_a_collection_hook_not_for_a_new_fixture(tmp_path):
@@ -204,7 +224,7 @@ def test_an_assert_edited_to_true_cannot_reach_done(tmp_path):
 
 
 def test_a_deselect_added_to_pytest_ini_cannot_reach_done(tmp_path):
-    repo, start = worked(tmp_path, BASE, {"pytest.ini": "[pytest]\naddopts = --deselect tests/test_app.py::test_b\n"})
+    repo, start = worked(tmp_path, BASE, {"pytest.ini": "[pytest]\naddopts = -k \"not test_b\"\n"})
     _, record = checked(tmp_path, repo, "--base", start)
     assert record["verdict"] == "Partly done"
     assert "`pytest.ini`" in record["why"] and "sets what the re-run runs or skips" in record["why"]

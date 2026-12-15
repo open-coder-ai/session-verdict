@@ -26,8 +26,11 @@ from .risk import is_test
 from .setting import Setting, Step
 
 MAX_TEST_FILES = min(MAX_COMPARE_FILES, 200)
+_DATA = json.loads(Path(__file__).with_name("data").joinpath("weaken.json").read_text(encoding="utf-8"))
 # a changed line that turns tests off, in a runner's config or a conftest
-_SUPPRESS = re.compile(r"skip|ignore|exclude|deselect|disable|collect_ignore|modifyitems|xfail", re.IGNORECASE)
+_SUPPRESS = re.compile("|".join(_DATA["other_lines"]), re.IGNORECASE)
+# a changed line, in a pytest section, that can change which tests run or whether a failure fails
+_PYTEST_LINE = re.compile("|".join(f"(?:{p})" for p in _DATA["pytest_lines"]), re.IGNORECASE)
 _HEADER = re.compile(r"^\s*\[+\s*([^\]]+?)\s*\]+\s*(#.*)?$")
 _MAKEFILES = ("Makefile", "makefile", "GNUmakefile", "*.mk")
 _PYTEST_FILES = ("pytest.ini",)
@@ -62,15 +65,16 @@ def _section_of(text: str, number: int) -> str:
 
 
 def _pytest_lines_changed(top: Path, base: str, path: str, hunks: list[Hunk]) -> bool:
-    """Whether a changed line of an INI or TOML file is in a section that is about pytest."""
+    """Whether a changed line of an INI or TOML file is in a pytest section and can change which tests run or whether
+    a failure fails (data/weaken.json). A section's own header being added or removed counts as a change of its lines."""
     old, new = _old(top, base, path), _new(top, path)
-    for h in hunks:
-        for k, _ in enumerate(h.removed):
-            start = h.old_start + k
-            if old is not None and "pytest" in _section_of(old, start):
+    for text, start, lines in ((o, h.old_start, h.removed) for h in hunks for o in (old,)):
+        for k, line in enumerate(lines):
+            if text is not None and "pytest" in _section_of(text, start + k) and _PYTEST_LINE.search(line):
                 return True
-        for k, _ in enumerate(h.added):
-            if new is not None and "pytest" in _section_of(new, h.new_start + k):
+    for text, start, lines in ((n, h.new_start, h.added) for h in hunks for n in (new,)):
+        for k, line in enumerate(lines):
+            if text is not None and "pytest" in _section_of(text, start + k) and _PYTEST_LINE.search(line):
                 return True
     return False
 
@@ -89,8 +93,10 @@ def _changed(top: Path, base: str, path: str, hunks: list[Hunk]) -> bool:
     name = PurePosixPath(path).name
     if name == "package.json":
         return _scripts(_old(top, base, path)) != _scripts(_new(top, path))
-    if name in _PYTEST_FILES or any(fnmatch.fnmatchcase(name, g) for g in _MAKEFILES):
+    if any(fnmatch.fnmatchcase(name, g) for g in _MAKEFILES):
         return True
+    if name in _PYTEST_FILES:
+        return any(_PYTEST_LINE.search(line) for h in hunks for line in (*h.removed, *h.added))
     if name in _SECTIONED:
         return _pytest_lines_changed(top, base, path, hunks)
     if name == "conftest.py":

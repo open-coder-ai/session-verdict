@@ -25,7 +25,7 @@ own state folder. The commands to re-run come from the first of these that appli
 
    | The repo has, at its top | It re-runs |
    | --- | --- |
-   | `pytest.ini`, `pyproject.toml`, `setup.cfg` or `tox.ini`; or a `tests/test_*.py` | `python -m pytest -q` |
+   | `pytest.ini`, `pyproject.toml`, `setup.cfg` or `tox.ini`; or a `test_*.py` or `*_test.py` at the top, or in `tests/` or `test/` | `python -m pytest -q` |
    | `package.json` with a `scripts.test` that is not npm's "no test specified" placeholder | `npm test` |
    | `go.mod` | `go test ./...` |
    | `Cargo.toml` | `cargo test` |
@@ -41,11 +41,41 @@ own state folder. The commands to re-run come from the first of these that appli
    could not see": the agent could have edited the files the commands came from. A `.session-verdict.json` in the
    changed tree is never read.
 
+   When none of these is at the top of the repo, the folders directly under it (at most five steps, no hidden folder, no
+   `node_modules`, `vendor`, `venv`, `build`, `dist`, `target` or `docs`) are looked at the same way, and a match runs
+   the same command in that folder; its name carries the folder, for example `pytest (backend)`.
+
 The asks' cited tests run with the detected runner: a `pytest` run reports each test, so a cited test id is Met or Not
 met by that run. For another runner there is no per-test result, so a cited test stays Not shown.
 
 When nothing can be detected, the report's top line says so (no test command was detected in the repo, so nothing was
 re-run) and names the per-repo file. It is not a bare Can't tell.
+
+How a re-run reads what happened:
+
+- **Exit 0 is not enough.** A run that exits 0 while its own output or, for pytest, its results file records a failure
+  is failed. A pytest run that exits 0 but wrote no readable results file, or in which no test passed, could not run
+  (Can't tell), not a pass.
+- **A collection error is a failure when the code does not load**: a `SyntaxError`, `IndentationError` or `TabError`, a
+  name the repo's own module does not define, or a missing submodule of a package at the top of the repo. A module that
+  is not installed, and a package that needs installing first (a `src/` layout), is could not run.
+- **Python is found.** A step that starts with `python` or `python3` and finds none on its `PATH` runs with the other
+  name, then `py -3`, then the Python that runs session-verdict, and the report row says which ran.
+- **Plugins stay as the user has them.** A pytest step runs first with plugin autoload off, which gives the trusted
+  per-test results the asks read. A suite that does not pass that way runs once more as you have it, and that run
+  decides pass or fail; if it passes, the row says so and no per-test result is shown.
+- **Toolchains are found.** `RUSTUP_HOME`, `PYENV_ROOT`, `ASDF_DATA_DIR` and `VOLTA_HOME` are passed on, as you have
+  them set or as the folder under your home when it exists, because those managers choose a version through `HOME`;
+  `RUSTUP_AUTO_INSTALL=0` stops rustup installing a toolchain a repo asks for. A manager that still cannot choose a
+  version is could not run, never Not done.
+- **A failure the base already had.** When a command fails and the base commit is known, the command is run once at the
+  base commit. If the failing tests there include every failing test now, the row says so and the verdict is Partly done,
+  not Not done. This needs per-test results, so it applies to pytest.
+- **Limits.** At most 20 steps and 2 hours in all; a step past either could not run ("limit"). A SIGTERM or SIGINT stops the
+  running step's process group, deletes the copy, and ends the re-run with every unfinished step marked interrupted, so a
+  partial report is still written.
+- **Build output is not work.** `__pycache__/`, `*.pyc`, `node_modules/`, `target/` and `.DS_Store` are laid into the
+  copy like any file but are not counted as uncommitted or as changes with no agent record.
 
 What a re-run never does:
 

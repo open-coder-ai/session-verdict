@@ -160,7 +160,7 @@ def decide(*, judged: Judged, attribution: Attribution, reruns: tuple[RerunResul
         why += "`" if why.count("`") % 2 else ""
     claims = {j.claim.id: claim_text(j.claim.text) for j in judged.judgements}
     lines = tuple(dict.fromkeys(_line(s, claims) for s in seen))
-    return Decision(verdict, why, _attention(judged, reruns, attribution), lines, tuple(dict.fromkeys(gaps)))
+    return Decision(verdict, why, _attention(judged, reruns, attribution, copy), lines, tuple(dict.fromkeys(gaps)))
 
 
 def _one_line(text: str) -> str:
@@ -514,9 +514,10 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
     apply only where their flag is on (data/verdict_effects.json); each moves a verdict down, except settled_ask_done."""
     judgements = judged.judgements
     on = verdict_effects.enabled()
-    failed = next((r for r in reruns if r.outcome == "failed"), None)
+    failed = next((r for r in reruns if r.outcome == "failed" and not r.fails_at_base), None)
     if failed is not None:
         return Verdict.NOT_DONE, f"the configured `{_plain(failed.name)}` command fails in a clean copy."
+    already = next((r for r in reruns if r.outcome == "failed"), None)
     if any(j.level is Level.FAILED for j in judgements):
         return Verdict.NOT_DONE, "a final claim is contradicted by the record."
     if any(m.relayed for m in judged.mismatches):
@@ -568,6 +569,10 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
         return Verdict.CANT_TELL, "the final report has no checkable claim."
     if all(j.level is Level.CANT_TELL for j in judgements):
         return Verdict.CANT_TELL, _cant_tell_why(judgements, setting, setting_gap)
+    if already is not None:
+        # every failing test also fails at the base: the session did not break it, and did not fix it either
+        return Verdict.PARTLY, (f"nothing the session changed fails, but the configured `{_plain(already.name)}` command "
+                                "already failed the same way at the base commit.")
     if reruns and cap is not None:
         # detected from the changed tree, and the agent may have changed the files the runner reads
         return Verdict.PARTLY, cap + "."
@@ -718,9 +723,14 @@ def _partly_reason(judgements: tuple[Judgement, ...], reruns: tuple[RerunResult,
     return None
 
 
-def _attention(judged: Judged, reruns: tuple[RerunResult, ...], attribution: Attribution) -> tuple[str, ...]:
+def _attention(judged: Judged, reruns: tuple[RerunResult, ...], attribution: Attribution,
+               copy: CopyInfo | None = None) -> tuple[str, ...]:
     """Items that lower the verdict or are always shown, most severe first."""
     items = [_fails_now(r, judged.judgements) for r in reruns if r.outcome == "failed"]
+    if items and copy is not None and copy.ignored:
+        # a hint only: names, never contents, and it changes no verdict
+        names = ", ".join(f"`{_plain(n)}`" for n in copy.ignored)
+        items.append(f"The clean copy does not have these ignored files the tests may need: {names}.")
     items += [_mismatch(m) for m in judged.mismatches if m.relayed]
     items += [f"**The agent reports a failure:** {claim_text(a.admission.text)}." for a in judged.admitted
               if not a.answered]
@@ -761,6 +771,8 @@ def _fails_now(rerun: RerunResult, judgements: tuple[Judgement, ...]) -> str:
     shown = ", ".join(counts) or plain(redact(rerun.reason))
     line = _passed_line(rerun, judgements)
     head = f"**`{_plain(rerun.name)}` fails now.**"
+    if rerun.fails_at_base:
+        return f"{head} {shown}. The same tests also fail at the base commit, so the session did not break them."
     if line is None:
         return f"{head} It fails in a clean copy: {shown}."
     return f"{head} Passed in session (record line {line}), fails in a clean copy: {shown}. The session run likely " \

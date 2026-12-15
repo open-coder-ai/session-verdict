@@ -7,6 +7,7 @@ import pytest
 from test_asks import SETTING, rows, run_check, scenario
 
 from session_verdict.asks import MET, NOT_MET, NOT_SHOWN
+from session_verdict.rerun import NEEDS_PLUGIN
 
 PY = sys.executable
 SRC_BASE = "def delays(n):\n    return []\n\n\nclass K:\n    def get(self, key):\n        return None\n"
@@ -263,7 +264,6 @@ def test_the_met_legend_says_met_is_a_syntactic_claim(tmp_path):
 
 # -- a suite that needs an installed plugin is not a failed suite ----------------------------------------------------------
 
-NEEDS_PLUGIN = "the re-run disables installed pytest plugins; this suite needs one"
 
 
 def test_a_usage_error_from_the_re_run_reads_as_could_not_run_with_the_plugin_note_and_asks_not_shown(tmp_path):
@@ -306,7 +306,7 @@ def test_an_atexit_that_deletes_the_results_file_gives_every_ask_not_shown_and_t
     repo, start = scenario(tmp_path, base, {"sender.py": SRC_WORK, "tests/test_x.py": DELETE}, "Do it.",
                            ask("tests/test_x.py::test_ok"))
     report = run_check(repo, start)[0]
-    assert rows(report)[0][0] == NOT_SHOWN and "counts differently from pytest" in report
+    assert rows(report)[0][0] == NOT_SHOWN and "wrote no readable results file" in report
 
 
 def test_a_passing_test_in_a_step_that_exits_1_is_not_met(tmp_path):

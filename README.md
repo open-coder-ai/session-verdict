@@ -154,7 +154,8 @@ source, is [docs/demo/README.md](docs/demo/README.md).
    writes a file there. It finds the test command from the repo's own files (`pytest` for a Python project,
    `npm test`, `go test ./...`, `cargo test`, `mvn -q test`, `gradle test`, `dotnet test`), and the report names which
    one it ran and where it found it. A runner that is not installed is named in one line; session-verdict installs
-   nothing.
+   nothing. On Windows a runner that is a `.cmd` file (`npm test`, `mvn`, `gradle`) is not run: the report says so, and the
+   command can be pinned in its python, node or `.exe` form (see `docs/reference.md`).
 
 2. Run `/session-verdict` in the session. It re-runs those commands in a clean copy, from the base the hook recorded
    when the session began. That base is labelled "recorded by the hook, not independent": the agent's shell can

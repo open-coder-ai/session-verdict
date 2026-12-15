@@ -2,5 +2,15 @@
   "windows_copy": ["SystemRoot", "SYSTEMDRIVE", "PATHEXT", "ComSpec"],
   "windows_run_folder": {"HOME": "home", "USERPROFILE": "home", "TEMP": "tmp", "TMP": "tmp"},
   "windows_default_pathext": ".COM;.EXE;.BAT;.CMD",
-  "shim_suffixes": [".cmd", ".bat"]
+  "shim_suffixes": [".cmd", ".bat"],
+  "toolchain_homes": {"RUSTUP_HOME": ".rustup", "PYENV_ROOT": ".pyenv", "ASDF_DATA_DIR": ".asdf", "VOLTA_HOME": ".volta"},
+  "toolchain_fixed": {"RUSTUP_AUTO_INSTALL": "0"},
+  "toolchain_messages": [
+    "rustup could not choose a version of \\S+ to run",
+    "^error: toolchain '[^']+' is not installed",
+    "^pyenv: version `[^']+' is not installed",
+    "^pyenv: \\S+: command not found",
+    "^No version is set for command \\S+",
+    "^Volta error: Could not detect"
+  ]
 }

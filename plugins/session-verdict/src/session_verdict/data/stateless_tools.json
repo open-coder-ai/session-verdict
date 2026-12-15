@@ -1,0 +1,4 @@
+{
+  "names": ["TodoWrite", "Skill", "ToolSearch", "ReadNotifications", "TaskGet", "TaskList", "ListMcpResourcesTool", "ReadMcpResourceTool"],
+  "patterns": ["mcp__*__update_plan"]
+}

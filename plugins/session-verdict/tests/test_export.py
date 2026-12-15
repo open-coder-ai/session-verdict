@@ -78,3 +78,11 @@ def test_run_info_holds_the_clock():
     assert json.loads(text) == {"run_info_schema": 1, "started": "2026-12-05T10:00:00Z",
                                 "durations": {"judge": 1.5, "read": 0.25}}
     assert text == json.dumps(json.loads(text), indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+
+
+def test_carried_claim_is_labelled_in_the_record():
+    o = outcome()
+    carried = replace(claims(o).final[0], carried_from="01:20:11 UTC")
+    record = json.loads(record_json(o, timeline(o), Claims([carried], [], {}, "")))
+    assert record["claims"]["final"][0]["carried_from"] == "01:20:11 UTC"
+    assert all("carried_from" not in c for c in json.loads(record_json(o, timeline(o), all_claims(o)))["claims"]["final"])

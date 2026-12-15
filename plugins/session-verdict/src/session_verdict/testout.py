@@ -133,7 +133,7 @@ def collection_cause(output: str, tree: str | None = None, is_repo_top=lambda na
     cause = "unknown"
     for m in _COLLECT["cannot_import"].finditer(text):
         where = m.group(1)
-        if where is None or tree is None or not os.path.isabs(where) or os.path.realpath(where).startswith(tree):
+        if where is None or tree is None or not (where.startswith("/") or os.path.isabs(where)) or os.path.realpath(where).startswith(tree):
             return "code"
         cause = "missing"
     for m in _COLLECT["missing_module"].finditer(text):

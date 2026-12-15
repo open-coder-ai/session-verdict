@@ -262,3 +262,23 @@ def test_a_folder_replaced_after_the_check_is_refused_by_the_recheck(tmp_path, r
     monkeypatch.setattr(fsops, "open_dir", open_dir)
     with pytest.raises(UsageError, match="changed while it was opened"):
         _open_state_root(root, tmp_path / "repo")
+
+
+@posix_only
+def test_posix_never_asks_whether_the_state_home_is_a_link(tmp_path):
+    os.symlink(tmp_path, tmp_path / "alias")
+    assert cli._home_is_link(tmp_path / "alias") is False
+
+
+@windows_only
+def test_a_link_at_the_state_home_is_refused_as_it_was_when_the_home_was_the_root(tmp_path, release):
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    link = tmp_path / "state"
+    try:
+        os.symlink(elsewhere, link, target_is_directory=True)
+    except OSError:
+        pytest.skip("this user may not create symlinks (SeCreateSymbolicLinkPrivilege)")
+    with pytest.raises(UsageError, match="symlink"):
+        _open_state_root(link / "session-verdict", tmp_path / "repo")
+    assert list(elsewhere.iterdir()) == []

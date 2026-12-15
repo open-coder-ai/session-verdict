@@ -521,6 +521,8 @@ def _open_state_root(state_home: Path, repo: Path) -> int:
         raise UsageError(f"the state folder {state_home} is not a usable folder; nothing was written")
     where = Path(os.path.realpath(state_home.parent)) / name
     _refuse_inside_repo(where, repo)
+    if _home_is_link(state_home.parent):
+        raise UsageError(f"the state folder {state_home.parent} is a symlink; nothing was written")
     try:
         if fsops.is_link(os.lstat(where)):
             raise UsageError(f"the state folder {where} is a symlink; nothing was written")
@@ -540,6 +542,17 @@ def _open_state_root(state_home: Path, repo: Path) -> int:
 
 
 _DELETE_IT = "delete that folder so session-verdict can create it privately"
+
+
+def _home_is_link(home: Path) -> bool:
+    """Windows only: whether the state home itself (%LOCALAPPDATA%, $XDG_STATE_HOME) is a link or reparse point. The
+    root moved below it, but a link there is refused as it was when the home was the root; a link further up is fine."""
+    if os.name != "nt":
+        return False
+    try:
+        return fsops.is_link(os.lstat(home))
+    except OSError:
+        return False
 
 
 def _make_root(where: Path) -> None:

@@ -524,11 +524,13 @@ def _step(fd: int, name: str, shown: str) -> tuple[int | None, str | None]:
 def _open_record(session_id: str, repo: Path) -> tuple[int | None, str | None, Path]:
     """The session's state folder opened for reading, link by link: (fd, None, shown), (None, None, shown) when no
     folder is there, or (None, why, shown). It makes nothing, and refuses a state folder inside the repo."""
-    from .cli import _out_dir, _refuse_inside_repo, _state_split, _vet_root
+    from .cli import _home_is_link, _out_dir, _refuse_inside_repo, _state_split, _vet_root
 
     target = _out_dir(None, session_id)
     shown, parts = _state_split(target)
     where = Path(os.path.realpath(shown.parent)) / shown.name
+    if _home_is_link(shown.parent):
+        return None, f"the state folder {shown.parent} is a link", target
     try:
         if fsops.is_link(os.lstat(where)):
             return None, f"the state folder {where} is a link", target

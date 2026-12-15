@@ -125,6 +125,7 @@ class Claim:
     event_seq: int
     agent_id: str
     final: bool
+    carried_from: str | None = None  # when the final report had no claim: the time of the earlier report this was taken from
 
 
 @dataclass(frozen=True)

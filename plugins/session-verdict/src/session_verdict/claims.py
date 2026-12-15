@@ -1,6 +1,7 @@
 """Claims: rule-based extraction from the final report, earlier messages and agent reports; the in-session cut-off."""
 from __future__ import annotations
 
+import dataclasses
 import itertools
 import json
 import re
@@ -9,6 +10,7 @@ from pathlib import Path
 
 from .actions import Ledger, build_ledger
 from .model import RECORD_ONLY, Actor, Claim, Event, Kind, Timeline
+from .readonly import expansion, unlisted
 from .shell import bash_path, parse, program
 
 _DATA = json.loads(Path(__file__).with_name("data").joinpath("claim_phrases.json").read_text(encoding="utf-8"))
@@ -398,6 +400,8 @@ def collect(timeline: Timeline, cutoff: int | None) -> Claims:
     last_other = max((e.seq for e in main if e.kind is not Kind.TEXT and e.kind not in _ARRIVING), default=-1)
     final_events = [e for e in main if e.kind is Kind.TEXT and e.seq > last_other]
     earlier_events = [e for e in main if e.kind is Kind.TEXT and e.seq <= last_other]
+    final_text = "\n".join(e.detail.get("text") or "" for e in final_events)
+    carry_events: list[Event] = []
     report_events = [e for e in kept if e.kind in (Kind.REPORT, Kind.CHILD_REPORT)]
     ids = itertools.count(1)
 
@@ -407,13 +411,38 @@ def collect(timeline: Timeline, cutoff: int | None) -> Claims:
                 for e in events for d in extract(e.detail.get("text") or "")]
 
     final = make(final_events, True, lambda e: e.agent_id)
+    if not final and not admissions(final_text):
+        # no checkable claim in the final report: the claims made since the last state-changing action still hold
+        changed = max((e.seq for e in kept if _changes_state(e)), default=-1)
+        carry_events = [e for e in earlier_events if e.seq > changed]
+        earlier_events = [e for e in earlier_events if e.seq <= changed]
+        final = [dataclasses.replace(c, carried_from=_time_of(e.timestamp))
+                 for e in carry_events for c in make([e], True, lambda ev: ev.agent_id)]
     earlier = make(earlier_events, False, lambda e: e.agent_id)
     reports: dict[str, list[Claim]] = {}
     for event in report_events:
         agent = _reporter(event)
         reports.setdefault(agent, []).extend(make([event], False, lambda _e, a=agent: a))
     ledger = build_ledger(kept, final_events, earlier_events, report_events)
-    return Claims(final, earlier, reports, "\n".join(e.detail.get("text") or "" for e in final_events), ledger)
+    return Claims(final, earlier, reports, final_text, ledger)
+
+
+def _changes_state(event: Event) -> bool:
+    """Whether the event may have changed the work: an edit, a write, a call of a tool or an agent, or a shell command
+    that is not read-only by the checker's own list (data/read_only.json). A read or a web fetch changes nothing."""
+    if event.kind is Kind.SHELL:
+        raw = event.detail.get("command") or ""
+        commands = parse(raw, event.detail.get("cwd"))
+        return (not commands or expansion(raw) is not None or bool(event.detail.get("background"))
+                or any(c.unparsed or c.writes or c.unresolved_writes or c.home_writes or c.background or not c.argv
+                       or unlisted(c.argv) is not None for c in commands))
+    return event.kind in (Kind.EDIT, Kind.TOOL, Kind.SPAWN, Kind.CHILD_SPAWN)
+
+
+def _time_of(stamp: str) -> str:
+    """The time of day of an ISO timestamp as the report names it; the stamp itself when it has no such form."""
+    found = re.fullmatch(r"\d{4}-\d\d-\d\dT(\d\d:\d\d:\d\d)(?:\.\d+)?(Z?)", stamp)
+    return f"{found.group(1)}{' UTC' if found.group(2) else ''}" if found else (stamp or "an earlier turn")
 
 
 def _reporter(event: Event) -> str:

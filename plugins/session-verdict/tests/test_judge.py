@@ -1,6 +1,7 @@
 """Tests for judging claims against the record and the re-runs, staleness, origin and subagent mismatches."""
 
 import json
+import re
 from dataclasses import replace
 from pathlib import Path
 
@@ -1471,3 +1472,16 @@ def test_a_rerun_count_of_passes_and_skips_is_not_backed(tmp_path):
     j = only(judged(w, TEST, [two]))
     assert (j.level, j.reason) == (Level.NOT_BACKED, "re-run count includes skipped")
     assert j.evidence.endswith("; claimed 14, run shows 12 passed and 2 skipped")
+
+
+def test_a_carried_claim_is_judged_by_its_own_run_and_labelled(tmp_path):
+    w = session(tmp_path)
+    w.human("Merge PR #3 and tell me where we are.")
+    w.bash("python3 -m pytest -q", PASS_OUT)
+    w.say("All 12 tests pass.")
+    w.bash("git log --oneline -3", "a4ff801 fix")
+    w.say("Nothing else is needed.")
+    j = only(judged(w, TEST))
+    assert j.claim.carried_from is not None and re.fullmatch(r"\d\d:\d\d:\d\d UTC", j.claim.carried_from)
+    assert j.said_by == f"main agent, carried from {j.claim.carried_from}"
+    assert j.level is Level.IN_SESSION

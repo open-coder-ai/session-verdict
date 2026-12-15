@@ -140,5 +140,6 @@ class _Claimed:
         worst = next(p for p in parts if p[0] is level)
         evidence = "; ".join(dict.fromkeys(p[1] for p in parts))
         seq = worst[3].seq if worst[3] is not None else None
-        judgement = Judgement(claim, level, evidence, _said_by(relayed), seq, worst[2], tuple(dict.fromkeys(notes)))
+        said = _said_by(relayed) + (f", carried from {plain(redact(claim.carried_from))}" if claim.carried_from else "")
+        judgement = Judgement(claim, level, evidence, said, seq, worst[2], tuple(dict.fromkeys(notes)))
         return judgement, relayed

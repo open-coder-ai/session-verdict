@@ -46,8 +46,10 @@ def _event(e: Event) -> dict:
 
 def _claim(c: Claim) -> dict:
     """One claim."""
-    return {"id": c.id, "text": c.text, "topic": c.topic, "scope": c.scope, "count": c.count,
-            "event_seq": c.event_seq, "agent_id": c.agent_id, "final": c.final}
+    row = {"id": c.id, "text": c.text, "topic": c.topic, "scope": c.scope, "count": c.count,
+           "event_seq": c.event_seq, "agent_id": c.agent_id, "final": c.final}
+    # present only on a claim carried from an earlier report, so every other record is unchanged
+    return {**row, "carried_from": c.carried_from} if c.carried_from else row
 
 
 def _judgement(j: Judgement) -> dict:

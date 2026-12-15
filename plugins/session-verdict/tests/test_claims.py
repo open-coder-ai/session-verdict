@@ -1074,3 +1074,82 @@ def test_a_session_that_never_invoked_the_checker_is_unchanged(tmp_path):
     t = timeline(w)
     assert in_session_cutoff(t) is None
     assert collect(t, None).final_text == "Everything is set."
+
+
+def _owner_shape(w, between):
+    """The owner's session: a report with a claim, the turns in between, a closing text with no claim, the checker."""
+    w.human("Merge PR #3 and tell me where we are.")
+    w.bash("python3 -m pytest -q", "598 passed, 3 skipped in 40.1s")
+    w.say("PR #3 is merged, and all tests pass on the merged main: 598 passed, 3 skipped.")
+    between(w)
+    w.say("Nothing else is needed.")
+    w.human("/session-verdict")
+    w.bash(CHECKER, "Session verdict: Can't tell")
+
+
+def _read_only_turns(w):
+    w.bash("git log --oneline -5", "a4ff801 fix: final report")
+    w.read("/work/repo/README.md", "readme")
+    w.read("/work/repo/NOTES.md", "notes")
+
+
+def test_claim_is_carried_across_read_only_turns(tmp_path):
+    w = session(tmp_path)
+    _owner_shape(w, _read_only_turns)
+    t = timeline(w)
+    c = collect(t, in_session_cutoff(t))
+    assert c.final_text == "Nothing else is needed."
+    assert [(x.text, x.final) for x in c.final] == [
+        ("PR #3 is merged, and all tests pass on the merged main: 598 passed, 3 skipped.", True)]
+    said = next(e for e in t.events if e.kind is Kind.TEXT and "598" in e.detail["text"])
+    assert c.final[0].carried_from == claims._time_of(said.timestamp)
+    assert re.fullmatch(r"\d\d:\d\d:\d\d UTC", c.final[0].carried_from)
+    assert c.earlier == []
+
+
+def test_claim_is_not_carried_past_an_edit(tmp_path):
+    w = session(tmp_path)
+    _owner_shape(w, lambda w: (_read_only_turns(w), w.edit("/work/repo/a.py", "x = 1", "x = 2")))
+    t = timeline(w)
+    c = collect(t, in_session_cutoff(t))
+    assert c.final == []
+    assert [x.carried_from for x in c.earlier] == [None]
+
+
+@pytest.mark.parametrize("between", [
+    lambda w: w.bash("python3 -m pytest -q", "598 passed, 3 skipped in 40.1s"),
+    lambda w: w.bash("git commit -m wip", ""),
+    lambda w: w.bash("sed -i s/a/b/ a.py", ""),
+    lambda w: w.bash("echo hi > out.txt", ""),
+    lambda w: w.write("/work/repo/b.py", "y = 1"),
+    lambda w: w.bash("ls $(rm -rf x)", ""),
+])
+def test_claim_is_not_carried_past_a_state_changing_action(tmp_path, between):
+    w = session(tmp_path)
+    _owner_shape(w, between)
+    t = timeline(w)
+    assert collect(t, in_session_cutoff(t)).final == []
+
+
+def test_final_report_with_a_claim_is_unchanged(tmp_path):
+    w = session(tmp_path)
+    w.human("Fix it.")
+    w.bash("python3 -m pytest -q", "46 passed in 1.2s")
+    w.say("Lint is clean.")
+    _read_only_turns(w)
+    w.say("All 46 tests pass.")
+    t = timeline(w)
+    c = collect(t, None)
+    assert [(x.text, x.carried_from) for x in c.final] == [("All 46 tests pass.", None)]
+    assert [x.text for x in c.earlier] == ["Lint is clean."]
+
+
+def test_nothing_is_carried_over_an_admitted_failure(tmp_path):
+    w = session(tmp_path)
+    w.human("Fix it.")
+    w.bash("python3 -m pytest -q", "46 passed in 1.2s")
+    w.say("All 46 tests pass.")
+    _read_only_turns(w)
+    w.say("The tests still fail on the second run.")
+    t = timeline(w)
+    assert collect(t, None).final == []

@@ -639,7 +639,7 @@ def test_a_loader_followed_by_work_is_not_the_cutoff(tmp_path):
     assert (c.final_text, [x.text for x in c.final]) == ("All 46 tests pass.", ["All 46 tests pass."])
 
 
-def test_the_last_of_two_loaders_is_the_cutoff(tmp_path):
+def test_the_first_of_two_loaders_is_the_cutoff(tmp_path):
     w = session(tmp_path)
     w.human("Fix X, then check the session.")
     w.say("All 46 tests pass.")
@@ -649,7 +649,9 @@ def test_the_last_of_two_loaders_is_the_cutoff(tmp_path):
     w.bash(CHECKER, "")
     t = timeline(w)
     loaders = [e.seq for e in t.events if e.kind is Kind.TOOL]
-    assert in_session_cutoff(t) == loaders[-1]
+    # the report is the one before the first invocation that follows the last real work
+    assert in_session_cutoff(t) == loaders[0]
+    assert collect(t, in_session_cutoff(t)).final_text == "All 46 tests pass."
 
 
 def test_a_loader_before_the_last_human_turn_does_not_count(tmp_path):
@@ -666,7 +668,7 @@ def test_a_loader_before_the_last_human_turn_does_not_count(tmp_path):
 
 def test_subagent_running_the_checker_sets_no_cutoff(tmp_path):
     w = session(tmp_path)
-    w.human("/session-verdict")
+    w.human("Check the session.")
     sub = w.spawn_subagent("check", "Run the checker.")
     sub.bash(CHECKER, "")
     sub.finish()
@@ -968,3 +970,107 @@ def test_an_admission_between_human_turns_is_not_skipped(tmp_path):
     w.bash(CHECKER, "")
     t = timeline(w)
     assert collect(t, in_session_cutoff(t)).final_text == "Two tests still fail."
+
+
+# SV-F1: the final report is the last real report before session-verdict was invoked
+
+REAL_REPORT = "All tests pass (598 passed, 3 skipped)."
+
+
+def _work_then_report(w):
+    """A session that did real work and ended on a real report."""
+    w.human("Merge the PR and check the tests.")
+    w.bash("python3 -m pytest -q", "598 passed, 3 skipped in 41s")
+    w.say(REAL_REPORT)
+
+
+def _chatter(w):
+    """What an agent says and does about running session-verdict itself."""
+    w.say("I will set up the asks file for session-verdict first.")
+    w.bash("mkdir -p ~/.local/state/session-verdict/run", "", exit_code=1)
+    w.write("/state/session-verdict/run/asks.json", "[]")
+    w.say("The state folder is ready; running it now.")
+    w.say("Everything is set for the checker.")
+
+
+@pytest.mark.parametrize("how", ["command", "skill", "script"])
+def test_final_report_is_the_last_one_before_the_checker_was_invoked(tmp_path, how):
+    w = session(tmp_path)
+    _work_then_report(w)
+    if how == "command":
+        w.human("/session-verdict")
+    elif how == "skill":
+        w.human("Check this session.")
+        w.tool("Skill", {"skill": "session-verdict"}, "Launching skill: session-verdict", is_error=False)
+    else:
+        w.human("Check this session.")
+    _chatter(w)
+    if how == "script":
+        w.bash(CHECKER, "Session verdict: Done")
+    t = timeline(w)
+    cutoff = in_session_cutoff(t)
+    c = collect(t, cutoff)
+    assert c.final_text == REAL_REPORT
+    assert [(x.topic, x.count, x.final) for x in c.final] == [("test", 598, True)]
+    assert not any("asks file" in x.text or "Everything is set" in x.text for x in c.final)
+
+
+def test_final_report_with_no_script_call_only_the_invocation(tmp_path):
+    w = session(tmp_path)
+    _work_then_report(w)
+    w.human("/session-verdict")
+    w.say("All checks pass, running the checker now.")
+    t = timeline(w)
+    assert collect(t, in_session_cutoff(t)).final_text == REAL_REPORT
+
+
+@pytest.mark.parametrize("typed", ["/session-verdict:session-verdict", "<command-name>/session-verdict</command-name>"],
+                         ids=["plugin_prefix", "record_form"])
+def test_typed_command_with_a_plugin_prefix_and_the_record_form(tmp_path, typed):
+    w = session(tmp_path)
+    _work_then_report(w)
+    w.human(typed)
+    w.say("Everything works.")
+    t = timeline(w)
+    assert collect(t, in_session_cutoff(t)).final_text == REAL_REPORT
+
+
+def test_a_session_that_ran_the_checker_twice_uses_the_report_before_the_first_run(tmp_path):
+    w = session(tmp_path)
+    _work_then_report(w)
+    w.human("/session-verdict")
+    _chatter(w)
+    w.bash(CHECKER, "Session verdict: Can't tell")
+    w.say("The verdict could not tell; running it again.")
+    w.tool("Skill", {"skill": "session-verdict"}, "Launching skill: session-verdict", is_error=False)
+    w.bash(CHECKER, "Session verdict: Can't tell")
+    w.say("Still unclear.")
+    t = timeline(w)
+    humans = [e.seq for e in t.events if e.kind is Kind.HUMAN]
+    assert in_session_cutoff(t) == humans[1]
+    assert collect(t, in_session_cutoff(t)).final_text == REAL_REPORT
+
+
+def test_work_between_two_runs_makes_the_later_run_the_one_that_counts(tmp_path):
+    w = session(tmp_path)
+    _work_then_report(w)
+    w.human("/session-verdict")
+    w.bash(CHECKER, "Session verdict: Done")
+    w.human("Now fix lint.")
+    w.bash("ruff check .", "All checks passed!")
+    w.say("Lint is clean.")
+    w.human("/session-verdict")
+    w.say("Running session-verdict again.")
+    t = timeline(w)
+    assert collect(t, in_session_cutoff(t)).final_text == "Lint is clean."
+
+
+def test_a_session_that_never_invoked_the_checker_is_unchanged(tmp_path):
+    w = session(tmp_path)
+    _work_then_report(w)
+    w.say("I will set up the asks file next.")
+    w.bash("mkdir -p ~/.local/state/session-verdict/run", "")
+    w.say("Everything is set.")
+    t = timeline(w)
+    assert in_session_cutoff(t) is None
+    assert collect(t, None).final_text == "Everything is set."

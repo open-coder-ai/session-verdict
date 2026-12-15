@@ -18,7 +18,7 @@ def section():
 
 def test_a_named_session_is_checked_with_session_from_its_repo_and_writes_no_asks():
     s = section()
-    assert "check --session <id or path>" in s
+    assert "check --session '<id or path>'" in s
     assert "the repo that session worked in" in s
     assert "write no `asks.json` for the running session" in s
     assert "Never use `--in-session` for it" in s
@@ -28,7 +28,7 @@ def test_the_previous_session_with_no_id_runs_list_and_asks_without_guessing():
     s = section()
     assert "Do not guess which one" in s
     assert re.search(r"Run `list`.*ask the user which one", s)
-    assert s.count("scripts/session-verdict\" list") == 1
+    assert s.count("scripts/session-verdict' list") == 1
 
 
 def test_the_bare_command_still_checks_the_running_session():

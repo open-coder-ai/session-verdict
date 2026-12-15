@@ -67,6 +67,15 @@ def test_the_hook_command_tries_python3_then_py_then_python_with_the_agents_root
     assert command == f"python3 -I {one} || py -3 -I {one} || python -I {one}"
 
 
+def test_the_claude_hook_names_the_claude_root_variable_and_runs_only_record_base():
+    top = load("hooks.json")["hooks"]
+    assert list(top) == ["SessionStart"]
+    (entry,) = [h for item in top["SessionStart"] for h in item["hooks"]]
+    one = '"${CLAUDE_PLUGIN_ROOT}/scripts/session-verdict" record-base'
+    assert entry["command"] == f"python3 -I {one} || py -3 -I {one} || python -I {one}"
+    assert entry["type"] == "command" and entry["timeout"] == 10
+
+
 def test_the_copilot_powershell_command_falls_back_and_always_exits_0():
     (entry,) = entries("copilot")
     ps = entry["powershell"]

@@ -93,7 +93,9 @@ The shape of the per-repo file and of a `.session-verdict.json` at the base:
 
 ### In session (the way to run it)
 
-Run `/session-verdict` in the session itself. The skill runs `check --in-session`, which prints the four lines
+Run `/session-verdict` in the session itself. The model does not start it on its own (`disable-model-invocation`). The
+skill runs `check --in-session`, passing `--agent <name>` for any client but Claude Code (the skill holds the table: one
+name per client, each in `data/agents.json`), under the Bash tool's longest timeout or in the background; it prints the four lines
 (`Session verdict: <verdict>`, `Why: <reason>`, `Report: <path of report.html>` and `SHA-256: <hash of report.html>`).
 The final report judged is the agent's last run of text before the request. The request is the last human turn before the
 call when no work (a run, an edit, a tool or agent call) lies between it and the skill load or the call, whatever it says:
@@ -1044,8 +1046,10 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
 Windows runs the checker and the re-run. It is tested on a Windows CI runner. It has not been seen working in a real
 Claude Code session on Windows. WSL runs the Linux path, not the Windows one.
 
-**How it starts.** The skill picks the launcher from the shell: on MINGW, MSYS and CYGWIN it uses `py -3` when `py`
-exists and `python` otherwise, and `python3` elsewhere. The hook runs `python3 -I … record-base`, then `py -3 -I …`, then
+**How it starts.** The skill's commands start with `python3`. The agent uses `py -3` in its place when the shell has no
+`python3`, then `python` when it has no `py`, and runs the command again only when the first one did not start the script
+(command not found, or the one-line Python-version message). No shell line picks the interpreter, so each command is one
+plain line a permission rule can match. The hook runs `python3 -I … record-base`, then `py -3 -I …`, then
 `python -I …`, the first one that starts.
 
 **Where the state folder is.** `%LOCALAPPDATA%\session-verdict\<session-id>\`. When `LOCALAPPDATA` is unset or is not an
@@ -1099,7 +1103,8 @@ e. `os.rename` create-once and `st_nlink` on Windows: create-once is tested,
 f. The default access list of `%LOCALAPPDATA%`: tested on the runner's own profile only,
    `test_winfs_acl.py::test_the_localappdata_default_is_accepted`. A user's machine is unmeasured.
 g. Whether Claude Code in the desktop app finds Git Bash, and what shell the hook runs in: unmeasured. It needs a real session.
-h. The `--in-session` skill path in a PowerShell tool session: unmeasured.
+h. The `--in-session` skill path in a PowerShell tool session: unmeasured. The skill's commands run under Git Bash on the
+   Windows runner (`test_skill_guard.py`), including a folder name with a `$(...)`, a backtick, a space or a quote.
 
 The items under "Not claimed for Windows" are not measured at all.
 

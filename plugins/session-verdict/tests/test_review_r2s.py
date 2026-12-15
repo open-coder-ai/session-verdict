@@ -31,6 +31,18 @@ def grant(folder, sid):
     subprocess.run(["icacls", str(folder), "/grant", f"*{sid}:W"], check=True, capture_output=True)
 
 
+def state_root(tmp_path):
+    """The folder the state rules apply to, made empty: the state home on POSIX; on Windows session-verdict's own folder
+    below it, because the home may be writable by others there and only that folder is vetted."""
+    home = tmp_path / "state"
+    home.mkdir()
+    if os.name != "nt":
+        return home
+    root = home / "session-verdict"
+    root.mkdir()
+    return root
+
+
 # T1: the state root group rule
 
 @pytest.mark.parametrize("mode", [0o700, 0o755, 0o775, 0o770])
@@ -46,27 +58,27 @@ def test_a_state_root_closed_to_others_and_writable_only_by_the_own_group_works(
 def test_a_group_writable_state_root_of_a_foreign_group_is_refused(isolated, tmp_path, monkeypatch, capsys):
     repo = repo_with(tmp_path)
     done_session(tmp_path, repo)
-    (tmp_path / "state").mkdir()
+    root = state_root(tmp_path)
     if os.name == "nt":  # a group that is not the user's: Users, given write
-        grant(tmp_path / "state", "S-1-5-32-545")
+        grant(root, "S-1-5-32-545")
     else:
-        os.chmod(tmp_path / "state", 0o775)
-        monkeypatch.setattr(os, "getgid", lambda: os.stat(tmp_path / "state").st_gid + 1)
+        os.chmod(root, 0o775)
+        monkeypatch.setattr(os, "getgid", lambda: os.stat(root).st_gid + 1)
     assert check_main(repo) == 2
-    assert "not yours" in capsys.readouterr().err and list((tmp_path / "state").iterdir()) == []
+    assert "not yours" in capsys.readouterr().err and list(root.iterdir()) == []
 
 
 @pytest.mark.parametrize("mode", [0o777, 0o1777, 0o757, 0o702])
 def test_a_world_writable_state_root_is_refused(isolated, tmp_path, capsys, mode):
     repo = repo_with(tmp_path)
     done_session(tmp_path, repo)
-    (tmp_path / "state").mkdir()
+    root = state_root(tmp_path)
     if os.name == "nt":  # mode bits mean nothing on Windows: the same state is write given to Everyone
-        grant(tmp_path / "state", "S-1-1-0")
+        grant(root, "S-1-1-0")
     else:
-        os.chmod(tmp_path / "state", mode)
+        os.chmod(root, mode)
     assert check_main(repo) == 2
-    assert "by others" in capsys.readouterr().err and list((tmp_path / "state").iterdir()) == []
+    assert "by others" in capsys.readouterr().err and list(root.iterdir()) == []
 
 
 def _held_root_cannot_be_swapped(root, repo):

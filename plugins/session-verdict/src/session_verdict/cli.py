@@ -6,6 +6,7 @@ import dataclasses
 import hashlib
 import json
 import os
+import stat
 import sys
 import time
 from dataclasses import dataclass
@@ -563,7 +564,8 @@ def _vet_state(root: Path, parts: tuple[str, ...]) -> None:
 
 
 def _vet(info: os.stat_result, path: Path, fd: int | None = None) -> None:
-    """Refuse a folder that is a link (on Windows, any reparse point) or is owned by another user.
+    """Refuse a folder that is a link (on Windows, any reparse point), is owned by another user or, elsewhere, can be
+    written by others or by a group that is not the user's.
 
     On Windows the owner is read from the open descriptor `fd`, or from the path when there is none; when it cannot
     be read the folder is refused.
@@ -576,6 +578,11 @@ def _vet(info: os.stat_result, path: Path, fd: int | None = None) -> None:
                              "nothing was written")
     elif hasattr(os, "getuid") and info.st_uid != os.getuid():
         raise UsageError(f"the state folder {path} is not owned by you; nothing was written")
+    elif stat.S_ISDIR(info.st_mode) and (info.st_mode & 0o002 or (info.st_mode & 0o020 and not (
+            not hasattr(os, "getgid") or info.st_gid == os.getgid()))):
+        # as the root is: a folder others can write to lets them rename or replace what is written in it
+        raise UsageError(f"the state folder {path} can be written by others or by a group that is not yours "
+                         "(chmod go-w it); nothing was written")
 
 
 def _open_state_root(state_home: Path, repo: Path) -> int:

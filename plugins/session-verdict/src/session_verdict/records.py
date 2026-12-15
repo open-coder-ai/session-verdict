@@ -13,6 +13,7 @@ from . import fsops
 
 _BOM = "\ufeff"
 _LIMITS = json.loads(Path(__file__).with_name("data").joinpath("limits.json").read_text(encoding="utf-8"))
+LIMITS = _LIMITS
 MAX_FILE_BYTES = _LIMITS["max_file_bytes"]
 MAX_META_BYTES = _LIMITS["max_meta_bytes"]
 MAX_LINE_BYTES = _LIMITS["max_line_bytes"]
@@ -111,17 +112,20 @@ def read_repo_file(path, cap: int | None = None) -> bytes | None:
     return None if len(data) > limit else data
 
 
-def read_jsonl(path: Path, *, root=None, max_records: int | None = None) -> ReadResult:
-    """Read a JSONL file once, line by line; an unterminated last line that does not parse is held, not counted."""
+def read_jsonl(path: Path, *, root=None, max_records: int | None = None, head_bytes: int | None = None) -> ReadResult:
+    """Read a JSONL file once, line by line; an unterminated last line that does not parse is held, not counted.
+
+    With head_bytes the read stops once that many bytes are read, after the line that crosses it (`stopped_at` names
+    the next): a caller that needs only the start of a session does not pay for the rest."""
     limit = MAX_RECORDS if max_records is None else max_records
     try:
         with open_regular(path, root, MAX_FILE_BYTES) as f:
-            return _read(f, limit)
+            return _read(f, limit, head_bytes)
     except Refused as exc:
         return ReadResult([], [], False, "", refused=str(exc))
 
 
-def _read(f, limit: int) -> ReadResult:
+def _read(f, limit: int, head_bytes: int | None = None) -> ReadResult:
     """Read an open transcript line by line, keeping no line over MAX_LINE_BYTES and no record that is not an object."""
     digest = hashlib.sha256()
     found: list[RawRecord] = []
@@ -133,6 +137,9 @@ def _read(f, limit: int) -> ReadResult:
     number = 0
     total = 0
     while True:
+        if head_bytes is not None and total >= head_bytes:
+            stopped = number + 1
+            break
         piece = f.readline(MAX_LINE_BYTES + 1)
         if not piece:
             break

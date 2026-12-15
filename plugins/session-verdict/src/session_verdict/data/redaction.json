@@ -143,6 +143,51 @@
       "split_lines": true
     },
     {
+      "name": "google_oauth_client_secret",
+      "pattern": "GOCSPX-[A-Za-z0-9_-]{20,}",
+      "replacement": "[REDACTED]",
+      "sample_parts": [
+        "GOC",
+        "SPX-",
+        "abcdefghijklmnopqrstuvwxyz12"
+      ],
+      "split_lines": true
+    },
+    {
+      "name": "sentry_auth_token",
+      "pattern": "sntrys_[A-Za-z0-9+/=_-]{20,}",
+      "replacement": "[REDACTED]",
+      "sample_parts": [
+        "snt",
+        "rys_",
+        "eyJpYXQiOjE2OTkwMDAwMDAuMTIzNDU2fQ"
+      ],
+      "split_lines": true
+    },
+    {
+      "name": "supabase_access_token",
+      "pattern": "sbp_[0-9a-f]{40}",
+      "replacement": "[REDACTED]",
+      "sample_parts": [
+        "sb",
+        "p_",
+        "0123456789abcdef0123456789abcdef01234567"
+      ],
+      "split_lines": true
+    },
+    {
+      "name": "netrc_password",
+      "pattern": "(?i)(\\blogin\\s+\\S+\\s+password\\s+)(?:\\\"[^\\\"]*\\\"|'[^']*'|[^\\s\\\"']+)",
+      "replacement": "\\1[REDACTED]",
+      "sample": "machine example.com login bob password s3cret123"
+    },
+    {
+      "name": "labelled_hex_token",
+      "pattern": "(?i)(\\b(?:token|secret|api[_-]?key)\\s+)[0-9a-f]{40,64}\\b",
+      "replacement": "\\1[REDACTED]",
+      "sample": "token 0123456789abcdef0123456789abcdef01234567"
+    },
+    {
       "name": "slack_app_token",
       "pattern": "xapp-[A-Za-z0-9-]{10,}",
       "replacement": "[REDACTED]",

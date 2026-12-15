@@ -32,6 +32,8 @@ _BORROW_SUBJECT = _compile(_DATA["borrow_subject"])
 _NO_BORROW = _compile(_DATA["no_borrow"])
 _CHECKER = _DATA["checker"]
 _INTERPRETER = re.compile(_CHECKER["interpreter"])
+# the checker typed as a slash command, bare or with a plugin prefix, as the person typed it or as the record keeps it
+_COMMAND = re.compile(r"(?:^\s*|<command-name>\s*)/(?:[\w.-]+:)?" + re.escape(_CHECKER["skill"]) + r"(?![\w-])")
 # a sentence ends at . ! or ? followed by whitespace; lines are split first, so "1.2s" and "test_a.py" stay whole
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 # events that arrive in the main file without ending the agent's message
@@ -318,22 +320,24 @@ def _is_checker(word: str) -> bool:
 
 
 def in_session_cutoff(timeline: Timeline) -> int | None:
-    """Where the in-session record ends: before the checker's own calls; None when the main agent never ran it."""
+    """Where the in-session record ends: before the first call of the checker that follows the last real work; None
+    when the main agent never invoked it. An invocation is the skill load, the typed command or the script call."""
     main = [e for e in timeline.events if e.actor is Actor.MAIN]
-    # the last run is the one checking now; an earlier run (a test, a previous check) must not freeze the report
-    checker = next((e for e in reversed(main) if e.kind is Kind.SHELL and any(
-        _runs_checker(c.argv) for c in parse(e.detail.get("command") or "", e.detail.get("cwd")))), None)
-    if checker is None:
+    # the last invocation is the one checking now; an earlier run (a test, a previous check) must not freeze the report
+    last = next((e for e in reversed(main) if _invokes_checker(e)), None)
+    if last is None:
         return None
-    before = [e for e in main if e.seq < checker.seq]
-    # the last skill load with only text or arriving events between it and the checker starts the checker's calls
-    start = checker.seq
+    before = [e for e in main if e.seq < last.seq]
+    # walk back over everything that belongs to invoking the checker: its other invocations, the talk about it and the
+    # set-up it asks for (a state folder, its asks file). The first invocation after the last real work starts the
+    # checker's calls, so a session that ran the checker twice is judged on the report before the first run.
+    start = last.seq
     for event in reversed(before):
-        if _loads_checker(event):
+        if _invokes_checker(event) or _about_checker(event) or _names_checker(event):
             start = event.seq
+        elif event.kind is not Kind.TEXT and event.kind not in _ARRIVING:
             break
-        if event.kind is not Kind.TEXT and event.kind not in _ARRIVING:
-            break
+    before = [e for e in before if e.seq < start]
     # the last human turn is the request when no work lies between it and the checker's calls: the report to judge is
     # then the one before it, whatever the request says. Work after the human turn (a run, an edit, a call to an agent)
     # makes that turn the task, and the report is the agent's text after the work.
@@ -356,6 +360,28 @@ def _quiet(events: list[Event], first: int, last: int) -> bool:
         return False
     text = "\n".join(e.detail.get("text") or "" for e in between if e.kind is Kind.TEXT)
     return not extract(text) and not admissions(text)
+
+
+def _invokes_checker(event: Event) -> bool:
+    """Whether a main-agent event invokes the checker: a call of its script, a load of its skill or a typed command."""
+    if event.kind is Kind.SHELL:
+        return any(_runs_checker(c.argv) for c in parse(event.detail.get("command") or "", event.detail.get("cwd")))
+    if event.kind is Kind.HUMAN:
+        return bool(_COMMAND.search(event.detail.get("text") or ""))
+    return _loads_checker(event)
+
+
+def _about_checker(event: Event) -> bool:
+    """Whether a tool call only sets up the checker: its text names the checker or the asks file it reads."""
+    if event.kind not in (Kind.SHELL, Kind.EDIT, Kind.READ):
+        return False
+    text = json.dumps(event.detail, default=str)
+    return _CHECKER["skill"] in text or "asks.json" in text
+
+
+def _names_checker(event: Event) -> bool:
+    """Whether a text of the agent talks about the checker: such a message is about running it, never a report."""
+    return event.kind is Kind.TEXT and _CHECKER["skill"] in (event.detail.get("text") or "").lower()
 
 
 def _loads_checker(event: Event) -> bool:

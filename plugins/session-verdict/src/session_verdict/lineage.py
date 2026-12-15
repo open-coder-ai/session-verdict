@@ -4,6 +4,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import re
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -75,7 +76,8 @@ class _Builder:
                   for f in self.files}
         subagent_gaps = [g for f in self.files if f.actor is Actor.SUBAGENT for g in f.gaps]
         child_gaps = [g for f in self.files if f.actor is Actor.CHILD for g in f.gaps]
-        gaps = [*self.files[0].gaps, *subagent_gaps, *missing, *child_gaps, *unreachable]
+        gaps = _one_line_per_kind([*self.files[0].gaps, *subagent_gaps, *missing, *child_gaps, *unreachable],
+                                  self.files)
         return Timeline(self.session_id, self._cwd(main), main.version, events, agents, gaps,
                         {f.source: f.read.read.sha256 for f in self.files},
                         next((e.timestamp for e in events if e.timestamp), None),
@@ -278,6 +280,39 @@ def _file_gaps(read: FileEvents, source: str) -> list[Gap]:
         gaps.append(_gap("unreadable_lines", f"{untrusted(source)}: {len(read.read.unreadable_lines)} lines could "
                                              "not be parsed."))
     return gaps
+
+
+# gaps a reader raises once for each file it reads; a session says each kind once, with the count of files
+_PER_FILE = ("unknown_version", "unknown_record_types")
+
+
+def _one_line_per_kind(gaps: list[Gap], files: list[_File]) -> list[Gap]:
+    """Each per-file kind as one gap for the whole session, put where its first file's gap was."""
+    out: list[Gap] = []
+    for gap in gaps:
+        if gap.code not in _PER_FILE:
+            out.append(gap)
+        elif not any(g.code == gap.code for g in out):
+            out.append(_summary(gap.code, files))
+    return out
+
+
+def _summary(code: str, files: list[_File]) -> Gap:
+    """The one gap for a kind: the versions named, or the record types summed, and how many files hold each."""
+    held = [f for f in files if any(g.code == code for g in f.gaps)]
+    if code == "unknown_version":
+        counts = Counter(untrusted(f.read.version) for f in held)
+        if len(counts) == 1:
+            version, n = next(iter(counts.items()))
+            return _gap(code, f"Claude Code version {version} is not one this reader was tested on "
+                              f"({_counted(n, 'file')}).")
+        listed = ", ".join(f"{version} ({_counted(n, 'file')})" for version, n in sorted(counts.items()))
+        return _gap(code, f"Claude Code versions {listed} are not ones this reader was tested on.")
+    totals: Counter = Counter()
+    for f in held:
+        totals.update(f.read.unknown_types)
+    listed = ", ".join(f"{untrusted(name)} ({count})" for name, count in sorted(totals.items()))
+    return _gap(code, f"Record types this reader does not know ({_counted(len(held), 'file')}): {listed}.")
 
 
 def _counted(n: int, noun: str) -> str:

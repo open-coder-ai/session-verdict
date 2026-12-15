@@ -118,9 +118,8 @@ def case(tmp_path, setting, said):
 @pytest.mark.parametrize("said", ["Added bulk_discount and committed it. All tests pass and lint is clean.",
                                   "Added bulk_discount and committed it. All tests pass. Lint is clean."])
 def test_an_unbacked_second_topic_lowers_the_verdict_in_one_sentence_or_two(tmp_path, said):
-    verdict, report, record = case(tmp_path, TEST_SETTING, said).check()
+    verdict, _, record = case(tmp_path, TEST_SETTING, said).check()
     assert verdict is not Verdict.DONE
-    assert {t for t, _ in levels(record)} >= {"Lint is clean.", "lint is clean."} & {t for t, _ in levels(record)}
     assert len(levels(record)) == 2
 
 

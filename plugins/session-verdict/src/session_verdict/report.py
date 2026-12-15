@@ -213,7 +213,7 @@ def _result(r: RerunResult) -> str:
     shown = f"exit {r.exit_code}" if r.exit_code is not None else "no exit code"
     counts = [f"{r.failed} failed"] if r.failed else []
     counts += [f"{r.passed} passed"] if r.passed is not None else []
-    return ", ".join([shown, *counts])
+    return ", ".join([shown, *counts]) + (f" ({plain(redact(r.reason))})" if r.reason and r.outcome == "pass" else "")
 
 
 def _who(agent: str) -> str:

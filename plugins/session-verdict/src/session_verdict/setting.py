@@ -32,6 +32,7 @@ class Step:
     name: str
     argv: tuple[str, ...]
     timeout: int
+    cwd: str = ""  # a folder of the repo, relative to its top, to run in; set only by detection (a project below the top)
 
 
 # where a setting's commands came from

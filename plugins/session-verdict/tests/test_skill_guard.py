@@ -168,21 +168,37 @@ def test_a_base_that_is_not_in_this_shell_stops_in_one_python_line_and_the_shell
     base = "/no/such/folder/skills/session-verdict"
     out, err = _run(_fill(_command(verb), base, repo), tmp_path, home)
     assert out.splitlines() == ["SHELL-ALIVE"]
-    flat_err = err.replace("\\", "/")  # Git Bash on Windows maps /no/such to a drive path and python shows backslashes
+    flat_err = re.sub(r"[\\/]+", "/", err)  # Git Bash on Windows maps /no/such to a drive path, with mixed slashes
     assert "scripts/session-verdict" in flat_err and "No such file" in flat_err
     assert not (repo / "CANARY").exists()
 
 
+def _same(text, *roots):
+    """Output with each state root written as <H>, so a run in one folder compares with a run in another."""
+    for root in roots:
+        for form in (str(root), str(root).replace("\\", "/")):
+            text = text.replace(form, "<H>")
+    return text.replace("\\", "/")
+
+
 @pytest.mark.parametrize("verb", ["list", "asks-path", "check --in-session"])
-def test_the_real_script_through_the_command_prints_what_the_script_prints_directly(verb, repo, tmp_path, home):
+def test_the_real_script_through_the_command_prints_what_the_script_prints_directly(verb, repo, tmp_path):
+    """Each run has its own state root: a state folder made by one process kind is not judged by another here."""
     session = {"CLAUDE_CODE_SESSION_ID": SID}
     args = {"list": ["list"], "asks-path": ["asks-path"], "check --in-session": ["check", "--in-session"]}[verb]
     script = SKILL.parent.parent / "scripts" / "session-verdict"
-    direct = subprocess.run([sys.executable, "-I", str(script), *args], cwd=repo, env=_env(home, **session),
+    direct_home, shell_home = tmp_path / "direct", tmp_path / "shell"
+    direct_home.mkdir()
+    shell_home.mkdir()
+    direct = subprocess.run([sys.executable, "-I", str(script), *args], cwd=repo, env=_env(direct_home, **session),
                             capture_output=True, text=True, timeout=120, check=False)
-    out, err = _run(_fill(_command(verb), SKILL, repo), tmp_path, home, **session)
+    out, err = _run(_fill(_command(verb), SKILL, repo), tmp_path, shell_home, **session)
     assert out.splitlines()[-1] == "SHELL-ALIVE"
-    assert out.splitlines()[:-1] == direct.stdout.replace("\r\n", "\n").splitlines(), err
+    shown = _same("\n".join(out.splitlines()[:-1]), shell_home)
+    expected = _same(direct.stdout.replace("\r\n", "\n").rstrip("\n"), direct_home)
+    if verb == "check --in-session":  # the report hash covers the state path, so only the first two lines compare
+        shown, expected = "\n".join(shown.splitlines()[:2]), "\n".join(expected.splitlines()[:2])
+    assert shown == expected, err
     if verb != "check --in-session":
         assert direct.stdout.strip(), direct.stderr
 
@@ -223,15 +239,16 @@ def test_the_skill_says_how_long_a_check_may_run_and_how_to_run_a_long_one():
 
 @pytest.fixture
 def started(tmp_path, home, repo):
-    """A session start for the repo recorded the way the plugin's hook records it (needed by agents with no id variable)."""
+    """A session start for the repo, recorded by the plugin's hook command run in the same shell kind as the skill."""
     payload = (FIXTURES / "session_start_startup.json").read_text(encoding="utf-8")
     payload = json.loads(payload.replace("@CWD@", json.dumps(str(repo))[1:-1]))
     payload.pop("_provenance", None)
     payload["session_id"] = SID
+    stdin = tmp_path / "hook-input.json"
+    stdin.write_text(json.dumps(payload), encoding="utf-8")
     script = PLUGIN / "scripts" / "session-verdict"
-    proc = subprocess.run([sys.executable, "-I", str(script), "record-base"], input=json.dumps(payload),
-                          env=_env(home), capture_output=True, text=True, timeout=60, check=False)
-    assert proc.returncode == 0 and proc.stdout == ""
+    out, err = _run(f"'{_q(sys.executable)}' -I '{_q(script)}' record-base < '{_q(stdin)}'", tmp_path, home)
+    assert out == "SHELL-ALIVE\n", (out, err)
     return repo
 
 

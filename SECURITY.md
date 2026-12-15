@@ -18,5 +18,10 @@ transcript or repo that shows the problem. A report is read as soon as a maintai
   in the session is not independent either: the agent can fake the four printed lines, so read `report.html` and check
   its SHA-256.
 - Cleanup of processes a re-run starts is best effort; see [docs/reference.md](docs/reference.md).
+- The checker clones and checks out the repo it judges, which git itself must handle safely. Use a git that carries
+  the fixes for clone and checkout vulnerabilities (the maintained 2.39.4 or later, or your distribution's patched
+  package); the checker's own floor (2.32, for `GIT_CONFIG_GLOBAL`) only says the git is new enough to run it.
+- What the hooks record (`record-event`, `--raw` included) has secret-shaped text replaced before it is written. That
+  is best effort, as in the report; old session folders under the state folder are not deleted for you.
 
 These are guardrails, not guarantees. Behaviour that contradicts this list is in scope for a report.

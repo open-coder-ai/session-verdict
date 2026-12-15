@@ -171,7 +171,7 @@ def check(*, session_id: str | None, repo: Path, base: str | None, children: dic
     target = _out_dir(out_dir, folder)
     root_fd = None
     if out_dir is None:
-        root_fd = _open_state_root(target.parent.parent, repo)
+        root_fd = _open_state_root(_state_split(target)[0], repo)
     try:
         return _check_in(root_fd, target, session_id, repo, base, children, session_file, in_session, clock, file_note,
                          agent, recording, source)
@@ -185,7 +185,7 @@ def _check_in(root_fd, target, session_id, repo, base, children, session_file, i
               source: Path | None = None) -> CheckResult:
     """The check proper; root_fd is the state root opened once, or None for an explicit --out."""
     if root_fd is not None:
-        _vet_state(target.parent.parent, target.parts[-2:])
+        _vet_state(*_state_split(target))
     out = _refuse_inside(target, repo)
     if session_file is not None:
         timeline = build_timeline(session_file, children)
@@ -234,7 +234,7 @@ def _check_in(root_fd, target, session_id, repo, base, children, session_file, i
     clock.lap("render")
     # the state folders are opened from the state root's descriptor, link by link, so a swap after the vet cannot
     # redirect them
-    folder = _open_out(out) if root_fd is None else _open_state(root_fd, target.parent.parent, target.parts[-2:])
+    folder = _open_out(out) if root_fd is None else _open_state(root_fd, *_state_split(target))
     try:
         _write(folder, "report.html", page)
         _write(folder, "record.json", record)
@@ -331,6 +331,17 @@ def _out_dir(explicit: Path | None, session_id: str) -> Path:
     else:
         root = Path.home() / ".local" / "state"
     return root / "session-verdict" / session_id
+
+
+def _state_split(target: Path) -> tuple[Path, tuple[str, ...]]:
+    """(the state root, the folders below it down to the session's own) for a folder made by _out_dir.
+
+    On POSIX the root is the state home and the folders are session-verdict/<id>. On Windows the root is
+    session-verdict's own folder, <home>\\session-verdict, which is made private and vetted itself, so the home
+    (%LOCALAPPDATA%) may stay writable by others; the folder below it is <id>.
+    """
+    depth = 1 if os.name == "nt" else 2
+    return target.parents[depth - 1], target.parts[-depth:]
 
 
 def _repo_root(repo: Path) -> Path:
@@ -502,7 +513,8 @@ def _open_state_root(state_home: Path, repo: Path) -> int:
 
     A link is fine in an ancestor of the root (~/.local), refused at the root itself; the resolved root must not lie
     inside the judged repo and must be owned by the user, writable by not others, and by a group only when it is the
-    user's own.
+    user's own. On Windows the root is session-verdict's own folder: when it is not there it is made private, with its
+    access list set at creation; when it is there it is vetted as it stands and never repaired.
     """
     name = state_home.name
     if not name:
@@ -513,7 +525,7 @@ def _open_state_root(state_home: Path, repo: Path) -> int:
         if fsops.is_link(os.lstat(where)):
             raise UsageError(f"the state folder {where} is a symlink; nothing was written")
     except FileNotFoundError:
-        where.mkdir(parents=True, exist_ok=True, mode=0o700)
+        _make_root(where)
     try:
         fd = fsops.open_dir(where)
     except OSError as exc:
@@ -527,6 +539,23 @@ def _open_state_root(state_home: Path, repo: Path) -> int:
     return fd
 
 
+_DELETE_IT = "delete that folder so session-verdict can create it privately"
+
+
+def _make_root(where: Path) -> None:
+    """Make the state root, and its missing parents the ordinary way. On Windows the root itself is made private by
+    the creating call; a folder that appeared meanwhile (another process, or a planted one) is left as it is and
+    vetted by the caller, so a lost race is a refusal or a use of the winner's folder, never a repair."""
+    if os.name != "nt":
+        where.mkdir(parents=True, exist_ok=True, mode=0o700)
+        return
+    where.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        fsops.make_private_dir(where)
+    except FileExistsError:
+        pass
+
+
 def _vet_root(fd: int, where: Path) -> None:
     """Refuse an open root owned by someone else, writable by others, or writable by a group that is not the user's."""
     info = os.fstat(fd)
@@ -535,12 +564,12 @@ def _vet_root(fd: int, where: Path) -> None:
         # outside the user and the allow-list (data/windows_acl.json)
         if not fsops.owned_by_me(fd):
             raise UsageError(f"the state folder {where} is not owned by you, or its owner could not be read; "
-                             "nothing was written")
+                             f"{_DELETE_IT}; nothing was written")
         from . import winfs
         why = winfs.writable_by_others(fd)
         if why:
             raise UsageError(f"the state folder {where} can be written by others or by a group that is not yours "
-                             f"({why}); nothing was written")
+                             f"({why}); {_DELETE_IT}; nothing was written")
         return
     if hasattr(os, "getuid") and info.st_uid != os.getuid():
         raise UsageError(f"the state folder {where} is not owned by you; nothing was written")

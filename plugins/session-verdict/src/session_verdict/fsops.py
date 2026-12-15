@@ -56,6 +56,15 @@ def mkdir_at(name, mode: int, folder: int) -> None:
     os.mkdir(name, mode, dir_fd=folder)
 
 
+def make_private_dir(path) -> None:
+    """Make one folder, private from its first instant; FileExistsError when the name is taken, and an existing folder
+    is left as it is. On Windows its protected access list (the user, SYSTEM and Administrators) is set by the
+    creating call itself; on POSIX it is mode 0700."""
+    if _NT:
+        return winfs.create_private_dir(path)
+    os.mkdir(path, 0o700)
+
+
 def unlink_at(name, folder: int) -> None:
     """Remove a name (a link is removed, not followed) from the open folder."""
     if _NT:

@@ -424,17 +424,17 @@ def record(stream: BinaryIO, clock: _Clock) -> None:
     cwd = Path(hook["cwd"])
     if not cwd.is_dir():
         return
-    from .cli import _open_state, _open_state_root, _out_dir, _vet_state
+    from .cli import _open_state, _open_state_root, _out_dir, _state_split, _vet_state
 
     entry, note = _repo_entry(cwd, clock)
     repos = [entry] if entry is not None else []
     at = _now()
     target = _out_dir(None, hook["session_id"])
-    shown = target.parent.parent
+    shown, parts = _state_split(target)
     root_fd = _open_state_root(shown, _guard_repo(cwd, entry))
     try:
-        _vet_state(shown, target.parts[-2:])
-        folder = _open_state(root_fd, shown, target.parts[-2:])
+        _vet_state(shown, parts)
+        folder = _open_state(root_fd, shown, parts)
     finally:
         os.close(root_fd)
     try:
@@ -524,10 +524,10 @@ def _step(fd: int, name: str, shown: str) -> tuple[int | None, str | None]:
 def _open_record(session_id: str, repo: Path) -> tuple[int | None, str | None, Path]:
     """The session's state folder opened for reading, link by link: (fd, None, shown), (None, None, shown) when no
     folder is there, or (None, why, shown). It makes nothing, and refuses a state folder inside the repo."""
-    from .cli import _out_dir, _refuse_inside_repo, _vet_root
+    from .cli import _out_dir, _refuse_inside_repo, _state_split, _vet_root
 
     target = _out_dir(None, session_id)
-    shown = target.parent.parent
+    shown, parts = _state_split(target)
     where = Path(os.path.realpath(shown.parent)) / shown.name
     try:
         if fsops.is_link(os.lstat(where)):
@@ -544,7 +544,7 @@ def _open_record(session_id: str, repo: Path) -> tuple[int | None, str | None, P
         os.close(fd)
         return None, f"the state folder {where} is not usable: {str(exc).split(';')[0].split(' (chmod')[0]}", target
     here = where
-    for part in target.parts[-2:]:
+    for part in parts:
         here = here / part
         nxt, why = _step(fd, part, str(here))
         os.close(fd)

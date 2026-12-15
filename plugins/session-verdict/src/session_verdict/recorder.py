@@ -160,7 +160,7 @@ def _event_line(n: int, name: str, kind: str, sid: str, spec: dict, raw: dict, f
 
 def record(stream: BinaryIO, clock, agent: str | None, raw_mode: bool) -> None:
     """Read one hook input from stream and append one line to the session's state folder; may raise."""
-    from .cli import _open_state, _open_state_root, _out_dir, _vet_state
+    from .cli import _open_state, _open_state_root, _out_dir, _state_split, _vet_state
     from .locate import valid_session_id
 
     data = None
@@ -191,11 +191,11 @@ def record(stream: BinaryIO, clock, agent: str | None, raw_mode: bool) -> None:
     entry, _why = basefile._repo_entry(Path(folder), clock)
     guard = basefile._guard_repo(Path(folder), entry)
     target = _out_dir(None, sid)
-    shown = target.parent.parent
+    shown, parts = _state_split(target)
     root_fd = _open_state_root(shown, guard)
     try:
-        _vet_state(shown, target.parts[-2:])
-        state_fd = _open_state(root_fd, shown, target.parts[-2:])
+        _vet_state(shown, parts)
+        state_fd = _open_state(root_fd, shown, parts)
     finally:
         os.close(root_fd)
     try:

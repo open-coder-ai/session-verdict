@@ -51,6 +51,9 @@ CREATE_SUSPENDED, CREATE_NEW_PROCESS_GROUP = 0x4, 0x200
 JOB_OBJECT_LIMIT_PROCESS_MEMORY = 0x100
 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
 JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 1, 9
+SDDL_REVISION_1 = 1
+# the SIDs a private folder grants full control besides the user: SYSTEM and Administrators, both in windows_acl.json
+PRIVATE_GRANTS = ("S-1-5-18", "S-1-5-32-544")
 _ELOOP = getattr(errno, "ELOOP", 40)
 _BINARY = getattr(os, "O_BINARY", 0)  # without it the C runtime turns \n into \r\n and stops reading at 0x1A
 # names Windows treats as devices in any folder, with or without an extension
@@ -59,6 +62,14 @@ _DEVICES = frozenset({"con", "prn", "aux", "nul", "conin$", "conout$"}
                      | {f"com{i}" for i in _DIGITS} | {f"lpt{i}" for i in _DIGITS})
 _PREFIX = "\\\\?\\"
 _UNC = "\\\\?\\UNC\\"
+
+
+class SecurityAttributes(ctypes.Structure):
+    """SECURITY_ATTRIBUTES: what CreateDirectoryW takes to give a new folder its access list at creation."""
+
+    _fields_ = [("nLength", ctypes.c_uint32), ("lpSecurityDescriptor", ctypes.c_void_p),
+                ("bInheritHandle", ctypes.c_int32)]
+
 
 _api = None
 # child descriptor -> (its handle, a duplicate of the descriptor of the folder it was opened below)
@@ -104,6 +115,11 @@ def _load():
     adv.GetAce.restype = wintypes.BOOL
     adv.GetLengthSid.argtypes = [ptr]
     adv.GetLengthSid.restype = wintypes.DWORD
+    convert = adv.ConvertStringSecurityDescriptorToSecurityDescriptorW
+    convert.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(ptr), ctypes.POINTER(wintypes.DWORD)]
+    convert.restype = wintypes.BOOL
+    k32.CreateDirectoryW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(SecurityAttributes)]
+    k32.CreateDirectoryW.restype = wintypes.BOOL
     k32.CreateJobObjectW.argtypes = [ptr, wintypes.LPCWSTR]
     k32.CreateJobObjectW.restype = wintypes.HANDLE
     k32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ptr, wintypes.DWORD]
@@ -320,29 +336,55 @@ def _sid_bytes(psid) -> bytes:
     return ctypes.string_at(psid, api.adv.GetLengthSid(psid))
 
 
-def _token_sids() -> frozenset[bytes]:
-    """The SIDs this process counts as itself: the token's user, and the token's default owner (Administrators when
-    the process is elevated, which is who owns what an elevated process makes). A test replaces this with a stub."""
+def _token_sid(kind: int) -> bytes:
+    """One SID of the process token: TOKEN_USER (its user) or TOKEN_OWNER (the default owner of what it makes)."""
     api = _load()
     wt = api.wintypes
     token = wt.HANDLE()
     if not api.adv.OpenProcessToken(api.k32.GetCurrentProcess(), TOKEN_QUERY, ctypes.byref(token)):
         raise _fail()
     try:
-        found = set()
-        for kind in (TOKEN_USER, TOKEN_OWNER):
-            need = wt.DWORD(0)
-            api.adv.GetTokenInformation(token, kind, None, 0, ctypes.byref(need))
-            if ctypes.get_last_error() != ERROR_INSUFFICIENT_BUFFER or need.value == 0:
-                raise _fail()
-            buf = ctypes.create_string_buffer(need.value)
-            if not api.adv.GetTokenInformation(token, kind, buf, need.value, ctypes.byref(need)):
-                raise _fail()
-            # TOKEN_USER and TOKEN_OWNER both start with a pointer to the SID
-            found.add(_sid_bytes(ctypes.cast(buf, ctypes.POINTER(ctypes.c_void_p))[0]))
-        return frozenset(found)
+        need = wt.DWORD(0)
+        api.adv.GetTokenInformation(token, kind, None, 0, ctypes.byref(need))
+        if ctypes.get_last_error() != ERROR_INSUFFICIENT_BUFFER or need.value == 0:
+            raise _fail()
+        buf = ctypes.create_string_buffer(need.value)
+        if not api.adv.GetTokenInformation(token, kind, buf, need.value, ctypes.byref(need)):
+            raise _fail()
+        # TOKEN_USER and TOKEN_OWNER both start with a pointer to the SID
+        return _sid_bytes(ctypes.cast(buf, ctypes.POINTER(ctypes.c_void_p))[0])
     finally:
         api.k32.CloseHandle(token)
+
+
+def _token_sids() -> frozenset[bytes]:
+    """The SIDs this process counts as itself: the token's user, and the token's default owner (Administrators when
+    the process is elevated, which is who owns what an elevated process makes). A test replaces this with a stub."""
+    return frozenset(_token_sid(kind) for kind in (TOKEN_USER, TOKEN_OWNER))
+
+
+def private_sddl(user: str) -> str:
+    """The access list of a private folder as SDDL: protected (it inherits nothing from the parent), and full control,
+    inherited by what is made inside, for the user, SYSTEM and Administrators only."""
+    return "D:P" + "".join(f"(A;OICI;FA;;;{who})" for who in dict.fromkeys((user, *PRIVATE_GRANTS)))
+
+
+def create_private_dir(path) -> None:
+    """Make the folder `path` with its protected access list set by CreateDirectoryW itself, so it is never open to
+    anyone else, not even for an instant. The parent must exist. Raises FileExistsError when the name is taken (the
+    existing folder is never touched: the caller vets it), and OSError for any other failure."""
+    api = _load()
+    descriptor = ctypes.c_void_p()
+    sddl = private_sddl(sid_text(_token_sid(TOKEN_USER)))
+    if not api.adv.ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1,
+                                                                        ctypes.byref(descriptor), None):
+        raise _fail()
+    try:
+        attributes = SecurityAttributes(ctypes.sizeof(SecurityAttributes), descriptor, 0)
+        if not api.k32.CreateDirectoryW(extended(path), ctypes.byref(attributes)):
+            raise _fail()
+    finally:
+        api.k32.LocalFree(descriptor)
 
 
 def owner_sid(fd: int) -> bytes:

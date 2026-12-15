@@ -63,6 +63,8 @@ def test_the_correct_form_still_gives_claims_that_are_all_backed():
     ("3 errors remain.", None),
     ("There are 3 remaining failures.", None),
     ("Lint isn't clean yet.", "lint"),
+    ("2 errors remain.", None),
+    ("pytest reports 3 failures.", "test"),
 ])
 def test_common_admissions_are_read(text, topic):
     found = admissions(text)
@@ -87,6 +89,11 @@ def test_common_admissions_are_read(text, topic):
     "I was able to get the build to pass.",
     "Everything works.",
     "pytest reports 2 failures without my fix.",
+    "All tests pass; 2 lint warnings remain (pre-existing).",
+    "2 warnings remain.",
+    "The linter reports 3 warnings.",
+    "No failures remaining.",
+    "There are 2 remaining warnings.",
 ])
 def test_resolved_negated_and_past_failures_are_not_admissions(text):
     assert admissions(text) == []

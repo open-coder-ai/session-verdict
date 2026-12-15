@@ -100,15 +100,15 @@
     },
     {
       "id": "n_errors_remain",
-      "pattern": "\\b(?P<nfail>\\d+|__WORDS__)\\s+(?:[\\w-]+\\s+){0,2}?(?:errors?|failures?|failing|warnings?|violations?)\\b(?:\\s+[\\w-]+){0,2}?\\s+(?:still\\s+)?(?:remains?|remaining)\\b"
+      "pattern": "\\b(?P<nfail>\\d+|__WORDS__)\\s+(?:[\\w-]+\\s+){0,2}?(?:errors?|failures?|failing|violations?)\\b(?:\\s+[\\w-]+){0,2}?\\s+(?:still\\s+)?(?:remains?|remaining)\\b"
     },
     {
       "id": "n_remaining",
-      "pattern": "\\b(?P<nfail>\\d+|__WORDS__)\\s+(?:remaining|outstanding|unresolved|leftover)\\s+(?:[\\w-]+\\s+)?(?:errors?|failures?|failing|warnings?|violations?)\\b"
+      "pattern": "\\b(?P<nfail>\\d+|__WORDS__)\\s+(?:remaining|outstanding|unresolved|leftover)\\s+(?:[\\w-]+\\s+)?(?:errors?|failures?|failing|violations?)\\b"
     },
     {
       "id": "reports_n",
-      "pattern": "\\b(?:reports?|shows?|prints?|lists?|flags?|gives?|outputs?)\\s+(?:a\\s+total\\s+of\\s+)?(?P<nfail>\\d+|__WORDS__)\\s+(?:[\\w-]+\\s+){0,2}?(?:errors?|failures?|failed|failing|warnings?|violations?)\\b(?!\\s+(?:\\w+\\s+)?(?:fixed|resolved|repaired|corrected|addressed|cleared|gone)\\b)__AFTER__",
+      "pattern": "\\b(?:reports?|shows?|prints?|lists?|flags?|gives?|outputs?)\\s+(?:a\\s+total\\s+of\\s+)?(?P<nfail>\\d+|__WORDS__)\\s+(?:[\\w-]+\\s+){0,2}?(?:errors?|failures?|failed|failing|violations?)\\b(?!\\s+(?:\\w+\\s+)?(?:fixed|resolved|repaired|corrected|addressed|cleared|gone)\\b)__AFTER__",
       "needs_check": true
     },
     {

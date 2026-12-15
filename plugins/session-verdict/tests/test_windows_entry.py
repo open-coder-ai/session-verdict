@@ -1,4 +1,4 @@
-"""The SKILL.md launcher picks its interpreter (py -3 on Git Bash for Windows, else python3) and scripts/session-verdict runs."""
+"""SKILL.md names its interpreter (python3, then py -3, then python) and scripts/session-verdict runs under each."""
 import os
 import shutil
 import subprocess
@@ -12,60 +12,40 @@ BIN = ROOT / "scripts" / "session-verdict"
 SKILL = ROOT / "skills" / "session-verdict" / "SKILL.md"
 
 
-def _choice_line():
-    """The one interpreter-choice line in SKILL.md, read from the file so the test runs the text the agent gets."""
-    lines = {ln for ln in SKILL.read_text(encoding="utf-8").splitlines() if ln.startswith("if python3 -c ")}
-    assert len(lines) == 1
-    return lines.pop()
+def _rule():
+    """The interpreter rule of SKILL.md, flattened, read from the file so the test checks the text the agent gets."""
+    text = " ".join(SKILL.read_text(encoding="utf-8").split())
+    start = text.index("- the interpreter:")
+    return text[start:text.index("**Quote every path", start)]
 
 
-def _choose(path_dirs):
-    """Run the choice line in bash with the given PATH folders; return the sv_py it sets."""
-    script = _choice_line() + '\nprintf %s "$sv_py"'
-    bash = shutil.which("bash")  # resolved first: the fake PATH below has no bash in it
-    proc = subprocess.run([bash, "-c", script], env={"PATH": os.pathsep.join(path_dirs)},
-                          capture_output=True, text=True, timeout=30, check=False)
-    assert proc.returncode == 0, proc.stderr
-    return proc.stdout
+def test_the_interpreter_rule_names_python3_then_py_3_then_python_in_that_order():
+    rule = _rule()
+    assert rule.index("`python3`") < rule.index("`py -3`") < rule.index("`python`")
+    assert "the shell said the command was not found" in rule and "needs Python 3.10 or later" in rule
 
 
-def _fake(folder, name, body):
-    folder.mkdir(exist_ok=True)
-    exe = folder / name
-    exe.write_text("#!/bin/sh\n" + body, encoding="utf-8")
-    exe.chmod(0o755)
-    return folder
+def test_the_skill_commands_start_with_the_literal_python3_so_a_rule_can_match_them():
+    commands = [ln.strip() for ln in SKILL.read_text(encoding="utf-8").splitlines()
+                if "scripts/session-verdict'" in ln]
+    assert len(commands) == 4
+    assert all(c.startswith("cd -- '<repo>' && python3 -I '<base>/../../scripts/session-verdict' ") for c in commands)
 
 
-POSIX_ONLY = pytest.mark.skipif(os.name == "nt",
-                                reason="the choice line is a POSIX shell line; Git Bash runs it on Windows")
-
-
-@POSIX_ONLY
-def test_a_working_python3_is_chosen_first(tmp_path):
-    python3 = _fake(tmp_path / "p3", "python3", "exit 0\n")
-    py = _fake(tmp_path / "py", "py", "exit 0\n")
-    assert _choose([str(python3), str(py)]) == "python3"
-
-
-@POSIX_ONLY
-def test_a_python3_that_fails_is_skipped_for_the_py_launcher(tmp_path):
-    """The Windows Store stub: python3 is on the PATH and exits non-zero."""
-    python3 = _fake(tmp_path / "p3", "python3", "exit 49\n")
-    py = _fake(tmp_path / "py", "py", "exit 0\n")
-    assert _choose([str(python3), str(py)]) == "py -3"
-
-
-@POSIX_ONLY
-def test_without_python3_or_py_python_is_chosen(tmp_path):
-    empty = tmp_path / "empty"
-    empty.mkdir()
-    assert _choose([str(empty)]) == "python"
-
-
-@POSIX_ONLY
-def test_the_real_path_chooses_python3_on_posix():
-    assert _choose(os.environ["PATH"].split(os.pathsep)) == "python3"
+def test_the_entry_script_starts_under_each_interpreter_name_that_exists_here():
+    ran = 0
+    for argv in (["python3"], ["python"], ["py", "-3"]):
+        exe = shutil.which(argv[0])
+        if exe is None:
+            continue
+        proc = subprocess.run([exe, *argv[1:], "-I", str(BIN), "--help"], capture_output=True, text=True, timeout=60,
+                              check=False)
+        if proc.returncode != 0 and "Python 3.10" in proc.stderr:
+            continue  # an interpreter below the floor stops in one line; the rule moves on to the next name
+        assert proc.returncode == 0, (argv, proc.stderr)
+        assert "usage" in proc.stdout.lower()
+        ran += 1
+    assert ran >= 1
 
 
 @pytest.mark.skipif(os.name != "nt", reason="runs the entry script with the Windows launchers")

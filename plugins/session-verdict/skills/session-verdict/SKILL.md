@@ -1,28 +1,62 @@
 ---
 name: session-verdict
+disable-model-invocation: true
 description: Gives a verdict on whether this session's work was really done (Done, Partly done, Not done or Can't tell), from the session's own record and a clean re-run of the repo's own test commands.
 ---
 
 # Session verdict
 
+## How to run the commands
+
+Every command below is one line. Fill in four things, and nothing else:
+
+- `<base>`: this skill's base directory, as the client gives it.
+- `<repo>`: the top folder of the repo (each command says which).
+- `<agent>`: the agent flag for the client you are running in (the table below).
+- the interpreter: `python3`. Use `py -3` in its place when the shell has no `python3`, then `python` when it has no
+  `py`. Run the command again with another interpreter only when the first one did not start the script: the shell said
+  the command was not found, or the output is the one line `session-verdict: needs Python 3.10 or later`. Never run a
+  check twice for any other reason.
+
+**Quote every path with single quotes.** Write the path as it is, between `'` and `'`. If the path itself holds a `'`,
+write that one as `'\''`. Never use double quotes for a path and never leave one bare: a `$`, a backtick or a space in a
+folder name then stays plain text and no shell runs it.
+
+**The agent flag.** The check needs to know which client's session it judges. Pass the flag in the row for your client
+on every command below that has `<agent>`. Claude Code is the default: pass nothing there.
+
+| You are running in | Pass |
+|---|---|
+| Claude Code | nothing |
+| Codex | `--agent codex_cli` |
+| Cursor | `--agent cursor` |
+| Devin | `--agent devin` |
+| Factory Droid | `--agent factory_droid` |
+| Kimi Code | `--agent kimi_code` |
+| Gemini CLI | `--agent gemini_cli` |
+| Copilot | `--agent copilot` |
+
+For any other client, pass `--agent` with its name from the `agents.json` file in the plugin's `data` folder. Never
+guess one.
+
+**Time.** The check runs the repo's own tests, so it lasts as long as they do. Run it with the Bash tool's timeout set to
+the most that tool allows (Claude Code: 600000 ms). When the tests may take longer than that, or you do not know,
+start it in the background with the tool's background option, wait until it has ended, then read its output. Never stop
+it early and never start it a second time while it runs.
+
+If the command prints a line that starts `session-verdict:` and no report path (the script is not in this shell, the
+Python is too old, or the folder is not a git repo), print that line unchanged, say the check did not run, and stop: do
+not search for the plugin, copy it or try another path.
+
 ## What you asked
 
 Before the check, list what the user asked for. Write `asks.json` in the folder the check writes to, named by this
 session's id (it reads the file from there). The script prints that folder (and makes it, private to you, when it is missing), so no shell computes it.
-Run this one command with the Bash tool, filled in the way "The check" below says (the base directory, and the repo's
-path where `<the repo this session changed>` is). It prints one line, the folder's path:
+Run this one command with the Bash tool. It prints one line, the folder's path. Put the repo this session changed
+(its top folder) where `<repo>` is:
 
 ```
-IFS= read -r base <<'SV_BASE'
-<this skill's base directory>
-SV_BASE
-if python3 -c "pass" 2>/dev/null; then sv_py=python3; elif py -3 -c "pass" 2>/dev/null; then sv_py="py -3"; else sv_py=python; fi
-if [ -f "$base/../../scripts/session-verdict" ]; then
-  cd "<the repo this session changed>" && $sv_py -I "$base/../../scripts/session-verdict" asks-path
-else
-  printf 'session-verdict: %s is not a file in this shell; session-verdict must run where the plugin is installed\n' "$base/../../scripts/session-verdict"
-fi
-
+cd -- '<repo>' && python3 -I '<base>/../../scripts/session-verdict' asks-path <agent>
 ```
 
 Then write the file with the Write tool, to `asks.json` in the folder that line printed (the path as printed, with
@@ -44,28 +78,13 @@ the check did not run, and stop. The file holds only this:
 
 ## The check
 
-Run this one command with the Bash tool, with this skill's base directory in place of the placeholder. Run it from the
-top of the repo this session changed (the one with its edits and commits), which may not be the folder the shell is in
-now: the check judges the folder it runs in. Put the repo's path where `<the repo this session changed>` is. Put the base directory on the line
-between `<<'SV_BASE'` and `SV_BASE`, as it is given, with no quotes or escapes. Run it as it is: add no options, change
-nothing in the repo before it runs, and do not run it twice.
-
-The command first tests that `scripts/session-verdict` is a file in this shell. If it is not, it prints one line that starts
-`session-verdict:` and runs nothing else (the shell may be a remote one that cannot see the plugin, or the base
-directory may be a path from another machine). Print that line unchanged, say the check did not run, and stop: do not
-search for the plugin, copy it or try another path.
+Run this one command with the Bash tool, under "How to run the commands" above. Run it from the top of the repo this
+session changed (the one with its edits and commits), which may not be the folder the shell is in now: the check judges
+the folder it runs in. Put that repo's path where `<repo>` is. Run it as it is: add no options other than the agent
+flag, change nothing in the repo before it runs, and do not run it twice.
 
 ```
-IFS= read -r base <<'SV_BASE'
-<this skill's base directory>
-SV_BASE
-if python3 -c "pass" 2>/dev/null; then sv_py=python3; elif py -3 -c "pass" 2>/dev/null; then sv_py="py -3"; else sv_py=python; fi
-if [ -f "$base/../../scripts/session-verdict" ]; then
-  cd "<the repo this session changed>" && $sv_py -I "$base/../../scripts/session-verdict" check --in-session
-else
-  printf 'session-verdict: %s is not a file in this shell; session-verdict must run where the plugin is installed\n' "$base/../../scripts/session-verdict"
-fi
-
+cd -- '<repo>' && python3 -I '<base>/../../scripts/session-verdict' check --in-session <agent>
 ```
 
 It prints four lines: the verdict, the reason for it (`Why:`), the path of the report, and the SHA-256 of the report
@@ -86,21 +105,12 @@ This section applies only when the user names another session: a session id, or 
 (`<id>.jsonl`). `/session-verdict` with no argument is not this case: it checks the running session, as above.
 
 - **The user names an id or a transcript path.** Skip "What you asked": write no `asks.json` for the running session,
-  and do not make its folder. Run this one command from the top of the repo that session worked in, with the id or path
-  as the user gave it, and no other option unless the user typed one (for example `--base <sha>`). Never use
+  and do not make its folder. Run this one command from the top of the repo that session worked in (that is `<repo>`), with the id or path
+  as the user gave it between the single quotes, and no other option unless the user typed one (for example `--base <sha>`) besides the agent flag. Never use
   `--in-session` for it:
 
   ```
-  IFS= read -r base <<'SV_BASE'
-<this skill's base directory>
-SV_BASE
-if python3 -c "pass" 2>/dev/null; then sv_py=python3; elif py -3 -c "pass" 2>/dev/null; then sv_py="py -3"; else sv_py=python; fi
-if [ -f "$base/../../scripts/session-verdict" ]; then
-  cd "<the repo that session worked in>" && $sv_py -I "$base/../../scripts/session-verdict" check --session <id or path>
-else
-  printf 'session-verdict: %s is not a file in this shell; session-verdict must run where the plugin is installed\n' "$base/../../scripts/session-verdict"
-fi
-
+  cd -- '<repo>' && python3 -I '<base>/../../scripts/session-verdict' check --session '<id or path>' <agent>
   ```
 
   Print the four lines and give the user `report.html`, as under "The check". If the command fails, print its output
@@ -110,16 +120,7 @@ fi
   the user names one.
 
   ```
-  IFS= read -r base <<'SV_BASE'
-<this skill's base directory>
-SV_BASE
-if python3 -c "pass" 2>/dev/null; then sv_py=python3; elif py -3 -c "pass" 2>/dev/null; then sv_py="py -3"; else sv_py=python; fi
-if [ -f "$base/../../scripts/session-verdict" ]; then
-  cd "<the repo>" && $sv_py -I "$base/../../scripts/session-verdict" list
-else
-  printf 'session-verdict: %s is not a file in this shell; session-verdict must run where the plugin is installed\n' "$base/../../scripts/session-verdict"
-fi
-
+  cd -- '<repo>' && python3 -I '<base>/../../scripts/session-verdict' list
   ```
 
 - A reopened cloud session comes back under a new id, and the old session's record may be gone. If the check says it

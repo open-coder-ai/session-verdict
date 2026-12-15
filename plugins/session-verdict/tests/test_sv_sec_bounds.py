@@ -286,7 +286,9 @@ def test_read_jsonl_stops_after_the_head_it_was_given(tmp_path):
 
 def test_list_finds_a_session_by_its_opening_and_does_not_read_the_rest(tmp_path, monkeypatch):
     monkeypatch.setattr(locate, "_HEAD_BYTES", 20_000)
-    w = SessionWriter(tmp_path, "/work/repo", SID)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    w = SessionWriter(tmp_path, str(repo), SID)
     w.human("add the thing")
     for i in range(400):
         w.say(f"padding {i} " + "y" * 200)
@@ -294,7 +296,7 @@ def test_list_finds_a_session_by_its_opening_and_does_not_read_the_rest(tmp_path
     read = []
     real = locate.read_jsonl
     monkeypatch.setattr(locate, "read_jsonl", lambda *a, **k: (read.append(k), real(*a, **k))[1])
-    [found] = locate.list_candidates(tmp_path, Path("/work/repo"))
+    [found] = locate.list_candidates(tmp_path, repo)
     assert (found.session_id, found.first_prompt) == (SID, "add the thing")
     assert read and all(k.get("head_bytes") == 20_000 and k.get("max_records") for k in read)
     assert path.stat().st_size > 5 * 20_000
@@ -302,15 +304,17 @@ def test_list_finds_a_session_by_its_opening_and_does_not_read_the_rest(tmp_path
 
 def test_a_session_that_enters_the_folder_only_after_its_opening_is_not_listed_but_can_be_named(tmp_path, monkeypatch):
     monkeypatch.setattr(locate, "_HEAD_RECORDS", 5)
-    w = SessionWriter(tmp_path, "/elsewhere", SID)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    w = SessionWriter(tmp_path, str(tmp_path / "elsewhere"), SID)
     w.human("start here")
     for i in range(10):
         w.say(f"padding {i}")
     path = w.finish()
     later = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()]
-    later += [{**later[-1], "cwd": "/work/repo"}]
+    later += [{**later[-1], "cwd": str(repo)}]
     path.write_text("".join(json.dumps(x) + "\n" for x in later), encoding="utf-8")
-    assert locate.list_candidates(tmp_path, Path("/work/repo")) == []
+    assert locate.list_candidates(tmp_path, repo) == []
     assert locate.find_session(tmp_path, SID) == path
 
 

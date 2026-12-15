@@ -41,7 +41,7 @@ FILE_ATTRIBUTE_NORMAL = 0x80
 FILE_FLAG_BACKUP_SEMANTICS = 0x02000000
 FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
 TOKEN_QUERY = 0x0008
-TOKEN_USER, TOKEN_OWNER = 1, 4
+TOKEN_USER, TOKEN_GROUPS, TOKEN_OWNER = 1, 2, 4
 SE_FILE_OBJECT = 1
 OWNER_SECURITY_INFORMATION = 1
 DACL_SECURITY_INFORMATION = 4
@@ -403,9 +403,67 @@ def owner_sid(fd: int) -> bytes:
         api.k32.LocalFree(descriptor)
 
 
+ADMINISTRATORS = bytes([1, 2, 0, 0, 0, 0, 0, 5]) + (32).to_bytes(4, "little") + (544).to_bytes(4, "little")
+FULL_CONTROL = 0x1F01FF  # FILE_ALL_ACCESS
+GENERIC_ALL = 0x10000000
+
+
+class _SidAndAttributes(ctypes.Structure):
+    _fields_ = [("Sid", ctypes.c_void_p), ("Attributes", ctypes.c_uint32)]
+
+
+def _token_in_administrators() -> bool:
+    """Whether the token lists the Administrators group, in any state (a process that is not elevated holds it as
+    deny-only). A test replaces this with a stub."""
+    api = _load()
+    wt = api.wintypes
+    token = wt.HANDLE()
+    if not api.adv.OpenProcessToken(api.k32.GetCurrentProcess(), TOKEN_QUERY, ctypes.byref(token)):
+        raise _fail()
+    try:
+        need = wt.DWORD(0)
+        api.adv.GetTokenInformation(token, TOKEN_GROUPS, None, 0, ctypes.byref(need))
+        if ctypes.get_last_error() != ERROR_INSUFFICIENT_BUFFER or need.value == 0:
+            raise _fail()
+        buf = ctypes.create_string_buffer(need.value)
+        if not api.adv.GetTokenInformation(token, TOKEN_GROUPS, buf, need.value, ctypes.byref(need)):
+            raise _fail()
+        count = ctypes.c_uint32.from_buffer(buf).value
+        first = ctypes.alignment(_SidAndAttributes)  # the array starts after the count, aligned to a pointer
+        for index in range(count):
+            entry = _SidAndAttributes.from_buffer(buf, first + index * ctypes.sizeof(_SidAndAttributes))
+            if entry.Sid and _sid_bytes(entry.Sid) == ADMINISTRATORS:
+                return True
+        return False
+    finally:
+        api.k32.CloseHandle(token)
+
+
+def _granted_to_me(fd: int, mine: frozenset[bytes]) -> bool:
+    """Whether the folder's access list has an allow entry giving full control to one of this process's SIDs."""
+    for ace in acl_aces(fd):
+        if ace[0] != 0 or len(ace) < 12:  # a plain ACCESS_ALLOWED entry only
+            continue
+        mask = int.from_bytes(ace[4:8], "little")
+        if ace[8:] in mine and (mask & FULL_CONTROL == FULL_CONTROL or mask & GENERIC_ALL):
+            return True
+    return False
+
+
 def owner_is_me(fd: int) -> bool:
-    """True when the owner of the open file or folder is one of this process's SIDs. Raises when it cannot tell."""
-    return owner_sid(fd) in _token_sids()
+    """True when the open file or folder is this user's. Raises when it cannot tell.
+
+    The owner is one of the process's SIDs (its user, its default owner). One more owner counts: Administrators, for a
+    folder this user made in an elevated process, whose default owner is that group; Git Bash's token names the user
+    as default owner instead, so the two shells would otherwise refuse each other's folders. It counts only when the
+    token lists Administrators and the folder's access list gives this user's own SID full control, so another
+    user's folder (owned by Administrators too, but granting its own SID) is still refused.
+    """
+    owner = owner_sid(fd)
+    mine = _token_sids()
+    if owner in mine:
+        return True
+    return owner == ADMINISTRATORS and _token_in_administrators() and _granted_to_me(fd, mine)
 
 
 # ---- who may write: the access list (DACL) of an open folder ------------------------------------------------------

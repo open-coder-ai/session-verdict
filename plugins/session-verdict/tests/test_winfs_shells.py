@@ -87,3 +87,59 @@ def test_a_folder_made_in_one_launch_kind_is_the_users_own_in_the_other(maker, r
     report = {"maker": {maker: made}, "reader": {reader: seen}}
     assert made["mine"] is True, report
     assert seen["mine"] is True, report
+
+
+# ---- the Administrators owner is accepted only for this user's own folder ---------------------------------------
+
+@pytest.fixture
+def winfs():
+    from session_verdict import winfs as module
+
+    yield module
+    module.release()
+
+
+@pytest.fixture
+def admin_owned(winfs, tmp_path, monkeypatch):
+    """A private folder this user made, whose owner is read as Administrators (what an elevated native process leaves
+    when the reader's token names the user as default owner); returns the open descriptor and the user's SID."""
+    from session_verdict import fsops
+
+    folder = tmp_path / "state"
+    fsops.make_private_dir(folder)
+    fd = fsops.open_dir(folder)
+    user = winfs._token_sid(winfs.TOKEN_USER)
+    monkeypatch.setattr(winfs, "owner_sid", lambda _fd: winfs.ADMINISTRATORS)
+    monkeypatch.setattr(winfs, "_token_sids", lambda: frozenset({user}))
+    yield fd, user
+    os.close(fd)
+
+
+@windows_only
+def test_an_administrators_owned_folder_that_grants_this_user_full_control_is_theirs(admin_owned, winfs, monkeypatch):
+    fd, _ = admin_owned
+    monkeypatch.setattr(winfs, "_token_in_administrators", lambda: True)
+    assert winfs.owner_is_me(fd) is True
+
+
+@windows_only
+def test_an_administrators_owned_folder_is_refused_when_the_token_is_not_an_administrator(admin_owned, winfs,
+                                                                                        monkeypatch):
+    fd, _ = admin_owned
+    monkeypatch.setattr(winfs, "_token_in_administrators", lambda: False)
+    assert winfs.owner_is_me(fd) is False
+
+
+@windows_only
+def test_an_administrators_owned_folder_that_grants_another_sid_is_refused(admin_owned, winfs, monkeypatch):
+    """Another administrator's folder: owned by Administrators too, but its access list names that user, not this one."""
+    fd, _ = admin_owned
+    other = bytes([1, 5, 0, 0, 0, 0, 0, 5]) + b"".join(n.to_bytes(4, "little") for n in (21, 1, 2, 3, 1001))
+    monkeypatch.setattr(winfs, "_token_in_administrators", lambda: True)
+    monkeypatch.setattr(winfs, "_token_sids", lambda: frozenset({other}))
+    assert winfs.owner_is_me(fd) is False
+
+
+@windows_only
+def test_the_token_group_reader_runs_on_this_machine(winfs):
+    assert winfs._token_in_administrators() in (True, False)

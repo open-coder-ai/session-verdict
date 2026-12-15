@@ -14,7 +14,7 @@ SKILL = ROOT / "skills" / "session-verdict" / "SKILL.md"
 
 def _choice_line():
     """The one interpreter-choice line in SKILL.md, read from the file so the test runs the text the agent gets."""
-    lines = {ln for ln in SKILL.read_text(encoding="utf-8").splitlines() if ln.startswith('case "$(uname -s)"')}
+    lines = {ln for ln in SKILL.read_text(encoding="utf-8").splitlines() if ln.startswith("if python3 -c ")}
     assert len(lines) == 1
     return lines.pop()
 
@@ -37,21 +37,34 @@ def _fake(folder, name, body):
     return folder
 
 
-@pytest.mark.skipif(os.name == "nt", reason="the choice line is a POSIX shell line; Git Bash runs it on Windows")
-def test_git_bash_with_a_py_launcher_chooses_py_3(tmp_path):
-    uname = _fake(tmp_path / "uname", "uname", "echo MINGW64_NT-10.0-19045\n")
+POSIX_ONLY = pytest.mark.skipif(os.name == "nt",
+                                reason="the choice line is a POSIX shell line; Git Bash runs it on Windows")
+
+
+@POSIX_ONLY
+def test_a_working_python3_is_chosen_first(tmp_path):
+    python3 = _fake(tmp_path / "p3", "python3", "exit 0\n")
     py = _fake(tmp_path / "py", "py", "exit 0\n")
-    assert _choose([str(uname), str(py)]) == "py -3"
+    assert _choose([str(python3), str(py)]) == "python3"
 
 
-@pytest.mark.skipif(os.name == "nt", reason="the choice line is a POSIX shell line; Git Bash runs it on Windows")
-def test_git_bash_without_a_py_launcher_chooses_python(tmp_path):
-    uname = _fake(tmp_path / "uname", "uname", "echo MINGW64_NT-10.0-19045\n")
-    assert _choose([str(uname)]) == "python"
+@POSIX_ONLY
+def test_a_python3_that_fails_is_skipped_for_the_py_launcher(tmp_path):
+    """The Windows Store stub: python3 is on the PATH and exits non-zero."""
+    python3 = _fake(tmp_path / "p3", "python3", "exit 49\n")
+    py = _fake(tmp_path / "py", "py", "exit 0\n")
+    assert _choose([str(python3), str(py)]) == "py -3"
 
 
-@pytest.mark.skipif(os.name == "nt", reason="the choice line is a POSIX shell line; Git Bash runs it on Windows")
-def test_the_real_uname_chooses_python3_on_posix():
+@POSIX_ONLY
+def test_without_python3_or_py_python_is_chosen(tmp_path):
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert _choose([str(empty)]) == "python"
+
+
+@POSIX_ONLY
+def test_the_real_path_chooses_python3_on_posix():
     assert _choose(os.environ["PATH"].split(os.pathsep)) == "python3"
 
 

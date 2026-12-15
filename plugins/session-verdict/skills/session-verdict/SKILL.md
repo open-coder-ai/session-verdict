@@ -7,15 +7,28 @@ description: Gives a verdict on whether this session's work was really done (Don
 
 ## What you asked
 
-Before the check, list what the user asked for. Write `asks.json` in the folder the check writes to, named by this
-session's id. Make the folder first, then write the file there:
+Before the check, list what the user asked for. Write `asks.json` in the folder the check reads it from, named by this
+session's id. The script prints that folder (and makes it, private to you, when it is missing), so no shell computes it.
+Run this one command with the Bash tool, filled in the way "The check" below says (the base directory, and the repo's
+path where `<the repo this session changed>` is). It prints one line, the folder's path:
 
 ```
-dir="${XDG_STATE_HOME:-$HOME/.local/state}/session-verdict/$(printenv | sed -n 's/^CLAUDE_CODE_SESSION.ID=//p')"
-mkdir -p -m 700 "$dir"
+IFS= read -r base <<'SV_BASE'
+<this skill's base directory>
+SV_BASE
+if python3 -c "pass" 2>/dev/null; then sv_py=python3; elif py -3 -c "pass" 2>/dev/null; then sv_py="py -3"; else sv_py=python; fi
+if [ -f "$base/../../scripts/session-verdict" ]; then
+  cd "<the repo this session changed>" && $sv_py -I "$base/../../scripts/session-verdict" asks-path
+else
+  printf 'session-verdict: %s is not a file in this shell; session-verdict must run where the plugin is installed\n' "$base/../../scripts/session-verdict"
+fi
+
 ```
 
-(When `XDG_STATE_HOME` is not an absolute path, use `$HOME/.local/state`.) The file holds only this:
+Then write the file with the Write tool, to `asks.json` in the folder that line printed (the path as printed, with
+`asks.json` added). Do not build the folder's path yourself, and do not make the folder or write the file with a
+shell command. If the command printed a line that starts `session-verdict:` instead of a path, print it unchanged, say
+the check did not run, and stop. The file holds only this:
 
 ```
 {"asks": [{"ask": "<one thing the user asked, in their words>", "test": "<test id>"}]}
@@ -46,9 +59,9 @@ search for the plugin, copy it or try another path.
 IFS= read -r base <<'SV_BASE'
 <this skill's base directory>
 SV_BASE
-case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) if command -v py >/dev/null 2>&1; then sv_py="py -3"; else sv_py=python; fi;; *) sv_py=python3;; esac
+if python3 -c "pass" 2>/dev/null; then sv_py=python3; elif py -3 -c "pass" 2>/dev/null; then sv_py="py -3"; else sv_py=python; fi
 if [ -f "$base/../../scripts/session-verdict" ]; then
-  cd "$(git -C <the repo this session changed> rev-parse --show-toplevel)" && $sv_py -I "$base/../../scripts/session-verdict" check --in-session
+  cd "<the repo this session changed>" && $sv_py -I "$base/../../scripts/session-verdict" check --in-session
 else
   printf 'session-verdict: %s is not a file in this shell; session-verdict must run where the plugin is installed\n' "$base/../../scripts/session-verdict"
 fi
@@ -81,9 +94,9 @@ This section applies only when the user names another session: a session id, or 
   IFS= read -r base <<'SV_BASE'
 <this skill's base directory>
 SV_BASE
-case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) if command -v py >/dev/null 2>&1; then sv_py="py -3"; else sv_py=python; fi;; *) sv_py=python3;; esac
+if python3 -c "pass" 2>/dev/null; then sv_py=python3; elif py -3 -c "pass" 2>/dev/null; then sv_py="py -3"; else sv_py=python; fi
 if [ -f "$base/../../scripts/session-verdict" ]; then
-  cd "$(git -C <the repo that session worked in> rev-parse --show-toplevel)" && $sv_py -I "$base/../../scripts/session-verdict" check --session <id or path>
+  cd "<the repo that session worked in>" && $sv_py -I "$base/../../scripts/session-verdict" check --session <id or path>
 else
   printf 'session-verdict: %s is not a file in this shell; session-verdict must run where the plugin is installed\n' "$base/../../scripts/session-verdict"
 fi
@@ -100,9 +113,9 @@ fi
   IFS= read -r base <<'SV_BASE'
 <this skill's base directory>
 SV_BASE
-case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) if command -v py >/dev/null 2>&1; then sv_py="py -3"; else sv_py=python; fi;; *) sv_py=python3;; esac
+if python3 -c "pass" 2>/dev/null; then sv_py=python3; elif py -3 -c "pass" 2>/dev/null; then sv_py="py -3"; else sv_py=python; fi
 if [ -f "$base/../../scripts/session-verdict" ]; then
-  cd "$(git -C <the repo> rev-parse --show-toplevel)" && $sv_py -I "$base/../../scripts/session-verdict" list
+  cd "<the repo>" && $sv_py -I "$base/../../scripts/session-verdict" list
 else
   printf 'session-verdict: %s is not a file in this shell; session-verdict must run where the plugin is installed\n' "$base/../../scripts/session-verdict"
 fi

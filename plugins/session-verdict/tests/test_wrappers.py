@@ -141,7 +141,8 @@ def test_long_lines_are_kept_whole_and_fast(tmp_path):
         inner_steps(tmp_path, ("make", "test"))
         inner_steps(tmp_path, ("npm", "test"))
 
-    assert_linear(read, lambda n: n, 60_000)
+    # the read refuses a file past 1 MiB, so the large input (8x) must stay under it: the base cannot grow past 100,000
+    assert_linear(read, lambda n: n, 60_000, ceiling=100_000, repeats=7)
 
 
 def test_many_continuation_lines_are_linear(tmp_path):
@@ -157,7 +158,8 @@ def test_many_continuation_lines_are_linear(tmp_path):
         write(n)
         inner_steps(tmp_path, ("make", "test"))
 
-    assert_linear(read, lambda n: n, 25000)
+    # 5 bytes a line and the same 1 MiB cap: 8 x 25,000 lines is the most the large input can be
+    assert_linear(read, lambda n: n, 25000, ceiling=25000, repeats=7)
 
 
 def test_split_limit_data_entry():

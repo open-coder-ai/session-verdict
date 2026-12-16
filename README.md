@@ -93,7 +93,7 @@ Vibe, Tabnine) are not listed. The evidence tiers are:
          it, and the report's SHA-256.">
 
 Only the agent's final report is judged. Each claim in it, such as "all tests pass", is matched to a command the
-session really ran, and to a re-run of your own test command, found from the repo's own files (pytest, `npm test`, `go test`, `cargo test`, `mvn`, `gradle`, `dotnet test`). The files are read at the base commit when one is known: the one the plugin's hook recorded when the session began (labelled "recorded
+session really ran, and to a re-run of your own test command, found from the repo's own files (pytest, `npm test`, `go test`, `cargo test`, `mvn`, `gradle`, `dotnet test`, or `unittest` for a repo whose tests use only the standard library). The files are read at the base commit when one is known: the one the plugin's hook recorded when the session began (labelled "recorded
 by the hook, not independent") or one you name with `--base <sha>`. With no base the report says "detected from the changed tree", because the agent could have edited those files. The
 steps are described in [docs/design.md](docs/design.md), and every limit in [docs/reference.md](docs/reference.md).
 
@@ -152,7 +152,7 @@ source, is [docs/demo/README.md](docs/demo/README.md).
 
 1. Install the plugin (see Install). There is nothing to add to your repo: session-verdict never asks for, creates or
    writes a file there. It finds the test command from the repo's own files (`pytest` for a Python project,
-   `npm test`, `go test ./...`, `cargo test`, `mvn -q test`, `gradle test`, `dotnet test`), and the report names which
+   `npm test`, `go test ./...`, `cargo test`, `mvn -q test`, `gradle test`, `dotnet test`, `python -m unittest discover` for a project whose tests use only unittest), and the report names which
    one it ran and where it found it. A runner that is not installed is named in one line; session-verdict installs
    nothing. On Windows a runner that is a `.cmd` file (`npm test`, `mvn`, `gradle`) is not run: the report says so, and the
    command can be pinned in its python, node or `.exe` form (see `docs/reference.md`).

@@ -32,6 +32,15 @@ own state folder. The commands to re-run come from the first of these that appli
    | `pom.xml` | `mvn -q test` |
    | `build.gradle`, `build.gradle.kts`, `settings.gradle` or `settings.gradle.kts` | `gradle test` |
    | a `*.sln`, `*.csproj`, `*.fsproj` or `*.vbproj` | `dotnet test` |
+   | test files named `test*.py` in `tests/` or `test/` or one folder below it, every one of them unittest (a `TestCase`, no pytest, no bare `def test_`), and no pytest configuration | `python -m unittest discover -s <folder>`, once for each folder that holds test files |
+
+   A pytest configuration is a `pytest.ini` or a `conftest.py` (at the top or in `tests/`), or a `pyproject.toml`,
+   `setup.cfg` or `tox.ini` that names pytest; with one, pytest keeps the job. The unittest rule adds `-t .` only for a
+   folder that is a package (it and every folder above it hold an `__init__.py`): unittest refuses `-t .` for any
+   other folder, and `discover -s tests` finds nothing below a folder that is not a package, so a plain layout such as
+   `tests/unit`, `tests/invariants`, `tests/e2e` is one run for each folder, as a CI that runs `discover -s tests/unit`
+   does. A unittest run is judged by its own summary: exit 0 with no `Ran N tests` line, with parsed failures, or with
+   no test that passed is not a pass. Workflow files are never read for commands.
 
    Every rule gives a fixed argument list, never a shell string. The files are read **at the base commit** when the
    base is known and trusted (a typed `--base <sha>`, or the commit the hook recorded, not moved and shown unchanged);

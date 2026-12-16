@@ -199,7 +199,8 @@ checker's own tool calls and everything after the call are left out of the judge
   creates or writes a file in the repo. The commands come, in this order, from an optional per-repo file in
   session-verdict's own state folder (keyed by repo), from a `.session-verdict.json` that already exists at the base
   (still read, never asked for), or from detection by rules in `data/detect.json` (pytest, `npm test`, `go test`,
-  `cargo test`, `mvn -q test`, `gradle test`, `dotnet test`; fixed argument lists only). Detection reads the files at the
+  `cargo test`, `mvn -q test`, `gradle test`, `dotnet test`, and `python -m unittest discover` for a repo whose tests are
+  all unittest and that configures no pytest; fixed argument lists only). Detection reads the files at the
   base commit when the base is trusted, else the working tree, and the report labels the second "detected from the
   changed tree" because the agent could have edited them. A base with no runner files at all (a project the agent
   built from nothing) also falls to the changed tree. The cited tests of the asks run with the detected runner. No
@@ -1075,7 +1076,7 @@ Report schema 1 | record: ~/.local/state/session-verdict/2e9f.../record.json
 
 ## What I could not see
 
-- no test command was detected in the repo (looked for pytest, npm test, go, cargo, mvn, gradle and dotnet files), so nothing was re-run; the optional per-repo file `~/.local/state/session-verdict/repos/<key>.json` pins commands. Affects: every claim. Next: optionally pin one in the per-repo file; suggested from the runners seen in this session:
+- no test command was detected in the repo (looked for pytest, npm test, go, cargo, mvn, gradle, dotnet and unittest files), so nothing was re-run; the optional per-repo file `~/.local/state/session-verdict/repos/<key>.json` pins commands. Affects: every claim. Next: optionally pin one in the per-repo file; suggested from the runners seen in this session:
 
     {"schema": 1, "commands": {"test": ["python", "-m", "pytest", "-q"]}}
 - `make test` (line 120) ran inner steps not in the record: `pytest`, `mypy` (from the Makefile, one level). Affects: no final claim.

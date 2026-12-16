@@ -12,6 +12,21 @@
     "folders": ["__pycache__", "node_modules", "target", ".pytest_cache", ".mypy_cache", ".ruff_cache"],
     "files": ["*.pyc", "*.pyo", ".DS_Store"]
   },
+  "unittest": {
+    "note": "A Python project whose tests use only the standard library's unittest and that has no pytest configuration. Test files named `files` directly in one of `folders`, or directly in one folder below it, are run with `argv` plus the folder, and plus `package_top` when the folder and every folder above it hold an __init__.py (unittest refuses `-t .` for a folder that is not a package, and finds nothing below a folder that is not one). When the folder and each folder below it that holds tests are all packages, one run of the top folder covers them. Every test file must define a TestCase (`uses`) and none may use pytest or a bare test function (`not_with`), else the repo keeps the pytest rule. `pytest_files` and `pytest_mentions` are what count as a pytest configuration.",
+    "name": "unittest",
+    "argv": ["python", "-m", "unittest", "discover", "-s"],
+    "package_top": ["-t", "."],
+    "folders": ["tests", "test"],
+    "files": "test*.py",
+    "uses": "\\bTestCase\\b",
+    "not_with": "\\bpytest\\b|^(?:async\\s+)?def\\s+test",
+    "folder_name": "[A-Za-z0-9_][A-Za-z0-9_.-]{0,60}",
+    "max_test_files": 200,
+    "pytest_files": ["pytest.ini", "conftest.py"],
+    "pytest_mentions": ["pyproject.toml", "setup.cfg", "tox.ini"],
+    "timeout": 600
+  },
   "rules": [
     {
       "name": "pytest",
@@ -156,7 +171,7 @@
     "file": "from .session-verdict.json on the base",
     "missing_module": "{module} is not installed for the Python that runs session-verdict, so the re-run could not start; nothing was installed",
     "head_gap": "The re-run commands were detected from the changed tree, so the agent could have edited the files they came from",
-    "nothing": "no test command was detected in the repo (looked for pytest, npm test, go, cargo, mvn, gradle and dotnet files), so nothing was re-run; the optional per-repo file {path} pins commands",
+    "nothing": "no test command was detected in the repo (looked for pytest, npm test, go, cargo, mvn, gradle, dotnet and unittest files), so nothing was re-run; the optional per-repo file {path} pins commands",
     "no_commit": "nothing was re-run: the repo has no commit to detect commands from",
     "capped": "nothing failed, but the commands were detected from the changed tree and the session changed {files}, which the agent controls, so a green re-run is not independent evidence",
     "capped_no_base": "no recorded base, so a change to the test configuration cannot be ruled out"

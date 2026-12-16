@@ -219,7 +219,7 @@ def no_run(cid, text):
                      evidence="no configured command; no matching run in the record")
 
 
-NOTHING = ("no test command was detected in the repo (looked for pytest, npm test, go, cargo, mvn, gradle and dotnet "
+NOTHING = ("no test command was detected in the repo (looked for pytest, npm test, go, cargo, mvn, gradle, dotnet and unittest "
            "files), so nothing was re-run; the optional per-repo file `~/.local/state/session-verdict/repos/k.json` "
            "pins commands")
 NO_SETTING = Gap("no_setting", NOTHING, (), None)

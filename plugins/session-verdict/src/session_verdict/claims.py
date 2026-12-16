@@ -78,6 +78,12 @@ _OTHER_WORDS = frozenset(_LANGUAGES["other"]) - _ENGLISH_WORDS
 _PART_BREAK = _compile(_DATA["part_break"])
 _PART_NEGATIONS = frozenset(_DATA["part_negations"])
 _TOPIC_FILLER = _compile(_DATA["topic_filler"])
+_RERUN = {k: _compile(v) for k, v in _DATA["rerun_claim"].items()}
+# topics that are noted, never judged against a test run: a review or a verifier saying it found nothing
+_NOTE_TOPICS = frozenset(_DATA["notes"]["topics"])
+_AGENT_SKIPPED = _NOTE_TOPICS | {"ci"}
+# an admission names a test, lint, type-check or build topic only: a failed CI or review was never read as one
+_ADMIT_TOPICS = [(i, rx) for i, rx in _TABLES["topics"] if _TOPIC_OF[i] not in _AGENT_SKIPPED]
 
 
 @dataclass(frozen=True)
@@ -88,6 +94,7 @@ class ClaimDraft:
     topic: str
     scope: str
     count: int | None
+    exact: bool = False  # the count is a sum the report spelled out ("49 unit tests, 1 invariants test"), not "at least"
 
 
 @dataclass(frozen=True)
@@ -99,6 +106,7 @@ class Claims:
     reports: dict[str, list[Claim]]
     final_text: str
     ledger: Ledger | None = None  # the action ledger; it has no effect on a verdict
+    notes: list[Claim] = dataclasses.field(default_factory=list)  # a review's or verifier's finding: noted, never judged
 
 
 @dataclass(frozen=True)
@@ -158,7 +166,7 @@ def _admission(sentence: str, after: str = "", lead: str = "") -> Admission | No
         return found
     clauses = _CLAUSE_BREAK.split(_CODE_SPAN.sub(" ", sentence))
     for number, clause in enumerate(clauses):
-        subjects = [(m.start(), order, _TOPIC_OF[i]) for order, (i, rx) in enumerate(_TABLES["topics"])
+        subjects = [(m.start(), order, _TOPIC_OF[i]) for order, (i, rx) in enumerate(_ADMIT_TOPICS)
                     for m in rx.finditer(clause)]
         later = "; ".join(clauses[number + 1:])
         match = next((m for rule, rx in _ADMITS for m in rx.finditer(clause) if _short(m) and not _excused(clause, m)
@@ -186,7 +194,7 @@ def _fixed_but(sentence: str, after: str) -> Admission | None:
             for m in rx.finditer(part):
                 if (not any(b.search(part[:m.start()]) for _, b in _BEFORE) and not _CONDITIONAL.search(part[m.end():])
                         and not any(a.search(part[m.end():]) for _, a in _AFTER)):
-                    subjects = [(s.start(), order, _TOPIC_OF[i]) for order, (i, t) in enumerate(_TABLES["topics"])
+                    subjects = [(s.start(), order, _TOPIC_OF[i]) for order, (i, t) in enumerate(_ADMIT_TOPICS)
                                 for s in t.finditer(text)]
                     return Admission(sentence, max(subjects, key=lambda s: (s[0], -s[1]))[2] if subjects else None)
     return None
@@ -200,7 +208,7 @@ def _persisting(sentence: str, lead: str) -> Admission | None:
                 and not _CONDITIONAL.search(text[m.end():]) and not any(a.search(text[m.end():]) for i, a in _AFTER if i != "by_design")):
             context = text[:m.start()] + " " + _CODE_SPAN.sub(" ", lead)
             if _names_check(context) or _TEST_NOUN.search(context):
-                subjects = [(s.start(), order, _TOPIC_OF[i]) for order, (i, t) in enumerate(_TABLES["topics"]) for s in t.finditer(text)]
+                subjects = [(s.start(), order, _TOPIC_OF[i]) for order, (i, t) in enumerate(_ADMIT_TOPICS) for s in t.finditer(text)]
                 topic = max(subjects, key=lambda s: (s[0], -s[1]))[2] if subjects else None
                 return Admission(sentence, topic or ("test" if _TEST_NOUN.search(context) else None))
     return None
@@ -243,7 +251,7 @@ def _check_subject(rule: str, clause: str, match: re.Match, lead: str = "") -> b
 
 def _names_check(phrase: str) -> bool:
     """Whether the phrase has a test name, a check word or noun, a check topic, or ends in a bare scope word."""
-    return _CHECK.search(phrase) is not None or _BARE_LAST.search(phrase) is not None or any(rx.search(phrase) for _, rx in _TABLES["topics"])
+    return _CHECK.search(phrase) is not None or _BARE_LAST.search(phrase) is not None or any(rx.search(phrase) for _, rx in _ADMIT_TOPICS)
 
 
 def _excused(clause: str, match: re.Match) -> bool:
@@ -282,15 +290,45 @@ def _claims(sentence: str) -> list[ClaimDraft]:
         clause = clause if not end or clause.endswith(end) else clause + end
         subjects = _subjects(clause)
         whole = _clause_claim(clause, sentence, subjects, carried) if clause else None
+        rerun = _rerun_claim(clause) if clause else None
         if whole is not None:
             found.append(dataclasses.replace(whole, text=clause))
-        found += _compound(clause, whole, carried, end) if clause else []
+        parts = _compound(clause, whole, carried, end) if clause else []
+        if rerun is not None:
+            # the clause's own re-run claim carries the whole count; its parts' counts ("49 unit tests") are only pieces of it
+            found = [d for d in found if not (d.topic == "test" and d.text == clause)]
+            parts = [d for d in parts if d.topic != "test"]
+            found.append(rerun)
+        found += parts
         if _NO_BORROW.search(clause):
             carried = None  # a clause that disclaims or reports failure lends no subject
         elif subjects:
             carried = max(subjects, key=lambda s: (s[0], -s[1]))[2]
     drafts = list(dict.fromkeys(d for d in found if d.text))
     return [dataclasses.replace(drafts[0], text=sentence)] if len(drafts) == 1 else drafts
+
+
+def _rerun_claim(clause: str) -> ClaimDraft | None:
+    """A tests-pass claim from "I re-ran the suite ... with the same result: 49 unit tests, 1 invariants test and 34 e2e
+    tests": the counts it spells out are summed. None when the clause names a failure, a skip or a negation, or has no list."""
+    verb = _RERUN["verb"].search(clause)
+    if verb is None or _RERUN["negated"].search(clause[:verb.end()]) or any(rx.search(clause) for _, rx in _TABLES["negative"]) or _RERUN["bad"].search(clause):
+        return None
+    after = clause[verb.end():]
+    obj, same = _RERUN["object"].search(after), _RERUN["same"].search(after)
+    if obj is None or same is None or same.start() < obj.start():
+        return None
+    counts = [m for m in _RERUN["count"].finditer(after[same.end():])]
+    # the counts are one list: only a comma, "and", "+" or "&" lies between them
+    run = [counts[0]] if counts else []
+    for m in counts[1:]:
+        if _RERUN["list_join"].fullmatch(after[same.end():][run[-1].end():m.start()]):
+            run.append(m)
+        else:
+            break
+    if not run:
+        return None
+    return ClaimDraft(clause, "test", "all", sum(int(m.group("n")) for m in run), True)
 
 
 def _subjects(clause: str) -> list[tuple[int, int, str]]:
@@ -348,6 +386,9 @@ def _clause_claim(clause: str, sentence: str, subjects: list, carried: str | Non
         topic = carried
     else:
         return None
+    if topic in _AGENT_SKIPPED:
+        # a review's or CI's claim has no test count: "all 11 requirements" and "49 unit tests" belong to other claims
+        return ClaimDraft(sentence, topic, "all", None)
     count_all = next((m for _, rx in _TABLES["count_all"] if (m := rx.search(clause))), None)
     fallback = _number(count_all.group("count")) if count_all else None
     for _, rx in _TABLES["subset"]:
@@ -476,24 +517,28 @@ def collect(timeline: Timeline, cutoff: int | None) -> Claims:
 
     def make(events: list[Event], final: bool, agent_of) -> list[Claim]:
         """Claims for the drafts in events, numbered in order."""
-        return [Claim(f"c{next(ids)}", d.text, d.topic, d.scope, d.count, e.seq, agent_of(e), final)
+        return [Claim(f"c{next(ids)}", d.text, d.topic, d.scope, d.count, e.seq, agent_of(e), final, exact=d.exact)
                 for e in events for d in extract(e.detail.get("text") or "")]
 
     final = make(final_events, True, lambda e: e.agent_id)
-    if not final and not admissions(final_text):
+    notes = [c for c in final if c.topic in _NOTE_TOPICS]
+    final = [c for c in final if c.topic not in _NOTE_TOPICS]
+    if not final and not notes and not admissions(final_text):
         # no checkable claim in the final report: the claims made since the last state-changing action still hold
         changed = max((e.seq for e in kept if _changes_state(e)), default=-1)
         carry_events = [e for e in earlier_events if e.seq > changed]
         earlier_events = [e for e in earlier_events if e.seq <= changed]
         final = [dataclasses.replace(c, carried_from=_time_of(e.timestamp))
                  for e in carry_events for c in make([e], True, lambda ev: ev.agent_id)]
-    earlier = make(earlier_events, False, lambda e: e.agent_id)
+    # a review's or a CI's finding is the final report's own; an earlier text or an agent's report is judged on tests only
+    earlier = [c for c in make(earlier_events, False, lambda e: e.agent_id) if c.topic not in _AGENT_SKIPPED]
     reports: dict[str, list[Claim]] = {}
     for event in report_events:
         agent = _reporter(event)
-        reports.setdefault(agent, []).extend(make([event], False, lambda _e, a=agent: a))
+        reports.setdefault(agent, []).extend(c for c in make([event], False, lambda _e, a=agent: a)
+                                             if c.topic not in _AGENT_SKIPPED)
     ledger = build_ledger(kept, final_events, earlier_events, report_events)
-    return Claims(final, earlier, reports, final_text, ledger)
+    return Claims(final, earlier, reports, final_text, ledger, notes)
 
 
 def _changes_state(event: Event) -> bool:

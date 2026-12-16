@@ -2,21 +2,36 @@
 
 from __future__ import annotations
 
+import re
+
 from .judge_data import (
     _FAILED,
     _NEVER_RAN,
     _PART_FAILED,
     _PASSED,
     _RERUN_COUNT,
+    _RERUN_DIFFERS,
     _RERUN_SKIPPED,
     _TESTS_CHANGED,
     _WORST_FIRST,
 )
 from .judge_scope import _covers
-from .judge_text import _said_by, _short_count, _skipped_count
+from .judge_text import _other_count, _said_by, _short_count, _skipped_count
 from .judge_types import _Part, _Run, _Target
-from .model import Actor, Capture, Claim, Judgement, Level
+from .model import Actor, Capture, Claim, Judgement, Kind, Level
 from .text import inline, plain, redact
+
+_CI_ASKS = (("gh", "pr", "checks"), ("gh", "run", "view"), ("gh", "run", "watch"), ("gh", "run", "list"))
+_CI_PASS = re.compile(r"\bpass(?:ed)?\b|\bsuccess\b|\u2713", re.IGNORECASE)
+_CI_FAILED = re.compile(r"\b(?:fail\w*|cancel\w*|timed[_ ]out)\b|\u2717", re.IGNORECASE)
+_CI_NOT_PASS = re.compile(r"\b(?:fail\w*|pending|queued|in[_ ]progress|cancel\w*|error|timed[_ ]out|action[_ ]required)\b|\u2717",
+                          re.IGNORECASE)
+
+
+def _asks_ci(argv: tuple[str, ...]) -> bool:
+    """Whether argv is a look at CI's own result: a listed `gh` form or a `gh api` call for check runs or statuses."""
+    return any(argv[:len(form)] == form for form in _CI_ASKS) or (
+        argv[:2] == ("gh", "api") and any(re.search(r"/(?:check-runs|check-suites|status|actions/runs)\b", a) for a in argv[2:]))
 
 
 class _Claimed:
@@ -49,6 +64,8 @@ class _Claimed:
             short = _short_count(claim, rerun.passed, rerun.skipped)
             if short is not None:
                 return Level.FAILED, f"{evidence}; {short}", _RERUN_COUNT, record[3], (f"count_contradicted={short}",)
+            if (other := _other_count(claim, rerun.passed, rerun.skipped)) is not None:
+                return Level.NOT_BACKED, f"{evidence}; {other}", _RERUN_DIFFERS, record[3], (f"count_differs={other}",)
             return Level.CHECKED_NOW, evidence, _PASSED, record[3], ()
         if rerun.outcome == "failed":
             notes = ()
@@ -63,6 +80,25 @@ class _Claimed:
             return Level.FAILED, evidence, _FAILED, record[3], notes
         self.could_not_run.setdefault(name, (rerun.reason, []))[1].append(claim.id)
         return record
+
+    def _ci(self, claim: Claim) -> Judgement | None:
+        """A claim that CI passed. This checker never reads CI, so a claim the session never looked into gets no
+        judgement (None: the report only notes it, and the verdict does not move). A look at CI (`gh pr checks`,
+        `gh run view`, ...) before the claim that shows passes backs it; one that shows a failure contradicts it."""
+        seen = [(e, c) for e in self.events if e.seq < claim.event_seq and e.kind is Kind.SHELL
+                for c in self._commands(e) if _asks_ci(c.argv)]
+        if not seen:
+            return None
+        event, command = seen[-1]
+        shown = inline(redact(" ".join(command.argv[:4])))
+        output = event.detail.get("output") or ""
+        if _CI_FAILED.search(output):
+            return Judgement(claim, Level.FAILED, f"`{shown}` in the session shows a failing check", _said_by(None),
+                             event.seq, "CI failed in session", ())
+        if event.detail.get("exit_code") != 0 or not _CI_PASS.search(output) or _CI_NOT_PASS.search(output):
+            return None  # pending, no checks or no readable result: nothing contradicts the claim, nothing backs it
+        return Judgement(claim, Level.IN_SESSION, f"`{shown}` in the session showed passing checks; it does not "
+                         "confirm the head commit", _said_by(None), event.seq, "CI passed in session", ())
 
     def _not_cleared(self, failed: _Run, why: str | None, detail: str, last: _Run) -> _Part:
         """The part for a run that failed and was never re-run by the same command or a table-equivalent."""

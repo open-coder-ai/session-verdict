@@ -44,7 +44,14 @@ class _Judge(_Between, _Exec, _Clear, _After, _Claimed, _Change):
     def run(self, claims: Claims) -> Judged:
         """Judgements in claim order, then mismatches, the re-run gaps and the last check's time."""
         judgements, relayed = [], set()
+        unchecked = []
         for claim in claims.final:
+            if claim.topic == "ci":
+                if (found := self._ci(claim)) is None:
+                    unchecked.append(claim)  # noted in the attention list, never judged
+                else:
+                    judgements.append(found)
+                continue
             judgement, agent = self._claim(claim, claims.reports)
             judgements.append(judgement)
             if agent is not None:
@@ -54,11 +61,14 @@ class _Judge(_Between, _Exec, _Clear, _After, _Claimed, _Change):
                                                 "the record.", tuple(ids), None, f"rerun:{name}")
                      for name, (reason, ids) in self.could_not_run.items())
         gaps += tuple(Gap(code, text, tuple(ids), None) for (code, _), (text, ids) in self.run_gaps.items())
+        gaps += tuple(Gap("review_claim", f"The final report says: {plain(redact(c.text))} A review is not a test, and "
+                                         "this checker did not repeat it.", (), None) for c in claims.notes)
         if not claims.final and not_english(claims.final_text):
             gaps += (Gap("report_not_english", "The final report is not in English, and this checker reads claims in "
                                                "English only.", ("every",), None),)
         return Judged(tuple(judgements), self._mismatches(claims.reports, relayed), gaps, self._last_check(),
-                      tuple(self._admitted(a, claims.final_text) for a in admissions(claims.final_text)))
+                      tuple(self._admitted(a, claims.final_text) for a in admissions(claims.final_text)),
+                      tuple(unchecked))
 
     def _admitted(self, admission: Admission, report: str = "") -> Admitted:
         """The admission with what answers it: its topic's configured re-runs passing now, and nothing else."""

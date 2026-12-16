@@ -50,6 +50,7 @@ from .judge_data import (  # noqa: F401
     _PASSED_THROUGH,
     _QUALIFIED,
     _RERUN_COUNT,
+    _RERUN_DIFFERS,
     _RERUN_SKIPPED,
     _RETRIED,
     _SCOPE_RX,

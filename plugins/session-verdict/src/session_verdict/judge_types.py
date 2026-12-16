@@ -6,7 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from .claims import Admission
-from .model import Event, Gap, Judgement, Level, Mismatch
+from .model import Claim, Event, Gap, Judgement, Level, Mismatch
 from .setting import Step
 
 
@@ -43,6 +43,7 @@ class Judged:
     gaps: tuple[Gap, ...]
     last_check_time: str | None
     admitted: tuple[Admitted, ...] = ()
+    ci_unchecked: tuple[Claim, ...] = ()  # CI claims the session never looked into: noted, not judged
 
 
 @dataclass(frozen=True)

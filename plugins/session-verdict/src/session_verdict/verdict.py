@@ -27,6 +27,7 @@ _SHOWN_PATHS = 10
 _PASSED_STEP = "passed_in_session_fails_now_step="
 _CLAIMED_LINE = "claimed_pass_over_failed_run_line="
 _SHORT_COUNT = "count_contradicted="
+_DIFFERS_COUNT = "count_differs="
 _CHILD_ID = "child_id="
 _AGENT_ID = "agent_id="
 # subagent gaps whose record was never read, so a claim relayed from that subagent rests on them
@@ -740,6 +741,8 @@ def _attention(judged: Judged, reruns: tuple[RerunResult, ...], attribution: Att
     items += [_claimed_over_failed(j) for j in judged.judgements if "claimed_pass_over_failed_run" in j.notes]
     items += [_count_item(j, n.removeprefix(_SHORT_COUNT)) for j in judged.judgements for n in j.notes
               if n.startswith(_SHORT_COUNT)]
+    items += [_differs_item(j, n.removeprefix(_DIFFERS_COUNT)) for j in judged.judgements for n in j.notes
+              if n.startswith(_DIFFERS_COUNT)]
     items += [_mismatch(m) for m in judged.mismatches if not m.relayed]
     if attribution.after_last_check:
         paths = attribution.after_last_check
@@ -803,6 +806,11 @@ def _claimed_over_failed(j: Judgement) -> str:
     where = f" (record line {line})" if line is not None else ""
     return f"**Claimed a pass over a failed run.** {claim_text(j.claim.text)} was said when the last run in the " \
            f"session had failed{where}."
+
+
+def _differs_item(j: Judgement, other: str) -> str:
+    """A claim that spelled out its test counts, and a run that shows another total."""
+    return f"**The test counts claimed are not the run's.** {claim_text(j.claim.text)}: {plain(other)}."
 
 
 def _count_item(j: Judgement, short: str) -> str:

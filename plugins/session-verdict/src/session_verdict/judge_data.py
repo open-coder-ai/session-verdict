@@ -46,10 +46,11 @@ _WORST_FIRST = (Level.FAILED, Level.NOT_BACKED, Level.CANT_TELL, Level.STALE, Le
 _PASSED, _FAILED, _PART_FAILED = "re-run passed", "re-run failed", "part of a failed re-run"
 _RERUN_COUNT = "re-run count contradicted"
 _RERUN_SKIPPED = "re-run count includes skipped"
+_RERUN_DIFFERS = "re-run count differs"
 # the reason of a part-of-run claim the record backs although its run failed; it caps the verdict at Partly done
 PART_OF_FAILED_RUN = "enough passes for a part-of-run claim"
 # the reasons of a level the re-run settled; any other level rests on the record
-RERUN_REASONS = frozenset({_PASSED, _FAILED, _PART_FAILED, _RERUN_COUNT, _RERUN_SKIPPED})
+RERUN_REASONS = frozenset({_PASSED, _FAILED, _PART_FAILED, _RERUN_COUNT, _RERUN_SKIPPED, _RERUN_DIFFERS})
 # each runner's own argument grammar: options that take a value, options that pick part of the suite, positionals
 _NARROWING = json.loads(Path(__file__).with_name("data").joinpath("narrowing.json").read_text(encoding="utf-8"))
 _GRAMMAR = sorted(((tuple(c.split()), e) for e in _NARROWING["runners"] for c in e["commands"]),

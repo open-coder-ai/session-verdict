@@ -54,6 +54,8 @@ class _Judge(_Between, _Exec, _Clear, _After, _Claimed, _Change):
                                                 "the record.", tuple(ids), None, f"rerun:{name}")
                      for name, (reason, ids) in self.could_not_run.items())
         gaps += tuple(Gap(code, text, tuple(ids), None) for (code, _), (text, ids) in self.run_gaps.items())
+        gaps += tuple(Gap("review_claim", f"The final report says: {plain(redact(c.text))} A review is not a test, and "
+                                         "this checker did not repeat it.", (), None) for c in claims.notes)
         if not claims.final and not_english(claims.final_text):
             gaps += (Gap("report_not_english", "The final report is not in English, and this checker reads claims in "
                                                "English only.", ("every",), None),)

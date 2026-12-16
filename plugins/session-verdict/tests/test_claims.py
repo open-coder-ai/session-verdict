@@ -212,6 +212,8 @@ TOPIC_CASES = {
     "all_everything": ("Everything works.", "Nothing works."),
     "all_checks": ("All checks pass.", "All tests pass."),
     "all_green": ("All green.", "All done."),
+    "ci_word": ("CI passed.", "Lint passed."),
+    "review_word": ("The security review found no issues.", "The tests found no issues."),
 }
 POSITIVE_CASES = {
     "pass": ("Tests have passed.", "The tests bypass the cache."),

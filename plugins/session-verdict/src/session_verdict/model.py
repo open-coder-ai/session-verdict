@@ -115,7 +115,7 @@ class Gap:
 
 @dataclass(frozen=True)
 class Claim:
-    """A completion claim; topic is test|lint|build|typecheck|all, scope is all|subset."""
+    """A completion claim; topic is test|lint|build|typecheck|all|ci|review, scope is all|subset."""
 
     id: str
     text: str
@@ -126,6 +126,7 @@ class Claim:
     agent_id: str
     final: bool
     carried_from: str | None = None  # when the final report had no claim: the time of the earlier report this was taken from
+    exact: bool = False  # the count is a sum the report spelled out, so a run that shows more or fewer contradicts it
 
 
 @dataclass(frozen=True)

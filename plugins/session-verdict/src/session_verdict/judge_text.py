@@ -40,6 +40,15 @@ def _skipped_count(claim: Claim, shown: int | None, skipped: int | None) -> str 
     return f"claimed {claim.count}, run shows {shown} passed and {skipped} skipped"
 
 
+def _other_count(claim: Claim, shown: int | None, skipped: int | None = None) -> str | None:
+    """"claimed N, run shows M" when a claim that spelled out its counts ("49 unit tests, 1 invariants test") names a
+    total the run does not show: more passing than claimed contradicts "the same result" as much as fewer does."""
+    if not claim.exact or claim.topic != "test" or claim.count is None or shown is None or shown == claim.count \
+            or shown < claim.count or (skipped and shown + skipped == claim.count):
+        return None
+    return f"claimed {claim.count}, run shows {shown}"
+
+
 def _counts(output: str) -> str:
     """What the output's test summary shows, as counts."""
     summary = summarize(output)

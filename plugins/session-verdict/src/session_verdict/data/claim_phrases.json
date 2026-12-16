@@ -21,7 +21,9 @@
     {"id": "build_compile", "topic": "build", "pattern": "\\bcompil(?:es|ed|ation|ing)\\b"},
     {"id": "all_everything", "topic": "all", "pattern": "\\beverything\\b"},
     {"id": "all_checks", "topic": "all", "pattern": "\\ball\\s+(?:the\\s+)?checks\\b"},
-    {"id": "all_green", "topic": "all", "pattern": "\\ball\\s+green\\b"}
+    {"id": "all_green", "topic": "all", "pattern": "\\ball\\s+green\\b"},
+    {"id": "ci_word", "topic": "ci", "pattern": "\\b(?:CI|continuous\\s+integration|github\\s+actions|(?:test|build|lint)\\s+job)\\b"},
+    {"id": "review_word", "topic": "review", "pattern": "\\b(?:(?:security|code|close|final)\\s+)?review(?:s|ers?)?\\b|\\b(?:verifiers?|auditors?)\\b"}
   ],
   "positive": [
     {"id": "pass", "pattern": "\\bpass(?:es|ed|ing)?\\b"},
@@ -57,10 +59,20 @@
     {"id": "admitted_failure", "pattern": "\\b(?:(?:[1-9]\\d*|__WORDS__|some|several|a\\s+few|many)\\s+(?:\\w+\\s+){0,2}?(?:fail|fails|failed|failing|errored)\\b(?!\\s+tests?\\b)|still\\s+(?:\\w+\\s+)?(?:fail(?:s|ed|ing)?|broken|erroring)\\b)"}
   ],
   "count_all": [
-    {"id": "all_n", "pattern": "\\ball\\s+(?:the\\s+)?(?P<count>(?:\\d+|__WORDS__))\\b"},
+    {"id": "all_n", "pattern": "\\ball\\s+(?:the\\s+)?(?P<count>(?:\\d+|__WORDS__))\\b(?!\\s+(?:requirements?|criteria|acceptance|items?|findings?|issues?|points?|steps?|tasks?|files?|commits?|reviewers?))"},
     {"id": "n_passed", "pattern": "\\b(?P<count>\\d+)\\s+passed\\b"},
     {"id": "n_tests", "pattern": "\\b(?P<count>\\d+)\\s+(?:(?!fail|error|broken)\\w+\\s+){0,2}tests?\\b(?!\\s+(?:fail|still|error|broken))"}
   ],
+  "rerun_claim": {
+    "verb": "\\b(?:re-?ran|re-?run|re-?executed|ran)\\b",
+    "object": "\\b(?:(?:the|our|my)\\s+)?(?:(?:full|whole|entire)\\s+)?(?:test\\s+)?(?:suite|tests?)\\b",
+    "same": "\\b(?:with\\s+)?(?:the\\s+)?(?:same|identical)\\s+(?:result|outcome)s?\\b",
+    "negated": "\\b(?:not|never|cannot|no\\s+longer|unable)\\b|n['\u2019]t\\b",
+    "bad": "\\b(?:fail\\w*|errors?|errored|red|broken|skipped|xfail\\w*|deselected)\\b",
+    "count": "\\b(?P<n>\\d+)\\s+(?:(?!fail|error|broken)\\w+\\s+){0,2}tests?\\b",
+    "list_join": "\\s*(?:,\\s*and|,|\\band\\b|\\+|&)\\s*"
+  },
+  "notes": {"topics": ["review"]},
   "checker": {
     "script": "scripts/session-verdict",
     "interpreter": "python[0-9.]*",

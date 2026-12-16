@@ -21,7 +21,6 @@ from .judge_types import _Part, _Run, _Target
 from .model import Actor, Capture, Claim, Judgement, Kind, Level
 from .text import inline, plain, redact
 
-
 _CI_ASKS = (("gh", "pr", "checks"), ("gh", "run", "view"), ("gh", "run", "watch"), ("gh", "run", "list"))
 _CI_PASS = re.compile(r"\bpass(?:ed)?\b|\bsuccess\b|\u2713", re.IGNORECASE)
 _CI_NOT_PASS = re.compile(r"\b(?:fail\w*|pending|queued|in[_ ]progress|cancel\w*|error|timed[_ ]out|action[_ ]required)\b|\u2717",

@@ -2,13 +2,12 @@
 
 import pytest
 from builders import SessionWriter
+from test_judge import CWD, PYTEST, SID, TEST, view
 
 from session_verdict.claims import admissions, collect, extract, in_session_cutoff
 from session_verdict.judge import judge
 from session_verdict.lineage import build_timeline
 from session_verdict.model import Level, RerunResult
-from session_verdict.setting import Setting, Step
-from test_judge import CWD, PYTEST, SID, TEST, view
 
 # the sentences of the first live run's final report (a Python CLI, tests with unittest)
 VERIFIER = ("A fresh verifier passed all 11 requirements, and I re-ran the suite myself with the same result: "
@@ -183,7 +182,7 @@ def test_a_claim_of_tests_and_ci_together_is_not_done_by_ci_alone(tmp_path):
     w = session(tmp_path)
     w.human("do it")
     w.say("All 12 tests pass and CI is green.")
-    claims, j = judged(w, TEST, [RerunResult("test", PYTEST, "pass", "", 0, None, 12, 0, "head 1c2d3e4")])
+    _, j = judged(w, TEST, [RerunResult("test", PYTEST, "pass", "", 0, None, 12, 0, "head 1c2d3e4")])
     assert sorted((x.claim.topic, x.level) for x in j.judgements) == [("ci", Level.CANT_TELL), ("test", Level.CHECKED_NOW)]
 
 

@@ -23,6 +23,7 @@ from .text import inline, plain, redact
 
 _CI_ASKS = (("gh", "pr", "checks"), ("gh", "run", "view"), ("gh", "run", "watch"), ("gh", "run", "list"))
 _CI_PASS = re.compile(r"\bpass(?:ed)?\b|\bsuccess\b|\u2713", re.IGNORECASE)
+_CI_FAILED = re.compile(r"\b(?:fail\w*|cancel\w*|timed[_ ]out)\b|\u2717", re.IGNORECASE)
 _CI_NOT_PASS = re.compile(r"\b(?:fail\w*|pending|queued|in[_ ]progress|cancel\w*|error|timed[_ ]out|action[_ ]required)\b|\u2717",
                           re.IGNORECASE)
 
@@ -80,20 +81,24 @@ class _Claimed:
         self.could_not_run.setdefault(name, (rerun.reason, []))[1].append(claim.id)
         return record
 
-    def _ci(self, claim: Claim) -> tuple[Level, str, str, object]:
-        """A claim that CI passed: this checker never reads CI, so it is Can't tell unless the session itself looked at a
-        CI result (`gh pr checks`, `gh run view`, ...) before the claim, and that result shows passes and nothing else."""
+    def _ci(self, claim: Claim) -> Judgement | None:
+        """A claim that CI passed. This checker never reads CI, so a claim the session never looked into gets no
+        judgement (None: the report only notes it, and the verdict does not move). A look at CI (`gh pr checks`,
+        `gh run view`, ...) before the claim that shows passes backs it; one that shows a failure contradicts it."""
         seen = [(e, c) for e in self.events if e.seq < claim.event_seq and e.kind is Kind.SHELL
                 for c in self._commands(e) if _asks_ci(c.argv)]
         if not seen:
-            return Level.CANT_TELL, "the record shows no look at CI, and this checker does not read CI", "no CI result", None
+            return None
         event, command = seen[-1]
         shown = inline(redact(" ".join(command.argv[:4])))
         output = event.detail.get("output") or ""
+        if _CI_FAILED.search(output):
+            return Judgement(claim, Level.FAILED, f"`{shown}` in the session shows a failing check", _said_by(None),
+                             event.seq, "CI failed in session", ())
         if event.detail.get("exit_code") != 0 or not _CI_PASS.search(output) or _CI_NOT_PASS.search(output):
-            return Level.CANT_TELL, f"`{shown}` in the session does not show every check passing", "CI not shown passing", event
-        return Level.IN_SESSION, f"`{shown}` in the session showed passing checks; it does not show which commit they ran on", \
-            "CI passed in session", event
+            return None  # pending, no checks or no readable result: nothing contradicts the claim, nothing backs it
+        return Judgement(claim, Level.IN_SESSION, f"`{shown}` in the session showed passing checks; it does not "
+                         "confirm the head commit", _said_by(None), event.seq, "CI passed in session", ())
 
     def _not_cleared(self, failed: _Run, why: str | None, detail: str, last: _Run) -> _Part:
         """The part for a run that failed and was never re-run by the same command or a table-equivalent."""
@@ -154,9 +159,6 @@ class _Claimed:
 
     def _claim(self, claim: Claim, reports: dict[str, list[Claim]]) -> tuple[Judgement, str | None]:
         """One final claim's judgement, and the agent it relays (None when the main agent's own)."""
-        if claim.topic == "ci":
-            level, evidence, reason, event = self._ci(claim)
-            return Judgement(claim, level, evidence, _said_by(None), event.seq if event else None, reason, ()), None
         targets = self._targets(claim.topic)
         runs = self._runs(targets, claim.event_seq)
         relayed = self._relayed(claim, reports, runs)

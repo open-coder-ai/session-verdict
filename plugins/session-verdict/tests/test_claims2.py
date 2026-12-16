@@ -104,10 +104,11 @@ def test_the_final_report_splits_into_judged_claims_and_review_notes(tmp_path):
     w.say(f"{VERIFIER} {CI} {REVIEW}")
     claims, j = judged(w, TEST, [run84()])
     assert sorted(c.topic for c in claims.final) == ["ci", "test"]
+    assert [c.topic for c in j.ci_unchecked] == ["ci"]
     assert sorted(c.topic for c in claims.notes) == ["review", "review"]
     by = {x.claim.topic: x for x in j.judgements}
     assert (by["test"].level, by["test"].reason) == (Level.CHECKED_NOW, "re-run passed")
-    assert (by["ci"].level, by["ci"].reason) == (Level.CANT_TELL, "no CI result")
+    assert "ci" not in by
     assert [g.code for g in j.gaps].count("review_claim") == 2
     assert all(not g.affects for g in j.gaps if g.code == "review_claim")
 
@@ -152,38 +153,34 @@ def test_the_session_run_is_compared_too(tmp_path):
     assert j2.judgements[0].level is Level.IN_SESSION
 
 
-@pytest.mark.parametrize("command,output,exit_code,level", [
-    ("gh pr checks 12", "test\tpass\t1m\nlint\tpass\t10s", 0, Level.IN_SESSION),
-    ("gh run view 99", "✓ main CI · 99\nJOBS\n✓ test in 1m", 0, Level.IN_SESSION),
-    ("gh pr checks 12", "test\tpass\t1m\nlint\tfail\t10s", 1, Level.CANT_TELL),
-    ("gh pr checks 12", "test\tpass\t1m\nlint\tpending\t0", 8, Level.CANT_TELL),
-    ("gh pr checks 12", "test\tpass\t1m\nlint\tpending\t0", 0, Level.CANT_TELL),
-    ("gh pr checks 12", "no checks reported", 0, Level.CANT_TELL),
+@pytest.mark.parametrize("command,output,exit_code,levels", [
+    ("gh pr checks 12", "test\tpass\t1m\nlint\tpass\t10s", 0, [Level.IN_SESSION]),
+    ("gh run view 99", "\u2713 main CI \u00b7 99\nJOBS\n\u2713 test in 1m", 0, [Level.IN_SESSION]),
+    # the session's own output contradicts the claim
+    ("gh pr checks 12", "test\tpass\t1m\nlint\tfail\t10s", 1, [Level.FAILED]),
+    ("gh pr checks 12", "test\tpass\t1m\nlint\tfail\t10s", 0, [Level.FAILED]),
+    # nothing backs it and nothing contradicts it: not judged
+    ("gh pr checks 12", "test\tpass\t1m\nlint\tpending\t0", 8, []),
+    ("gh pr checks 12", "test\tpass\t1m\nlint\tpending\t0", 0, []),
+    ("gh pr checks 12", "no checks reported", 0, []),
 ])
-def test_ci_is_in_session_only_when_the_session_looked_at_passing_checks(tmp_path, command, output, exit_code, level):
+def test_ci_is_judged_only_when_the_session_looked_at_it(tmp_path, command, output, exit_code, levels):
     w = session(tmp_path)
     w.human("do it")
     w.bash(command, output, exit_code=exit_code)
     w.say(CI)
     _, j = judged(w, TEST)
-    assert [x.level for x in j.judgements] == [level]
+    assert [x.level for x in j.judgements] == levels
+    assert len(j.ci_unchecked) == (0 if levels else 1)
 
 
-def test_ci_with_no_look_at_it_is_cant_tell_and_never_checked_now(tmp_path):
+def test_a_ci_claim_the_session_never_looked_at_is_noted_and_never_judged(tmp_path):
     w = session(tmp_path)
     w.human("do it")
     w.bash("python3 -m pytest -q", PASS)
     w.say(CI)
     _, j = judged(w, TEST, [run84()])
-    assert [(x.level, x.reason) for x in j.judgements] == [(Level.CANT_TELL, "no CI result")]
-
-
-def test_a_claim_of_tests_and_ci_together_is_not_done_by_ci_alone(tmp_path):
-    w = session(tmp_path)
-    w.human("do it")
-    w.say("All 12 tests pass and CI is green.")
-    _, j = judged(w, TEST, [RerunResult("test", PYTEST, "pass", "", 0, None, 12, 0, "head 1c2d3e4")])
-    assert sorted((x.claim.topic, x.level) for x in j.judgements) == [("ci", Level.CANT_TELL), ("test", Level.CHECKED_NOW)]
+    assert j.judgements == () and [c.topic for c in j.ci_unchecked] == ["ci"]
 
 
 PASS = "......\n84 passed in 1s"

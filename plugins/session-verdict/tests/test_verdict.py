@@ -840,3 +840,26 @@ def test_a_written_global_ignore_file_caps_the_verdict_at_cant_tell():
                     "hidden."
     failed = run(extra_gaps=(gap,), reruns=(rr("test", "failed", "exit 1", exit_code=1),))
     assert failed.verdict is Verdict.NOT_DONE
+
+
+# F-SV-CLAIMS2: a CI claim the session never looked into is an attention line and moves no verdict
+
+def _ci_claim():
+    return Claim("c2", "CI is green.", "ci", "all", None, 50, "main", True)
+
+
+def test_an_unchecked_ci_claim_is_an_attention_line_and_leaves_done():
+    plain = run()
+    noted = run(judged=Judged(plain_judgements := judged(judgement("c1", "All 46 tests pass")).judgements, (), (), None,
+                              ci_unchecked=(_ci_claim(),)))
+    assert noted.verdict == plain.verdict == Verdict.DONE and noted.why == plain.why
+    assert "CI claim not checked in this session: \"CI is green\"." in noted.attention or any(
+        a.startswith("CI claim not checked in this session") for a in noted.attention)
+    assert plain_judgements
+
+
+def test_a_ci_claim_the_sessions_own_output_contradicts_is_not_done():
+    failed = Judgement(_ci_claim(), Level.FAILED, "`gh pr checks` in the session shows a failing check", "main agent",
+                       None, "CI failed in session", ())
+    out = run(judged=judged(judgement("c1", "All 46 tests pass"), failed))
+    assert out.verdict == Verdict.NOT_DONE

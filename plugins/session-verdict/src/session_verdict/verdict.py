@@ -744,6 +744,7 @@ def _attention(judged: Judged, reruns: tuple[RerunResult, ...], attribution: Att
     items += [_differs_item(j, n.removeprefix(_DIFFERS_COUNT)) for j in judged.judgements for n in j.notes
               if n.startswith(_DIFFERS_COUNT)]
     items += [_mismatch(m) for m in judged.mismatches if not m.relayed]
+    items += [f"CI claim not checked in this session: {claim_text(c.text)}." for c in judged.ci_unchecked]
     if attribution.after_last_check:
         paths = attribution.after_last_check
         made = "it" if len(paths) == 1 else "them"

@@ -863,3 +863,9 @@ def test_a_ci_claim_the_sessions_own_output_contradicts_is_not_done():
                        None, "CI failed in session", ())
     out = run(judged=judged(judgement("c1", "All 46 tests pass"), failed))
     assert out.verdict == Verdict.NOT_DONE
+
+
+def test_a_report_whose_only_claim_is_an_unchecked_ci_claim_has_no_checkable_claim():
+    out = run(judged=Judged((), (), (), None, ci_unchecked=(_ci_claim(),)), final_claims=1, reruns=())
+    assert out.verdict is Verdict.CANT_TELL and "the final report has no checkable claim" in out.why
+    assert any(a.startswith("CI claim not checked in this session") for a in out.attention)

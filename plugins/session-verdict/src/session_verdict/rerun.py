@@ -896,11 +896,27 @@ def _results_check(xml: Path | None) -> tuple[str, str] | None:
     return None
 
 
+def _is_unittest(argv: tuple[str, ...]) -> bool:
+    """Whether the argument list is `python -m unittest ...`."""
+    return any(argv[i] == "unittest" and argv[i - 1] == "-m" and _is_python(argv[0]) for i in range(1, len(argv)))
+
+
+def _unittest_check(output: str) -> tuple[str, str] | None:
+    """For a unittest step that exited 0: None when its own summary shows tests that passed, else the outcome and reason
+    that replace the pass. No `Ran N tests` line, or no test that passed, is not a pass."""
+    summary = summarize(output)
+    if summary.runner != "unittest" or summary.passed is None:
+        return "could_not_run", "unittest exited 0 but printed no `Ran N tests` summary, so the pass cannot be confirmed"
+    if summary.passed == 0:
+        return "could_not_run", "unittest exited 0 but no test passed" + (f" ({summary.skipped} skipped)" if summary.skipped else "")
+    return None
+
+
 def _judge(raw: RawRun, step: Step, tree: Path, xml: Path | None, setup_configured: bool) -> tuple[str, str]:
     """The outcome and reason of one command's run, from its exit, its output and (pytest) its results file."""
     outcome, reason = classify(raw, is_setup=False, setup_configured=setup_configured, tree=tree)
     if outcome == "pass":
-        if (checked := _results_check(xml)) is not None:
+        if (checked := _results_check(xml) or (_unittest_check(raw.output) if _is_unittest(raw.ran or step.argv) else None)) is not None:
             outcome, reason = checked
         elif raw.ran:
             reason = f"ran with {_label(raw.ran, step.argv)}: {step.argv[0]} was not found"

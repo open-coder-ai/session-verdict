@@ -13,6 +13,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from .command_writes import command_writes, patch_operands, wants_patch
 from .model import Event, Kind, Level, Status
 from .shell import Unwrapped, bash_path, git_words, unwrapped
 
@@ -366,6 +367,13 @@ def _shell_facts(event: Event, u: Unwrapped) -> tuple[list[Fact], bool]:
         facts += _read_facts(head, args, u, event, ok, base)
     if head not in ("rm", "unlink", "git"):
         facts += [Fact("write", ok, args={"path": w, "how": "shell"}, **base) for w in c.writes]
+    # a write the shell reader has no rule for: git checkout and restore, git apply, patch, perl -i, touch, dd, curl -o
+    text = event.detail.get("command")
+    patch = text if wants_patch(c.argv) and isinstance(text, str) and "+++ " in text and not patch_operands(c.argv) \
+        else None
+    named = {f.args["path"] for f in facts if f.kind == "write"}
+    facts += [Fact("write", ok, args={"path": w, "how": "shell"}, **base)
+              for w in command_writes(c.argv, c.cwd, patch) if w not in named]
     script = _runs_script(head, args)
     return facts, script
 

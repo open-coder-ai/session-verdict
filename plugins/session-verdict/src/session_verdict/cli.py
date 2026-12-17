@@ -224,7 +224,7 @@ def _check_in(root_fd, target, session_id, repo, base, children, session_file, i
     clock.lap("read")
     side = _repo_side(repo, base, timeline, session_id if has_events else None)
     clock.lap("repo_and_reruns")
-    view = repo_view(side.top, side.unsafe or side.failed, side.facts.has_commits)
+    view = repo_view(side.top, side.unsafe or side.failed, side.facts.has_commits, base=side.base.commit)
     judged = judge(timeline, claims, side.setting, side.reruns, view)
     # with no session no change has an agent record to be compared with, so none is attributed
     attribution = _attribution(side, timeline, judged) if has_events else Attribution((), (), None, ())

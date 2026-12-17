@@ -1298,7 +1298,10 @@ Each rule has its wrong case and its correct case in `tests/test_fix_judge2.py`.
   down in the repo's own `Makefile` or `package.json`, runs `git commit`, `git tag`, `git merge`, `git rebase`,
   `npm version` or the like is treated like `GIT_COMMITTER_DATE`: the step chooses the commit's date, so a later commit
   is not called someone else's (Partly done, "commits_may_be_the_sessions"). A `make test` that only tests changes
-  nothing. Best-effort: a step inside a script the recipe calls is not read.
+  nothing, and neither does a listing such as `git tag --list` or `git merge-base`. When the recipe cannot be fully read
+  (a bare `make` with a default target, a target with prerequisites, several targets, `-C`, `-f` or another option that
+  points at a file), the whole Makefile or package.json is searched for a commit-making step, and one anywhere counts.
+  Best-effort: a step inside a script the recipe calls is not read.
 - **No re-run.** With nothing re-run, only the setting file decides the check; a later change under `tests/` and one to
   `pytest.ini` are treated alike and lower nothing.
 - **A base the agent could move.** A base resolved through origin/HEAD or a typed ref gives at most Partly done

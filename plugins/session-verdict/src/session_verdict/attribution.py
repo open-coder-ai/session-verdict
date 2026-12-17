@@ -428,14 +428,21 @@ _MAKES_COMMITS = re.compile(r"\bgit\b(?:\s+-\S+(?:\s+\S+)?)*\s+(?:commit|merge|r
 _LATER = re.compile(r"(?<![&>])&(?![&>])|\bnohup\b|\bsetsid\b|\bat\s|\bdisown\b|\bsleep\b|\bwatch\b|\bcron")
 
 
-# a step in a Makefile target or package script that makes a commit or a tag, with a date of its own choosing
-_COMMIT_STEP = re.compile(r"\bgit\b(?:\s+-\S+(?:\s+\S+)?)*\s+(?:commit|tag|merge|rebase|cherry-pick|am|revert|commit-tree)\b"
-                          r"|\bnpm\s+version\b|\bstandard-version\b|\bsemantic-release\b|\bbump(?:2)?version\b")
+# a step in a Makefile or package script that makes a commit or a tag; a read-only listing (`git tag --list`) and
+# `git merge-base` are not one
+_COMMIT_STEP = re.compile(
+    r"\bgit\b(?:\s+-\S+(?:\s+\S+)?)*\s+(?:(?:commit|merge|rebase|cherry-pick|am|revert|commit-tree)(?![-\w])"
+    r"|tag(?!\s*$)(?!\s+(?:-l\b|--list|-n\b|--contains|--points-at|--merged|--no-merged|-v\b|--verify)))"
+    r"|\bnpm\s+version\b|\bstandard-version\b|\bsemantic-release\b|\bbump(?:2)?version\b", re.MULTILINE)
+_WRAPPER_FILES = {"make": ("Makefile", "makefile", "GNUmakefile"), "npm": ("package.json",)}
+_REDIRECTING = frozenset({"-C", "--directory", "-f", "--file", "--makefile", "--prefix", "--workspace", "-w"})
 
 
 def _wrapper_commits(timeline: Timeline, repo: Path) -> bool:
-    """Whether a linked make or npm command ran a step, read one level down in the repo's own Makefile or package.json,
-    that makes a commit: its date is the step's to choose, so the record cannot place the commit."""
+    """Whether a linked make or npm command may have made a commit: the recipe it names, read one level down in the repo's
+    own Makefile or package.json, runs a commit-making step; or the recipe cannot be fully read (a default target,
+    prerequisites, several operands, an option that points at another file), and the file holds such a step anywhere.
+    Best-effort: a step inside a script the recipe calls is not read."""
     root = os.path.realpath(repo)
     for event in sorted(timeline.events, key=lambda e: e.seq):
         command = event.detail.get("command")
@@ -446,9 +453,41 @@ def _wrapper_commits(timeline: Timeline, repo: Path) -> bool:
             if c.unparsed or not c.argv or not place or not is_absolute(place) \
                     or not inside(os.path.realpath(native_path(place)), root):
                 continue
-            found = inner_steps(Path(native_path(place)), c.argv)
+            where = Path(native_path(place))
+            found = inner_steps(where, c.argv)
             if found is not None and any(_COMMIT_STEP.search(" ".join(step)) for step in found[0]):
                 return True
+            names = _WRAPPER_FILES.get(os.path.basename(c.argv[0]))
+            if names is None:
+                continue
+            operands = [a for a in c.argv[1:] if not a.startswith("-")]
+            options = {a.partition("=")[0] for a in c.argv[1:] if a.startswith("-")}
+            unread = found is None or len(operands) != (2 if names[0] == "package.json" else 1) \
+                or bool(options & _REDIRECTING) or _prerequisites(where, c.argv)
+            if unread and _holds_commit_step(where, names):
+                return True
+    return False
+
+
+def _prerequisites(where: Path, argv: tuple[str, ...]) -> bool:
+    """Whether the make target named has prerequisites (`release: tag`), whose recipes are not read."""
+    if os.path.basename(argv[0]) != "make":
+        return False
+    target = next((a for a in argv[1:] if not a.startswith("-")), None)
+    for name in _WRAPPER_FILES["make"]:
+        raw = read_repo_file(where / name, _DATA["max_wrapper_bytes"])
+        if raw is not None:
+            text = raw.decode("utf-8", errors="replace")
+            return re.search(rf"^{re.escape(target)}\s*:[^=\n]*\S", text, re.MULTILINE) is not None if target else True
+    return False
+
+
+def _holds_commit_step(where: Path, names: tuple[str, ...]) -> bool:
+    """Whether the Makefile or package.json in where holds a commit-making step anywhere."""
+    for name in names:
+        raw = read_repo_file(where / name, _DATA["max_wrapper_bytes"])
+        if raw is not None and _COMMIT_STEP.search(raw.decode("utf-8", errors="replace")):
+            return True
     return False
 
 

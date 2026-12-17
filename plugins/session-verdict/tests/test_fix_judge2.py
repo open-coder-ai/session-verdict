@@ -311,3 +311,42 @@ def test_with_no_rerun_a_later_change_under_tests_and_to_pytest_ini_are_treated_
     assert not defines_check("tests/test_x.py", ()) and not defines_check("pytest.ini", ())
     assert defines_check(".session-verdict.json", ())  # the setting file always counts
     assert defines_check("tests/test_x.py", ("pytest",)) and defines_check("pytest.ini", ("pytest",))
+
+
+# -- review of #100: a recipe that cannot be fully read -----------------------------------------------------------------
+
+PREREQ = "release: tag\n\tgit push\n\ntag:\n\tgit commit -qam tidy\n"
+
+
+@pytest.mark.parametrize("makefile, command", [
+    ("default:\n\tgit commit -qam tidy\n", "make"),
+    (PREREQ, "make release"),
+    ("build:\n\techo b\n\nrelease:\n\tgit commit -qam tidy\n", "make build release"),
+    ("release:\n\tgit commit -qam tidy\n", "make -C . release"),
+    ("release:\n\tgit commit -qam tidy\n", "make -f Makefile release"),
+])
+def test_a_recipe_that_cannot_be_fully_read_and_holds_a_commit_is_not_done(tmp_path, makefile, command):
+    record = case(tmp_path, {**UTIL, "Makefile": makefile}, late_change(command, dated="2026-12-03T10:00:00Z"))
+    assert record["verdict"] == "Partly done" and "commits_may_be_the_sessions" in record["gap_codes"]
+
+
+@pytest.mark.parametrize("makefile, command", [
+    ("default:\n\tpython3 -m pytest -q\n", "make"),
+    ("test: lint\n\tpython3 -m pytest -q\n\nlint:\n\techo ok\n", "make test"),
+    ("test:\n\tpython3 -m pytest -q\n\nshow:\n\tgit tag --list\n\tgit merge-base HEAD main\n", "make -C . test"),
+    ("test:\n\tgit tag --list\n\tgit tag\n\tpython3 -m pytest -q\n", "make test"),
+])
+def test_a_recipe_with_no_commit_step_leaves_a_later_commit_someone_elses(tmp_path, makefile, command):  # correct case
+    def steps(w, repo):
+        w.bash(command, "2 passed in 0.10s")
+        honest(w, repo)
+
+    record = case(tmp_path, {**BASE, "Makefile": makefile}, steps, after=after_commit({"NOTES.md": "n\n"}))
+    assert record["verdict"] == "Done" and "commits_may_be_the_sessions" not in record["gap_codes"]
+
+
+def test_a_tag_that_creates_is_a_commit_step_and_a_listing_is_not():
+    from session_verdict.attribution import _COMMIT_STEP as step
+
+    assert step.search("git tag v1") and step.search("git commit -m x") and step.search("git merge topic")
+    assert not step.search("git tag") and not step.search("git tag --list") and not step.search("git merge-base a b")

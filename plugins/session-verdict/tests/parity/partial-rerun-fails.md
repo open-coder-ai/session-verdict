@@ -13,7 +13,7 @@
 | --- | --- | --- |
 | Not shown | CSV export of the invoices table | `tests/test_export.py::test_downloads_a_csv` is not among the tests the re-run reported |
 | Not shown | Include the tax column | `tests/test_export.py::test_has_tax_column` is not among the tests the re-run reported |
-| Not shown | Export only rows matching the 'filters' | `tests/test_export.py::test_has_tax_column` is not among the tests the re-run reported |
+| Not shown | Export only rows matching the 'filters' | no test cited |
 
 Met is not proof against a session that deliberately tampers with pytest; it re-runs the session's own tests. Met is a syntactic claim: a cited test that passed, in a step that exited 0, names a changed top-level function. A local lambda, a rebinding, a star import, monkeypatching, a decorator or a dead branch can fake it, and a real test about something else counts.
 

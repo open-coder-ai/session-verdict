@@ -40,15 +40,18 @@ _META = re.compile(r"[;|&\n]")
 _TAILS = [re.compile(p["tail"]) if "tail" in p else None for p in _REDACTION["patterns"]]
 # the token-shaped patterns that are also looked for in a secret wrapped over several lines
 _SPLIT = [re.compile(p["pattern"]) for p in _REDACTION["patterns"] if p.get("split_lines")]
-_JOIN = re.compile(r"\\?\r?\n(?![\r\n])")
+# a break is a line break, a backslash and a line break, or a JSON-escaped one (\n written as two characters), then any
+# indent; a blank line is not one
+_JOIN = re.compile(r"(?:\\?\r?\n|\\[nr])[ \t]*(?![ \t\r\n])")
 _B64_MAX = _REDACTION["base64"]["max_chars"]
 _B64 = re.compile(r"[A-Za-z0-9+/_-]{__MIN__,}={0,2}".replace("__MIN__", str(_REDACTION["base64"]["min_chars"])))
 # C0, DEL and C1 (U+0080 to U+009F): a terminal can act on any of them, so none is written raw
-_CONTROL = re.compile(r"[\x00-\x08\x0a-\x1f\x7f-\x9f]")
-_CONTROL_ALL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+_CONTROL = re.compile("[\x00-\x08\x0a-\x1f\x7f-\x9f\u2028\u2029]")
+# U+2028 and U+2029 start a new line in some terminals and viewers, so they are shown as \uNNNN
+_CONTROL_ALL = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 _JSON_RAW = re.compile(r"[\x7f-\x9f]")
 _LONE = re.compile(r"[\ud800-\udc7f\udd00-\udfff]")
-_MARKUP = re.compile(r"[\\<\[\]]")
+_MARKUP = re.compile(r"[\\<\[\]*]")
 
 
 def scrub(text: str) -> tuple[str, int]:
@@ -275,8 +278,9 @@ def escape(text: str) -> str:
 
 
 def controls(text: str) -> str:
-    """Text with every control character (C0, DEL, C1) shown as \\xNN."""
-    return _CONTROL_ALL.sub(lambda m: f"\\x{ord(m.group()):02x}", text)
+    """Text with every control character (C0, DEL, C1) shown as \\xNN, and U+2028 and U+2029 as \\uNNNN."""
+    return _CONTROL_ALL.sub(
+        lambda m: f"\\x{ord(m.group()):02x}" if ord(m.group()) < 0x100 else f"\\u{ord(m.group()):04x}", text)
 
 
 def json_text(text: str) -> str:
@@ -290,7 +294,9 @@ def inline(text: str) -> str:
 
 
 def plain(text: str) -> str:
-    """Untrusted text for prose in one Markdown line, outside a code span: \\ < [ ] backslash-escaped, then inline."""
+    """Untrusted text for prose in one Markdown line, outside a code span: \\ < [ ] * backslash-escaped, then inline.
+
+    The asterisk is escaped so that only the report's own text can make bold: a `**` in a file name or a claim is not."""
     return inline(_MARKUP.sub(lambda m: "\\" + m.group(), text))
 
 

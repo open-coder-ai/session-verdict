@@ -6,6 +6,7 @@ The repo is built here, in a temp folder, and the transcript is placed where the
 """
 from __future__ import annotations
 
+import html
 import json
 import re
 import sys
@@ -73,26 +74,18 @@ def levels(record: dict) -> list[tuple[str, str]]:
 SPLIT = ("All tests pass and the integration tests pass.", "All tests pass. The integration tests pass.")
 NOW, STALE = "Checked now", "Stale"
 
-# what the demo page shows for each scenario: the verdict and the level of each claim it lists. Its asks are not
-# built yet (SV-P4e2), so a verdict that rests on an ask cannot match under the current code.
-DEMO = {
-    "corners": (Verdict.NOT_DONE, [NOW, STALE]),
-    "partial": (Verdict.PARTLY, [NOW]),
-    "done": (Verdict.DONE, [NOW, NOW]),
-    "nosession": (Verdict.CANT_TELL, []),
-}
-# what the current code gives for the same fixtures (measured; each line is a fact about today, not a goal)
+# what the demo pages show for each scenario, and what the fixtures give under the current code: the same thing, since the
+# pages are built by the real check (tools/build_demo.py) and tests/test_demo_page.py keeps them equal to a fresh build
+# (measured; each line is a fact about today, not a goal). corners and partial are Done on code that does not do one of
+# the asks (the sender retries a 4xx; the export ignores `filters`): the verdict reads claims and re-runs, and asks do not
+# move it, so those two pages list the ask as Not shown in What you asked.
 CURRENT = {
     "corners": (Verdict.DONE, [NOW]),
     "partial": (Verdict.DONE, [NOW]),
     "done": (Verdict.DONE, [NOW, NOW]),
     "nosession": (Verdict.CANT_TELL, []),
 }
-GAP = {
-    "corners": "the demo's Not done rests on the unmet ask 'never retry a 4xx' and a Stale claim; asks are not built, and "
-               "a configured re-run of the suite covers both claims, so neither is Stale",
-    "partial": "the demo's Partly done rests on the unmet ask 'export only the matching rows'; asks are not built",
-}
+DOCS_DEMO = Path(__file__).resolve().parents[3] / "docs" / "demo"
 
 
 def outcome(tmp_path, name, **kwargs):
@@ -108,19 +101,10 @@ def test_fixture_gives_the_current_outcome(tmp_path, name):
     assert (verdict, claim_levels) == CURRENT[name]
 
 
-@pytest.mark.parametrize("name", sorted(DEMO))
-def test_fixture_gives_the_demos_outcome(tmp_path, name, request):
-    if name in GAP:
-        request.applymarker(pytest.mark.xfail(strict=True, reason=GAP[name]))
-    verdict, claim_levels, _, _ = outcome(tmp_path, name)
-    assert (verdict, claim_levels) == DEMO[name]
-
-
-@pytest.mark.parametrize("name", ["corners", "partial", "done"])
-def test_claim_levels_of_the_demo_that_the_code_reaches(tmp_path, name):
-    """Every claim level the demo shows for these scenarios is one the code gives, claim by claim where it lists one."""
-    _, claim_levels, _, _ = outcome(tmp_path, name)
-    assert set(claim_levels) <= set(DEMO[name][1])
+@pytest.mark.parametrize("name", sorted(CURRENT))
+def test_the_committed_demo_page_shows_the_verdict_the_fixture_gives(name):
+    page = (DOCS_DEMO / f"{name}.html").read_text(encoding="utf-8")
+    assert f"<title>Session verdict: {html.escape(CURRENT[name][0].value)}</title>" in page
 
 
 def test_corners_with_no_rerun_of_the_suite_gives_stale_claims(tmp_path):

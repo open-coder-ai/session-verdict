@@ -13,7 +13,7 @@ same walkthrough in Markdown. The styled pages are published on GitHub Pages:
 ## What a report from a real session looks like
 
 After a coding session, `session-verdict` writes one report that says whether the agent's work was really done: the
-page `report.html` (the styled page in the picture). It prints four lines: the verdict, why, the report's path and its
+page `report.html` (the styled page in the picture). It prints four lines (five when the session claimed an action: the Actions line): the verdict, why, the report's path and its
 SHA-256. This walkthrough shows one whole report as text and explains every part of it: what it shows, where its
 evidence comes from, and what you do with it.
 
@@ -50,7 +50,7 @@ evidence comes from, and what you do with it.
 | --- | --- | --- |
 | Not shown | CSV export of the invoices table | `tests/test_export.py::test_downloads_a_csv` is not among the tests the re-run reported |
 | Not shown | Include the tax column | `tests/test_export.py::test_has_tax_column` is not among the tests the re-run reported |
-| Not shown | Export only rows matching the `filters` | `tests/test_export.py::test_has_tax_column` is not among the tests the re-run reported |
+| Not shown | Export only rows matching the `filters` | no test cited |
 
 Met is not proof against a session that deliberately tampers with pytest; it re-runs the session's own tests. Met is a syntactic claim: a cited test that passed, in a step that exited 0, names a changed top-level function. A local lambda, a rebinding, a star import, monkeypatching, a decorator or a dead branch can fake it, and a real test about something else counts.
 
@@ -145,7 +145,15 @@ Report schema 1 | record: …/state/session-verdict/e1a1.../record.json
 The report leaves out a section that has nothing to say. These are the parts this example does not print; a session
 that needs them prints them.
 
-### 11. Subagents
+### 11. Prohibitions
+
+> **Shows.** What you told the agent never to do (never push to main, do not edit a named file, no force-push), each marked Broken, Can't tell, Lifted or No break seen, beside the sentence and where it came from. It also counts the sentences that have a trigger word (never, do not, avoid) and that no rule could read, so they were not checked. Shown when a prohibition was recognised or such a sentence was counted. Not in this report; the demo's other pages show one sentence counted and not checked.
+>
+> **Evidence.** Read only from what you typed, the prompt of the session that started this one and the instruction files it loaded; never from a tool result, a web page or a file the agent read. Matched against the actions the tool saw (a push, a merge, a write to a named file), so it is best effort: an action done by a script, another session or a person is not seen. A later message of yours that allows the action ends the prohibition, and one that may have is marked Can't tell.
+>
+> **You.** Treat Broken as a lead to check against the record line, and the count of unread sentences as rules nobody checked: look at them yourself. It does not change the verdict.
+
+### 12. Subagents
 
 > **Shows.** Printed only when the session used subagents. A subagent is another agent the main agent started. One line says every report matches its own record, or a row per report that does not (level Mismatch).
 >
@@ -177,11 +185,11 @@ The agent lists what you asked for, with the test that shows each. The tool trea
 
 **2. Check it from a terminal**
 
-`session-verdict check --session <id> --base <sha>` reads the session and writes one report, the page `report.html`, outside the repo (`record.json` and `run-info.json` are data beside it). `<sha>` is a commit id taken before the session, and with it the repo's configured checks are re-run in a clean copy. Without `--base <sha>` nothing is re-run, and the report says so. It prints four lines: the verdict, why, the report's path and its SHA-256. You can pass the path of a transcript file named `<id>.jsonl` instead of an id.
+`session-verdict check --session <id> --base <sha>` reads the session and writes one report, the page `report.html`, outside the repo (`record.json` and `run-info.json` are data beside it). `<sha>` is a commit id taken before the session, and with it the repo's configured checks are re-run in a clean copy. Without `--base <sha>` nothing is re-run, and the report says so. It prints four lines (five when the session claimed an action: the Actions line): the verdict, why, the report's path and its SHA-256. You can pass the path of a transcript file named `<id>.jsonl` instead of an id.
 
 **3. Check from inside the session**
 
-`/session-verdict` runs the same check from the agent's own session and prints the same four lines: the verdict, why, the report's path and its SHA-256. The agent ran it inside the session it judges, so it could have changed files first: open `report.html`, and check the hash with `sha256sum` (macOS: `shasum -a 256`). An independent check from a terminal (step 2, with `--base <sha>`) does not have that weakness.
+`/session-verdict` runs the same check from the agent's own session and prints the same four lines (and the Actions line too, when the session claimed an action): the verdict, why, the report's path and its SHA-256. The agent ran it inside the session it judges, so it could have changed files first: open `report.html`, and check the hash with `sha256sum` (macOS: `shasum -a 256`). An independent check from a terminal (step 2, with `--base <sha>`) does not have that weakness.
 
 **4. No session**
 

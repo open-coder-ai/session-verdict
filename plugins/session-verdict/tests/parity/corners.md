@@ -27,6 +27,16 @@ Met is not proof against a session that deliberately tampers with pytest; it re-
 | LOW | `tests/integration/test_delivery.py` | Test file |
 | LOW | `tests/test_sender.py` | Test file |
 
+## Prohibitions (0)
+
+Prohibitions: 0 recognised, 0 broken (0 actions), 0 can't tell. They do not change the verdict.
+
+Read only from what you typed, the prompt of the session that started this one and the instruction files it loaded; never from a tool result, a web page or a file the agent read.
+
+1 sentence with a trigger word in those texts no rule recognised, so it was not checked.
+
+An action done by a script, another session or a person is not seen.
+
 ## Re-runs
 
 | Command | Result | Code checked |

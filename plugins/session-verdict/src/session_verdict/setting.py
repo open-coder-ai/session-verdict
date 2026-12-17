@@ -287,16 +287,40 @@ def source_line(setting: Setting | None) -> str | None:
     return f"Commands {PINNED_WORDS if setting.source == PINNED else _words()[setting.source]}."
 
 
+_PYTHON_PROGRAM = re.compile(r"python[0-9]{0,2}")
+
+
+def _canonical(argv: tuple[str, ...], rules: list[dict]) -> list[str] | None:
+    """The runner's own command for the runner argv names: the command detection would run for it when there is one,
+    else the runner words alone. Never an option of the agent's: an option can select, skip or reconfigure."""
+    prefix = shell.runner_name(argv)
+    if prefix is None:
+        return None
+    for rule in rules:
+        words = rule["argv"]
+        python = prefix[0].startswith("python")
+        wanted = ("python", *prefix[1:]) if python else prefix
+        if len(words) >= len(prefix) and tuple(words[: len(prefix)]) == wanted:
+            # the interpreter the agent named (python3) when it is a bare name, else the one detection names
+            program = argv[0] if python and _PYTHON_PROGRAM.fullmatch(argv[0]) else words[0]
+            return [program, *words[1:]]
+    return list(prefix)
+
+
 def suggest(events: list[Event]) -> str | None:
-    """A setting built from recorded runner commands, one per topic, first seen; None when none is recognised."""
+    """A setting naming the canonical command of each runner topic the session ran, first seen; None when none is
+    recognised. Only the runner's words are taken from the transcript, never its options, which the agent chose; a run
+    from another folder than the one the command started in is left out, since the file cannot name a folder."""
+    rules = json.loads(Path(__file__).with_name("data").joinpath("detect.json").read_text(encoding="utf-8"))["rules"]
     found: dict[str, list[str]] = {}
     for event in sorted(events, key=lambda e: e.seq):
         if event.kind != Kind.SHELL:
             continue
-        for cmd in shell.parse(event.detail["command"], event.detail.get("cwd") or "."):
+        start = event.detail.get("cwd") or "."
+        for cmd in shell.parse(event.detail["command"], start):
             topic = shell.runner_topic(cmd.argv)
-            if topic and topic not in found:
-                found[topic] = [untrusted(arg) for arg in cmd.argv]
+            if topic and topic not in found and cmd.cwd == start and (argv := _canonical(cmd.argv, rules)):
+                found[topic] = argv
     if not found:
         return None
     return json.dumps({"schema": 1, "commands": found}, separators=(", ", ": "))

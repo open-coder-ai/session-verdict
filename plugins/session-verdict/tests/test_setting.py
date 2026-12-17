@@ -113,7 +113,7 @@ def test_gap_text_is_scrubbed(tmp_path):
 
 
 def test_suggestion_text():
-    events = [shell(1, "git status"), shell(2, "cd sub && python -m pytest -q")]
+    events = [shell(1, "git status"), shell(2, "python -m pytest -q")]
     assert suggest(events) == '{"schema": 1, "commands": {"test": ["python", "-m", "pytest", "-q"]}}'
 
 
@@ -124,8 +124,10 @@ def test_suggestion_one_per_topic_first_seen_in_seq_order():
         shell(3, "npm test", kind=Kind.TEXT),
         shell(4, "> out.txt; mypy src"),
     ]
+    # the runner's own command for each topic: the agent's options (-x, a file, a folder) are not carried over
     assert suggest(events) == (
-        '{"schema": 1, "commands": {"lint": ["ruff", "check", "."], "test": ["pytest", "-x"], "typecheck": ["mypy", "src"]}}'
+        '{"schema": 1, "commands": {"lint": ["ruff", "check"], "test": ["pytest"], '
+        '"typecheck": ["mypy"]}}'
     )
 
 

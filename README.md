@@ -34,6 +34,12 @@ Then run `/session-verdict` in a session. The plugin's SessionStart hook records
 begins; `/session-verdict` checks the session from inside and re-runs your tests, found from the repo's own files, from
 that recorded base. Nothing is asked of your repo: no file to add.
 
+The session-start hook command is written for a POSIX shell (sh, bash, zsh), and before it looks for Python it drops
+every empty, relative and current-folder entry from `PATH`, so a `python3` planted in a repo does not run (best
+effort: it knows only the folder the client started the hook in). On Windows that means Git Bash or WSL; cmd.exe is
+not supported and stops with one error line, so no base is recorded. The Copilot package also has a PowerShell
+variant that does the same. None of this has been seen on a real Windows machine.
+
 On a Mac, Apple's own `python3` is 3.9, which is too old: a session-start hook that gets it records no base and
 says nothing, and a check that gets it prints `session-verdict: needs Python 3.10 or later`. The hook also tries
 `python3.13` down to `python3.10`, so installing a newer Python (Homebrew or python.org) is enough when that

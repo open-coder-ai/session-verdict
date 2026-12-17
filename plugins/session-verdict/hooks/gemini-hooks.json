@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "cd \"${extensionPath}\" && (python3 -I \"${extensionPath}/scripts/session-verdict\" record-base --agent gemini_cli || python3.13 -I \"${extensionPath}/scripts/session-verdict\" record-base --agent gemini_cli || python3.12 -I \"${extensionPath}/scripts/session-verdict\" record-base --agent gemini_cli || python3.11 -I \"${extensionPath}/scripts/session-verdict\" record-base --agent gemini_cli || python3.10 -I \"${extensionPath}/scripts/session-verdict\" record-base --agent gemini_cli || py -3 -I \"${extensionPath}/scripts/session-verdict\" record-base --agent gemini_cli || python -I \"${extensionPath}/scripts/session-verdict\" record-base --agent gemini_cli)",
+            "command": "SV_HOOK_NEEDS_GIT_BASH_OR_WSL_NOT_CMD=1 true && set -f && p=$PWD && n= && IFS=: && for d in $PATH; do case $d in /*) case $d/ in \"$p\"/*) ;; *) case $n in \"\") n=$d ;; *) n=$n:$d ;; esac ;; esac ;; esac; done && unset IFS && PATH=$n && (python3 -I \"${extensionPath}/scripts/session-verdict\" record-base --agent gemini_cli || python3.13 -I \"${extensionPath}/scripts/session-verdict\" record-base --agent gemini_cli || python3.12 -I \"${extensionPath}/scripts/session-verdict\" record-base --agent gemini_cli || python3.11 -I \"${extensionPath}/scripts/session-verdict\" record-base --agent gemini_cli || python3.10 -I \"${extensionPath}/scripts/session-verdict\" record-base --agent gemini_cli || py -3 -I \"${extensionPath}/scripts/session-verdict\" record-base --agent gemini_cli || python -I \"${extensionPath}/scripts/session-verdict\" record-base --agent gemini_cli)",
             "timeout": 10000
           }
         ]

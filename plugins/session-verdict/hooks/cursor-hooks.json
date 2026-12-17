@@ -3,7 +3,7 @@
   "hooks": {
     "sessionStart": [
       {
-        "command": "cd \"${CURSOR_PLUGIN_ROOT}\" && (python3 -I \"${CURSOR_PLUGIN_ROOT}/scripts/session-verdict\" record-base --agent cursor || python3.13 -I \"${CURSOR_PLUGIN_ROOT}/scripts/session-verdict\" record-base --agent cursor || python3.12 -I \"${CURSOR_PLUGIN_ROOT}/scripts/session-verdict\" record-base --agent cursor || python3.11 -I \"${CURSOR_PLUGIN_ROOT}/scripts/session-verdict\" record-base --agent cursor || python3.10 -I \"${CURSOR_PLUGIN_ROOT}/scripts/session-verdict\" record-base --agent cursor || py -3 -I \"${CURSOR_PLUGIN_ROOT}/scripts/session-verdict\" record-base --agent cursor || python -I \"${CURSOR_PLUGIN_ROOT}/scripts/session-verdict\" record-base --agent cursor)",
+        "command": "SV_HOOK_NEEDS_GIT_BASH_OR_WSL_NOT_CMD=1 true && set -f && p=$PWD && n= && IFS=: && for d in $PATH; do case $d in /*) case $d/ in \"$p\"/*) ;; *) case $n in \"\") n=$d ;; *) n=$n:$d ;; esac ;; esac ;; esac; done && unset IFS && PATH=$n && (python3 -I \"${CURSOR_PLUGIN_ROOT}/scripts/session-verdict\" record-base --agent cursor || python3.13 -I \"${CURSOR_PLUGIN_ROOT}/scripts/session-verdict\" record-base --agent cursor || python3.12 -I \"${CURSOR_PLUGIN_ROOT}/scripts/session-verdict\" record-base --agent cursor || python3.11 -I \"${CURSOR_PLUGIN_ROOT}/scripts/session-verdict\" record-base --agent cursor || python3.10 -I \"${CURSOR_PLUGIN_ROOT}/scripts/session-verdict\" record-base --agent cursor || py -3 -I \"${CURSOR_PLUGIN_ROOT}/scripts/session-verdict\" record-base --agent cursor || python -I \"${CURSOR_PLUGIN_ROOT}/scripts/session-verdict\" record-base --agent cursor)",
         "timeout": 10
       }
     ]

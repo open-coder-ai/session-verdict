@@ -39,9 +39,10 @@ def test_the_skills_agent_table_lists_only_clients_a_package_ships_to():
 
 def test_the_skill_says_what_the_in_session_check_can_do_outside_claude_code():
     text = flat(SKILL)
-    assert "never takes a session another client recorded" in text
+    assert "Only Claude Code gets a verdict on the running session from `--in-session`" in text
+    assert "it prints `Can't tell`" in text and "the asks are not judged" in text
+    assert "never one another client recorded" in text
     assert "check --agent <agent> --session <the session's id or its file>" in text
-    assert "`--in-session` there checks the running session" in text
 
 
 def test_the_skill_says_list_reads_claude_code_sessions_only():

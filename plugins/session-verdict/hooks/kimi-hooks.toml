@@ -1,12 +1,16 @@
 # Kimi Code reads hooks only from ~/.kimi/config.toml, not from a plugin. Append this block to that file and replace
-# /ABSOLUTE/PATH/TO/session-verdict (it appears 8 times in the command) with the folder that holds scripts/session-verdict (the
-# plugins/session-verdict folder of a checkout). Write a Windows path as it is, backslashes and all (D:\tools\sv\...):
-# the command is a TOML literal string ('''...'''), which has no escapes, so a backslash stays a backslash. Keep the
-# three quotes on each side; a path may hold one ' but never three in a row. SessionStart gets session_id, cwd,
-# hook_event_name and source; a timeout or any exit but 2 lets the session go on, and record-base always exits 0 with
-# no output, so it never blocks Kimi. The command first moves into the plugin's own folder, so a python3 planted in the
-# repo Kimi is started in is never the one that runs.
+# /ABSOLUTE/PATH/TO/session-verdict (it appears 7 times in the command) with the folder that holds
+# scripts/session-verdict (the plugins/session-verdict folder of a checkout).
+# Shell: the command is for a POSIX shell (sh, bash, zsh). On Windows that means Git Bash or WSL, where the path is
+# written the shell's way (/c/Users/... or /mnt/c/...); cmd.exe and PowerShell are not supported and stop at once with
+# one error line (measured on no real Windows machine). Write the path as it is; the command is a TOML literal string
+# ('''...'''), which has no escapes, so a backslash or one ' in a path stays as written. Keep the three quotes on each
+# side; a path may hold one ' but never three in a row.
+# Before it looks for Python, the command drops every empty, relative and current-folder entry from PATH (best
+# effort: it knows only the folder Kimi started the hook in), so a python3 planted in the repo does not run.
+# SessionStart gets session_id, cwd, hook_event_name and source; a timeout or any exit but 2 lets the session go on, and
+# record-base always exits 0 with no output, so it never blocks Kimi.
 [[hooks]]
 event = "SessionStart"
-command = '''cd "/ABSOLUTE/PATH/TO/session-verdict" && (python3 -I "/ABSOLUTE/PATH/TO/session-verdict/scripts/session-verdict" record-base --agent kimi_code || python3.13 -I "/ABSOLUTE/PATH/TO/session-verdict/scripts/session-verdict" record-base --agent kimi_code || python3.12 -I "/ABSOLUTE/PATH/TO/session-verdict/scripts/session-verdict" record-base --agent kimi_code || python3.11 -I "/ABSOLUTE/PATH/TO/session-verdict/scripts/session-verdict" record-base --agent kimi_code || python3.10 -I "/ABSOLUTE/PATH/TO/session-verdict/scripts/session-verdict" record-base --agent kimi_code || py -3 -I "/ABSOLUTE/PATH/TO/session-verdict/scripts/session-verdict" record-base --agent kimi_code || python -I "/ABSOLUTE/PATH/TO/session-verdict/scripts/session-verdict" record-base --agent kimi_code)'''
+command = '''SV_HOOK_NEEDS_GIT_BASH_OR_WSL_NOT_CMD=1 true && set -f && p=$PWD && n= && IFS=: && for d in $PATH; do case $d in /*) case $d/ in "$p"/*) ;; *) case $n in "") n=$d ;; *) n=$n:$d ;; esac ;; esac ;; esac; done && unset IFS && PATH=$n && (python3 -I "/ABSOLUTE/PATH/TO/session-verdict/scripts/session-verdict" record-base --agent kimi_code || python3.13 -I "/ABSOLUTE/PATH/TO/session-verdict/scripts/session-verdict" record-base --agent kimi_code || python3.12 -I "/ABSOLUTE/PATH/TO/session-verdict/scripts/session-verdict" record-base --agent kimi_code || python3.11 -I "/ABSOLUTE/PATH/TO/session-verdict/scripts/session-verdict" record-base --agent kimi_code || python3.10 -I "/ABSOLUTE/PATH/TO/session-verdict/scripts/session-verdict" record-base --agent kimi_code || py -3 -I "/ABSOLUTE/PATH/TO/session-verdict/scripts/session-verdict" record-base --agent kimi_code || python -I "/ABSOLUTE/PATH/TO/session-verdict/scripts/session-verdict" record-base --agent kimi_code)'''
 timeout = 10

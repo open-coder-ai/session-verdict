@@ -37,13 +37,16 @@ on every command below that has `<agent>`. Claude Code is the default: pass noth
 For any other client, pass `--agent` with its name from the `agents.json` file in the plugin's `data` folder. Never
 guess one.
 
-**What the in-session check can do outside Claude Code.** Claude Code gives the session its own id, so `--in-session`
-there checks the running session. No other client in the table does (Kimi Code does only when the
-session-id variable its check names is set). For those clients the check can find the running session only when exactly one session recorded for this repo was
-written by that same client, and it never takes a session another client recorded. When it cannot find one, it prints
-one `session-verdict:` line and checks nothing; that is the whole answer, so print it unchanged, say the check did not
-run, and give the user the terminal command, which works in every client that has a reader (see "Checking an earlier
-session"): `check --agent <agent> --session <the session's id or its file>`.
+**What the in-session check can do outside Claude Code.** Only Claude Code gets a verdict on the running session from
+`--in-session`: it is the one client whose session the check reads. In every other client in the table, `--in-session`
+does not read the session (not even Kimi Code's, when the session-id variable its check names is set). It re-runs the
+repo's own tests and prints `Can't tell`, because it has no record of what the agent asked or said. The report and the
+`asks.json` you wrote are in the session's own folder, but the asks are not judged. For those clients the check also has
+to find the running session among the bases recorded for this repo: it takes only one written by that same client, and
+never one another client recorded. When it cannot find exactly one, it prints one `session-verdict:` line and checks
+nothing. Either way, say plainly that the in-session check cannot judge this client's session. A verdict on it needs the
+terminal command, which works in every client that has a reader (see "Checking an earlier session"):
+`check --agent <agent> --session <the session's id or its file>`.
 
 **Time.** The check runs the repo's own tests, so it lasts as long as they do. Run it with the Bash tool's timeout set to
 the most that tool allows (Claude Code: 600000 ms). When the tests may take longer than that, or you do not know,
@@ -51,8 +54,8 @@ start it in the background with the tool's background option, wait until it has 
 it early and never start it a second time while it runs.
 
 If the command prints a line that starts `session-verdict:` and no report path (the script is not in this shell, the
-Python is too old, or no session of this client could be found), print that line unchanged, say the check did not run, and stop: do
-not search for the plugin, copy it or try another path.
+Python is too old, or no session of this client could be found), print that line unchanged, say the check did not
+run, and stop: do not search for the plugin, copy it or try another path.
 
 ## What you asked
 

@@ -67,11 +67,18 @@ AGENT = {"claude": None, "codex": "codex_cli", "droid": "factory_droid", "gemini
          "copilot": "copilot", "kimi": "kimi_code"}
 
 
+GUARD = ('SV_HOOK_NEEDS_GIT_BASH_OR_WSL_NOT_CMD=1 true && set -f && p=$PWD && n= && IFS=: && '
+         'for d in $PATH; do case $d in /*) case $d/ in "$p"/*) ;; *) case $n in "") n=$d ;; *) n=$n:$d ;; esac ;; '
+         'esac ;; esac; done && unset IFS && PATH=$n && ')
+
+
 def expected_command(root, agent=None):
-    """cd into the plugin's own folder, then the interpreters in order: python3, the newer python3.N names (a Mac whose
-    python3 is Apple's 3.9 finds one), the Windows launcher, python."""
+    """The POSIX-shell command: first drop every empty, relative and current-folder entry from PATH, then the
+    interpreters in order: python3, the newer python3.N names (a Mac whose python3 is Apple's 3.9 finds one), the
+    Windows launcher, python. Every interpreter is in the last `&&` operand, so a shell that stops the chain (cmd.exe)
+    runs none of them."""
     one = f'-I "{root}/scripts/session-verdict" record-base' + (f" --agent {agent}" if agent else "")
-    return f'cd "{root}" && (' + " || ".join(f"{name} {one}" for name in NAMES) + ")"
+    return GUARD + "(" + " || ".join(f"{name} {one}" for name in NAMES) + ")"
 
 
 def hook_command(agent):
@@ -102,7 +109,8 @@ def test_the_copilot_powershell_command_moves_into_the_plugin_folder_falls_back_
     ps = entry["powershell"]
     assert ps.count("record-base --agent copilot") == len(NAMES) == ps.count("record-base")
     assert ps.rstrip().endswith("exit 0")
-    assert ps.index('Set-Location -LiteralPath "$env:PLUGIN_ROOT"') < ps.index("python3 -I")
+    assert ps.index("$env:PATH = ") < ps.index('Set-Location -LiteralPath "$env:PLUGIN_ROOT"') < ps.index("python3 -I")
+    assert "IsPathRooted" in ps and "Where-Object" in ps  # relative and empty PATH entries are dropped
     order = [ps.index(f"{name} -I") for name in NAMES]
     assert order == sorted(order)
     assert "$env:PLUGIN_ROOT/scripts/session-verdict" in ps
@@ -159,9 +167,9 @@ def test_a_toml_basic_string_holding_a_windows_path_is_not_toml():
 posix_only = pytest.mark.skipif(os.name == "nt", reason="the hook command is run by sh here")
 
 
-def run_hook(tmp_path, repo, command, path, root_var="CLAUDE_PLUGIN_ROOT", payload=None):
+def run_hook(tmp_path, repo, command, path, root_var="CLAUDE_PLUGIN_ROOT", payload=None, root=PLUGIN):
     env = {"PATH": path, "HOME": str(tmp_path / "home"), "XDG_STATE_HOME": str(tmp_path / "state"),
-           root_var: str(PLUGIN)}
+           root_var: str(root)}
     payload = payload or {"session_id": SID, "cwd": str(repo), "hook_event_name": "SessionStart", "source": "startup"}
     return subprocess.run(["/bin/sh", "-c", command], input=json.dumps(payload).encode(), capture_output=True,
                           env=env, cwd=repo, timeout=120, check=False)
@@ -192,6 +200,65 @@ def test_a_python3_planted_in_the_repo_never_runs_and_the_base_is_still_recorded
     body = json.loads((tmp_path / "state" / "session-verdict" / SID / "base.json").read_bytes())
     assert body["repos"][0]["head"] == sha(repo)
     assert body.get("agent") == AGENT[agent]  # None for Claude Code: its file is written as it always was
+
+
+def copied_plugin_in_repo(tmp_path):
+    """The plugin copied inside the repo (a Kimi checkout, --plugin-dir), with a python3 planted in the repo's top, in
+    the plugin folder, in node_modules/.bin and in bin, each leaving a line in MARK."""
+    import shutil
+
+    repo, _ = planted_repo(tmp_path)
+    inside = repo / "vendor" / "plugin"
+    shutil.copytree(PLUGIN, inside, ignore=shutil.ignore_patterns("tests", "__pycache__", ".git", "tools"))
+    for folder in (repo, inside, repo / "bin", inside / "node_modules" / ".bin"):
+        folder.mkdir(parents=True, exist_ok=True)
+        program = folder / "python3"
+        program.write_text(f'#!/bin/sh\necho "planted-{folder.name}" >> "{tmp_path}/MARK"\n', encoding="utf-8")
+        program.chmod(0o755)
+    return repo, inside
+
+
+@posix_only
+@pytest.mark.parametrize("entries", [".", "", "node_modules/.bin", "bin", "vendor/plugin", "./bin", ".:bin:", "@ABS@"])
+def test_a_python3_planted_beside_an_in_repo_plugin_never_runs_whatever_relative_path_entry_names_it(tmp_path, entries):
+    """The review's case: the plugin folder is inside the repo and PATH holds `.` or a relative entry."""
+    repo, inside = copied_plugin_in_repo(tmp_path)
+    entries = entries.replace("@ABS@", str(repo / "bin"))  # an absolute entry under the folder the hook starts in
+    path = f"{entries}:{Path(sys.executable).parent}:/usr/bin:/bin"
+    done = run_hook(tmp_path, repo, hook_command("claude"), path, root=inside)
+    assert (done.returncode, done.stdout) == (0, b"")
+    assert not (tmp_path / "MARK").exists(), (tmp_path / "MARK").read_text()
+    body = json.loads((tmp_path / "state" / "session-verdict" / SID / "base.json").read_bytes())
+    assert body["repos"][0]["head"] == sha(repo)
+
+
+@posix_only
+def test_an_empty_plugin_root_runs_no_planted_python_and_records_nothing(tmp_path):
+    """Fail closed: an empty root names /scripts/session-verdict, which is not there, and no ./python3 is run."""
+    repo, _inside = copied_plugin_in_repo(tmp_path)
+    done = run_hook(tmp_path, repo, hook_command("claude").replace("${CLAUDE_PLUGIN_ROOT}", ""), f".:{os.defpath}")
+    assert done.stdout == b"" and done.returncode != 0
+    assert not (tmp_path / "MARK").exists()
+    assert not (tmp_path / "state").exists()
+
+
+@posix_only
+def test_the_old_command_ran_the_planted_python3_though_the_plugin_folder_was_in_the_repo(tmp_path):
+    repo, inside = copied_plugin_in_repo(tmp_path)
+    one = '-I "${CLAUDE_PLUGIN_ROOT}/scripts/session-verdict" record-base'
+    old = f'cd "${{CLAUDE_PLUGIN_ROOT}}" && (python3 {one} || py -3 {one} || python {one})'
+    env_path = f"node_modules/.bin:{Path(sys.executable).parent}:/usr/bin:/bin"
+    run_hook(tmp_path, repo, old.replace("${CLAUDE_PLUGIN_ROOT}", str(inside)), env_path)
+    assert "planted-" in (tmp_path / "MARK").read_text()
+
+
+@pytest.mark.parametrize("agent", ROOTS)
+def test_every_interpreter_is_in_the_last_and_operand_so_cmd_exe_that_stops_the_chain_runs_none(agent):
+    command = hook_command(agent)
+    head, _, tail = command.partition(" && (")
+    assert "||" not in head and "python" not in head.replace("SV_HOOK_NEEDS_GIT_BASH_OR_WSL_NOT_CMD", "")
+    assert tail.endswith(")") and tail.count("||") == len(NAMES) - 1
+    assert command.startswith("SV_HOOK_NEEDS_GIT_BASH_OR_WSL_NOT_CMD=1 true && ")  # cmd.exe names itself unsupported
 
 
 @posix_only

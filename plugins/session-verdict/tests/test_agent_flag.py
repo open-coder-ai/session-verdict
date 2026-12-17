@@ -110,7 +110,24 @@ def test_in_session_finds_the_session_from_the_env_var_the_agent_names(tmp_path,
     assert main(["check", "--agent", "kimi_code", "--in-session", "--base", sha(repo)]) == 0
     out = capsys.readouterr().out
     assert out.startswith("Session verdict: Can't tell\n")
-    assert "reader not witnessed" in report(tmp_path)
+    own = tmp_path / "state" / "session-verdict" / KIMI_SID
+    assert f"Report: {own / 'report.html'}" in out
+    assert "reader not witnessed" in (own / "report.html").read_text(encoding="utf-8")
+    assert not (tmp_path.joinpath(*NO_SESSION_DIR)).exists()  # not the shared no-session folder
+
+
+def test_asks_path_and_the_in_session_report_name_the_same_folder_for_a_client_with_no_reader_in_session(
+        tmp_path, capsys, monkeypatch):
+    """The reproduced case: asks-path's folder and the report's folder differed (the report went to no-session)."""
+    repo = repo_with(tmp_path)
+    monkeypatch.chdir(repo)
+    record_cursor_base(monkeypatch, capsys, repo, SID)
+    assert main(["asks-path", "--agent", "cursor"]) == 0
+    folder = Path(capsys.readouterr().out.strip())
+    assert main(["check", "--agent", "cursor", "--in-session", "--base", sha(repo)]) == 0
+    assert capsys.readouterr().out.splitlines()[0] == "Session verdict: Can't tell"
+    assert (folder / "report.html").is_file() and folder.name == SID
+    assert not tmp_path.joinpath(*NO_SESSION_DIR).exists()
 
 
 def test_a_claude_variable_is_not_used_for_another_agent(tmp_path, capsys, monkeypatch):

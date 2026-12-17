@@ -175,6 +175,11 @@ def check(*, session_id: str | None, repo: Path, base: str | None, children: dic
             file_note = str(session_file)
     # with no session the checks are still re-run and the changed files listed, but nothing more is judged
     if recording is None and source is None:
+        if session_file is None and agent != CLAUDE and in_session and session_id is not None \
+                and valid_session_id(session_id):
+            # another client's running session: nothing of it is read, but the report goes to the session's own folder,
+            # the one asks-path made, and not to the shared no-session one
+            folder = session_id
         session_id = NO_SESSION if session_file is None else session_file.stem
     if out_dir is None and not _in_work_tree(repo):
         # a folder that is no repo gets a report of its own: it must not replace the one made in the right folder

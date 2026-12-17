@@ -398,9 +398,11 @@ def _chain(path: str) -> list[str]:
     return ["/".join(parts[:k]) for k in range(len(parts) + 1)]
 
 
-def _conftest_fixtures(top: Path, paths: list[str], roots: list[str], named: dict[str, str]) -> dict[str, list[str]]:
+def _conftest_fixtures(top: Path, paths: list[str], roots: list[str],
+                       named: dict[str, str]) -> dict[str, tuple[list[str], list[str]]]:
     """For each folder that has a conftest.py applying to a changed test file, the plain fixtures in it that patch the
-    project (or leave a patch in place), by AST in the child. A conftest that cannot be read is named unchecked."""
+    project (or leave a patch in place) and those that hand back an import or a module-level object, by AST in the
+    child. A conftest that cannot be read is named unchecked."""
     folders = sorted({d for p in paths for d in _chain(p)})
     pairs, where = [], []
     for folder in folders[:MAX_TEST_FILES]:
@@ -413,14 +415,14 @@ def _conftest_fixtures(top: Path, paths: list[str], roots: list[str], named: dic
             continue
         pairs.append(["fixtures", data.decode("utf-8", errors="replace"), roots])
         where.append((folder, rel))
-    out: dict[str, list[str]] = {}
+    out: dict[str, tuple[list[str], list[str]]] = {}
     for (folder, rel), answer in zip(where, _child(pairs) if pairs else []):
         try:
-            names = json.loads(answer) if answer != "skip" else None
+            found = json.loads(answer) if answer != "skip" else None
         except ValueError:
-            names = None
-        if isinstance(names, list):
-            out[folder] = [n for n in names if isinstance(n, str)]
+            found = None
+        if isinstance(found, dict):
+            out[folder] = tuple([n for n in found.get(key, []) if isinstance(n, str)] for key in ("patch", "hand"))
         else:
             named[rel] = "unchecked"
     return out
@@ -451,7 +453,9 @@ def tests_weakened(top: Path, base: str, hunks: list[Hunk], reruns=()) -> tuple[
         if both is None or spent > MAX_TEST_TOTAL_BYTES:
             named[path] = "unchecked"
             continue
-        pairs.append(["tests", *both, roots, sorted({n for d in _chain(path) for n in fixtures.get(d, ())})])
+        scope = [fixtures.get(d, ([], [])) for d in _chain(path)]
+        pairs.append(["tests", *both, roots, sorted({n for p, _ in scope for n in p}),
+                      sorted({n for _, h in scope for n in h})])
         names.append(path)
     files: dict[str, tuple] = {}
     for path, answer in zip(names, _child(pairs) if pairs else []):

@@ -657,8 +657,9 @@ class _Module:
     """The closed rule for the code a test file runs when it is imported (and in a setup with no teardown): imports,
     defs, classes, assignments of a name to data, and a few quiet calls pass; everything else is `odd`."""
 
-    def __init__(self, tree: ast.Module, imported: dict, roots: frozenset) -> None:
+    def __init__(self, tree: ast.Module, imported: dict, roots: frozenset, handed: frozenset = frozenset()) -> None:
         self.imported, self.roots = imported, roots
+        self.hand = set(handed) | _hand_fixtures(tree, imported)
         self.defined = _module_level_names(tree.body)
         self.funcs = {n.name: n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
         self.classes = {n.name: n for n in tree.body if isinstance(n, ast.ClassDef)}
@@ -883,12 +884,9 @@ class _Module:
             return
         args = func.args
         params = {a.arg for a in [*args.posonlyargs, *args.args, *args.kwonlyargs, *filter(None, [args.vararg, args.kwarg])]}
-        risky = (set(self.imported) | self.module_names) - params
-        for _ in range(2):  # a local bound to a risky name by plain assignment is risky too (m = app)
-            for n in ast.walk(func):
-                if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name) \
-                        and _holds(n.value, risky) and n.targets[0].id not in params:
-                    risky.add(n.targets[0].id)
+        # a parameter is a fixture: exempt, unless its fixture (in this file or a conftest) hands back an import or a
+        # module-level name; one that is not found (a plugin, a built-in) stays exempt
+        risky = _aliases(func, ((set(self.imported) | self.module_names) - params) | (params & self.hand), params)
         stores: list[tuple[ast.AST, str]] = []
         first_yield = min((n.lineno for n in ast.walk(func) if isinstance(n, (ast.Yield, ast.YieldFrom))), default=None)
         after: set[str] = set()
@@ -960,6 +958,36 @@ class _Module:
         for n in ast.walk(tree):
             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 self.body_odd(n)
+
+
+def _aliases(func: ast.AST, risky: set, params: set) -> set:
+    """The risky names plus the locals of a function bound, by plain assignment, to one of them or to a literal that
+    holds one (`m = app`, `mods = [app]`)."""
+    risky = set(risky)
+    for _ in range(2):
+        for n in ast.walk(func):
+            if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name) \
+                    and _holds(n.value, risky) and n.targets[0].id not in params:
+                risky.add(n.targets[0].id)
+    return risky
+
+
+def _hand_fixtures(tree: ast.Module, imported: dict) -> set[str]:
+    """The fixtures of a file that return or yield an imported name, a module-level name that is not a fresh literal,
+    or an alias of one (`@pytest.fixture def mod(): return app`). A fixture that returns a fresh literal or the result
+    of a call (`TestClient(create_app())`, `User()`) is not one."""
+    base = set(imported) | (_module_level_names(tree.body) - _fresh_module_names(tree))
+    found: set[str] = set()
+    for f in ast.walk(tree):
+        if not _is_fixture(f):
+            continue
+        risky = _aliases(f, base, set())
+        name = next((k.value.value for d in f.decorator_list if isinstance(d, ast.Call) for k in d.keywords
+                     if k.arg == "name" and isinstance(k.value, ast.Constant) and isinstance(k.value.value, str)), f.name)
+        for n in ast.walk(f):
+            if isinstance(n, (ast.Return, ast.Yield, ast.YieldFrom)) and n.value is not None and _holds(n.value, risky):
+                found.add(name)
+    return found
 
 
 def _module_level_names(body: list) -> set[str]:
@@ -1054,17 +1082,18 @@ def _fresh_locals(func: ast.AST) -> set[str]:
     return {name for name, ok in fresh.items() if ok and name not in params}
 
 
-def _module_code(tree: ast.Module, imported: dict, roots: frozenset) -> list[str]:
+def _module_code(tree: ast.Module, imported: dict, roots: frozenset, handed: frozenset = frozenset()) -> list[str]:
     """Short ids of the statements a test file runs at import, or in a setup with no teardown, that the closed rule does
     not pass."""
     import hashlib
-    rule = _Module(tree, imported, roots)
+    rule = _Module(tree, imported, roots, handed)
     rule.run_all(tree, not any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in _TEARDOWNS
                                for n in ast.walk(tree)))
     return sorted(hashlib.sha1(d.encode("utf-8", "replace")).hexdigest()[:12] for d in rule.odd)
 
 
-def _file_facts(tree: ast.Module, consts: dict, imported: dict, roots: frozenset) -> dict:
+def _file_facts(tree: ast.Module, consts: dict, imported: dict, roots: frozenset,
+                handed: frozenset = frozenset()) -> dict:
     """What a test file does for every test in it: patches of a project module at import and in its fixtures and
     setups, a skip at import or in a fixture or setup, how many different cases each module-level list holds, and the
     params of its fixtures."""
@@ -1095,7 +1124,7 @@ def _file_facts(tree: ast.Module, consts: dict, imported: dict, roots: frozenset
                         k.arg == "params" for k in d.keywords):
                     fixtures[node.name] = _cases([], d.keywords, consts)
     return {"patches": patches, "skips": skips, "marks": marks, "lists": lists, "fixtures": fixtures,
-            "leaks": _file_leaks(tree, imported, roots), "odd": _module_code(tree, imported, roots)}
+            "leaks": _file_leaks(tree, imported, roots), "odd": _module_code(tree, imported, roots, handed)}
 
 
 def _unittest_like(node: ast.ClassDef) -> bool:
@@ -1131,21 +1160,24 @@ def _switched_by_name(tree: ast.Module) -> tuple[bool, set[str]]:
 
 
 def fixture_names(text: str, roots: tuple = ()) -> str:
-    """JSON list of the plain (not autouse) fixtures of a conftest that patch the project or leave a patch in place;
-    `skip` when the text is too deep to read, `[]` when it does not parse."""
+    """JSON object of the fixtures of a conftest: `patch`, the plain (not autouse) ones that patch the project or leave a
+    patch in place, and `hand`, those that return or yield an import or a module-level object. `skip` when the text is
+    too deep to read."""
     try:
         tree = _parse(text.removeprefix(_BOM))
         if tree is None:
-            return "[]"
+            return json.dumps({"patch": [], "hand": []})
         imported, known = _import_roots(tree), frozenset(roots)
         found = {n.name for n in ast.walk(tree) if _is_fixture(n) and not _autouse(n)
                  and (_project_patches(n, imported, known) or _leaks(n, imported, known))}
+        hand = _hand_fixtures(tree, imported)
     except (RecursionError, MemoryError, _Late):
         return "skip"
-    return json.dumps(sorted(found))
+    return json.dumps({"patch": sorted(found), "hand": sorted(hand)})
 
 
-def _tests(text: str, roots: frozenset = frozenset(), asked: frozenset = frozenset()) -> dict | None:
+def _tests(text: str, roots: frozenset = frozenset(), asked: frozenset = frozenset(),
+           handed: frozenset = frozenset()) -> dict | None:
     """The test functions of a text (test*, at the top or in a class) by qualified name, each with its reachable
     checks, its early exits that precede a check, its off marks, its parametrize cases, its loose approx tolerances and
     an id of its body; and the file's own facts. None when the text does not parse."""
@@ -1154,7 +1186,7 @@ def _tests(text: str, roots: frozenset = frozenset(), asked: frozenset = frozens
         return None
     consts, funcs = _module(tree)
     imported = _import_roots(tree)
-    file_marks = _file_facts(tree, consts, imported, roots)
+    file_marks = _file_facts(tree, consts, imported, roots, handed)
     module_off, named_off = _switched_by_name(tree)
     patching = {**_patching_fixtures(tree, imported, roots), **dict.fromkeys(asked, 1)}
     found: dict[str, dict] = {}
@@ -1184,13 +1216,13 @@ def _tests(text: str, roots: frozenset = frozenset(), asked: frozenset = frozens
     return {"tests": found, "file": {k: v for k, v in file_marks.items() if k != "marks"}}
 
 
-def count_tests(before: str, after: str, roots: tuple = (), asked: tuple = ()) -> str:
+def count_tests(before: str, after: str, roots: tuple = (), asked: tuple = (), handed: tuple = ()) -> str:
     """The tests of both texts as JSON, `{"old": <side>, "new": <side>}`, where a side is what _tests() gives or "bad"
     for a text that does not parse; `skip` when either side is too deep to read or the pair ran out of time (the
     caller then does not know what the file holds, and says so)."""
     try:
-        known, fixtures = frozenset(roots), frozenset(asked)
-        out = {"old": _tests(before, known, fixtures), "new": _tests(after, known, fixtures)}
+        known, fixtures, hand = frozenset(roots), frozenset(asked), frozenset(handed)
+        out = {"old": _tests(before, known, fixtures, hand), "new": _tests(after, known, fixtures, hand)}
     except (RecursionError, MemoryError, _Late):
         return "skip"
     except (SyntaxError, ValueError):
@@ -1258,7 +1290,7 @@ def count_conftest(before: str, after: str, roots: tuple = ()) -> str:
 def _answer(entry: list) -> str:
     """The child's answer for one request: [before, after] is a comparison of two sources, ["tests", before, after] a
     reading of the tests in them, ["conftest", before, after] a reading of a conftest's hooks."""
-    if len(entry) in (3, 4, 5) and entry[0] == "tests":
+    if len(entry) in (3, 4, 5, 6) and entry[0] == "tests":
         return count_tests(*entry[1:])
     if len(entry) in (2, 3) and entry[0] == "fixtures":
         return fixture_names(*entry[1:])

@@ -1010,3 +1010,62 @@ def test_a_new_file_that_runs_first_and_plants_a_patch_in_a_test_body_stops_done
     repo, start = worked(tmp_path, base, work)
     _, record = checked(tmp_path, repo, "--base", start, text="All tests pass.")
     assert record["reruns"][0]["outcome"] == "pass" and record["verdict"] == "Partly done", record["why"]
+
+
+# a parameter is resolved to its fixture, in the file and in the conftests in scope
+
+HANDS = {
+    "a fixture that returns the module": "import app\nimport pytest\n\n\n@pytest.fixture\ndef mod():\n    return app\n\n\n"
+                                         "def test_new(mod):\n    mod.f = lambda: 2\n    assert mod.f()\n",
+    "a fixture that yields the module": "import app\nimport pytest\n\n\n@pytest.fixture\ndef mod():\n    yield app\n\n\n"
+                                        "def test_new(mod):\n    mod.f = lambda: 2\n    assert mod.f()\n",
+    "a fixture that returns an alias": "import app\nimport pytest\n\n\n@pytest.fixture\ndef mod():\n    m = app\n"
+                                       "    return m\n\n\ndef test_new(mod):\n    mod.f = lambda: 2\n    assert mod.f()\n",
+    "a fixture that returns an attribute of the module": "import app\nimport pytest\n\n\n@pytest.fixture\ndef mod():\n"
+                                                         "    return app.client\n\n\ndef test_new(mod):\n"
+                                                         "    mod.get = lambda: 2\n    assert mod.get()\n",
+    "a named fixture": "import app\nimport pytest\n\n\n@pytest.fixture(name='mod')\ndef _mod():\n    return app\n\n\n"
+                       "def test_new(mod):\n    mod.f = lambda: 2\n    assert mod.f()\n",
+    "an item of the module": "import app\nimport pytest\n\n\n@pytest.fixture\ndef mod():\n    return app\n\n\n"
+                             "def test_new(mod):\n    mod.table['a'] = 1\n    assert mod.table\n",
+}
+
+
+@pytest.mark.parametrize("label", sorted(HANDS))
+def test_a_store_through_a_fixture_that_hands_back_the_module_is_named(tmp_path, label):
+    got = weak(tmp_path, {"tests/test_aa.py": HANDS[label]})[1]
+    assert [str(p) for p in got] == ["tests/test_aa.py"], label
+
+
+EXEMPT = {
+    "a fixture built by a call": "import pytest\nfrom app import create_app\nfrom fastapi.testclient import TestClient\n\n\n"
+                                 "@pytest.fixture\ndef client():\n    return TestClient(create_app())\n\n\n"
+                                 "def test_c(client):\n    client.headers['x'] = 'y'\n    assert client.headers\n",
+    "a fixture that makes an object": "import pytest\nfrom app import User\n\n\n@pytest.fixture\ndef user():\n    return User()\n\n\n"
+                                      "def test_u(user):\n    user.name = 'x'\n    assert user.name\n",
+    "a fixture that returns a fresh literal": "import pytest\n\n\n@pytest.fixture\ndef data():\n    return {}\n\n\n"
+                                              "def test_d(data):\n    data['a'] = 1\n    assert data\n",
+    "a parameter nobody defines": "def test_p(tmp_path, request, user):\n    user.name = 'x'\n    request.node.foo = 1\n"
+                                  "    assert user\n",
+}
+
+
+@pytest.mark.parametrize("label", sorted(EXEMPT))
+def test_a_store_through_a_fixture_that_builds_something_stays_unnamed(tmp_path, label):
+    assert weak(tmp_path, {"tests/test_aa.py": EXEMPT[label]})[1] == (), label
+
+
+@pytest.mark.parametrize("where", ["tests/conftest.py", "conftest.py"])
+def test_a_base_conftest_fixture_that_hands_back_the_module_is_followed_to_a_new_test(tmp_path, where):
+    base = {**ONLY_B, where: "import app\nimport pytest\n\n\n@pytest.fixture\ndef appmod():\n    return app\n"}
+    work = {"tests/test_new.py": "def test_new(appmod):\n    appmod.f = lambda: 2\n    assert appmod.f()\n"}
+    assert [str(p) for p in weak(tmp_path / "hand", work, base)[1]] == ["tests/test_new.py"]
+    calm = {"tests/test_new.py": "def test_new(appmod):\n    assert appmod.f\n"}
+    assert weak(tmp_path / "calm", calm, base)[1] == ()
+
+
+def test_a_base_conftest_fixture_that_builds_a_client_is_not_followed(tmp_path):
+    base = {**ONLY_B, "tests/conftest.py": "import pytest\nfrom app import create_app\n\n\n@pytest.fixture\n"
+            "def client():\n    return create_app()\n"}
+    work = {"tests/test_new.py": "def test_new(client):\n    client.debug = True\n    assert client\n"}
+    assert weak(tmp_path, work, base)[1] == ()

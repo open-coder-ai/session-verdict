@@ -15,7 +15,7 @@ from pathlib import Path
 from . import __version__, fsops, recorded_check, vendor_check, weaken
 from . import asks as asks_mod
 from . import detect as detect_mod
-from .attribution import Attribution, attribute
+from .attribution import Attribution, attribute, known_runners
 from .claims import Claims, collect, in_session_cutoff
 from .export import MAX_ARTIFACT_BYTES, bounded_record, run_info_json
 from .findings import (
@@ -468,7 +468,8 @@ def _attribution(side: _Side, timeline: Timeline, judged: Judged) -> Attribution
     if side.unsafe is not None or side.failed is not None or not side.facts.has_commits:
         return Attribution((), (), None, ())
     try:
-        return attribute(side.top, timeline, judged.last_check_time, base=side.base.commit)
+        return attribute(side.top, timeline, judged.last_check_time, base=side.base.commit,
+                         runners=known_runners(r.name for r in side.reruns))
     except UnsafeRepoConfig as exc:
         side.unsafe = exc
     except GitError as exc:

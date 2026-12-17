@@ -36,8 +36,9 @@ from .gitrepo import (
 )
 from .model import RECORD_ONLY, Event, Gap, Kind, Status, Timeline
 from .records import read_repo_file
-from .risk import is_test
+from .risk import _TEST_DIRS, is_test
 from .setting import FILE as SETTING_FILE
+from .setting import RESERVED as SETUP
 from .shell import bash_path, git_subcommand, inside, is_absolute, native_path, parse, path_key, under
 from .stale import git_place
 from .text import inline, untrusted
@@ -51,6 +52,8 @@ _WRITERS = json.loads(Path(__file__).with_name("data").joinpath("writers.json").
 _PYTHON = re.compile(r"python(\d+)(\.\d+)*$")
 # a ref update this soon after the last record still belongs to the session
 SESSION_END_GRACE = _DATA["session_end_grace_seconds"]
+# a commit dated further ahead than this of the clock now has a date nobody could have truthfully given it
+FUTURE_GRACE = 86400
 _SPACE = re.compile(r"\s+")
 _LIMITS = json.loads(Path(__file__).with_name("data").joinpath("limits.json").read_text(encoding="utf-8"))
 # a formatter's file is compared by AST only up to this size; over it, or not Python, it is not compared
@@ -66,15 +69,34 @@ _REPLACED = "\ufffd"
 _STALE = ("", "\0")
 _PYTHON_FILES = frozenset(_DATA["python_extensions"])
 _SCRIPT_RUNNERS = frozenset(_DATA["script_runners"])
-# the runner-config file names of the re-run's own detectors (data/detect.json), the one list of what it reads as config
-_RUNNER_CONFIGS = tuple(p for rule in json.loads(Path(__file__).with_name("data").joinpath("detect.json")
-                                                 .read_text(encoding="utf-8"))["rules"] for p in rule["config_files"])
+# the detectors of the re-run (data/detect.json): the runner-config file names each reads, the one list of what it reads
+_RULES = {rule["name"]: rule for rule in json.loads(Path(__file__).with_name("data").joinpath("detect.json")
+                                                    .read_text(encoding="utf-8"))["rules"]}
+_RUNNER_CONFIGS = tuple(p for rule in _RULES.values() for p in rule["config_files"])
+_TEST_EXTENSIONS = _DATA["runner_test_extensions"]
 
 
-def defines_check(path: str) -> bool:
-    """Whether a file decides what the check runs or how it is read: the setting, a runner config or a test file."""
+def defines_check(path: str, runners: tuple[str, ...] | None = None) -> bool:
+    """Whether a file decides what the check runs or how it is read: the setting, the config of the runners that were
+    re-run, or a test file those runners collect. With runners None (not known), every runner's config and any test."""
+    if path == SETTING_FILE:
+        return True
     name = path.rsplit("/", 1)[-1]
-    return path == SETTING_FILE or is_test(path) or any(fnmatch.fnmatchcase(name, pat) for pat in _RUNNER_CONFIGS)
+    if runners is None:
+        return is_test(path) or any(fnmatch.fnmatchcase(name, pat) for pat in _RUNNER_CONFIGS)
+    configs = [p for r in runners for p in _RULES[r]["config_files"]]
+    if any(fnmatch.fnmatchcase(name, pat) for pat in configs):
+        return True
+    if _TEST_DIRS & set(path.split("/")[:-1]):
+        return True  # under a test folder: data and helpers the tests read count, whatever the file's type
+    return is_test(path) and path.rpartition(".")[2].lower() in {e for r in runners for e in _TEST_EXTENSIONS[r]}
+
+
+def known_runners(names) -> tuple[str, ...] | None:
+    """The detector names among the re-run names (the setup step aside); None when a re-run came from a setting, whose
+    own names say nothing about what it reads, so every runner counts."""
+    names = tuple(dict.fromkeys(n for n in names if n != SETUP))
+    return names if all(n in _RULES for n in names) else None
 
 
 def _manifests() -> dict[str, dict]:
@@ -126,7 +148,8 @@ class _Writer:
     when: float | None
 
 
-def attribute(repo: Path, timeline: Timeline, last_check_time: str | None, *, base: str | None = None) -> Attribution:
+def attribute(repo: Path, timeline: Timeline, last_check_time: str | None, *, base: str | None = None,
+              runners: tuple[str, ...] | None = None) -> Attribution:
     """Find the hunks since the session start that no linked agent's edit or command explains."""
     try:
         top = Path(git(repo, "rev-parse", "--show-toplevel").rstrip("\n"))
@@ -159,13 +182,20 @@ def attribute(repo: Path, timeline: Timeline, last_check_time: str | None, *, ba
     unattributed = tuple(left)
     later = [h for h in unattributed if after.touches(h)]
     # a file that decides what the check runs or how it is read still counts when changed after the session
-    own = {h.path for h in unattributed if not after.touches(h) or defines_check(h.path)}
-    late = _late_paths(repo, start, last_check_time, own, clock, opaque)
+    own = {h.path for h in unattributed if not after.touches(h) or defines_check(h.path, runners)}
+    late = _late_paths(repo, start, last_check_time, own, clock, opaque, runners)
     touched = {h.path for h in later if _session_touched(h, edits, writes, moves, gone, unindexed, clock, repo)}
     if clock.forged and any(clock.when(c) > clock.real_end for c in clock.commits):
         gaps.append(Gap("commits_may_be_the_sessions", f"{clock.forged[0].upper()}{clock.forged[1:]}, so a commit made "
                         "after the session is not called someone else's.", (), None))
-    gaps = [*gaps, *_check_gaps({h.path for h in later if defines_check(h.path)}),
+    ahead = [c for c in clock.commits if c not in clock.agent and not clock.forged
+             and max(clock.dated[c], clock.when(c)) > time.time() + FUTURE_GRACE]
+    if ahead:
+        shown = ", ".join(f"`{c[:7]}`" for c in ahead[:3])
+        gaps.append(Gap("commit_dated_in_future", f"A commit carries a date in the future ({shown}), so it cannot be "
+                        "told whether the session made it or someone after it.", ("every",),
+                        "look at the commit, then check again"))
+    gaps = [*gaps, *_check_gaps({h.path for h in later if defines_check(h.path, runners)}),
             *_after_gaps(after, {h.path for h in later}, clock, timeline),
             *_unlinked_edits(timeline, root, {h.path for h in unattributed})]
     return Attribution(unattributed, tuple(sorted(late)), start, tuple(gaps), tuple(sorted(uncompared)),
@@ -1248,7 +1278,7 @@ def _unlinked_edits(timeline: Timeline, root: str, paths: set[str]) -> list[Gap]
 
 
 def _late_paths(repo: Path, start: str, last_check: str | None, paths: set[str], clock: _Clock,
-                opaque: list[float | None]) -> set[str]:
+                opaque: list[float | None], runners: tuple[str, ...] | None = None) -> set[str]:
     """The paths that are uncommitted, or changed by a commit made during the session after the last check; all when
     no check ran.
 
@@ -1272,7 +1302,7 @@ def _late_paths(repo: Path, start: str, last_check: str | None, paths: set[str],
         if when <= cutoff or (commit in clock.agent and before_only):
             continue
         # what lands after the session is not the session's, except a change to the setting the check itself reads
-        named = paths if when <= clock.end else {p for p in paths if defines_check(p)}
+        named = paths if when <= clock.end else {p for p in paths if defines_check(p, runners)}
         if named:
             late |= set(changed_paths(repo, commit)) & named
     return late

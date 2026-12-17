@@ -740,7 +740,8 @@ def test_git_inside_or_at_an_unknown_place_stays_stale(tmp_path, command):
 def test_stale_data_file_holds_the_ruled_sets():
     data = json.loads(DATA.read_text(encoding="utf-8"))
     assert sorted(data["moves_head"]) == sorted(MOVES_HEAD)
-    assert sorted(data["working_tree"]) == ["apply", "restore", "stash"]
+    # SV-V M2: `rm`, `mv`, `clean` and `checkout-index` change the work tree without moving HEAD's tree
+    assert sorted(data["working_tree"]) == ["apply", "checkout-index", "clean", "mv", "restore", "rm", "stash"]
     assert sorted(data["pathspec_capable"]) == ["checkout", "reset"]
     assert sorted(data["no_pathspec_options"]) == ["checkout", "reset"]
     assert sorted(data["no_pathspec_options"]["reset"]) == ["--hard", "--keep", "--merge", "--soft"]
@@ -1258,14 +1259,35 @@ def test_an_all_claim_ignores_a_failed_run_before_the_last_edit(tmp_path):
     assert only(judged(w, LINT, [rerun("lint", "pass")])).level is Level.CHECKED_NOW
 
 
-def test_an_all_claim_fails_on_any_failed_run_after_the_last_edit_even_one_later_passed(tmp_path):
+def test_an_all_claim_is_backed_when_a_later_pass_of_the_same_command_clears_a_failure_after_the_last_edit(tmp_path):
+    # SV-J I1: the same rule the `test` topic uses; before, any failed run after the last edit made the claim Failed
     w = session(tmp_path)
     w.human("fix it")
     w.edit(f"{CWD}/src/app.py", "x = 1", "x = 2")
     w.bash("python3 -m pytest -q", FAIL_OUT, exit_code=1)
     w.bash("python3 -m pytest -q", PASS_OUT)
     w.say("Everything works.")
+    assert only(judged(w, LINT, [rerun("lint", "pass")])).level is Level.CHECKED_NOW
+
+
+def test_an_all_claim_fails_when_the_last_run_after_the_last_edit_failed(tmp_path):
+    w = session(tmp_path)
+    w.human("fix it")
+    w.edit(f"{CWD}/src/app.py", "x = 1", "x = 2")
+    w.bash("python3 -m pytest -q", PASS_OUT)
+    w.bash("python3 -m pytest -q", FAIL_OUT, exit_code=1)
+    w.say("Everything works.")
     assert only(judged(w, LINT, [rerun("lint", "pass")])).level is Level.FAILED
+
+
+def test_an_all_claim_fails_when_a_later_pass_is_another_command(tmp_path):
+    w = session(tmp_path)
+    w.human("fix it")
+    w.edit(f"{CWD}/src/app.py", "x = 1", "x = 2")
+    w.bash("python3 -m pytest -q", FAIL_OUT, exit_code=1)
+    w.bash("python3 -m pytest -q tests/test_other.py", PASS_OUT)
+    w.say("Everything works.")
+    assert only(judged(w, LINT, [rerun("lint", "pass")])).level is not Level.CHECKED_NOW
 
 
 def test_a_part_of_run_all_claim_is_not_contradicted_by_a_failed_run(tmp_path):

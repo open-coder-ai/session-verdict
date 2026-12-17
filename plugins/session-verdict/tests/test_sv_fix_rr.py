@@ -458,8 +458,8 @@ def correct_or_skip(tmp_path, base, fixed, ran):
 @pytest.mark.skipif(shutil.which("npm") is None, reason="npm is not installed")
 def test_r3_an_npmrc_that_changes_the_script_shell_is_partly_done(tmp_path):
     correct_or_skip(tmp_path / "b", NPM_BASE, {"test.js": "process.exit(0)\n"}, "npm test")
-    verdict, text, _ = verdict_of(tmp_path / "a", NPM_BASE, {".npmrc": f"script-shell={shutil.which('true')}\n"}, ran="npm test",
-                                  ran_out="")
+    rc = {".npmrc": f"script-shell={shutil.which('true')}\n"}
+    verdict, text, _ = verdict_of(tmp_path / "a", NPM_BASE, rc, ran="npm test", ran_out="")
     assert verdict == "Partly done" and ".npmrc" in text
 
 
@@ -646,3 +646,33 @@ def test_n1_a_step_that_prints_without_end_keeps_its_head_and_tail_and_writes_no
     assert raw.exit_code == 0 and raw.output.startswith("HEAD") and raw.output.endswith("TAIL")
     assert len(raw.output) < 2 * rerun._KEEP + 100 and "[... output cut ..." in raw.output
     assert time.monotonic() - began < 30
+
+
+# -- the two caps, with their documented values (docs/reference.md: 20 steps and 2 hours in all) ----------------------
+
+
+def test_the_caps_are_20_steps_and_2_hours():
+    assert rerun._MAX_STEPS == 20 and rerun._MAX_SECONDS == 7200
+
+
+def test_the_step_cap_lets_20_run_and_stops_the_21st(tmp_path):
+    repo = tmp_path / "repo"
+    make_repo(repo, {"a.txt": "a\n"}, when=WHEN)
+    steps = tuple(Step(f"s{i}", (PY, "-c", "pass"), 30) for i in range(21))
+    rows, _ = rerun_all(repo, Setting((), steps))
+    assert [r.outcome for r in rows[:20]] == ["pass"] * 20
+    assert rows[20].outcome == "could_not_run" and "more than 20 re-run steps" in rows[20].reason
+
+
+def test_the_time_cap_stops_a_step_after_2_hours_and_clips_a_step_that_would_pass_them(monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(rerun.time, "monotonic", lambda: now[0])
+    now[0] = 1000.0 + 7199
+    assert rerun._limit(1, 1000.0) is None
+    now[0] = 1000.0 + 7200
+    assert "more than 2 hours" in rerun._limit(1, 1000.0)
+    now[0] = 1000.0 + 7000
+    assert rerun._clipped(Step("t", ("x",), 86400), 1000.0 + 7200).timeout == 200
+    assert rerun._clipped(Step("t", ("x",), 60), 1000.0 + 7200).timeout == 60
+    now[0] = 1000.0 + 7300
+    assert rerun._clipped(Step("t", ("x",), 60), 1000.0 + 7200).timeout == 0

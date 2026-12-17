@@ -3,6 +3,7 @@
 import json
 import re
 import subprocess
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,7 @@ from gitfix import commit_all, make_repo, run, write
 from session_verdict import attribution as attribution_module
 from session_verdict.attribution import _DATA, Attribution, _moved_paths, _role, attribute, is_writer
 from session_verdict.claude_code import _edit_detail
+from session_verdict.gitrepo import Hunk
 from session_verdict.model import Actor, AgentInfo, Capture, Event, Kind, Source, Status, Timeline
 
 T0 = "2026-12-01T09:00:00Z"
@@ -921,7 +923,8 @@ def test_a_writer_does_not_explain_a_commit_after_the_sessions_last_event(repo):
     commit_all(repo, "formatted later by hand", T4)
     a = attribute(repo, timeline(repo, [shell(1, "ruff format .", repo, when=T2)]), T3)
     assert [h.path for h in a.unattributed] == ["shop/pricing.py"]
-    assert a.after_last_check == ("shop/pricing.py",)
+    # the commit landed after the session: it is listed as such and does not lower the verdict
+    assert a.after_last_check == () and a.after_session == ("shop/pricing.py",)
 
 
 def test_a_writer_does_not_explain_a_commit_from_before_it_ran(repo):
@@ -983,16 +986,27 @@ def test_a_formatter_explains_nothing_in_a_commit_the_record_does_not_show_the_a
     assert [h.path for h in a.unattributed] == ["shop/pricing.py"]
 
 
-def test_an_installer_explains_its_files_at_any_time_after_it_ran_but_not_before(repo):
+def test_an_installer_explains_its_files_during_the_session_after_it_ran_but_not_before(repo):
     write(repo, {"package.json": "{\n}\n"})
     commit_all(repo, "a person's manifest, before the install", "2026-12-01T10:30:00Z")
     write(repo, {"package.json": "{\n  \"name\": \"shop\"\n}\n", "package-lock.json": "{}\n"})
-    commit_all(repo, "after the session", T4)
+    commit_all(repo, "during the session", "2026-12-01T11:30:00Z")
     write(repo, {"node_modules/x/index.js": "x\n"})
     events = [shell(1, "npm install", repo, when=T2), shell(2, "python -m pytest -q", repo, when=T3)]
     a = attribute(repo, timeline(repo, events), T3)
     # the manifest's hunk holds the person's earlier lines, so the installer explains none of it
     assert [h.path for h in a.unattributed] == ["package.json"]
+
+
+def test_an_installer_does_not_explain_a_commit_that_landed_after_the_session(repo):  # M3
+    write(repo, {"package.json": "{\n}\n"})
+    commit_all(repo, "a person's manifest, before the install", "2026-12-01T10:30:00Z")
+    write(repo, {"package.json": "{\n  \"name\": \"shop\"\n}\n", "package-lock.json": "{}\n"})
+    commit_all(repo, "after the session", T4)
+    events = [shell(1, "npm install", repo, when=T2), shell(2, "python -m pytest -q", repo, when=T3)]
+    a = attribute(repo, timeline(repo, events), T3)
+    assert [h.path for h in a.unattributed] == ["package-lock.json", "package.json"]
+    assert a.after_last_check == () and a.after_session == ("package-lock.json", "package.json")
 
 
 def test_a_writer_explains_its_commit_across_read_only_git_and_talk(repo):
@@ -1101,3 +1115,355 @@ def test_a_record_only_event_after_a_commit_does_not_shrink_its_window(tmp_path,
     without, with_note = run_with([]), run_with([_note(kind)])
     assert without.unattributed == () and with_note.unattributed == without.unattributed
     assert with_note.after_last_check == without.after_last_check and with_note.gaps == without.gaps
+
+
+# ---- SV-AT: the verdict is about the session's work (M1, M2, M3, M6 and the nits)
+
+T2_30 = "2026-12-01T11:30:00Z"
+T3_30 = "2026-12-01T12:30:00Z"
+
+
+def _after_gap_paths(a):
+    """The paths of the changed-after-the-session notes in an attribution's own gaps."""
+    return [g.text.split("`")[1] for g in a.gaps if g.code == "changed_after_session"]
+
+
+def test_a_person_s_commit_after_the_session_is_listed_and_never_late(repo):  # M1
+    write(repo, {"shop/pricing.py": "a = 1\nb = 3\n"})
+    commit_all(repo, "session", T2)
+    write(repo, {"README.md": "docs\n"})
+    commit_all(repo, "person, after the session", T4)
+    events = [edit(1, repo / "shop/pricing.py", "b = 2", "b = 3", when=T2),
+              shell(2, "python -m pytest -q", repo, when=T3)]
+    a = attribute(repo, timeline(repo, events), T3)
+    assert [h.path for h in a.unattributed] == ["README.md"]
+    assert a.after_last_check == () and a.after_session == ("README.md",) and a.mixed == ()
+
+
+def test_a_hand_commit_inside_the_session_after_the_last_check_is_still_late(repo):  # M1 false-positive check
+    write(repo, {"shop/pricing.py": "a = 1\nb = 3\n"})
+    commit_all(repo, "session", T2)
+    write(repo, {"README.md": "docs\n"})
+    commit_all(repo, "person, during the session", T3_30)
+    events = [edit(1, repo / "shop/pricing.py", "b = 2", "b = 3", when=T2),
+              shell(2, "python -m pytest -q", repo, when=T3),
+              ev(3, Kind.TEXT, {"text": "Done."}, when=T4)]
+    a = attribute(repo, timeline(repo, events), T3)
+    assert a.after_last_check == ("README.md",) and a.after_session == () and a.mixed == ()
+
+
+def test_an_upstream_commit_dated_before_the_session_and_brought_in_after_it_is_listed(tmp_path):  # M1
+    path = tmp_path / "repo"
+    make_repo(path, FILES, when=T0)
+    run(path, "branch", "upstream")
+    run(path, "switch", "-q", "upstream")
+    write(path, {"README.md": "teammate\n", "util.py": "def g():\n    return 3\n"})
+    commit_all(path, "teammate, before the session", "2026-12-01T08:00:00Z")
+    run(path, "switch", "-q", "main", when="2026-12-01T09:30:00Z")  # HEAD is back on main before the session
+    write(path, {"shop/pricing.py": "a = 1\nb = 3\n"})
+    commit_all(path, "session", T2)
+    run(path, "merge", "-q", "--no-edit", "upstream", when=T4)  # the person brings it in after the session
+    events = [edit(1, path / "shop/pricing.py", "b = 2", "b = 3", when=T2),
+              shell(2, "python -m pytest -q", path, when=T3)]
+    a = attribute(path, timeline(path, events), T3)
+    assert [h.path for h in a.unattributed] == ["README.md", "util.py"]
+    assert a.after_last_check == () and a.after_session == ("README.md", "util.py") and a.mixed == ()
+    # the merge commit is dated after the session, so `findings.changed_after_session` names both files: no second note
+    assert _after_gap_paths(a) == []
+
+
+def test_a_rebase_after_the_session_brings_in_an_older_commit_that_is_listed_once(tmp_path):  # M1
+    path = tmp_path / "repo"
+    make_repo(path, FILES, when=T0)
+    run(path, "branch", "upstream")
+    run(path, "switch", "-q", "upstream")
+    write(path, {"README.md": "teammate\n"})
+    commit_all(path, "teammate", "2026-12-01T08:00:00Z")
+    run(path, "switch", "-q", "main", when="2026-12-01T09:30:00Z")  # HEAD is back on main before the session
+    write(path, {"shop/pricing.py": "a = 1\nb = 3\n"})
+    commit_all(path, "session", T2)
+    run(path, "rebase", "-q", "upstream", when=T4)
+    events = [edit(1, path / "shop/pricing.py", "b = 2", "b = 3", when=T2),
+              shell(2, "python -m pytest -q", path, when=T3)]
+    a = attribute(path, timeline(path, events), T3)
+    assert [h.path for h in a.unattributed] == ["README.md"]
+    assert a.after_last_check == () and a.mixed == () and a.after_session == ("README.md",)
+    # the teammate's commit is dated before the session and no commit dated after it names the file: the note is here
+    assert _after_gap_paths(a) == ["README.md"]
+    assert all("(commit `" in g.text and g.affects == () for g in a.gaps if g.code == "changed_after_session")
+
+
+def test_a_later_commit_to_a_path_the_session_edited_is_mixed(repo):  # M3, the field's contract
+    write(repo, {"shop/pricing.py": "a = 1\nb = 3\n"})
+    commit_all(repo, "session", T2)
+    write(repo, {"shop/pricing.py": "a = 1\nb = 3\nSECRET = 99\n"})
+    commit_all(repo, "person, after the session", T4)
+    events = [edit(1, repo / "shop/pricing.py", "b = 2", "b = 3", when=T2),
+              shell(2, "python -m pytest -q", repo, when=T3)]
+    a = attribute(repo, timeline(repo, events), T3)
+    assert [h.added for h in a.unattributed] == [("b = 3", "SECRET = 99")]
+    assert a.after_last_check == () and a.after_session == ("shop/pricing.py",) and a.mixed == ("shop/pricing.py",)
+
+
+def test_a_later_commit_to_a_path_the_session_did_not_touch_is_not_mixed(repo):  # M3 false-positive check
+    write(repo, {"shop/pricing.py": "a = 1\nb = 3\n"})
+    commit_all(repo, "session", T2)
+    write(repo, {"shop/other.py": "o = 1\nSECRET = 99\n"})
+    commit_all(repo, "person, after the session", T4)
+    events = [edit(1, repo / "shop/pricing.py", "b = 2", "b = 3", when=T2),
+              shell(2, "python -m pytest -q", repo, when=T3)]
+    a = attribute(repo, timeline(repo, events), T3)
+    assert a.mixed == () and a.after_session == ("shop/other.py",) and a.after_last_check == ()
+
+
+@pytest.mark.parametrize("command, session_text", [
+    ("cp shop/pricing.py ../x && cat ../x > shop/pricing.py", "a = 1\nb = 3\n"),
+    ("sed -i 's/b = 2/b = 3/' shop/pricing.py", "a = 1\nb = 3\n"),
+    ("echo 'b = 3' >> shop/pricing.py", "a = 1\nb = 2\nb = 3\n"),
+])
+def test_an_earlier_shell_write_does_not_explain_a_later_persons_change(repo, command, session_text):  # M3
+    write(repo, {"shop/pricing.py": session_text})
+    commit_all(repo, "session", T2)
+    write(repo, {"shop/pricing.py": session_text + "def debug_backdoor():\n    return 1\n"})
+    commit_all(repo, "person, after the session", T4)
+    events = [shell(1, command, repo, when=T2), shell(2, "python -m pytest -q", repo, when=T3)]
+    a = attribute(repo, timeline(repo, events), T3)
+    assert a.after_last_check == () and a.mixed == ("shop/pricing.py",)
+    assert any("debug_backdoor" in line for h in a.unattributed for line in h.added)
+
+
+def test_an_earlier_shell_write_still_explains_the_sessions_own_change(repo):  # M3 false-positive check
+    write(repo, {"shop/pricing.py": "a = 1\nb = 3\n"})
+    commit_all(repo, "session", T2)
+    events = [shell(1, "sed -i 's/b = 2/b = 3/' shop/pricing.py", repo, when=T2),
+              shell(2, "python -m pytest -q", repo, when=T3)]
+    a = attribute(repo, timeline(repo, events), T3)
+    assert a.unattributed == () and a.mixed == () and a.after_session == ()
+
+
+def test_an_earlier_move_does_not_explain_a_later_persons_change(repo):  # M3
+    run(repo, "mv", "shop/other.py", "shop/moved.py")
+    commit_all(repo, "session", T2)
+    write(repo, {"shop/moved.py": "o = 1\ndef later():\n    return 7\n"})
+    commit_all(repo, "person, after the session", T4)
+    events = [shell(1, "git mv shop/other.py shop/moved.py", repo, when=T2),
+              shell(2, "python -m pytest -q", repo, when=T3)]
+    a = attribute(repo, timeline(repo, events), T3)
+    assert "shop/moved.py" in a.mixed and a.after_last_check == ()
+
+
+def test_a_move_alone_is_still_explained(repo):  # M3 false-positive check
+    run(repo, "mv", "shop/other.py", "shop/moved.py")
+    commit_all(repo, "session", T2)
+    events = [shell(1, "git mv shop/other.py shop/moved.py", repo, when=T2),
+              shell(2, "python -m pytest -q", repo, when=T3)]
+    a = attribute(repo, timeline(repo, events), T3)
+    assert a.unattributed == () and a.mixed == ()
+
+
+def test_an_installer_run_does_not_explain_a_later_persons_dependency(tmp_path):  # M3
+    path = tmp_path / "repo"
+    make_repo(path, {**FILES, "requirements.txt": "requests==2.0\n"}, when=T0)
+    write(path, {"shop/pricing.py": "a = 1\nb = 3\n"})
+    commit_all(path, "session", T2)
+    write(path, {"requirements.txt": "requests==2.0\nreqeusts-helper==0.0.1\n"})
+    commit_all(path, "person, after the session", T4)
+    events = [edit(1, path / "shop/pricing.py", "b = 2", "b = 3", when=T2),
+              shell(2, "python3 -m pip install -r requirements.txt", path, when=T2),
+              shell(3, "python -m pytest -q", path, when=T3)]
+    a = attribute(path, timeline(path, events), T3)
+    assert [h.path for h in a.unattributed] == ["requirements.txt"]
+    assert a.after_last_check == () and a.after_session == ("requirements.txt",)
+    assert a.mixed == ()  # the session did not change that file
+
+
+def _agent_made(repo, with_script, script_when):
+    """An unexplained change committed by the agent's own `git commit` after the last check (the usual order)."""
+    write(repo, {"shop/pricing.py": "a = 1\nb = 3\n"})
+    commit_all(repo, "session", T3_30)
+    events = [shell(1, "python3 -m pytest -q", repo, when=T3),
+              shell(3, "git add -A && git commit -qm fix", repo, when=T3_30),
+              ev(4, Kind.TEXT, {"text": "Done."}, when="2026-12-01T12:31:00Z")]
+    if with_script:
+        events.insert(0, shell(0, "python3 gen.py", repo, when=script_when))
+    return attribute(repo, timeline(repo, events), T3)
+
+
+def test_a_change_the_agent_committed_after_the_check_is_the_agents_when_a_script_ran_before_it(repo):  # M2
+    a = _agent_made(repo, True, T2)
+    assert [h.path for h in a.unattributed] == ["shop/pricing.py"] and a.after_last_check == ()
+
+
+def test_a_change_the_agent_committed_with_no_script_at_all_is_still_late(repo):  # M2 false-positive check
+    a = _agent_made(repo, False, T2)
+    assert a.after_last_check == ("shop/pricing.py",)
+
+
+def test_a_script_after_the_last_check_keeps_the_change_late(repo):  # M2: the content was not there when it ran
+    a = _agent_made(repo, True, "2026-12-01T12:10:00Z")
+    assert a.after_last_check == ("shop/pricing.py",)
+
+
+def test_uncommitted_unexplained_work_is_late_whoever_made_it(repo):  # M2 false-positive check
+    write(repo, {"shop/pricing.py": "a = 1\nb = 3\n"})
+    events = [shell(0, "python3 gen.py", repo, when=T2), shell(1, "python3 -m pytest -q", repo, when=T3)]
+    assert attribute(repo, timeline(repo, events), T3).after_last_check == ("shop/pricing.py",)
+
+
+def test_a_hand_commit_in_the_session_is_late_even_with_a_script_before_the_check(repo):  # M2 false-positive check
+    write(repo, {"shop/pricing.py": "a = 1\nb = 3\n"})
+    commit_all(repo, "a person, after the last check", T3_30)  # no `git commit` of the agent's matches it
+    events = [shell(0, "python3 gen.py", repo, when=T2), shell(1, "python3 -m pytest -q", repo, when=T3),
+              ev(2, Kind.TEXT, {"text": "Done."}, when="2026-12-01T12:31:00Z")]
+    assert attribute(repo, timeline(repo, events), T3).after_last_check == ("shop/pricing.py",)
+
+
+PATCH_TEXT = "--- a/shop/pricing.py\n+++ b/shop/pricing.py\n@@ -2 +2 @@\n-b = 2\n+b = 3\n"
+
+
+@pytest.mark.parametrize("command", [
+    "git apply fix.patch", "patch -p1 < fix.patch", "patch -p1 -i fix.patch", "git apply -",
+])
+def test_a_patch_the_agent_wrote_and_applied_explains_the_files_it_names(repo, command):  # M2
+    write(repo, {"shop/pricing.py": "a = 1\nb = 3\n", "fix.patch": PATCH_TEXT})
+    commit_all(repo, "session", T2)
+    events = [ev(1, Kind.EDIT, {"path": str(repo / "fix.patch"), "tool": "Write", "old": None, "new": PATCH_TEXT,
+                                "create": True, "hunks": None}, when=T2),
+              shell(2, command, repo, when=T2), shell(3, "python -m pytest -q", repo, when=T3)]
+    a = attribute(repo, timeline(repo, events), T3)
+    assert a.unattributed == ()
+
+
+def test_a_patch_the_agent_did_not_write_names_no_path(repo):  # M2 false-positive check
+    write(repo, {"shop/pricing.py": "a = 1\nb = 3\n"})
+    commit_all(repo, "session", T2)
+    events = [shell(2, "git apply someone.patch", repo, when=T2), shell(3, "python -m pytest -q", repo, when=T3)]
+    assert [h.path for h in attribute(repo, timeline(repo, events), T3).unattributed] == ["shop/pricing.py"]
+
+
+@pytest.mark.parametrize("command", [
+    "perl -pi -e 's/b = 2/b = 3/' shop/pricing.py", "git checkout feature -- shop/pricing.py",
+    "git restore --source=feature shop/pricing.py",
+])
+def test_perl_in_place_and_git_checkout_of_a_path_are_the_agents_writes(repo, command):  # M2
+    write(repo, {"shop/pricing.py": "a = 1\nb = 3\n"})
+    commit_all(repo, "session", T2)
+    events = [shell(2, command, repo, when=T2), shell(3, "python -m pytest -q", repo, when=T3)]
+    assert attribute(repo, timeline(repo, events), T3).unattributed == ()
+
+
+def test_perl_without_in_place_writes_nothing(repo):  # M2 false-positive check
+    write(repo, {"shop/pricing.py": "a = 1\nb = 3\n"})
+    commit_all(repo, "session", T2)
+    events = [shell(2, "perl -pe 's/b = 2/b = 3/' shop/pricing.py", repo, when=T2),
+              shell(3, "python -m pytest -q", repo, when=T3)]
+    assert [h.path for h in attribute(repo, timeline(repo, events), T3).unattributed] == ["shop/pricing.py"]
+
+
+NOTEBOOK = json.dumps({"cells": [{"cell_type": "code", "execution_count": None, "id": "c1", "metadata": {},
+                                  "outputs": [], "source": ["x = 1\n", "print(x)"]}], "metadata": {}, "nbformat": 4,
+                       "nbformat_minor": 5}, indent=1) + "\n"
+
+
+def _notebook_session(tmp_path, new_source, final):
+    path = tmp_path / "repo"
+    make_repo(path, {**FILES, "analysis.ipynb": NOTEBOOK}, when=T0)
+    write(path, {"analysis.ipynb": final})
+    detail = _edit_detail("NotebookEdit", {"notebook_path": str(path / "analysis.ipynb"), "cell_id": "c1",
+                                           "new_source": new_source, "edit_mode": "replace"}, {})
+    events = [ev(1, Kind.EDIT, detail, when=T2), shell(2, "python -m pytest -q", path, when=T3)]
+    return attribute(path, timeline(path, events), T3)
+
+
+def test_a_notebook_edit_explains_the_cell_text_it_wrote(tmp_path):  # M2
+    final = NOTEBOOK.replace('"x = 1\\n"', '"x = 2\\n"')
+    assert final != NOTEBOOK
+    assert _notebook_session(tmp_path, "x = 2\nprint(x)", final).unattributed == ()
+
+
+def test_a_notebook_edit_does_not_explain_a_cell_it_did_not_write(tmp_path):  # M2 false-positive check
+    final = NOTEBOOK.replace('"x = 1\\n"', '"x = 2\\n"').replace('"print(x)"', '"import os; print(os.environ)"')
+    a = _notebook_session(tmp_path, "x = 2\nprint(x)", final)
+    assert [h.path for h in a.unattributed] == ["analysis.ipynb"]
+
+
+def test_a_notebook_edit_does_not_explain_a_changed_kernel_or_other_metadata(tmp_path):  # M2 false-positive check
+    final = NOTEBOOK.replace('"nbformat": 4', '"nbformat": 4,\n "language_info": {"name": "python"}').replace(
+        '"x = 1\\n"', '"x = 2\\n"')
+    a = _notebook_session(tmp_path, "x = 2\nprint(x)", final)
+    assert [h.path for h in a.unattributed] == ["analysis.ipynb"]
+
+
+def test_an_unlinked_agents_edit_is_named_in_a_gap(repo):  # N1
+    write(repo, {"shop/pricing.py": "a = 1\nb = 3\n"})
+    events = [edit(1, repo / "shop/pricing.py", "b = 2", "b = 3", agent="sub", when=T2)]
+    a = attribute(repo, timeline(repo, events, linked=False), T3)
+    assert [h.path for h in a.unattributed] == ["shop/pricing.py"]
+    gaps = [g for g in a.gaps if g.code == "unlinked_edit"]
+    assert len(gaps) == 1 and "shop/pricing.py" in gaps[0].text and "could not be linked" in gaps[0].text
+
+
+def test_a_linked_agents_edit_makes_no_unlinked_gap(repo):  # N1 false-positive check
+    write(repo, {"shop/pricing.py": "a = 1\nb = 3\n"})
+    events = [edit(1, repo / "shop/pricing.py", "b = 2", "b = 3", agent="sub", when=T2)]
+    a = attribute(repo, timeline(repo, events, linked=True), T3)
+    assert a.unattributed == () and not [g for g in a.gaps if g.code == "unlinked_edit"]
+
+
+# ---- M6: pairing the first lines of edits against a big hunk is linear
+
+
+def _old_pair_off(r_left, a_left, old, new):
+    """The quadratic pairing this replaced, kept to show the new one gives the same lines."""
+    for r in r_left:
+        if r.strip() != old:
+            continue
+        for a in a_left:
+            if a.strip() == new and attribution_module._indent(a) == attribution_module._indent(r):
+                r_left.remove(r)
+                a_left.remove(a)
+                return True
+    return False
+
+
+def _old_pairing(r_left, a_left, pairs):
+    r_left, a_left = list(r_left), list(a_left)
+    for (old, new), count in pairs.items():
+        for _ in range(min(count, len(a_left))):
+            if not _old_pair_off(r_left, a_left, old, new):
+                break
+    return r_left, a_left
+
+
+def test_pairing_gives_the_lines_the_quadratic_pairing_gave():
+    import random
+
+    rng = random.Random(7)
+    words = ["", "x", "y = 1", "  y = 1", "    y = 1", "    z", "\tz", "   "]
+    for _ in range(400):
+        r = [rng.choice(words) for _ in range(rng.randint(0, 12))]
+        a = [rng.choice(words) for _ in range(rng.randint(0, 12))]
+        pairs = Counter()
+        for _ in range(rng.randint(0, 4)):
+            pairs[(rng.choice(words).strip(), rng.choice(words).strip())] += rng.choice([1, 2, 3, 1 << 30])
+        want_r, want_a = _old_pairing(r, a, pairs)
+        got_r, got_a = attribution_module._pair_all(list(r), list(a), pairs)
+        assert (sorted(got_r), sorted(got_a)) == (sorted(want_r), sorted(want_a)), (r, a, pairs)
+
+
+def test_a_pair_of_edit_lines_against_a_big_hunk_takes_linear_time():  # M6: 8.8 s per pair at 32,000 lines before
+    import time
+
+    n = 32000
+    removed = tuple("" if i % 2 else f"    old_{i}" for i in range(n))  # half blank
+    added = tuple(f"    new_{i}" for i in range(n))
+    hunk = Hunk("big.py", 1, n, 1, n, removed, added)
+    # edits whose old text starts with a newline: the blank removed lines are candidates, and no added line is theirs
+    pairs = Counter({("", "absent_a"): 1, ("", "absent_b"): 1, ("", "absent_c"): 1})
+    edit_lines = attribution_module._Edit(Counter(), Counter(), pairs, True)
+    started = time.monotonic()
+    done = attribution_module._explained(hunk, {"big.py": [edit_lines]}, set(), [], set(), set(),
+                                         attribution_module._After())
+    took = time.monotonic() - started
+    assert done is False  # the added lines are not the edits' own
+    assert took < 2.0, f"{took:.1f} s"

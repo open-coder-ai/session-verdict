@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import posixpath
 import re
@@ -14,6 +15,7 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from .command_writes import command_writes, is_patch_file, patch_operands, wants_patch
 from .gitrepo import (
     GitError,
     Hunk,
@@ -36,6 +38,7 @@ from .model import RECORD_ONLY, Event, Gap, Kind, Status, Timeline
 from .records import read_repo_file
 from .shell import bash_path, git_subcommand, inside, is_absolute, native_path, parse, path_key, under
 from .stale import git_place
+from .text import inline, untrusted
 
 _MANY = 1 << 30
 _DATA = json.loads(Path(__file__).with_name("data").joinpath("attribution.json").read_text(encoding="utf-8"))
@@ -60,6 +63,7 @@ _COMPARE_SCRIPT = Path(__file__).with_name("ast_compare.py")
 _REPLACED = "\ufffd"
 _STALE = ("", "\0")
 _PYTHON_FILES = frozenset(_DATA["python_extensions"])
+_SCRIPT_RUNNERS = frozenset(_DATA["script_runners"])
 
 
 def _manifests() -> dict[str, dict]:
@@ -82,13 +86,21 @@ def _manifests() -> dict[str, dict]:
 @dataclass(frozen=True)
 class Attribution:
     """Hunks no agent record explains, the paths among them after the last check, the start, the gaps, and the
-    paths a formatter wrote that could not be compared."""
+    paths a formatter wrote that could not be compared.
+
+    `after_last_check` holds only changes made during the session. A change that landed after it, from others (an
+    upstream merge or rebase, or a person's own commit), is in `unattributed` and in `after_session`, never in
+    `after_last_check`. `mixed` holds the paths among those that the session also changed, where the session's own
+    result cannot be judged apart from the later change.
+    """
 
     unattributed: tuple[Hunk, ...]
     after_last_check: tuple[str, ...]
     start: str | None
     gaps: tuple[Gap, ...]
     uncompared: tuple[str, ...] = ()
+    after_session: tuple[str, ...] = ()
+    mixed: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -117,21 +129,28 @@ def attribute(repo: Path, timeline: Timeline, last_check_time: str | None, *, ba
         return Attribution((), (), None, tuple(gaps))
     edits, writes, moves, writers = _evidence(timeline, root)
     hunks = hunks_since(repo, start)
+    clock = _Clock(repo, start, timeline)
+    after = clock.after_session()
     gone = {h.path for h in hunks if not os.path.lexists(os.path.join(root, h.path))}
     # a file git rm --cached kept explains its removal only while it is still out of the index
     tracked = indexed(repo) if any(kept for *_, kept in moves) else frozenset()
     unindexed = {h.path for h in hunks if h.path not in tracked}
     uncompared: set[str] = set()
     compare = _Compare()
-    left = [h for h in hunks if not _explained(h, edits, writes, moves, gone, unindexed)]
+    left = [h for h in hunks if not _explained(h, edits, writes, moves, gone, unindexed, after)]
     if any(_writes(w, h.path) for h in left for w in writers):
-        lines = _writer_lines(repo, start, timeline, writers)
+        lines = _writer_lines(repo, start, timeline, writers, clock)
         _prefetch([h for h in left if any(_writes(w, h.path) for w in writers)], repo, start, root, compare)
         left = [h for h in left if not _covering(h, writers, lines, edits, (repo, start, root), uncompared, compare)]
     unattributed = tuple(left)
-    paths = {h.path for h in unattributed}
-    late = _late_paths(repo, start, last_check_time, paths)
-    return Attribution(unattributed, tuple(sorted(late)), start, tuple(gaps), tuple(sorted(uncompared)))
+    later = [h for h in unattributed if after.touches(h)]
+    own = {h.path for h in unattributed if not after.touches(h)}
+    late = _late_paths(repo, start, last_check_time, own, clock, _opaque_times(timeline))
+    touched = {h.path for h in later if _session_touched(h, edits, writes, moves, gone, unindexed, clock, repo)}
+    gaps = [*gaps, *_after_gaps(after, {h.path for h in later}, clock, timeline),
+            *_unlinked_edits(timeline, root, {h.path for h in unattributed})]
+    return Attribution(unattributed, tuple(sorted(late)), start, tuple(gaps), tuple(sorted(uncompared)),
+                       tuple(sorted({h.path for h in later})), tuple(sorted(touched)))
 
 
 def is_writer(argv: tuple[str, ...]) -> bool:
@@ -184,19 +203,22 @@ def _writes(writer: _Writer, path: str) -> bool:
     return any(rx.fullmatch(rel) for rx in writer.paths)
 
 
-def _writer_lines(repo: Path, start: str, timeline: Timeline, writers: list[_Writer]) -> dict[int, dict]:
-    """Per writer seq, the hunks by path it may account for: an installer's since it ran, a formatter's next commit."""
-    times = [t for t in (_seconds(e.timestamp) for e in timeline.events if e.kind not in RECORD_ONLY) if t is not None]
-    end = max(times, default=0.0) + SESSION_END_GRACE
-    commits = [(c, int(epoch(commit_time(repo, c)))) for c in commits_after(repo, start)]
+def _writer_lines(repo: Path, start: str, timeline: Timeline, writers: list[_Writer], clock: _Clock) -> dict[int, dict]:
+    """Per writer seq, the hunks by path it may account for: an installer's since it ran, a formatter's next commit.
+
+    Neither reaches past the session: a commit that landed after it ended (a merge, a rebase, a person's commit) is
+    never an installer's or a formatter's.
+    """
+    commits = [(c, clock.dated[c]) for c in clock.commits]
     made: dict[str, list[Hunk]] = {}
     worktree = hunks_since(repo, "HEAD")
     found: dict[int, dict] = {}
     for w in writers:
         if w.kind == "installer":
-            chosen, uncommitted_too = [c for c, t in commits if w.when is not None and t >= int(w.when)], True
+            chosen = [c for c, t in commits if w.when is not None and t >= int(w.when) and clock.when(c) <= clock.end]
+            uncommitted_too = True
         else:
-            followed, commit = _agent_commit(timeline, w, commits, end)
+            followed, commit = _agent_commit(timeline, w, commits, clock.end)
             chosen, uncommitted_too = ([commit] if commit else []), not followed
         hunks = [h for c in chosen for h in made.setdefault(c, commit_hunks(repo, c))]
         by_path: dict[str, list[Hunk]] = {}
@@ -204,6 +226,137 @@ def _writer_lines(repo: Path, start: str, timeline: Timeline, writers: list[_Wri
             by_path.setdefault(h.path, []).append(h)
         found[w.seq] = by_path
     return found
+
+
+class _Clock:
+    """When the session ended, the commits made since its start, when each landed in HEAD, and which an agent made."""
+
+    def __init__(self, repo: Path, start: str, timeline: Timeline):
+        self.repo, self.start, self.timeline = repo, start, timeline
+        stamps = (_seconds(e.timestamp) for e in timeline.events if e.kind not in RECORD_ONLY)
+        times = [t for t in stamps if t is not None]
+        # with no event time there is no session end to be after
+        self.end = max(times) + SESSION_END_GRACE if times else math.inf
+        self.commits = commits_after(repo, start)
+        self.dated = {c: int(epoch(commit_time(repo, c))) for c in self.commits}
+        self.landed = self._landed(_seconds(timeline.first_timestamp))
+        self.agent = _agent_commits(timeline, [(c, self.dated[c]) for c in self.commits], self.end)
+        self._after: _After | None = None
+        self._in_session: set[str] | None = None
+        self._worktree: set[str] | None = None
+
+    def when(self, commit: str) -> float:
+        """When HEAD first held the commit; its own date when HEAD's reflog does not say."""
+        return self.landed.get(commit, self.dated[commit])
+
+    def _landed(self, first: float | None) -> dict[str, float]:
+        """Per commit since the start, the time of the oldest HEAD reflog entry whose history holds it."""
+        if first is None or not self.commits:
+            return {}
+        try:
+            raw = git(self.repo, "log", "-g", "--date=unix", "--format=%H %gd", "HEAD", "--", check=False)
+        except UnsafeRepoConfig:
+            raise
+        except GitError:
+            return {}
+        entries = []
+        for line in raw.splitlines():
+            commit, _, selector = line.partition(" ")
+            m = re.search(r"@\{(\d+)\}$", selector)
+            if m and float(m.group(1)) >= first - 1:
+                entries.append((float(m.group(1)), commit))
+        if not entries or len(entries) > _DATA["max_reflog_entries"]:
+            return {}
+        landed: dict[str, float] = {}
+        for at, commit in reversed(entries):  # the reflog lists the newest first
+            try:
+                reach = git(self.repo, "rev-list", commit, f"^{self.start}", "--", check=False).split()
+            except UnsafeRepoConfig:
+                raise
+            except GitError:
+                continue
+            for c in reach:
+                landed.setdefault(c, at)
+        return landed
+
+    def after_session(self) -> _After:
+        """What commits that landed after the session, and no linked agent made, changed."""
+        if self._after is None:
+            self._after = self._read_after()
+        return self._after
+
+    def _read_after(self) -> _After:
+        later = [c for c in self.commits if c not in self.agent and self.when(c) > self.end]
+        after = _After()
+        for number, commit in enumerate(later):
+            names = changed_paths(self.repo, commit)
+            for path in names:
+                after.commits.setdefault(path, []).append(commit)
+            if number >= _DATA["max_after_commits"]:
+                after.unread.update(names)
+                continue
+            for h in commit_hunks(self.repo, commit):
+                after.paths.add(h.path)
+                after.added.setdefault(h.path, Counter()).update(x.strip() for x in h.added if x.strip())
+                after.removed.setdefault(h.path, Counter()).update(x.strip() for x in h.removed if x.strip())
+        return after
+
+    def session_paths(self) -> set[str]:
+        """The paths changed by the commits made during the session, and by the working tree now."""
+        if self._in_session is None:
+            self._in_session = set()
+            for c in self.commits[: _DATA["max_session_commits"]]:
+                if self.when(c) <= self.end:
+                    self._in_session.update(changed_paths(self.repo, c))
+            self._in_session.update(path for _, path in uncommitted(self.repo))
+        return self._in_session
+
+
+@dataclass
+class _After:
+    """What the commits that landed after the session changed: per path the commits, and the lines they changed."""
+
+    commits: dict[str, list[str]] = field(default_factory=dict)
+    paths: set[str] = field(default_factory=set)
+    added: dict[str, Counter] = field(default_factory=dict)
+    removed: dict[str, Counter] = field(default_factory=dict)
+    unread: set[str] = field(default_factory=set)
+
+    def touches(self, hunk: Hunk) -> bool:
+        """Whether a later commit changed this hunk's path in the lines the hunk holds, or its lines were not read."""
+        path = hunk.path
+        if path not in self.commits:
+            return False
+        if path in self.unread:
+            return True
+        added = [x.strip() for x in hunk.added if x.strip()]
+        if added:
+            have = self.added.get(path, Counter())
+            return any(have[x] > 0 for x in added)
+        removed = [x.strip() for x in hunk.removed if x.strip()]
+        if removed:
+            have = self.removed.get(path, Counter())
+            return any(have[x] > 0 for x in removed)
+        return True  # a hunk with no text of its own (a mode change, a binary file, blank lines) is the path's
+
+
+def _agent_commits(timeline: Timeline, commits: list[tuple[str, int]], end: float) -> set[str]:
+    """The commits a linked agent's `git commit` made: dated from that command to the next record with a time."""
+    events = sorted(timeline.events, key=lambda e: e.seq)
+    stamps = [None if e.kind in RECORD_ONLY else _seconds(e.timestamp) for e in events]
+    after: list[float] = [end] * (len(events) + 1)
+    for i in range(len(events) - 1, -1, -1):
+        after[i] = stamps[i] if stamps[i] is not None else after[i + 1]
+    made: set[str] = set()
+    for index, event in enumerate(events):
+        if not _linked(timeline, event) or not _commits(event, timeline, -1):
+            continue
+        when = _seconds(event.timestamp)
+        if when is None:
+            continue
+        until = after[index + 1]
+        made.update(c for c, t in commits if int(when) <= t <= until)
+    return made
 
 
 def _agent_commit(timeline: Timeline, writer: _Writer, commits: list[tuple[str, int]],
@@ -734,6 +887,8 @@ def _evidence(timeline: Timeline, root: str):
     writes: set[str] = set()
     moves: list[tuple[str | None, str | None, str, bool]] = []
     writers: list[_Writer] = []
+    patches: dict[str, str] = {}  # the text of each patch file the agent wrote, by repo path
+    recent: str | None = None
     for event in sorted(timeline.events, key=lambda e: e.seq):
         if not _linked(timeline, event):
             continue
@@ -741,10 +896,15 @@ def _evidence(timeline: Timeline, root: str):
             rel = _relative(str(event.detail.get("path") or ""), root, timeline.cwd)
             if rel is not None:
                 edits.setdefault(rel, []).append(replace(_edit_lines(event.detail), step=_step(event.detail)))
+                step = _step(event.detail)
+                if step is not None and step[0] and is_patch_file(rel):
+                    patches[rel] = recent = step[2]
         elif event.kind is Kind.SHELL and isinstance(event.detail.get("command"), str):
             cwd = event.detail.get("cwd") or timeline.cwd or "/"
             for index, command in enumerate(parse(event.detail["command"], cwd)):
-                for target in command.writes:
+                patch = _patch_text(command, event.detail["command"], patches, recent, root) \
+                    if wants_patch(command.argv) else None
+                for target in (*command.writes, *command_writes(command.argv, command.cwd, patch)):
                     rel = _relative(target, root, command.cwd)
                     if rel is not None:
                         writes.add(rel)
@@ -762,6 +922,20 @@ def _evidence(timeline: Timeline, root: str):
     return edits, writes, moves, writers
 
 
+def _patch_text(command, text: str, patches: dict[str, str], recent: str | None, root: str) -> str | None:
+    """The patch a `git apply` or `patch` applies, as far as the record holds it: a diff in the command line itself, a
+    patch file the agent wrote, or, for one read from stdin, the last such file; None when none is known."""
+    found = [text] if "+++ " in text else []
+    named = [w for w in patch_operands(command.argv) if w != "-"]
+    for word in named:
+        rel = _relative(word, root, command.cwd)
+        if rel in patches:
+            found.append(patches[rel])
+    if not named and recent is not None:
+        found.append(recent)
+    return "\n".join(found) if found else None
+
+
 @dataclass(frozen=True)
 class _Edit:
     """Line evidence of one EDIT: counts of added and removed lines, of (old, new) string first lines, old-unknown."""
@@ -771,6 +945,7 @@ class _Edit:
     pairs: Counter
     removed_unknown: bool
     step: tuple | None = None
+    notebook: bool = False
 
 
 def _step(detail: dict) -> tuple | None:
@@ -790,10 +965,12 @@ def _edit_lines(detail: dict) -> _Edit:
         added = [x[1:] for x in lines if x.startswith("+")]
         removed = [x[1:] for x in lines if x.startswith("-")]
         if added or removed:
-            return _many(_Edit(_counted(added), _counted(removed), Counter(), False), detail)
+            return _many(_Edit(_counted(added), _counted(removed), Counter(), False,
+                               notebook=detail.get("tool") == "NotebookEdit"), detail)
     old = detail.get("old")
     edit = _Edit(_counted((detail.get("new") or "").splitlines()), _counted((old or "").splitlines()),
-                 _pairs(detail.get("old_starts"), detail.get("new_starts")), old is None)
+                 _pairs(detail.get("old_starts"), detail.get("new_starts")), old is None,
+                 notebook=detail.get("tool") == "NotebookEdit")
     return _many(edit, detail)
 
 
@@ -813,7 +990,8 @@ def _many(edit: _Edit, detail: dict) -> _Edit:
     """The edit with every line counted as unbounded when it was a replace_all."""
     if detail.get("replace_all") is not True:
         return edit
-    return _Edit(_unbounded(edit.added), _unbounded(edit.removed), _unbounded(edit.pairs), edit.removed_unknown)
+    return _Edit(_unbounded(edit.added), _unbounded(edit.removed), _unbounded(edit.pairs), edit.removed_unknown,
+                 notebook=edit.notebook)
 
 
 def _indent(line: str) -> str:
@@ -832,17 +1010,59 @@ def _left(lines: list[str], counts: Counter) -> list[str]:
     return out
 
 
-def _pair_off(r_left: list[str], a_left: list[str], old: str, new: str) -> bool:
-    """Remove one removed line reading old and one added line reading new with the same indent; whether one was found."""
-    for r in r_left:
-        if r.strip() != old:
-            continue
-        for a in a_left:
-            if a.strip() == new and _indent(a) == _indent(r):
-                r_left.remove(r)
-                a_left.remove(a)
-                return True
-    return False
+def _pair_all(r_left: list[str], a_left: list[str], pairs: Counter) -> tuple[list[str], list[str]]:
+    """Take out, for each (old, new) pair, up to its count of removed lines reading old and added lines reading new with
+    the same indent, in order; the lines left of each. Each distinct pair costs the lines it names, never every line."""
+    removed_at: dict[str, list[int]] = {}
+    for i, r in enumerate(r_left):
+        removed_at.setdefault(r.strip(), []).append(i)
+    have: dict[str, Counter] = {}
+    for a in a_left:
+        have.setdefault(a.strip(), Counter())[_indent(a)] += 1
+    dropped_r: set[int] = set()
+    dropped_a: Counter = Counter()
+    for (old, new), count in pairs.items():
+        indents = have.get(new)
+        todo = min(count, sum(indents.values())) if indents else 0
+        for i in removed_at.get(old, ()):
+            if todo <= 0:
+                break
+            indent = _indent(r_left[i])
+            if i not in dropped_r and indents[indent] > 0:
+                indents[indent] -= 1
+                dropped_r.add(i)
+                dropped_a[(indent, new)] += 1
+                todo -= 1
+    kept_r = [r for i, r in enumerate(r_left) if i not in dropped_r]
+    kept_a = []
+    for a in a_left:
+        key = (_indent(a), a.strip())
+        if dropped_a[key] > 0:
+            dropped_a[key] -= 1
+        else:
+            kept_a.append(a)
+    return kept_r, kept_a
+
+
+# the keys of a notebook cell: lines of the file's own layout, not of a cell's text
+_CELL_KEYS = re.compile(r'\s*"(?:cell_type|execution_count|id|metadata|outputs|source)"\s*:.*|\s*[\[\]{}],?\s*')
+
+
+def _notebook_lines(lines: tuple[str, ...]) -> list[str]:
+    """A notebook diff's lines as text: a JSON string line is the source line it holds; a cell's layout is dropped."""
+    out = []
+    for line in lines:
+        text = line.strip()
+        text = text.removesuffix(",")
+        if len(text) >= 2 and text[0] == text[-1] == '"':
+            try:
+                out.append(json.loads(text).rstrip("\n"))
+                continue
+            except ValueError:
+                pass
+        if not _CELL_KEYS.fullmatch(line):
+            out.append(line)
+    return out
 
 
 def _moved(hunk: Hunk, moves, gone: set[str], unindexed: set[str]) -> bool:
@@ -863,9 +1083,12 @@ def _moved(hunk: Hunk, moves, gone: set[str], unindexed: set[str]) -> bool:
     return False
 
 
-def _explained(hunk: Hunk, edits, writes: set[str], moves, gone: set[str], unindexed: set[str]) -> bool:
-    """Whether a command touched the path, or the EDITs hold every hunk line, unindented first lines paired exactly."""
-    if hunk.path in writes or _moved(hunk, moves, gone, unindexed):
+def _explained(hunk: Hunk, edits, writes: set[str], moves, gone: set[str], unindexed: set[str], after: _After) -> bool:
+    """Whether a command touched the path, or the EDITs hold every hunk line, unindented first lines paired exactly.
+
+    A command's write or move does not explain lines a commit that landed after the session also changed.
+    """
+    if (hunk.path in writes or _moved(hunk, moves, gone, unindexed)) and not after.touches(hunk):
         return True
     on_path = edits.get(hunk.path)
     if not on_path:
@@ -877,24 +1100,99 @@ def _explained(hunk: Hunk, edits, writes: set[str], moves, gone: set[str], unind
         added.update(e.added)
         removed.update(e.removed)
         pairs.update(e.pairs)
-    a_left = _left([x.rstrip() for x in hunk.added], added)
-    r_left = _left([x.rstrip() for x in hunk.removed], removed)
-    for (old, new), count in pairs.items():
-        for _ in range(min(count, len(a_left))):
-            if not _pair_off(r_left, a_left, old, new):
-                break
+    new_lines, old_lines = hunk.added, hunk.removed
+    if hunk.path.endswith(".ipynb") and any(e.notebook for e in on_path):
+        new_lines, old_lines = _notebook_lines(new_lines), _notebook_lines(old_lines)
+    a_left = _left([x.rstrip() for x in new_lines], added)
+    r_left = _left([x.rstrip() for x in old_lines], removed)
+    r_left, a_left = _pair_all(r_left, a_left, pairs)
     return not a_left and (not r_left or any(e.removed_unknown for e in on_path))
 
 
-def _late_paths(repo: Path, start: str, last_check: str | None, paths: set[str]) -> set[str]:
-    """The paths that are uncommitted, or changed by a commit made after the last check; all when no check ran."""
+def _session_touched(hunk: Hunk, edits, writes: set[str], moves, gone: set[str], unindexed: set[str], clock: _Clock,
+                     repo: Path) -> bool:
+    """Whether the session itself changed the hunk's path: an edit, a command, a commit during it, or work left over."""
+    path = hunk.path
+    return path in edits or path in writes or _moved(hunk, moves, gone, unindexed) or path in clock.session_paths()
+
+
+def _after_gaps(after: _After, paths: set[str], clock: _Clock, timeline: Timeline) -> list[Gap]:
+    """One note per path with no agent record that a commit landed after the session changed, when `findings` has none.
+
+    `findings.changed_after_session` names a path by a commit dated after the session. A commit dated earlier that was
+    merged, rebased or pulled in after it is only found here.
+    """
+    stamps = [t for t in (_seconds(e.timestamp) for e in timeline.events) if t is not None]
+    seen_by_findings = max(stamps) + SESSION_END_GRACE if stamps else math.inf
+    out = []
+    for path in sorted(paths):
+        commits = after.commits.get(path, ())
+        if not commits or any(clock.dated[c] > seen_by_findings for c in commits):
+            continue
+        out.append(Gap("changed_after_session", f"Changed after the session, not judged: `{inline(untrusted(path))}` "
+                                                f"(commit `{commits[0][:7]}`).", (), None))
+    return out
+
+
+def _unlinked_edits(timeline: Timeline, root: str, paths: set[str]) -> list[Gap]:
+    """A note for each path with no agent record that an agent whose record could not be linked has an edit to."""
+    named: set[str] = set()
+    for event in timeline.events:
+        if event.kind is not Kind.EDIT or event.status is Status.FAILED or _linked(timeline, event):
+            continue
+        rel = _relative(str(event.detail.get("path") or ""), root, timeline.cwd)
+        if rel in paths:
+            named.add(rel)
+    return [Gap("unlinked_edit", f"A record that could not be linked to this session holds an edit to "
+                                 f"`{inline(untrusted(path))}`; it was not used to explain the change.", (), None)
+            for path in sorted(named)]
+
+
+def _late_paths(repo: Path, start: str, last_check: str | None, paths: set[str], clock: _Clock,
+                opaque: list[float | None]) -> set[str]:
+    """The paths that are uncommitted, or changed by a commit made during the session after the last check; all when
+    no check ran.
+
+    Lateness follows the session's events, not a commit's date. A commit that landed after the session ended is not the
+    session's, whoever made it. A change in a commit a linked agent's `git commit` made, with no edit to explain it, is
+    the agent's own when a script ran before the last check and none after it: its content was there when it ran.
+    """
     if not paths:
         return set()
     if last_check is None:
         return set(paths)
     late = {path for _, path in uncommitted(repo)} & paths
     cutoff = epoch(last_check)
-    for commit in commits_after(repo, start):
-        if epoch(commit_time(repo, commit)) > cutoff:
-            late |= set(changed_paths(repo, commit)) & paths
+    before_only = bool(opaque) and all(t is not None and t <= cutoff for t in opaque)
+    for commit in clock.commits:
+        when = clock.when(commit)
+        if when > clock.end or when <= cutoff or (commit in clock.agent and before_only):
+            continue
+        late |= set(changed_paths(repo, commit)) & paths
     return late
+
+
+def _opaque_times(timeline: Timeline) -> list[float | None]:
+    """When each linked command ran whose writes are not on the page: a script, an inline program, or an unread one."""
+    out: list[float | None] = []
+    for event in sorted(timeline.events, key=lambda e: e.seq):
+        command = event.detail.get("command")
+        if event.kind is Kind.SHELL and isinstance(command, str) and _linked(timeline, event):
+            cwd = event.detail.get("cwd") or timeline.cwd or "/"
+            if any(_opaque(c) for c in parse(command, cwd)):
+                out.append(_seconds(event.timestamp))
+    return out
+
+
+def _opaque(command) -> bool:
+    """Whether a command runs a program the record does not show: an interpreter on a file or code, or a script."""
+    argv = command.argv
+    if command.unparsed:
+        return True
+    if not argv or command_writes(argv, command.cwd or "/", ""):
+        return False
+    head = re.sub(r"[\d.]+$", "", os.path.basename(argv[0]))
+    if head in _SCRIPT_RUNNERS:
+        args = argv[1:]
+        return "-m" not in args and any(a == "-" or not a.startswith("-") or a in ("-c", "-e", "-E") for a in args)
+    return "/" in argv[0] and not is_absolute(argv[0])

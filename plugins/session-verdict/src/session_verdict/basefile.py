@@ -241,18 +241,28 @@ def _vendor(raw: dict, agent: str) -> dict | None:
     return {"session_id": session_id, "source": source, "cwd": cwd, "transcript_path": None, "agent": agent}
 
 
-def _hook(raw: dict) -> dict | None:
+def _hook(raw: dict, named: str | None = None) -> dict | None:
     """The fields the recorder uses, each checked; None when any required one is missing or unusable.
 
     Claude Code's payload is read as it always was. Another agent's payload is mapped by its adapter first, then its
-    id, source and cwd get the same checks.
+    id, source and cwd get the same checks. `named` (record-base --agent NAME) is the agent the hook's own config says
+    it is: it replaces the guess `_which` makes from the payload's shape, and a name that is neither Claude Code nor an
+    adapter's records nothing.
     """
     from .locate import valid_session_id
+    from .readers import agents
 
-    agent = _which(raw)
+    if named is not None:
+        # a name the allow-list does not hold records nothing; a Claude-shaped payload (Codex and Droid send one) is
+        # read as Claude Code's is, and carries the named agent
+        agent = named if named in agents() else None
+        claude_shaped = agent is not None and agent not in _ADAPTERS
+    else:
+        agent = _which(raw)
+        claude_shaped = agent == CLAUDE
     if agent is None:
         return None
-    if agent == CLAUDE:
+    if claude_shaped:
         session_id, source, cwd = raw.get("session_id"), raw.get("source"), _text(raw.get("cwd"))
         if raw.get("hook_event_name") != "SessionStart" or not isinstance(session_id, str) \
                 or not valid_session_id(session_id):
@@ -260,7 +270,7 @@ def _hook(raw: dict) -> dict | None:
         if not isinstance(source, str) or not _SOURCE.fullmatch(source) or cwd is None or not os.path.isabs(cwd):
             return None
         return {"session_id": session_id, "source": source, "cwd": cwd, "transcript_path": _text(raw.get("transcript_path")),
-                "agent": CLAUDE}
+                "agent": agent}
     hook = _vendor(raw, agent)
     if hook is None or not isinstance(hook["session_id"], str) or not valid_session_id(hook["session_id"]) \
             or not isinstance(hook["source"], str) or not _SOURCE.fullmatch(hook["source"]):
@@ -415,10 +425,10 @@ def _guard_repo(cwd: Path, entry: dict | None) -> Path:
     return Path(tempfile.gettempdir()) / "session-verdict-no-repo"
 
 
-def record(stream: BinaryIO, clock: _Clock) -> None:
+def record(stream: BinaryIO, clock: _Clock, agent: str | None = None) -> None:
     """Read one SessionStart input from stream and write base.json once, or append an event; may raise."""
     raw = _read_input(stream, clock)
-    hook = _hook(raw) if raw is not None else None
+    hook = _hook(raw, agent) if raw is not None else None
     if hook is None:
         return
     cwd = Path(hook["cwd"])
@@ -444,12 +454,25 @@ def record(stream: BinaryIO, clock: _Clock) -> None:
         os.close(folder)
 
 
-def run(stream: BinaryIO | None = None) -> int:
-    """The record-base command: record, print nothing to stdout or stderr, and return 0 whatever happens."""
+def agent_arg(args: list[str]) -> str | None:
+    """The NAME of `--agent NAME` or `--agent=NAME` in record-base's arguments; None without it. Anything else in the
+    arguments is ignored, as a hook's extra arguments always were."""
+    for i, word in enumerate(args):
+        if word == "--agent":
+            return args[i + 1] if i + 1 < len(args) else ""
+        if word.startswith("--agent="):
+            return word[len("--agent="):]
+    return None
+
+
+def run(stream: BinaryIO | None = None, args: list[str] | None = None) -> int:
+    """The record-base command: record, print nothing to stdout or stderr, and return 0 whatever happens.
+
+    With `--agent NAME` in args the recorded base carries that agent; without it the agent is told from the payload."""
     # a hook must never fail the session, and there is nowhere safe to say why, so every error is dropped
     with contextlib.suppress(BaseException):
         clock = _Clock(SECONDS)
-        record(sys.stdin.buffer if stream is None else stream, clock)
+        record(sys.stdin.buffer if stream is None else stream, clock, agent_arg(args or []))
     return 0
 
 

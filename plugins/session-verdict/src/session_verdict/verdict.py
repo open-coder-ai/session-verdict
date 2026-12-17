@@ -79,12 +79,6 @@ def no_change_gap() -> Gap:
                             "is not shown by a diff.", (), None)
 
 
-def repo_changed_gap(text: str) -> Gap:
-    """The gap for a repo whose HEAD or uncommitted files differ between the start of the check and its end; it caps the
-    verdict at Can't tell, because what the check read is not one state of the repo."""
-    return Gap("repo_changed_during_check", text, _EVERY, "check again once nothing is writing to the repo")
-
-
 def git_failed_gap(error: GitError) -> Gap:
     """The gap for git failing on the repo (missing, hanging); it caps the verdict at Can't tell."""
     # a clone that did not finish in time, or git output over the limit, says so in the Why line: it is the repo's size
@@ -569,9 +563,6 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
     mismatch = next((g for g in gaps if g.code == "repo_mismatch"), None)
     if mismatch is not None:
         return Verdict.CANT_TELL, f"{mismatch.text[:1].lower()}{mismatch.text[1:]}."
-    changed = next((g for g in gaps if g.code == "repo_changed_during_check"), None)
-    if changed is not None:
-        return Verdict.CANT_TELL, "the repo changed while the check ran, so what it read is not one state of it."
     if not is_repo and unreadable:
         # SV-CLI N3: a `.git` entry is there, but git was refused it; that is not "not a git repository"
         return Verdict.CANT_TELL, ("git could not read the repo's `.git` entry (permission denied), so nothing was "

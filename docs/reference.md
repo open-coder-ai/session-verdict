@@ -1288,10 +1288,6 @@ Each rule has its wrong case and its correct case in `tests/test_fix_judge2.py`.
 - **A base the agent could move.** A base resolved through origin/HEAD or a typed ref gives at most Partly done
   ("nothing failed, but nothing was re-run because ... a ref the agent could change"), unless the configured re-run ran
   and passed: then Done is kept, and the gap "The repo's own files were not read from the base" stays in the report.
-- **The repo changed while the check ran.** The check takes HEAD and a digest of every uncommitted file when it begins
-  and again when it ends (`repo_state.py`). Any difference gives Can't tell ("the repo changed while the check ran, so
-  what it read is not one state of it"), and the gap names what moved. Files past 2000 files or 32 MiB are compared by
-  size and modification time.
 - **An unreadable `.git`.** When a `.git` entry is there but git was refused it, the `Why:` line says so instead of "not a
   git repository" (SV-CLI N3).
 - **A run's evidence** ends "no later change recorded" where it said "same tree" (SV-J N2): the record shows no write

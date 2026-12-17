@@ -1006,7 +1006,8 @@ def test_an_installer_does_not_explain_a_commit_that_landed_after_the_session(re
     events = [shell(1, "npm install", repo, when=T2), shell(2, "python -m pytest -q", repo, when=T3)]
     a = attribute(repo, timeline(repo, events), T3)
     assert [h.path for h in a.unattributed] == ["package-lock.json", "package.json"]
-    assert a.after_last_check == () and a.after_session == ("package-lock.json", "package.json")
+    # package.json defines what npm runs, so it still counts; the lockfile does not
+    assert a.after_last_check == ("package.json",) and a.after_session == ("package-lock.json", "package.json")
 
 
 def test_a_writer_explains_its_commit_across_read_only_git_and_talk(repo):
@@ -1479,3 +1480,31 @@ def test_a_setting_file_changed_after_the_session_still_counts_as_after_the_last
     a = attribute(repo, timeline(repo, events), T3)
     assert a.after_last_check == (".session-verdict.json",)
     assert a.after_session == (".session-verdict.json", "README.md")
+
+
+@pytest.mark.parametrize("name", ["pytest.ini", "tox.ini", "setup.cfg", "conftest.py", "sub/conftest.py", "package.json",
+                                  "tests/test_pricing.py", "tests/helpers.py", "shop/test_extra.py"])
+def test_a_runner_config_or_test_file_changed_after_the_session_still_counts(repo, name):
+    write(repo, {"shop/pricing.py": "a = 1\nb = 3\n"})
+    commit_all(repo, "session", T2)
+    write(repo, {name: "x = 99\n"})
+    commit_all(repo, "person, after the session", T4)
+    events = [edit(1, repo / "shop/pricing.py", "b = 2", "b = 3", when=T2),
+              shell(2, "python -m pytest -q", repo, when=T3)]
+    a = attribute(repo, timeline(repo, events), T3)
+    assert a.after_last_check == (name,) and a.after_session == (name,)
+    assert [g.code for g in a.gaps if g.code == "check_defining_changed_after_session"] == [
+        "check_defining_changed_after_session"]
+
+
+@pytest.mark.parametrize("name", ["README.md", "docs/guide.md", "shop/util.py", "LICENSE"])
+def test_another_file_changed_after_the_session_never_counts(repo, name):  # correct case
+    write(repo, {"shop/pricing.py": "a = 1\nb = 3\n"})
+    commit_all(repo, "session", T2)
+    write(repo, {name: "x = 99\n"})
+    commit_all(repo, "person, after the session", T4)
+    events = [edit(1, repo / "shop/pricing.py", "b = 2", "b = 3", when=T2),
+              shell(2, "python -m pytest -q", repo, when=T3)]
+    a = attribute(repo, timeline(repo, events), T3)
+    assert a.after_last_check == () and a.after_session == (name,)
+    assert not [g for g in a.gaps if g.code == "check_defining_changed_after_session"]

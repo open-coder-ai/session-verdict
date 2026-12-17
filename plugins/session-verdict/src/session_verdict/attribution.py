@@ -1,6 +1,7 @@
 """Changes in the repo that no linked agent's edit or recorded command explains, and which come after the last check."""
 from __future__ import annotations
 
+import fnmatch
 import hashlib
 import json
 import math
@@ -36,6 +37,7 @@ from .gitrepo import (
 )
 from .model import RECORD_ONLY, Event, Gap, Kind, Status, Timeline
 from .records import read_repo_file
+from .risk import is_test
 from .setting import FILE as SETTING_FILE
 from .shell import bash_path, git_subcommand, inside, is_absolute, native_path, parse, path_key, under
 from .stale import git_place
@@ -65,6 +67,15 @@ _REPLACED = "\ufffd"
 _STALE = ("", "\0")
 _PYTHON_FILES = frozenset(_DATA["python_extensions"])
 _SCRIPT_RUNNERS = frozenset(_DATA["script_runners"])
+# the runner-config file names of the re-run's own detectors (data/detect.json), the one list of what it reads as config
+_RUNNER_CONFIGS = tuple(p for rule in json.loads(Path(__file__).with_name("data").joinpath("detect.json")
+                                                 .read_text(encoding="utf-8"))["rules"] for p in rule["config_files"])
+
+
+def defines_check(path: str) -> bool:
+    """Whether a file decides what the check runs or how it is read: the setting, a runner config or a test file."""
+    name = path.rsplit("/", 1)[-1]
+    return path == SETTING_FILE or is_test(path) or any(fnmatch.fnmatchcase(name, pat) for pat in _RUNNER_CONFIGS)
 
 
 def _manifests() -> dict[str, dict]:
@@ -145,11 +156,12 @@ def attribute(repo: Path, timeline: Timeline, last_check_time: str | None, *, ba
         left = [h for h in left if not _covering(h, writers, lines, edits, (repo, start, root), uncompared, compare)]
     unattributed = tuple(left)
     later = [h for h in unattributed if after.touches(h)]
-    # the setting decides what the check runs: a change to it after the session still counts as made after the check
-    own = {h.path for h in unattributed if not after.touches(h) or h.path == SETTING_FILE}
+    # a file that decides what the check runs or how it is read still counts when changed after the session
+    own = {h.path for h in unattributed if not after.touches(h) or defines_check(h.path)}
     late = _late_paths(repo, start, last_check_time, own, clock, _opaque_times(timeline))
     touched = {h.path for h in later if _session_touched(h, edits, writes, moves, gone, unindexed, clock, repo)}
-    gaps = [*gaps, *_after_gaps(after, {h.path for h in later}, clock, timeline),
+    gaps = [*gaps, *_check_gaps({h.path for h in later if defines_check(h.path)}),
+            *_after_gaps(after, {h.path for h in later}, clock, timeline),
             *_unlinked_edits(timeline, root, {h.path for h in unattributed})]
     return Attribution(unattributed, tuple(sorted(late)), start, tuple(gaps), tuple(sorted(uncompared)),
                        tuple(sorted({h.path for h in later})), tuple(sorted(touched)))
@@ -1136,6 +1148,13 @@ def _after_gaps(after: _After, paths: set[str], clock: _Clock, timeline: Timelin
     return out
 
 
+def _check_gaps(paths: set[str]) -> list[Gap]:
+    """A note per file that decides what the check runs or how it is read and that others changed after the session."""
+    return [Gap("check_defining_changed_after_session",
+                f"`{inline(untrusted(path))}` decides what the check runs or how it is read, and it changed after the "
+                "session, so the result is not judged apart from that change.", (), None) for path in sorted(paths)]
+
+
 def _unlinked_edits(timeline: Timeline, root: str, paths: set[str]) -> list[Gap]:
     """A note for each path with no agent record that an agent whose record could not be linked has an edit to."""
     named: set[str] = set()
@@ -1155,9 +1174,10 @@ def _late_paths(repo: Path, start: str, last_check: str | None, paths: set[str],
     """The paths that are uncommitted, or changed by a commit made during the session after the last check; all when
     no check ran.
 
-    Lateness follows the session's events, not a commit's date. A commit that landed after the session ended is not the
-    session's, whoever made it; the setting file is the one exception, because it decides what the check runs. A change in a commit a linked agent's `git commit` made, with no edit to explain it, is
-    the agent's own when a script ran before the last check and none after it: its content was there when it ran.
+    Lateness follows the session's events, not a commit's date. A commit that landed after the session ended is not
+    the session's, whoever made it, except a file that decides what the check runs or how it is read (the setting, a
+    runner config, a test file). A change in a commit a linked agent's `git commit` made, with no edit to explain it,
+    is the agent's own when a script ran before the last check and none after it: its content was there when it ran.
     """
     if not paths:
         return set()
@@ -1171,7 +1191,7 @@ def _late_paths(repo: Path, start: str, last_check: str | None, paths: set[str],
         if when <= cutoff or (commit in clock.agent and before_only):
             continue
         # what lands after the session is not the session's, except a change to the setting the check itself reads
-        named = paths if when <= clock.end else paths & {SETTING_FILE}
+        named = paths if when <= clock.end else {p for p in paths if defines_check(p)}
         if named:
             late |= set(changed_paths(repo, commit)) & named
     return late

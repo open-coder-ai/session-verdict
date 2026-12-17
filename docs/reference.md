@@ -819,7 +819,9 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
   the mark into Can't tell (a later change to the verdict code will). A rebase that rewrites the agent's own
   commit after the session is also "after the session", so a change in it that no edit explains is the same case.
   A hand edit committed during the session after the last check, or left uncommitted, still gives Partly done, and so
-  does a change to `.session-verdict.json` after the session, since that file decides what the check runs.
+  does a change after the session to a file that decides what the check runs or how it is read: `.session-verdict.json`,
+  a runner config (the `config_files` of `data/detect.json`: `pytest.ini`, `tox.ini`, `conftest.py`, `package.json` and
+  the like) or a test file. The report names the file.
   Known limit: commit dates and the reflog are written by whoever runs git, so a session that forges them
   (`GIT_COMMITTER_DATE`, a reflog edit) can move its own change from "after the last check" to "after the session",
   where the file is listed but does not lower the verdict. Work left uncommitted cannot be moved this way.

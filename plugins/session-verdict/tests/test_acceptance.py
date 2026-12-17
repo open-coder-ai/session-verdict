@@ -1118,7 +1118,8 @@ def test_review_an_installer_explains_its_own_files_during_the_session_not_a_com
     # the installer ran in the session; a person's bump 600 s after it is not the installer's, so it is listed
     assert seen(report)[0] == (f"Changed after the session, not judged: `package.json` (commit `{sha}`). "
                                "Affects: no final claim.")
-    assert verdict is Verdict.DONE and "Changed after the last check" not in flat(report)
+    # package.json is a runner config: a change to it after the session still gives Partly done (a lockfile would not)
+    assert verdict is Verdict.PARTLY
 
 
 def test_review_npm_install_explains_the_lockfile_the_agent_commits_in_the_session(tmp_path):

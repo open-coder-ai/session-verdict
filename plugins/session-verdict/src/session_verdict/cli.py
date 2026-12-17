@@ -12,7 +12,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import __version__, fsops, recorded_check, vendor_check, weaken
+from . import __version__, forged, fsops, recorded_check, vendor_check, weaken
 from . import asks as asks_mod
 from . import detect as detect_mod
 from .attribution import Attribution, attribute, known_runners
@@ -292,6 +292,17 @@ def _changes(side: _Side) -> list | None:
 
 
 def _cap_reason(side: _Side) -> str | None:
+    """Why a re-run that passed cannot reach Done, or None: _config_cap's reason and, best-effort, code the session
+    added that can fake a result (forged.py), both when they apply."""
+    reason = _config_cap(side)
+    hunks = _changes(side) if side.setting is not None else None
+    found = forged.suspicious(hunks) if hunks else ()
+    if not found:
+        return reason
+    return "; ".join(part for part in (reason, forged.reason(found, _shown_paths)) if part)
+
+
+def _config_cap(side: _Side) -> str | None:
     """Why a re-run that passed cannot reach Done, or None. With the commands detected from the changed tree: the
     session changed a runner-config file (the diff from the base), or there is no base to tell it from. With any
     commands: a runner-config file the base also had changed so it can skip tests, or a Python test file lost tests or
@@ -304,8 +315,13 @@ def _cap_reason(side: _Side) -> str | None:
     hunks = _changes(side)
     if hunks is None:
         return detect_mod.WORDS["capped_no_base"] if head else None
-    changed = detect_mod.config_changed(side.setting.commands, [h.path for h in hunks]) if head else \
-        weaken.config_weakened(side.top, side.base.commit, side.setting, hunks)
+    if head:
+        changed = detect_mod.config_changed(side.setting.commands, [h.path for h in hunks])
+    else:
+        # files a runner reads that the base's lines cannot judge (`.npmrc`, `.cargo/config.toml`) count if changed
+        runners = detect_mod.detect(detect_mod.BaseTree(side.top, side.base.commit)) + side.setting.commands
+        changed = tuple(dict.fromkeys((*weaken.config_weakened(side.top, side.base.commit, side.setting, hunks),
+                                       *detect_mod.strict_changed(runners, [h.path for h in hunks]))))
     tests = weaken.tests_weakened(side.top, side.base.commit, hunks)
     if head and changed and not tests:
         return detect_mod.WORDS["capped"].format(files=_shown_paths(changed))

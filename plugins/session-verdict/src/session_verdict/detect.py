@@ -120,10 +120,39 @@ def _json_value(tree: Tree, spec: dict):
     return data if isinstance(data, str) and data.strip() else None
 
 
+_NESTED_FOLDERS = 10  # at most this many folders are looked at for one nested pattern
+
+
+def _folders(tree: Tree, pattern: str) -> list[str]:
+    """The folders a pattern such as `tests/*` or `src/*/tests` names: `*` is any one visible folder."""
+    found = [""]
+    for part in pattern.split("/"):
+        if part == "*":
+            found = [f"{f}/{d}".lstrip("/") for f in found for d in tree.dirs(f)
+                     if not d.startswith((".", "-")) and d != "__pycache__" and _UT_FOLDER.fullmatch(d)]
+        else:
+            found = [f"{f}/{part}".lstrip("/") for f in found]
+        found = found[:_NESTED_FOLDERS]
+    return found
+
+
+def _nested(tree: Tree, rule: dict) -> bool:
+    """Whether a Python packaging signal at the top and test files in a nested folder (`tests/unit/`, a package's own
+    `tests/`) signal the pytest rule where no pytest configuration file does."""
+    top = tree.names("")
+    if not any(fnmatch.fnmatchcase(name, pattern) for name in top for pattern in rule.get("python_signals", ())):
+        return False
+    return any(fnmatch.fnmatchcase(name, pattern) for template in rule.get("nested", ())
+               for folder in _folders(tree, template) for name in tree.names(folder)
+               for pattern in rule["nested_files"])
+
+
 def _matches(tree: Tree, rule: dict) -> bool:
     """Whether the repo's files signal this rule's runner."""
     top = tree.names("")
     if any(name in top for name in rule.get("files_any", ())):
+        return True
+    if "nested" in rule and _nested(tree, rule):
         return True
     if any(fnmatch.fnmatchcase(name, pattern) for pattern in rule.get("top_globs_any", ()) for name in top):
         return True
@@ -231,9 +260,22 @@ def _below(tree: Tree) -> tuple[Step, ...]:
     for folder in folders:
         if len(steps) >= rule["max"]:
             break
-        steps += [Step(_labelled(name, folder), argv, timeout, folder)
-                  for name, argv, timeout in _steps(_Below(tree, folder))]
+        package = "__init__.py" in tree.names(folder)
+        for name, argv, timeout in _steps(_Below(tree, folder)):
+            step = Step(_labelled(name, folder), argv, timeout, folder)
+            steps.append(_from_top(step, folder) if package else step)
     return tuple(steps[: rule["max"]])
+
+
+def _from_top(step: Step, folder: str) -> Step:
+    """A unittest run for a folder that is itself a package, started from the repo's top: `-t .` there makes the
+    package's own name importable, which it is not from inside the package. Any other step is left as it was."""
+    if step.name.split(" (")[0] != _UT["name"] or "-t" not in step.argv:
+        return step
+    argv = list(step.argv)
+    at = argv.index("-s") + 1
+    argv[at] = f"{folder}/{argv[at]}"
+    return Step(step.name, tuple(argv), step.timeout)
 
 
 def _labelled(name: str, folder: str) -> str:
@@ -250,10 +292,29 @@ def default_ignored(path: str) -> bool:
     return any(f in rule["folders"] for f in folders) or any(fnmatch.fnmatchcase(name, p) for p in rule["files"])
 
 
+def _named(path: str, pattern: str) -> bool:
+    """Whether a repo-relative path is the file a pattern names: a pattern with a / in it matches the end of the path,
+    any other the file name."""
+    if "/" in pattern:
+        return fnmatch.fnmatchcase(path, pattern) or fnmatch.fnmatchcase(path, "*/" + pattern)
+    return fnmatch.fnmatchcase(path.rsplit("/", 1)[-1], pattern)
+
+
+def _patterns(steps, *keys: str) -> list[str]:
+    """The patterns under these keys of the rules behind the steps."""
+    names = {step.name.split(" (")[0] for step in steps}
+    return [p for rule in _DATA["rules"] if rule["name"] in names for key in keys for p in rule.get(key, ())]
+
+
 def config_changed(steps, paths) -> tuple[str, ...]:
     """The changed paths that are runner-config files of the detectors behind these steps (by file name, in any
     folder), in the order given."""
-    names = {step.name.split(" (")[0] for step in steps}
-    patterns = [p for rule in _DATA["rules"] if rule["name"] in names for p in rule["config_files"]]
-    return tuple(dict.fromkeys(path for path in paths
-                               if any(fnmatch.fnmatchcase(path.rsplit("/", 1)[-1], pat) for pat in patterns)))
+    patterns = _patterns(steps, "config_files", "strict_config_files")
+    return tuple(dict.fromkeys(path for path in paths if any(_named(path, pat) for pat in patterns)))
+
+
+def strict_changed(steps, paths) -> tuple[str, ...]:
+    """The changed paths that are files of the runners behind these steps which change what they run or how, with no
+    line to read for a skip (`strict_config_files`): any change to one, or a new one, counts."""
+    patterns = _patterns(steps, "strict_config_files")
+    return tuple(dict.fromkeys(path for path in paths if any(_named(path, pat) for pat in patterns)))

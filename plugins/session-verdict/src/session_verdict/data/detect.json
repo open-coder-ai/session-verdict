@@ -1,5 +1,5 @@
 {
-  "note": "Detection rules for the re-run when a repo gives no settings of its own. Each rule names the files that signal a runner and the fixed argument list to run; there is never a shell string. A rule holds: `files_any` (files at the top of the repo, any one is enough), `globs_any` ([folder, name pattern] pairs, a file directly in the folder), `top_globs_any` (name patterns at the top), `json_key` (a file and the key path that must hold a non-empty string, and the strings that do not count as a test), `argv` and `timeout`. `config_files` are the runner-config files of a detector (matched on the file name, in any folder): when the commands were detected from the changed tree and one changed in the session, the verdict is at most Partly done.",
+  "note": "Detection rules for the re-run when a repo gives no settings of its own. Each rule names the files that signal a runner and the fixed argument list to run; there is never a shell string. A rule holds: `files_any` (files at the top of the repo, any one is enough), `globs_any` ([folder, name pattern] pairs, a file directly in the folder), `top_globs_any` (name patterns at the top), `json_key` (a file and the key path that must hold a non-empty string, and the strings that do not count as a test), `argv` and `timeout`. `config_files` are the runner-config files of a detector (matched on the file name, in any folder): when the commands were detected from the changed tree and one changed in the session, the verdict is at most Partly done. `strict_config_files` are files a runner reads that change what it runs or how, with no line to read for a skip (`.npmrc` can set the shell a script runs in, `.cargo/config.toml` the program tests run through): a pattern with a / in it matches the end of the path, any other the file name; any change to one, or a new one, caps the verdict at Partly done whichever way the commands were detected. A pytest rule's `nested` names folders (`*` is one folder name) whose `nested_files` count as tests when the top of the repo holds one of `python_signals` and no pytest configuration file.",
   "max_file_bytes": 1048576,
   "ignored_hint_skip": [".venv", "venv", "env", ".tox", ".nox", ".eggs", "dist", "build", "coverage", ".git", "site-packages"],
   "folders": {
@@ -20,7 +20,7 @@
     "folders": ["tests", "test"],
     "files": "test*.py",
     "uses": "\\bTestCase\\b",
-    "not_with": "\\bpytest\\b|^(?:async\\s+)?def\\s+test",
+    "not_with": "^\\s*(?:import\\s+(?:[\\w.]+\\s*,\\s*)*|from\\s+)_?pytest\\b|\\b_?pytest\\.[A-Za-z_]|^(?:async\\s+)?def\\s+test",
     "folder_name": "[A-Za-z0-9_][A-Za-z0-9_.-]{0,60}",
     "max_test_files": 200,
     "pytest_files": ["pytest.ini", "conftest.py"],
@@ -58,7 +58,17 @@
         "setup.cfg",
         "tox.ini",
         "conftest.py"
-      ]
+      ],
+      "strict_config_files": [
+        ".pytest.ini",
+        "pytest.toml",
+        ".pytest.toml",
+        "*.dist-info/entry_points.txt",
+        "*.egg-info/entry_points.txt"
+      ],
+      "python_signals": ["setup.py", "requirements*.txt"],
+      "nested": ["tests/*", "test/*", "src/*/tests"],
+      "nested_files": ["test_*.py", "*_test.py"]
     },
     {
       "name": "npm test",
@@ -79,6 +89,12 @@
       "timeout": 600,
       "config_files": [
         "package.json"
+      ],
+      "strict_config_files": [
+        ".npmrc",
+        ".yarnrc",
+        ".yarnrc.yml",
+        ".pnpmfile.cjs"
       ]
     },
     {
@@ -94,6 +110,9 @@
       "timeout": 600,
       "config_files": [
         "go.mod"
+      ],
+      "strict_config_files": [
+        "go.work"
       ]
     },
     {
@@ -108,6 +127,12 @@
       "timeout": 900,
       "config_files": [
         "Cargo.toml"
+      ],
+      "strict_config_files": [
+        ".cargo/config",
+        ".cargo/config.toml",
+        "rust-toolchain",
+        "rust-toolchain.toml"
       ]
     },
     {
@@ -123,6 +148,11 @@
       "timeout": 900,
       "config_files": [
         "pom.xml"
+      ],
+      "strict_config_files": [
+        ".mvn/maven.config",
+        ".mvn/jvm.config",
+        ".mvn/extensions.xml"
       ]
     },
     {
@@ -143,6 +173,10 @@
         "build.gradle.kts",
         "settings.gradle",
         "settings.gradle.kts"
+      ],
+      "strict_config_files": [
+        "gradle.properties",
+        "init.d/*"
       ]
     },
     {
@@ -161,6 +195,11 @@
       "config_files": [
         "*.csproj",
         "Directory.Build.props"
+      ],
+      "strict_config_files": [
+        "Directory.Build.targets",
+        "*.runsettings",
+        "global.json"
       ]
     }
   ],
@@ -174,6 +213,7 @@
     "nothing": "no test command was detected in the repo (looked for pytest, npm test, go, cargo, mvn, gradle, dotnet and unittest files), so nothing was re-run; the optional per-repo file {path} pins commands",
     "no_commit": "nothing was re-run: the repo has no commit to detect commands from",
     "capped": "nothing failed, but the commands were detected from the changed tree and the session changed {files}, which the agent controls, so a green re-run is not independent evidence",
+    "capped_strict": "nothing failed, but the session changed {files}, which sets how the re-run's runner starts or what it runs, so a green re-run is not independent evidence",
     "capped_no_base": "no recorded base, so a change to the test configuration cannot be ruled out"
   }
 }

@@ -35,6 +35,8 @@ MALFORMED = "cursor_records_malformed"
 TERMINAL_UNREADABLE = "cursor_terminal_unreadable"
 REFUSED = "cursor_transcript_not_read"
 
+_SUCCEEDED = frozenset({"succeeded", "success", "completed", "done"})
+_FAILED = frozenset({"failed", "error", "errored"})
 _TERMINAL_HEAD = 8192  # a terminal log is never read whole: its header is at the top and its trailer at the end
 _TERMINAL_TAIL = 8192
 _CUT = 2000
@@ -164,10 +166,14 @@ def _terminal(path: Path, name: str) -> _Terminal | None:
             command = None
     exit_code = None
     trailer = _TRAILER.search(_text(tail or head))
-    # the header says "running" until the command ends; a log that still says so has no trailer yet, so a block of that
-    # shape at its end is the command's own output
-    if trailer and header.get("status", "").strip().lower() not in ("", "running"):
-        exit_code = int(trailer.group(1))
+    # the header says "running" until the command ends, and then how it ended: the trailer's code is taken only where it
+    # agrees with that (a succeeded command with 0, a failed one with a non-zero code); a status that says anything else
+    # (running, killed, aborted, none) gives no code, so a block printed as output cannot supply one
+    if trailer:
+        status = header.get("status", "").strip().lower()
+        code = int(trailer.group(1))
+        if (status in _SUCCEEDED and code == 0) or (status in _FAILED and code != 0):
+            exit_code = code
     return _Terminal(name, command if isinstance(command, str) else None, exit_code)
 
 

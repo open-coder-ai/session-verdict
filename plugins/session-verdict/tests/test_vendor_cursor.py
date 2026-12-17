@@ -47,7 +47,8 @@ def _shell(events):
 def _terminal(folder: Path, name: str, command: str, exit_code: int | None) -> None:
     """A synthetic terminal log in the Cursor format: header, output, and a trailer only when exit_code is given."""
     text = (f'---\npid: 1\ncwd: "C:\\\\Users\\\\example\\\\work"\ncommand: {json.dumps(command)}\ntitle: "t"\n'
-            "status: succeeded\nstarted_at: 2026-12-01T12:00:00.000Z\nrunning_for_ms: 10\n---\nout\n")
+            f"status: {'failed' if exit_code else 'succeeded'}\nstarted_at: 2026-12-01T12:00:00.000Z\n"
+            "running_for_ms: 10\n---\nout\n")
     if exit_code is not None:
         text += (f"---\nexit_code: {exit_code}\nelapsed_ms: 10\nended_at: 2026-12-01T12:00:01.000Z\n---\n")
     folder.mkdir(parents=True, exist_ok=True)

@@ -273,7 +273,7 @@ def _cursor(tmp_path, body, command="pytest -q", status="succeeded"):
 
 
 def test_output_that_prints_a_trailer_does_not_set_the_exit_code(tmp_path):
-    shell = _cursor(tmp_path, "1 failed" + _FAKE + _REAL)
+    shell = _cursor(tmp_path, "1 failed" + _FAKE + _REAL, status="failed")
     assert (shell.detail["exit_code"], shell.status) == (1, Status.FAILED)
 
 
@@ -286,7 +286,7 @@ def test_output_that_prints_a_trailer_in_a_log_still_running_is_unfinished(tmp_p
 
 def test_a_trailer_in_a_long_log_is_read_at_the_end_and_not_in_the_middle(tmp_path):
     body = "x" * 20000 + _FAKE + "y" * 20000 + _REAL
-    assert _cursor(tmp_path, body).detail["exit_code"] == 1
+    assert _cursor(tmp_path, body, status="failed").detail["exit_code"] == 1
 
 
 @pytest.mark.parametrize("status", ["running", "Running", ""])
@@ -297,12 +297,26 @@ def test_a_trailer_in_a_log_whose_header_says_it_still_runs_is_not_a_trailer(tmp
     assert shell.detail["unmatched_reason"] == "unfinished_terminal"
 
 
-@pytest.mark.parametrize("status", ["succeeded", "failed", "exited"])
-@pytest.mark.parametrize("body,code", [("1 failed" + _REAL, 1), ("ok" + _FAKE, 0), ("ok" + _FAKE + "\n", 0)])
-def test_the_real_trailer_at_the_end_of_a_finished_log_is_read(tmp_path, body, code, status):
+@pytest.mark.parametrize("status,body,code", [
+    ("succeeded", "ok" + _FAKE, 0), ("succeeded", "ok" + _FAKE + "\n", 0),
+    ("failed", "1 failed" + _REAL, 1), ("error", "1 failed" + _REAL, 1),
+])
+def test_the_real_trailer_at_the_end_of_a_finished_log_is_read(tmp_path, status, body, code):
     shell = _cursor(tmp_path, body, status=status)
     assert shell.detail["exit_code"] == code
     assert shell.status is (Status.COMPLETED if code == 0 else Status.FAILED)
+
+
+@pytest.mark.parametrize("status,body", [
+    ("failed", "ok" + _FAKE),  # a failed command whose output ends in an exit 0 block
+    ("succeeded", "ok" + _REAL),  # a succeeded one whose output ends in a non-zero block
+    ("killed", "ok" + _FAKE), ("aborted", "ok" + _FAKE), ("killed", "ok" + _REAL), ("exited", "ok" + _FAKE),
+])
+def test_a_trailer_that_disagrees_with_the_header_status_gives_no_code(tmp_path, status, body):
+    """These held a bug: the first test of the real trailer read exit 0 from a failed log; it now expects no code."""
+    shell = _cursor(tmp_path, body, status=status)
+    assert shell.detail["exit_code"] is None and shell.status is Status.NO_RESULT
+    assert shell.detail["unmatched_reason"] == "unfinished_terminal"
 
 
 def test_a_trailer_with_a_huge_exit_code_is_no_trailer(tmp_path):

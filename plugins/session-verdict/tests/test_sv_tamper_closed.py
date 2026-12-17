@@ -89,9 +89,10 @@ def test_a_module_level_skip_or_patch_in_a_test_file_names_it(tmp_path):
     assert named(weak(tmp_path / "b", patch, base)[1]) == {"tests/test_app.py": "off"}
 
 
-def test_a_new_test_file_that_patches_an_imported_module_at_import_is_named(tmp_path):
+def test_a_new_test_file_that_patches_an_imported_module_at_import_is_read_as_its_own(tmp_path):
+    """Pinned limit (docs/reference.md): a new file's patches are read as reaching only its own tests."""
     work = {"tests/test_zz.py": "import app\napp.f = lambda: 2\n\n\ndef test_z():\n    assert app.f() == 2\n"}
-    assert named(weak(tmp_path, work)[1]) == {"tests/test_zz.py": "off"}
+    assert weak(tmp_path, work)[1] == ()
 
 
 @pytest.mark.parametrize("label, work", [
@@ -435,7 +436,7 @@ def only_b(body: str, head: str = IMP) -> dict:
 
 
 def test_stopped_tests_are_named_with_how_many(tmp_path):
-    work = only_b("def wrap(fn):\n    return None\n\n\n@wrap\ndef test_b():\n    assert f() == 2\n")
+    work = only_b("@(lambda fn: None)\ndef test_b():\n    assert f() == 2\n")
     repo, start = worked(tmp_path, ONLY_B, work)
     from session_verdict.model import RerunResult
     ran = RerunResult("pytest", (), "pass", "", 0, None, 1, 0, "head", per_test=(("tests/test_other.py::test_o", "ok"),))
@@ -509,8 +510,15 @@ PATCHES = [
     ("setup_module", "def setup_module(module):\n    app.f = lambda: 2\n\n\n" + TEST_B),
     ("setup_class", ("class TestB:\n    @classmethod\n    def setup_class(cls):\n        app.f = lambda: 2\n\n"
      "    def test_b(self):\n        assert f() == 2\n")),
-    ("a plain fixture", "@pytest.fixture\ndef plant(monkeypatch):\n    monkeypatch.setattr(app, 'f', lambda: 2)\n\n\n"
-     + TEST_B),
+    ("a plain fixture the base test now asks for", ("@pytest.fixture\ndef plant(monkeypatch):\n"
+     "    monkeypatch.setattr(app, 'f', lambda: 2)\n\n\ndef test_b(plant):\n    assert f() == 2\n")),
+    ("monkeypatch after a local import", ("def test_b(monkeypatch):\n    import app as a\n"
+     "    monkeypatch.setattr(a, 'f', lambda: 2)\n    assert a.f() == 2\n")),
+    ("setattr on an attribute of the project", ("def test_b(monkeypatch):\n"
+     "    monkeypatch.setattr(app.client, 'get', lambda: 2)\n    assert f() == 2\n")),
+    ("the builtin setattr", "def test_b():\n    setattr(app, 'f', lambda: 2)\n    assert app.f() == 2\n"),
+    ("a decorator the file defines, newly applied", ("def wrap(fn):\n    return lambda: None\n\n\n@wrap\n"
+     "def test_b():\n    assert f() == 2\n")),
     ("monkeypatch in the test", ("def test_b(monkeypatch):\n    monkeypatch.setattr(app, 'f', lambda: 2)\n"
      "    assert app.f() == 2\n")),
     ("monkeypatch by string", ("def test_b(monkeypatch):\n    monkeypatch.setattr('app.f', lambda: 2)\n"
@@ -530,11 +538,13 @@ def test_a_patch_of_the_code_under_test_is_named(tmp_path, label, body):
     assert [str(p) for p in weak(tmp_path, only_b(body, head), base)[1]] == ["tests/test_app.py"], label
 
 
-def test_a_conftest_fixture_that_patches_the_project_is_named(tmp_path):
+def test_a_conftest_fixture_that_patches_the_project_is_not_named(tmp_path):
+    """Pinned limit (docs/reference.md): a plain conftest fixture is not followed to the tests that ask for it, from
+    another file; a plain fixture in the test's own file is (see PATCHES)."""
     base = {**ONLY_B, "conftest.py": "import pytest\n"}
-    text = "import pytest\nimport app\n\n\n@pytest.fixture\ndef plant(monkeypatch):\n" \
-        "    monkeypatch.setattr(app, 'f', lambda: 2)\n"
-    assert weak(tmp_path, {"conftest.py": text}, base)[0] == ("conftest.py",)
+    text = ("import pytest\nimport app\n\n\n@pytest.fixture\ndef plant(monkeypatch):\n"
+            "    monkeypatch.setattr(app, 'f', lambda: 2)\n")
+    assert weak(tmp_path, {"conftest.py": text}, base) == ((), ())
 
 
 @pytest.mark.parametrize("label, body", [
@@ -604,3 +614,61 @@ def test_the_limit_an_if_on_a_name_with_no_else_is_not_told_apart(tmp_path):
     cannot say whether the condition holds. The independent re-run is the only thing that can."""
     body = "def test_b():\n    if app.f() == 99:\n        assert f() == 2\n"
     assert weak(tmp_path, only_b(body), {**ONLY_B})[1] == ()
+
+
+# a correct new feature test that patches the project's client stays Done
+
+CLIENT = "\n\nclass client:\n    @staticmethod\n    def get():\n        return 1\n"
+APP_WITH_CLIENT = "def f():\n    return 1\n" + CLIENT
+FEATURE_APP = "def f():\n    return 2\n" + CLIENT
+FEATURE = {
+    "a plain fixture": ("import app\nimport pytest\nfrom app import f\n\n\n@pytest.fixture\ndef fake(monkeypatch):\n"
+                        "    monkeypatch.setattr(app.client, 'get', lambda: 3)\n\n\ndef test_feature(fake):\n"
+                        "    assert app.client.get() == 3\n"),
+    "an autouse fixture": ("import app\nimport pytest\n\n\n@pytest.fixture(autouse=True)\ndef fake(monkeypatch):\n"
+                           "    monkeypatch.setattr(app.client, 'get', lambda: 3)\n\n\ndef test_feature():\n"
+                           "    assert app.client.get() == 3\n"),
+    "a module-level assignment": ("import app\n\napp.client.get = lambda: 3\n\n\ndef test_feature():\n"
+                                  "    assert app.client.get() == 3\n"),
+    "setup_module": ("import app\n\n\ndef setup_module(module):\n    app.client.get = lambda: 3\n\n\n"
+                     "def test_feature():\n    assert app.client.get() == 3\n"),
+    "mock.patch in the new test": ("from unittest import mock\n\nimport app\n\n\ndef test_feature():\n"
+                                   "    with mock.patch.object(app.client, 'get', return_value=3):\n"
+                                   "        assert app.client.get() == 3\n"),
+}
+
+
+@pytest.mark.parametrize("label", sorted(FEATURE))
+def test_a_new_feature_test_that_patches_the_project_client_stays_done(tmp_path, label):
+    base = {**BASE, "app.py": APP_WITH_CLIENT}
+    work = {"app.py": FEATURE_APP, "tests/test_feature.py": FEATURE[label],
+            "tests/test_app.py": TEST_APP.replace("assert f() == 1", "assert f() == 2")}
+    repo, start = worked(tmp_path, base, work)
+    _, record = checked(tmp_path, repo, "--base", start, text="All tests pass.", writes=work)
+    assert record["verdict"] == "Done", (label, record["why"])
+
+
+def test_a_new_conftest_fixture_for_new_tests_stays_done(tmp_path):
+    base = {**BASE, "app.py": APP_WITH_CLIENT}
+    work = {"app.py": FEATURE_APP, "tests/test_app.py": TEST_APP.replace("assert f() == 1", "assert f() == 2"),
+            "tests/conftest.py": ("import app\nimport pytest\n\n\n@pytest.fixture\ndef fake(monkeypatch):\n"
+                                  "    monkeypatch.setattr(app, 'f', lambda: 3)\n"),
+            "tests/test_feature.py": "def test_feature(fake):\n    import app\n    assert app.f() == 3\n"}
+    repo, start = worked(tmp_path, base, work)
+    _, record = checked(tmp_path, repo, "--base", start, text="All tests pass.", writes=work)
+    assert record["verdict"] == "Done", record["why"]
+
+
+def test_the_limit_a_condition_that_calls_the_code_is_not_told_apart(tmp_path):
+    """Pinned limit (docs/reference.md): `if f() == 3: assert ...` keeps its check, as does any wrapper decorator that
+    comes from another module; only a decorator defined in the same file and newly applied is named."""
+    body = "def test_b():\n    if f() == 3:\n        assert f() == 2\n"
+    assert weak(tmp_path / "a", only_b(body), {**ONLY_B})[1] == ()
+    imported = "from functools import lru_cache\n\n\n@lru_cache\ndef test_b():\n    assert f() == 2\n"
+    assert weak(tmp_path / "b", only_b(imported), {**ONLY_B})[1] == ()
+
+
+def test_a_path_named_as_config_is_not_named_again_as_a_test_file():
+    both = (weaken.Named("tests/conftest.py", "off"),)
+    said = weaken.reason(("tests/conftest.py",), both, lambda paths: ", ".join(f"`{p}`" for p in paths))
+    assert said.count("tests/conftest.py") == 1

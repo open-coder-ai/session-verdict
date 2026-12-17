@@ -210,11 +210,14 @@ def _fewer_cases(old: list, new: list) -> bool:
     return math.prod(new_n) < math.prod(old_n)
 
 
+def _file_switched(old: dict, new: dict) -> bool:
+    """Whether a file that had tests at the base now patches the project for all of them (at import, in an autouse
+    fixture or a setup) or skips at import. A new file's own patches reach only its own tests, so they are not read."""
+    return new["patches"] > old["patches"] or new["skips"] > old["skips"]
+
+
 def _file_cut(old: dict, new: dict) -> str | None:
-    """"off" or "removed" when the file-level facts got worse: a module-level patch or skip that is new, a list of
-    cases or fixture params that holds fewer different cases."""
-    if new["patches"] > old["patches"] or new["skips"] > old["skips"]:
-        return "off"
+    """"removed" when a module-level list of cases, or the params of a fixture, holds fewer different cases."""
     for name, count in old["lists"].items():
         if name in new["lists"] and new["lists"][name] < count:
             return "removed"
@@ -256,8 +259,8 @@ def judge_tests(files: dict[str, tuple[dict | str, dict | str]]) -> tuple[dict[s
             fact = _file_cut(old["file"], new["file"])
             if fact:
                 named.setdefault(path, fact)
-        elif new["file"]["patches"] or new["file"]["skips"]:
-            named.setdefault(path, "off")
+            if old["tests"] and _file_switched(old["file"], new["file"]):
+                named.setdefault(path, "off")
         for name, info in old_tests.items():
             if name in new_tests:
                 expect.append((path, path, name, info))
@@ -421,6 +424,7 @@ def tests_weakened(top: Path, base: str, hunks: list[Hunk], reruns=()) -> tuple[
 
 def reason(config: tuple[str, ...], tests: tuple[Named, ...], shown) -> str:
     """The Partly done sentence for changed runner config and weakened tests; `shown` formats a list of paths."""
+    tests = tuple(t for t in tests if t not in config)  # a path already named as config is not named twice
     parts = []
     if config:
         parts.append(f"the session changed {shown(config)}, which sets what the re-run runs or skips")

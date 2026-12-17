@@ -396,9 +396,10 @@ _SETTERS = frozenset({"setattr", "setitem", "delattr", "delitem"})
 
 
 def _import_roots(tree: ast.Module) -> dict[str, str]:
-    """For each name a module's top level imports, the top package it comes from ("." for a relative import)."""
+    """For each name a module imports (at the top or inside a function), the top package it comes from ("." for a
+    relative import)."""
     found: dict[str, str] = {}
-    for node in tree.body:
+    for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for a in node.names:
                 found[(a.asname or a.name).split(".")[0]] = a.name.split(".")[0]
@@ -446,7 +447,7 @@ def _project_patches(node: ast.AST, imported: dict, roots: frozenset) -> int:
                          for t in targets)
         elif isinstance(sub, ast.Call):
             parts = _name(sub.func).split(".")
-            if parts[-1] in _SETTERS and len(parts) > 1 and parts[-2] in ("monkeypatch", "mp", "m", "monkey"):
+            if parts[-1] in _SETTERS and len(parts) > 1 and parts[-2] in ("monkeypatch", "mp", "m", "monkey") or parts == ["setattr"] or parts == ["delattr"]:
                 count += bool(sub.args) and _project_name(sub.args[0], imported, roots)
             elif "patch" in parts and _patch_hits_project(sub, imported, roots):
                 count += 1
@@ -547,6 +548,23 @@ _SETUPS = frozenset({"setup_module", "teardown_module", "setup_class", "setup_me
                      "setUpClass", "setUpModule", "setup", "teardown"})
 
 
+def _is_fixture(node: ast.AST) -> bool:
+    return isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and any(
+        _last(d) in ("fixture", "yield_fixture") for d in node.decorator_list)
+
+
+def _autouse(node: ast.AST) -> bool:
+    return any(isinstance(d, ast.Call) and any(
+        k.arg == "autouse" and not (isinstance(k.value, ast.Constant) and not k.value.value) for k in d.keywords)
+        for d in node.decorator_list)
+
+
+def _patching_fixtures(tree: ast.Module, imported: dict, roots: frozenset) -> dict[str, int]:
+    """The plain (not autouse) fixtures of a file that patch the project, by name: a test that asks for one is patched."""
+    return {n.name: _project_patches(n, imported, roots) for n in ast.walk(tree)
+            if _is_fixture(n) and not _autouse(n) and _project_patches(n, imported, roots)}
+
+
 def _shared(node: ast.AST) -> bool:
     """A function that runs around other tests: a fixture, or a setup or teardown."""
     return isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and (
@@ -568,8 +586,9 @@ def _file_facts(tree: ast.Module, consts: dict, imported: dict, roots: frozenset
             marks += _off_marks(_mark_nodes(node.value), imported, roots)
     for node in ast.walk(tree):
         if _shared(node):
-            patches += _project_patches(node, imported, roots)
             skips += sum(_is_skip_call(n) for n in ast.walk(node))
+            if not _is_fixture(node) or _autouse(node):
+                patches += _project_patches(node, imported, roots)
     lists = {}
     for name, value in consts.items():
         items = _literal_cases(value, consts)
@@ -628,6 +647,7 @@ def _tests(text: str, roots: frozenset = frozenset()) -> dict | None:
     imported = _import_roots(tree)
     file_marks = _file_facts(tree, consts, imported, roots)
     module_off, named_off = _switched_by_name(tree)
+    patching = _patching_fixtures(tree, imported, roots)
     found: dict[str, dict] = {}
     memo: dict[str, tuple[int, int]] = {}
 
@@ -642,8 +662,10 @@ def _tests(text: str, roots: frozenset = frozenset()) -> dict | None:
                 found[prefix + node.name] = {
                     "checks": counter.count, "exits": exits, "loose": counter.loose, "collect": here,
                     "off": sorted(_off_marks(decorators, imported, roots) + file_marks["marks"]
-                                  + _param_marks(decorators, imported, roots)),
-                    "ppatch": _project_patches(node, imported, roots),
+                                  + _param_marks(decorators, imported, roots)
+                                  + [ast.dump(d) for d in node.decorator_list if _name(d) in funcs]),
+                    "ppatch": _project_patches(node, imported, roots)
+                    + sum(patching.get(a.arg, 0) for a in node.args.args + node.args.kwonlyargs),
                     "params": _params(decorators, consts), "body": _body_id(node)}
             elif isinstance(node, ast.ClassDef):
                 visit(node.body, f"{prefix}{node.name}.", helpers, [*above, *node.decorator_list],
@@ -686,7 +708,7 @@ def _conftest_items(text: str, roots: frozenset = frozenset()) -> list[str] | No
     if tree is None:
         return None
     items = []
-    imported = _import_roots(tree)
+    _import_roots(tree)
     for node in tree.body:
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             continue
@@ -695,7 +717,7 @@ def _conftest_items(text: str, roots: frozenset = frozenset()) -> list[str] | No
             autouse = [d for d in node.decorator_list if isinstance(d, ast.Call) and any(
                 k.arg == "autouse" and not (isinstance(k.value, ast.Constant) and not k.value.value)
                 for k in d.keywords)]
-            if node.name.startswith("pytest_") or hooks or autouse or _project_patches(node, imported, roots):
+            if node.name.startswith("pytest_") or hooks or autouse:
                 items.append(ast.dump(node))
             continue
         if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):

@@ -297,6 +297,7 @@ def _cap_reason(side: _Side) -> str | None:
     changed = detect_mod.config_changed(side.setting.commands, [h.path for h in hunks]) if head else \
         weaken.config_weakened(side.top, side.base.commit, side.setting, hunks)
     tests = weaken.tests_weakened(side.top, side.base.commit, hunks, side.reruns)
+    tests = tuple(t for t in tests if t not in changed)  # a file already named as config is not named twice
     if head and changed and not tests:
         return detect_mod.WORDS["capped"].format(files=_shown_paths(changed))
     if head and changed:

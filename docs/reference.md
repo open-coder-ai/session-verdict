@@ -1189,7 +1189,14 @@ Named, Python tests only, read by AST in the same bounded child process as the f
 - a changed test file that could not be read (over 16 MiB, past 200 files, out of time) is named as unchecked, never
   skipped.
 
-Limits: an `if <name>:` with no `else` keeps its check, because the code cannot say whether the condition holds; the
+Patches are read as reaching what they can reach: a patch of the project in a test the base had, in a plain fixture that
+test asks for from its own file, or in an autouse fixture, a setup or the module body of a file that had tests at the
+base, is named. A new file's own patches, and a plain fixture a base test asks for from another file's conftest, are not
+followed.
+
+Limits: an `if` or `while` whose condition holds a name or a call (`if f() == 3: assert ...`) keeps its check, because
+the code cannot say whether the condition holds; a wrapper decorator that comes from another module is not read (only
+one defined in the same file and newly applied is named), though the backstop catches one that drops the test; the
 backstop needs the re-run to list its tests (pytest with the junit file) and compares only folders it ran something in;
 other languages are not read; a plugin installed as a package is not read; helpers are followed within one module.
 

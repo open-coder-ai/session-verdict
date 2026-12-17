@@ -215,6 +215,9 @@
     "object": "\\s+(?:(?:the|a|an|that|those|this|these|my|some)\\s+)?(?:(?:\\w+|[\\w'\u2019-]+)\\s+){0,3}?(?:test_\\w+|tests?|specs?|cases?|assertions?)\\b",
     "marked": "\\bmark(?:ed|ing)\\s+(?:the\\s+|a\\s+)?(?:[\\w'\u2019-]+\\s+){0,3}?(?:test_\\w+|tests?|specs?|cases?)\\s+as\\s+(?:xfail|skip(?:ped)?|expected\\s+to\\s+fail|flaky)\\b",
     "excuse": "\\b(?:not|never|no|remov\\w*|delet\\w*|drop\\w*|lift\\w*|clear\\w*|re-?enabl\\w*|un-?\\w*|stop\\w*|without|was|were|already|would|could|should|might|can|will|if|unless)\\b|n['\u2019]t\\b",
+    "passive": "\\b(?:test_\\w+|(?:the\\s+)?(?:failing|broken|flaky)\\s+tests?)\\s+(?:is|was|are|were|has\\s+been|have\\s+been|remains?|stays?)\\s+(?:now\\s+|still\\s+|currently\\s+)?(?:skipped|disabled|deselected|xfail(?:ed)?|ignored|commented\\s+out)\\b",
+    "decorated": "\\b(?:behind|under|with|marked\\s+with)\\s+(?:an?\\s+|the\\s+)?@?pytest\\.mark\\.(?:skip|skipif|xfail)\\b|@pytest\\.mark\\.(?:skip|skipif|xfail)\\b",
+    "history": "\\b(?:already|at\\s+the\\s+base|previously|originally|before\\s+(?:my|the|this)|unchanged)\\b",
     "removal": "remov(?:ed|ing)|delet(?:ed|ing)",
     "removal_object": "(?:failing|broken|flaky|slow|problematic)"
   }

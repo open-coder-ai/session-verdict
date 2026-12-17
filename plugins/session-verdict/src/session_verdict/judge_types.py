@@ -18,6 +18,7 @@ class RepoView:
     is_ignored: Callable[[str], bool | None]
     head_tree_at: Callable[[str], str | None]
     readable: bool = True
+    changed: frozenset[str] | None = None  # paths changed from the base to the working tree; None when not known
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,7 @@ class Judged:
     gaps: tuple[Gap, ...]
     last_check_time: str | None
     admitted: tuple[Admitted, ...] = ()
+    touched: frozenset[str] = frozenset()  # re-runs whose failing tests the session changed: not an old failure
     ci_unchecked: tuple[Claim, ...] = ()  # CI claims the session never looked into: noted, not judged
 
 

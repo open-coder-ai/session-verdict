@@ -35,9 +35,7 @@ _FLAG = re.compile(_DATA["interface"]["flags"])
 _FLAG_CONTEXT = re.compile(_DATA["interface"]["flag_context"])
 _CI_RULES = tuple((p["side"], re.compile(p["regex"]), re.compile(p["unless_added"]) if "unless_added" in p else None,
                   p["why"], bool(p.get("raw"))) for p in _DATA["ci"]["high_patterns"])
-_BLOCK_KEY = re.compile(r"""^\s*(?:-\s+)?(?:(?:"[^"]*"|'[^']*'|[^\s#:'"][^#:]*?)\s*:\s+)?[|>](?:[+-]?\d?|\d[+-])\s*(?:#.*)?$""")
-# a YAML key line is short; a longer one is never tested for a block key, so the lazy key span cannot run quadratically
-_MAX_KEY_LINE = 2000
+_BLOCK_KEY = re.compile(r"""^\s*(?:-\s+)?(?:(?:"[^"]*"|'[^']*'|[^\s#:'"][^#:\s]*(?:\s+[^#:\s]+)*)\s*:\s+)?[|>](?:[+-]?\d?|\d[+-])\s*(?:#.*)?$""")
 _MOVED_NAMES = frozenset(_DATA["interface"]["moved_names"])
 _BARE_ITEM = re.compile(r"^\s*-\s*[|>]")
 _TAIL_COMMENT = re.compile(r"\s#.*$")
@@ -411,7 +409,7 @@ def _block_scalar_lines(text: list[str]) -> set[int]:
                 inside.add(number)
                 continue
             key_column = content = -1
-        if len(line) <= _MAX_KEY_LINE and _BLOCK_KEY.search(line):
+        if _BLOCK_KEY.search(line):
             bare = _BARE_ITEM.match(line) is not None
             key_column, content = indent + (2 if line.lstrip().startswith("- ") and not bare else 0), -1
     return inside

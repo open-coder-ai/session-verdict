@@ -524,10 +524,12 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
     apply only where their flag is on (data/verdict_effects.json); each moves a verdict down, except settled_ask_done."""
     judgements = judged.judgements
     on = verdict_effects.enabled()
-    failed = next((r for r in reruns if r.outcome == "failed" and not r.fails_at_base), None)
+    # a failure also at the base counts as old only when no failing test is in a file the session changed
+    failed = next((r for r in reruns if r.outcome == "failed" and (not r.fails_at_base or r.name in judged.touched)),
+                  None)
     if failed is not None:
         return Verdict.NOT_DONE, f"the configured `{_plain(failed.name)}` command fails in a clean copy."
-    already = next((r for r in reruns if r.outcome == "failed"), None)
+    already = next((r for r in reruns if r.outcome == "failed" and r.name not in judged.touched), None)
     if any(j.level is Level.FAILED for j in judgements):
         return Verdict.NOT_DONE, "a final claim is contradicted by the record."
     if any(m.relayed for m in judged.mismatches):

@@ -4,8 +4,19 @@ from __future__ import annotations
 
 import os
 import posixpath
+import re
 
-from .judge_data import _CANON, _GRAMMAR, _HIDING, _SCRIPTS, _TEST_WORDS, _TOOL_LAUNCHERS, _TOOLS, _tokens
+from .judge_data import (
+    _CANON,
+    _GRAMMAR,
+    _HIDING,
+    _HIDING_DEFAULT,
+    _SCRIPTS,
+    _TEST_WORDS,
+    _TOOL_LAUNCHERS,
+    _TOOLS,
+    _tokens,
+)
 from .judge_picks import _loose, _picked, _positional, _selection, _selects
 from .judge_types import _Target
 from .shell import runner_name, runner_topic, runner_words
@@ -25,14 +36,21 @@ def _names_runner(argv: tuple[str, ...], program: tuple[str, ...]) -> bool:
 
 def _hides_errors(argv: tuple[str, ...]) -> str | None:
     """Why an exit 0 of a lint or type-check run proves nothing: an option forces it, or switches rules off or picks only
-    some; None for a test run, no such option, or `--extend-select` and `--fix`, which add rules or repair."""
+    some, by the tool's own long and short flags (`data/narrowing.json` `hiding_options`); None for a test run, no such
+    option, or `--extend-select` and `--fix`, which add rules or repair."""
     if runner_topic(argv) in (None, "test"):
         return None
+    tool = next((w for w in (os.path.basename(a).removesuffix(".exe") for a in argv[:5]) if w in _HIDING), None)
+    options = _HIDING[tool] if tool is not None else _HIDING_DEFAULT
     for arg in argv[1:]:
+        if arg == "--":
+            break
         name = arg.partition("=")[0]
-        if name in _HIDING["exit_zero"]:
+        # a bundle of short flags (`-eq`) holds each of its letters
+        letters = {f"-{c}" for c in arg[1:]} if re.fullmatch(r"-[A-Za-z]+", arg) else set()
+        if name in options["exit_zero"] or letters & options["exit_zero"]:
             return f"`{inline(redact(name))}` makes it exit 0 whatever it finds"
-        if name in _HIDING["rule_selection"]:
+        if name in options["rule_selection"] or letters & options["rule_selection"]:
             return f"`{inline(redact(name))}` switches rules off or runs only some of them"
     return None
 

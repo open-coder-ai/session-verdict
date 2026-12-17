@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 
 from .attribution import is_writer
-from .judge_data import _NEVER_RAN
+from .judge_data import _NEVER_RAN, _QUIET_PREFIXES, _QUIET_WORDS
 from .judge_errexit import _plain
 from .judge_text import _counts, _unlisted_option
 from .judge_types import _Run
@@ -31,6 +31,27 @@ class _Change:
                     return change
         return None
 
+    def _written(self) -> frozenset[str]:
+        """The repo paths the session changed: its edits, the files its shell commands write, and the paths git shows
+        changed from the base to the working tree when that is known."""
+        if self.written is None:
+            found = set(self.repo.changed or ())
+            for event in self.events:
+                if event.kind is Kind.EDIT and event.status is not Status.FAILED:
+                    path = self._in_repo(event.detail.get("path"), None)
+                    if path is not None:
+                        found.add(path)
+                elif event.kind is Kind.SHELL:
+                    for command in self._commands(event):
+                        found.update(p for w in command.writes if (p := self._in_repo(w, command.cwd)) is not None)
+            self.written = frozenset(found)
+        return self.written
+
+    def _touched(self, rerun) -> bool:
+        """Whether a failing test of the re-run is in a file the session changed, so it is not an old failure."""
+        files = {name.partition("::")[0] for name, status in rerun.per_test if status == "fail"}
+        return not files or bool(files & self._written())
+
     def _background_open(self, run: _Run, bound: int) -> str | None:
         """A command started in the background before the run, not read-only and not finished before the run began: it
         may write after the run, and the record shows no write to place it. None when none."""
@@ -51,7 +72,9 @@ class _Change:
                     continue
                 writes = any(self._in_repo(w, command.cwd) is not None for w in command.writes)
                 plain_run = runner_topic(argv) in ("test", "lint", "typecheck") and _unlisted_option(argv) is None
-                if writes or is_writer(command.argv) or (unlisted(argv) is not None and not plain_run):
+                quiet = any(argv[:len(q)] == q for q in _QUIET_PREFIXES) \
+                    or bool(_QUIET_WORDS & set(argv))
+                if writes or is_writer(command.argv) or (unlisted(argv) is not None and not plain_run and not quiet):
                     return (f"a background command `{inline(redact(' '.join(command.argv)))}` started at record line "
                             f"{event.source.line} may have written after the run")
         return None

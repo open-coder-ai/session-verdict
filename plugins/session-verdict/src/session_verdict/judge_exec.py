@@ -56,15 +56,18 @@ class _Exec:
                 narrowed = next((n for t in targets if (n := _narrowed(argv, t)) is not None), None)
                 if narrowed is not None:
                     fn = self._function_named(event, command)
-                    outside = event.actor is not Actor.CHILD and self._outside_repo(command, argv)
+                    outside = event.actor is not Actor.CHILD and self._outside_repo(event, command, argv)
                     runs.append(_Run(event, index, narrowed or self._moved_into_folder(event, command), option, fn,
                                      outside))
         return runs
 
-    def _outside_repo(self, command: SimpleCommand, argv: tuple[str, ...]) -> bool:
-        """Whether the run is known to be of a tree other than the repo: its folder (after `cd` or `pushd`) is outside the
-        repo, or every path it names is. A folder or path that is not known stays inside, as before."""
+    def _outside_repo(self, event: Event, command: SimpleCommand, argv: tuple[str, ...]) -> bool:
+        """Whether the run is not known to be of this repo's tree: its folder (after `cd` or `pushd`) is outside the repo or
+        is not known although the session's own folder was (`cd ~`, `cd "$X"`, `cd -`), or every path it names is outside
+        or not known (`~/proj`, `$DIR/src`). A call with no recorded folder at all stays inside, as before."""
         cwd = command.cwd
+        if cwd is None and event.detail.get("cwd"):
+            return True  # a `cd` the record cannot resolve: the run's folder is unknown
         if cwd is not None and is_absolute(cwd) and "\x00" not in cwd and not self._inside_repo(cwd):
             return True
         base = native_path(cwd) if cwd is not None and is_absolute(cwd) else self.root
@@ -73,9 +76,12 @@ class _Exec:
         for k, arg in enumerate(args):
             if arg.startswith("-") or "\x00" in arg or (k and args[k - 1].startswith("-") and "=" not in args[k - 1]):
                 continue
-            if "/" in arg or arg.startswith(".."):
+            if arg.startswith("~") or ("/" in arg and ("$" in arg or "`" in arg)):
+                paths.append(None)  # a home folder or a variable: not known to be inside
+            elif "/" in arg or arg.startswith(".."):
                 paths.append(arg.partition("::")[0])
-        return bool(paths) and all(self._under(os.path.join(base, native_path(p))) is None for p in paths)
+        return bool(paths) and all(
+            p is None or self._under(os.path.join(base, native_path(p))) is None for p in paths)
 
     def _function_named(self, event: Event, command: SimpleCommand) -> str:
         """The first word of the command that the session defined as a shell function in this or an earlier call, else empty."""

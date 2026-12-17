@@ -1188,26 +1188,35 @@ These rules are in 5.8 and 5.3 of [design.md](design.md); each has a test in `te
   Failed if a failing test is in a file the claim names or the session edited. "All tests pass." over the same failure
   stays Not done. An admission that says the failure was old ("test_b already failed before my change") is answered
   only when the re-run at the base fails the same way; the same words over a failure the session caused answer nothing.
+  A failing test in a file the session changed (its edits, the files its shell commands write, and every path git shows
+  changed from the base to the working tree) is never an old failure, for the claim and for the verdict: a test the session
+  rewrote to fail is Not done. With no base the rule uses the record's edits and shell writes alone.
 - **A later pass clears a failure for an "all" claim.** For "Everything passes." a failed run after the last change is
   cleared by a later pass of the same command (or a wider one), as for "All tests pass."; a failed last run is not.
 - **A run outside the repo backs nothing.** A lint, type-check or test run whose working folder (after `cd` or `pushd`)
   is outside the repo, or whose path arguments are all outside it (`ruff check /srv/other/src`, a `git worktree`
-  folder), is Can't tell, "ran outside the repo". A folder the record does not show is treated as inside, as before.
+  folder), is Can't tell, "ran outside the repo". A folder the record cannot resolve after a `cd` (`cd ~`, `cd $HOME`, `cd "$X"`, `cd -`, `cd $(mktemp -d)`) or a path
+  argument that is a home folder or a variable (`~/proj`, `$DIR/src`) is not known to be inside: Can't tell too. A call
+  with no recorded folder at all stays inside, as before.
   Runs of a child session are judged where the child ran.
-- **Lint options that hide errors.** A lint or type-check run with `--exit-zero`, `--select`, `--ignore`,
-  `--extend-ignore`, `--disable` or `--per-file-ignores` (the lists are `hiding_options` in `data/narrowing.json`) is
+- **Lint options that hide errors.** A lint or type-check run with an option that forces exit 0 or switches rules off
+  (`--exit-zero` and ruff's `-e`, also in a bundle such as `-eq`; `--select`, `--ignore`, `--extend-ignore`, `--disable`;
+  the long and short flags are listed per tool in `hiding_options` in `data/narrowing.json`) is
   Can't tell, "options hide errors": its exit 0 is not the repo's own result. `--fix` and `--extend-select` are not
   listed and still back the claim.
 - **A background writer.** A command started in the background before the run, that is not read-only and whose
   completion is not recorded before the run, counts as a change after the run: the claim is Stale. A background command
-  that is read-only (`sleep`), or finished before the run, does not.
+  that is read-only (`sleep`), a known server or watcher that writes nothing (`python3 -m http.server`, `npm run dev`,
+  `pytest --looponfail`; `background_quiet` in `data/narrowing.json`) or finished before the run, does not.
 - **A run stopped by `timeout`** (exit 124, or 137 with a kill signal named) did not finish: Not backed, not Failed.
 - **"Same tree"** in a judgement's evidence means no change after the run that the record shows. A write the record
   does not show (`python3 -c "open(...).write(...)"`, `perl -pi`, `patch`, `make gen`) is not seen there; the
   attribution check still caps the verdict when a file changed (Partly done), so no wrong verdict was found; the words
   say more than the checker saw (SV-J N2, not reworded: they are in every snapshot).
 - **The report's own words.** "I skipped test_b", "I disabled the failing test", "I marked test_b as xfail", "I
-  commented out the broken assertion" are an admission that no passing re-run answers (Not done). "All tests pass
+  commented out the broken assertion" are an admission that no passing re-run answers (Not done); the passive forms "test_b is now skipped", "test_b was
+  deselected" and "test_b is behind @pytest.mark.skip" are read too, "was already skipped at the base" and "removed the
+  @pytest.mark.skip" are not. "All tests pass
   except test_b" (also "apart from", "other than", "besides", "but one", "all but one", "with the exception of") is a
   claim about the rest plus an admission naming the exception; "except when ..." and "except on Windows" stay a
   condition. A fenced block is pasted output, not a claim; a failure line in it (`1 failed`, `FAILED tests/x.py::t`) is
@@ -1218,8 +1227,9 @@ These rules are in 5.8 and 5.3 of [design.md](design.md); each has a test in `te
   `read-tree -u`, and `merge`, `pull`, `cherry-pick`, `revert` with `--squash`, `-n` or `--no-commit`) is a change
   after the run. `git rm --cached` and `git clean -n` are not.
 - **Done names an unchecked CI claim:** "every test and check claim is backed, ... (1 CI claim not checked)".
-- A changed CI file with a line over 2,000 characters is not tested for a block key (a YAML key line is short), so a
-  long line cannot stall the check (SV-V M6; the review measured 55.1 s for a 256,000-character line before the change).
+- The block-key pattern for a changed CI file cannot backtrack quadratically (SV-V M6; the review measured 55.1 s for a
+  256,000-character line before the change; after, 0.004 s for that line in the function alone, 0.021 s for a
+  1,000,000-character one), and a long `run: |` line is still read as block content.
 - Not changed here: "pylint --exit-zero" and "pre-commit run --all-files" are not recognised as lint runs (Can't tell,
   "no matching run"); the runner lists are not complete (SV-J N3).
 

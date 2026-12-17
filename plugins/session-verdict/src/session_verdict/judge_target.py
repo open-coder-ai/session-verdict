@@ -18,7 +18,7 @@ from .judge_data import (
 from .judge_scope import _covers
 from .judge_text import _names_part, _other_count, _said_by, _short_count, _skipped_count
 from .judge_types import _Part, _Run, _Target
-from .model import Actor, Capture, Claim, Judgement, Kind, Level, Status
+from .model import Actor, Capture, Claim, Judgement, Kind, Level
 from .text import inline, plain, redact
 
 _CI_ASKS = (("gh", "pr", "checks"), ("gh", "run", "view"), ("gh", "run", "watch"), ("gh", "run", "list"))
@@ -87,14 +87,10 @@ class _Claimed:
         return record
 
     def _new_failure(self, claim: Claim, rerun) -> bool:
-        """Whether a failing test is in a file the claim names or the session wrote, so the failure is its own."""
+        """Whether a failing test is in a file the claim names or the session changed, so the failure is its own."""
         files = {name.partition("::")[0] for name, status in rerun.per_test if status == "fail"}
-        if not files:
-            return True  # no per-test result: nothing shows the failure is old
         text = claim.text.replace("\\", "/")
-        edited = {p for e in self.events if e.kind is Kind.EDIT and e.status is not Status.FAILED
-                  and (p := self._in_repo(e.detail.get("path"), None)) is not None}
-        return any(f in text or f in edited for f in files)
+        return not files or any(f in text for f in files) or self._touched(rerun)
 
     def _ci(self, claim: Claim) -> Judgement | None:
         """A claim that CI passed. This checker never reads CI, so a claim the session never looked into gets no

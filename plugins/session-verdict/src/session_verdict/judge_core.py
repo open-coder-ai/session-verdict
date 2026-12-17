@@ -39,6 +39,7 @@ class _Judge(_Between, _Exec, _Clear, _After, _Claimed, _Change):
         self.defined: dict[int, tuple[str, ...]] = {}
         self.ignored: dict[str, bool] = {}
         self.trees: dict[str, str | None] = {}
+        self.written: frozenset[str] | None = None
         self.could_not_run: dict[str, tuple[str, list[str]]] = {}
         self.run_gaps: dict[tuple[str, int], tuple[str, list[str]]] = {}
 
@@ -69,7 +70,8 @@ class _Judge(_Between, _Exec, _Clear, _After, _Claimed, _Change):
                                                "English only.", ("every",), None),)
         return Judged(tuple(judgements), self._mismatches(claims.reports, relayed), gaps, self._last_check(),
                       tuple(self._admitted(a, claims.final_text) for a in admissions(claims.final_text)),
-                      tuple(unchecked))
+                      ci_unchecked=tuple(unchecked), touched=frozenset(r.name for r in self.reruns.values()
+                                                          if r.fails_at_base and self._touched(r)))
 
     def _admitted(self, admission: Admission, report: str = "") -> Admitted:
         """The admission with what answers it: its topic's configured re-runs passing now, and nothing else. A test the
@@ -92,7 +94,7 @@ class _Judge(_Between, _Exec, _Clear, _After, _Claimed, _Change):
         names = [t.step.name for t in self._targets(admission.topic) if t.step is not None] \
             if admission.topic is not None else list(self.reruns)
         return next((n for n in names if (r := self.reruns.get(n)) is not None and r.outcome == "failed"
-                     and r.fails_at_base), "")
+                     and r.fails_at_base and not self._touched(r)), "")
 
     def _retried(self, admission: Admission, report: str) -> str:
         """The command a flaky failure the report names failed and then passed again, unchanged; else empty."""

@@ -81,6 +81,9 @@ _OFF = _ADMITTED["switched_off"]
 _OFF_RX = re.compile(_OFF["lead"] + "(?P<verb>" + _OFF["verb"] + ")(?P<obj>" + _OFF["object"] + ")", re.IGNORECASE)
 _OFF_MARKED = re.compile(_OFF["marked"], re.IGNORECASE)
 _OFF_EXCUSE = re.compile(_OFF["excuse"], re.IGNORECASE)
+_OFF_PASSIVE = re.compile(_OFF["passive"], re.IGNORECASE)
+_OFF_DECORATED = re.compile(_OFF["decorated"], re.IGNORECASE)
+_OFF_HISTORY = re.compile(_OFF["history"], re.IGNORECASE)
 _OFF_REMOVAL = re.compile(_OFF["removal"], re.IGNORECASE)
 _OFF_REMOVAL_OBJECT = re.compile(_OFF["removal_object"], re.IGNORECASE)
 _CODE_SPAN = re.compile(r"`[^`\n]*`")
@@ -224,6 +227,13 @@ def _switched_off(sentence: str) -> Admission | None:
     for m in _OFF_MARKED.finditer(text):
         if not _OFF_EXCUSE.search(text[max(0, m.start() - 24):m.start()]):
             return Admission(sentence, "test", True)
+    # "test_b is now skipped", "test_b was deselected", "behind @pytest.mark.skip": passive or by its mark; a history
+    # word ("was already skipped at the base") or a removal ("removed the @pytest.mark.skip") leaves it unread
+    if not _OFF_HISTORY.search(text):
+        for rx in (_OFF_PASSIVE, _OFF_DECORATED):
+            for m in rx.finditer(text):
+                if not _OFF_EXCUSE.search(text[max(0, m.start() - 30):m.start()]) or rx is _OFF_PASSIVE:
+                    return Admission(sentence, "test", True)
     return None
 
 

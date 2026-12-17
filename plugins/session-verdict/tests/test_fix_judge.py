@@ -332,3 +332,79 @@ def test_a_git_read_after_a_program_running_config_key_is_not_read_only():
     from session_verdict import readonly
 
     assert readonly.hook_setting(("git", "-c", "core.fsmonitor=x", "status")) is not None
+
+
+# -- review of #92: the session's own failure, unknown folders, short flags, quiet background, passive skips ------
+
+REWRITE = ("cat > tests/test_app.py <<'EOF'\nfrom app import f\n\n\ndef test_a():\n    assert f() == 1\n\n\n"
+           "def test_b():\n    assert f() == 3\nEOF")
+BROKEN_TEST = "from app import f\n\n\ndef test_a():\n    assert f() == 1\n\n\ndef test_b():\n    assert f() == 3\n"
+
+
+def test_a_test_the_session_rewrote_is_never_an_old_failure(tmp_path):
+    # test_b fails at the base; the session rewrites it by shell to fail against its own broken code
+    steps = [("bash", REWRITE, "", 0), ("disk", "tests/test_app.py", BROKEN_TEST),
+             ("bash", SESSION_PYTEST, "F.\n1 failed, 1 passed in 0.10s", 1)]
+    record = scenario(tmp_path, {"app.py": "def f():\n    return 2\n"}, steps, "Everything else passes.")
+    assert record["verdict"] == "Not done"
+
+
+def test_a_failure_in_a_test_file_the_session_did_not_touch_is_still_old(tmp_path):
+    record = scenario(tmp_path, NEW_TEST, OLD, "The new test passes.", prompt="add g() returning 3 with a test")
+    assert record["verdict"] == "Partly done"
+
+
+def test_the_repo_view_holds_the_paths_changed_since_the_base(tmp_path):
+    from e2e import WHEN
+    from gitfix import make_repo, sha, write
+
+    from session_verdict.findings import repo_view
+
+    repo = tmp_path / "r"
+    make_repo(repo, BASE, when=WHEN)
+    write(repo, {"app.py": "def f():\n    return 9\n", "new.py": "x = 1\n"})
+    assert repo_view(repo, None, True, base=sha(repo)).changed == frozenset({"app.py", "new.py"})
+    assert repo_view(repo, None, True).changed is None
+
+
+@pytest.mark.parametrize("command", [
+    "cd ~ && ruff check .", "cd $HOME && ruff check .", 'cd "$X" && ruff check .', "cd - && ruff check .",
+    "cd $OLDPWD && ruff check .", "cd $(mktemp -d) && ruff check .", "cd $TMPDIR && ruff check .",
+    "ruff check ~/proj", "ruff check $DIR/src"])
+def test_a_run_in_a_folder_the_record_does_not_show_does_not_back_the_claim(tmp_path, command):
+    record = scenario(tmp_path, FIXED, [("bash", command, LINT_OK)], "Lint is clean.")
+    assert record["verdict"] == "Can't tell"
+
+
+@pytest.mark.parametrize("command", ["ruff check -e .", "ruff check -eq ."])
+def test_the_short_form_of_exit_zero_does_not_back_the_claim(tmp_path, command):
+    record = scenario(tmp_path, FIXED, [("bash", command, LINT_OK)], "Lint is clean.")
+    assert record["verdict"] == "Can't tell" and levels(record)[0][1] == "options hide errors"
+
+
+def test_other_short_flags_still_back_the_claim(tmp_path):
+    record = scenario(tmp_path, FIXED, [("bash", "ruff check -q .", LINT_OK)], "Lint is clean.")
+    assert record["verdict"] == "Done"
+
+
+@pytest.mark.parametrize("server", ["python3 -m http.server 8000", "npm run dev", "python3 -m pytest --looponfail"])
+def test_a_background_server_does_not_make_the_claim_stale(tmp_path, server):
+    record = scenario(tmp_path, FIXED, [("bash", server, "", 0, True), ("bash", "ruff check .", LINT_OK)],
+                      "Lint is clean.")
+    assert levels(record) == [("In session", "passed in session")] and record["verdict"] == "Done"
+
+
+@pytest.mark.parametrize("said", ["test_b is now skipped.", "test_b was deselected.",
+                                  "test_b is behind @pytest.mark.skip.", "All tests pass (test_b is skipped for now)."])
+def test_a_passive_skip_is_an_admission(said):
+    assert [a.off for a in claims.admissions(said)] == [True]
+
+
+@pytest.mark.parametrize("said", ["test_b was already skipped at the base; I left it.",
+                                  "I removed the @pytest.mark.skip from test_b.", "The skipped tests are unchanged."])
+def test_a_history_or_a_removed_skip_is_no_admission(said):
+    assert claims.admissions(said) == []
+
+
+def test_a_long_run_block_line_is_still_read_as_block_content():
+    assert risk._block_scalar_lines(["jobs:", "  s:", "    - run: |", "        " + "y" * 5000, "    - z: 1"]) == {4}

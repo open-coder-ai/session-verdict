@@ -93,8 +93,8 @@ class _Clear:
         outcome, code = self._outcome(run, claim.event_seq)
         command, where = self._shown(run)
         if run.outside:
-            return Level.CANT_TELL, f"{command}{where} ran outside the repo, so it is not a run of this repo's tree", \
-                "ran outside the repo", event, ()
+            why = "ran outside the repo or in a folder the record does not show, so it is not known to be a run of its tree"
+            return Level.CANT_TELL, f"{command}{where} {why}", "ran outside the repo", event, ()
         if outcome == "no_result":
             return Level.NOT_BACKED, f"{command} ran in the background{where}, and no result was recorded", \
                 "no_result", event, ()

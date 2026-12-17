@@ -18,7 +18,7 @@ def own_log(work, ref=REF):
     return work / ".git" / "logs" / ref
 
 
-def test_a_fresh_clone_with_no_fetch_is_not_flagged_and_can_give_done(tmp_path):
+def test_a_fresh_clone_with_no_fetch_is_not_flagged_and_can_give_partly_done(tmp_path):
     work, base_commit, _ = clone(tmp_path, files=GOOD)
     assert not own_log(work).exists()
     base = resolve_base(work, None, START)
@@ -55,7 +55,7 @@ def test_the_same_with_the_reflog_deleted_afterwards_gives_partly_done_and_runs_
     assert not marker.exists()
 
 
-def test_a_clone_whose_origin_head_log_is_missing_gives_done_with_the_unshown_hint(tmp_path):
+def test_a_clone_whose_origin_head_log_is_missing_gives_partly_done_with_the_unshown_hint(tmp_path):
     work, base_commit, _ = clone(tmp_path, files=GOOD)
     own_log(work, "refs/remotes/origin/HEAD").unlink()
     base = resolve_base(work, None, START)

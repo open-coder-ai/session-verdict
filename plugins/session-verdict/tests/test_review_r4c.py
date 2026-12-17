@@ -19,14 +19,14 @@ def backdated_head(work, evil):
 
 
 def refused(tmp_path, work, marker):
-    """The base resolves to the evil commit, is flagged, runs nothing, and the verdict stays Done with the hint."""
+    """The base resolves to the evil commit, is flagged, runs nothing, and the verdict is Partly done, with the hint."""
     base = resolve_base(work, None, START)
     assert base.unshown is True
     assert_report(check_report(tmp_path, work), PARTLY, UNSHOWN)
     assert not marker.exists()
 
 
-def test_n2_expired_head_log_backdated_reset_and_deleted_ref_log_runs_nothing_and_gives_done_with_the_unshown_hint(tmp_path):
+def test_n2_expired_head_log_backdated_reset_and_deleted_ref_log_runs_nothing_and_gives_partly_done_with_the_unshown_hint(tmp_path):
     work, evil, marker = marker_clone(tmp_path)
     backdated_head(work, evil)
     run(work, "update-ref", REF, evil)
@@ -35,7 +35,7 @@ def test_n2_expired_head_log_backdated_reset_and_deleted_ref_log_runs_nothing_an
     refused(tmp_path, work, marker)
 
 
-def test_n2_with_a_backdated_commit_runs_nothing_and_gives_done_with_the_unshown_hint(tmp_path):
+def test_n2_with_a_backdated_commit_runs_nothing_and_gives_partly_done_with_the_unshown_hint(tmp_path):
     work, evil, marker = marker_clone(tmp_path)
     run(work, "reflog", "expire", "--expire=all", "HEAD")
     run(work, "checkout", "-q", "--detach", evil, when=T1)
@@ -45,7 +45,7 @@ def test_n2_with_a_backdated_commit_runs_nothing_and_gives_done_with_the_unshown
     refused(tmp_path, work, marker)
 
 
-def test_n5b_a_packed_refs_rewrite_runs_nothing_and_gives_done_with_the_unshown_hint(tmp_path):
+def test_n5b_a_packed_refs_rewrite_runs_nothing_and_gives_partly_done_with_the_unshown_hint(tmp_path):
     work, evil, marker = marker_clone(tmp_path)
     backdated_head(work, evil)
     run(work, "pack-refs", "--all")
@@ -57,7 +57,7 @@ def test_n5b_a_packed_refs_rewrite_runs_nothing_and_gives_done_with_the_unshown_
     refused(tmp_path, work, marker)
 
 
-def test_n4c_origin_head_pointed_at_a_no_log_ref_with_a_handwritten_backdated_log_runs_nothing_and_gives_done_with_the_unshown_hint(tmp_path):
+def test_n4c_origin_head_pointed_at_a_no_log_ref_with_a_handwritten_backdated_log_runs_nothing_and_gives_partly_done_with_the_unshown_hint(tmp_path):
     work, evil, marker = marker_clone(tmp_path)
     backdated_head(work, evil)
     run(work, "config", "core.logAllRefUpdates", "false")
@@ -94,7 +94,7 @@ def test_a_reflog_whose_times_fall_is_refused(tmp_path):
     assert resolve_base(work, None, START).unshown is True
 
 
-def test_a_fresh_clone_with_no_fetch_still_gives_done(tmp_path):
+def test_a_fresh_clone_with_no_fetch_still_gives_partly_done(tmp_path):
     work, base_commit, _ = clone(tmp_path, files=GOOD)
     assert not own_log(work).exists()
     base = resolve_base(work, None, START)

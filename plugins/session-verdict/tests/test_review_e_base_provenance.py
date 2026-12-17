@@ -64,7 +64,7 @@ def test_the_two_footer_wordings_are_exact(tmp_path):
                      report_of(tmp_path))
 
 
-def test_the_default_base_note_does_not_lower_done(tmp_path):
+def test_the_default_base_note_does_not_lower_partly_done(tmp_path):
     work, _ = with_remote(tmp_path)
     fetched(work, T1)
     done_session(tmp_path, work)

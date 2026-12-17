@@ -589,6 +589,9 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
                                    "not read and what it said could change the verdict.")
     if any(g.code in _UNREAD_FILE for g in gaps):
         return Verdict.CANT_TELL, "a transcript line or file was not read, so what it said could change the verdict."
+    future = next((g for g in gaps if g.code == "commit_dated_in_future"), None)
+    if future is not None:
+        return Verdict.CANT_TELL, f"{future.text[:1].lower()}{future.text[1:]}"
     if attribution.mixed:
         # SV-AT M1: a later change by others to a path the session also changed; its own result cannot be told apart
         return Verdict.CANT_TELL, (f"the session's own change to {_paths(attribution.mixed)} and a later change by "

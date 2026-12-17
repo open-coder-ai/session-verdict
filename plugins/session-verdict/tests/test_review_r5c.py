@@ -125,7 +125,7 @@ def test_the_help_text_names_only_a_commit_id(capsys):
     assert "a commit id taken before the session" in text and "not independent" in text and "--base SHA" in text
 
 
-def test_a_done_with_no_rerun_never_says_a_rerun_happened(tmp_path):
+def test_a_partly_done_with_no_rerun_never_says_a_rerun_happened(tmp_path):
     work, marker, base = marker_remote(tmp_path)
     report = " ".join(checked(tmp_path, work).split())
     assert report.startswith("# Session verdict: Partly done") and not marker.exists()

@@ -1272,8 +1272,8 @@ These rules are in 5.8 and 5.3 of [design.md](design.md); each has a test in `te
 - The block-key pattern for a changed CI file cannot backtrack quadratically (SV-V M6; the review measured 55.1 s for a
   256,000-character line before the change; after, 0.004 s for that line in the function alone, 0.021 s for a
   1,000,000-character one), and a long `run: |` line is still read as block content.
-- `pylint` and `python3 -m pylint` are lint runners (SV-J N3); `pylint --exit-zero` hides errors, like the same option of
-  ruff and flake8. `pre-commit run --all-files` is still not recognised (Can't tell, "no matching run"): the runner lists
+- `pylint` and `python3 -m pylint` are lint runners (SV-J N3); `pylint --exit-zero`, `--fail-under`, `-E`/`--errors-only` and an `--rcfile` outside
+  the repo (`/dev/null`, an absolute or parent path) hide errors, like the same options of ruff and flake8. `pre-commit run --all-files` is still not recognised (Can't tell, "no matching run"): the runner lists
   are not complete.
 
 ## What SV-FIX-JUDGE left (SV-FIX-JUDGE-2, 2026-12-17)
@@ -1285,6 +1285,15 @@ Each rule has its wrong case and its correct case in `tests/test_fix_judge2.py`.
   script, a test file) gives Partly done: "`<file>` decides what the check runs or how it is read, and it changed after
   the session". Any other later change never lowers the verdict, and the "no agent record" line ends "Left out of the
   verdict, because it came after the session: `<file>`".
+- **What "decides the check" means.** The setting file, the config files of the runners that were re-run (`pytest.ini`,
+  `pyproject.toml`, `conftest.py` and the like for pytest; `package.json` for npm test; `Cargo.toml` for cargo test),
+  anything under a test folder, and the test files those runners collect (`.py` for pytest, `.js`/`.ts` for npm test).
+  A later outside change to another runner's file (`package.json` in a pytest session) never lowers the verdict. When
+  the re-run came from a setting, whose names say nothing about what it reads, every runner's files count.
+- **A commit dated in the future.** A commit no linked agent made, dated more than a day ahead of the clock now, has a
+  date nobody could truthfully give it: the verdict is Can't tell ("a commit carries a date in the future"), because
+  the check cannot tell whether the session or someone after it made it. A commit the session's own `git pull` brought
+  in is the session's, whatever its date says.
 - **A base the agent could move.** A base resolved through origin/HEAD or a typed ref gives at most Partly done
   ("nothing failed, but nothing was re-run because ... a ref the agent could change"), unless the configured re-run ran
   and passed: then Done is kept, and the gap "The repo's own files were not read from the base" stays in the report.

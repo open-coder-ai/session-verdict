@@ -137,7 +137,7 @@ def remote_repo(tmp_path):
     return marker_remote(tmp_path)[0]
 
 
-def test_the_no_record_done_why_names_the_missing_record_not_independence(tmp_path):
+def test_the_no_record_partly_done_why_names_the_missing_record_not_independence(tmp_path):
     work_dir = remote_repo(tmp_path)
     record, _ = checked(tmp_path, work_dir)
     assert record["verdict"] == Verdict.PARTLY.value
@@ -146,7 +146,7 @@ def test_the_no_record_done_why_names_the_missing_record_not_independence(tmp_pa
     assert "not independent" not in record["why"]
 
 
-def test_a_refused_record_done_why_says_so(tmp_path):
+def test_a_refused_record_partly_done_why_says_so(tmp_path):
     work_dir = remote_repo(tmp_path)
     put(tmp_path, {"schema": 1, "session_id": SID, "source": "startup", "at": AT, "repos": []})
     record, _ = checked(tmp_path, work_dir)
@@ -154,7 +154,7 @@ def test_a_refused_record_done_why_says_so(tmp_path):
     assert "because the recorded base was refused, and origin/HEAD is a ref the agent could change." in record["why"]
 
 
-def test_a_typed_ref_done_why_says_the_ref_can_change(tmp_path):
+def test_a_typed_ref_partly_done_why_says_the_ref_can_change(tmp_path):
     work_dir = remote_repo(tmp_path)
     done_session(tmp_path, work_dir)
     assert main(["check", "--session", SID, "--repo", str(work_dir), "--base", "origin/main"]) == 0

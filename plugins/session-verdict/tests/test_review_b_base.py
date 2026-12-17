@@ -173,7 +173,7 @@ def test_repointed_origin_head_runs_nothing_and_says_why(tmp_path):
     assert "| base none (from origin/HEAD, not independent) |" in report
 
 
-def test_a_base_moved_during_the_session_runs_nothing_and_shows_the_hint_under_done(tmp_path):
+def test_a_base_moved_during_the_session_runs_nothing_and_shows_the_hint_under_partly_done(tmp_path):
     marker = tmp_path / "ran"
     setting = {"schema": 1, "setup": [["python3", "-c", f"open({str(marker)!r}, 'w')"]],
                "commands": {"test": ["python3", "-c", f"print({PASS!r})"]}}

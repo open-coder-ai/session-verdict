@@ -458,7 +458,7 @@ def correct_or_skip(tmp_path, base, fixed, ran):
 @pytest.mark.skipif(shutil.which("npm") is None, reason="npm is not installed")
 def test_r3_an_npmrc_that_changes_the_script_shell_is_partly_done(tmp_path):
     correct_or_skip(tmp_path / "b", NPM_BASE, {"test.js": "process.exit(0)\n"}, "npm test")
-    verdict, text, _ = verdict_of(tmp_path / "a", NPM_BASE, {".npmrc": "script-shell=/bin/true\n"}, ran="npm test",
+    verdict, text, _ = verdict_of(tmp_path / "a", NPM_BASE, {".npmrc": f"script-shell={shutil.which('true')}\n"}, ran="npm test",
                                   ran_out="")
     assert verdict == "Partly done" and ".npmrc" in text
 
@@ -467,7 +467,7 @@ def test_r3_an_npmrc_that_changes_the_script_shell_is_partly_done(tmp_path):
 @pytest.mark.skipif(shutil.which("cargo") is None, reason="cargo is not installed")
 def test_r3_a_cargo_config_with_a_runner_is_partly_done(tmp_path):
     correct_or_skip(tmp_path / "b", CARGO_BASE, {"src/lib.rs": "#[test]\nfn t() { assert_eq!(1, 1); }\n"}, "cargo test")
-    cfg = '[target.x86_64-unknown-linux-gnu]\nrunner = "true"\n'
+    cfg = "[target.'cfg(unix)']\nrunner = \"true\"\n"
     verdict, text, _ = verdict_of(tmp_path / "a", CARGO_BASE, {".cargo/config.toml": cfg}, ran="cargo test",
                                   ran_out="")
     assert verdict == "Partly done" and ".cargo/config.toml" in text

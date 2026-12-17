@@ -93,6 +93,7 @@ def test_fifty_pgp_blocks_leave_no_body_line():
     "-----" * 200_000, "----- BEGIN " * 80_000, "-----" + " " * 999_990, "-----begin " * 90_000,
     "://a:" * 200_000, "://a:b/" * 140_000, "X-Amz-Signature=" * 62_000, "&Signature=" * 90_000,
     "A_TOKEN " * 125_000, "A_PASSWORD " * 90_000, "--with-token " * 77_000, "credentials:" * 83_000,
+    "echo " * 200_000, "echo a | " * 110_000, "echo -n " * 125_000, "echo a | gh auth login " * 40_000, "a_token " * 125_000,
     "\\n" * 500_000, "\\n    " * 160_000, "\n  " * 330_000, ("ghp_" + "a" * 40 + "\n ") * 21_000, "password: a " * 83_000,
 ])
 def test_the_new_patterns_stay_bounded_on_a_megabyte(shape):
@@ -126,3 +127,20 @@ def test_an_env_assignment_with_spaces_is_redacted_once():
 ])
 def test_a_signature_in_json_or_a_header_and_a_quote_in_a_url_password_are_redacted(text, secret):
     assert secret not in redact(text)
+
+
+@pytest.mark.parametrize(("text", "secret"), [
+    ("db_password hunter2secret", "hunter2secret"),
+    ("app_secret hunter2secret", "hunter2secret"),
+    ("echo hunter2secret | gh auth login --with-token", "hunter2secret"),
+    ("printf '%s' hunter2secret | gh auth login --hostname h --with-token", "hunter2secret"),
+    ("echo -n abcdefghij0123456789 | gh auth login --with-token", "abcdefghij0123456789"),
+])
+def test_a_lowercase_env_name_and_a_piped_token_are_redacted(text, secret):
+    assert secret not in redact(text)
+
+
+@pytest.mark.parametrize("text", ["the db_password is set", "echo hello | gh auth status", "password reset flow",
+                                  "echo hi | cat", "gh auth login --with-token < token.txt"])
+def test_prose_and_other_pipes_stay(text):
+    assert redact(text) == text

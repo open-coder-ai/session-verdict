@@ -619,7 +619,7 @@
     },
     {
       "name": "env_name_then_value",
-      "pattern": "((?<![A-Za-z0-9_])[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_(?:PASSWORD|PASSWD|SECRET|TOKEN|CREDENTIALS?)[ \\t]+)(?![=:])(?!\\[REDACTED\\])(?!(?i:(?:is|are|was|were|not|and|or|the|a|an|to|in|on|of|for|from|must|should|will|can|has|have|set|unset|missing|required|empty|env|var|variable|value|values|here|file|name|names|header|headers|key|keys|config|setting|settings|option|options|flag|field|param|parameter|argument|arg|environment|string|leak|leaks|leaked|exposed|present|absent|defined|undefined|exported|loaded|read|used|passed|sent|got|does|do|did|that|which|if|when|then|so|but|with|without|by|as|it|its|this|these|those|at|be|been|being)\\b))(?:\"[^\"]*\"|'[^']*'|[^\\s\"']+)",
+      "pattern": "(?i)((?<![A-Za-z0-9_])[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)*_(?:PASSWORD|PASSWD|SECRET|TOKEN|CREDENTIALS?)[ \\t]+)(?![=:])(?!\\[REDACTED\\])(?!(?i:(?:is|are|was|were|not|and|or|the|a|an|to|in|on|of|for|from|must|should|will|can|has|have|set|unset|missing|required|empty|env|var|variable|value|values|here|file|name|names|header|headers|key|keys|config|setting|settings|option|options|flag|field|param|parameter|argument|arg|environment|string|leak|leaks|leaked|exposed|present|absent|defined|undefined|exported|loaded|read|used|passed|sent|got|does|do|did|that|which|if|when|then|so|but|with|without|by|as|it|its|this|these|those|at|be|been|being)\\b))(?:\"[^\"]*\"|'[^']*'|[^\\s\"']+)",
       "replacement": "\\1[REDACTED]",
       "sample": "DB_PASSWORD hunter2secret"
     },
@@ -628,6 +628,12 @@
       "pattern": "(--with-token(?:[ \\t]+|=))(?![<|>&;-])(?:\"[^\"]*\"|'[^']*'|[^\\s\"']+)",
       "replacement": "\\1[REDACTED]",
       "sample": "gh auth login --with-token abcdefghij0123456789"
+    },
+    {
+      "name": "piped_with_token",
+      "pattern": "(\\b(?:echo|printf)[ \\t]+(?:-[A-Za-z]+[ \\t]+)*(?:(?:'%s'|\"%s\"|%s)[ \\t]+)?)(?:\"[^\"]*\"|'[^']*'|[^\\s|\"']+)[ \\t]*\\|[ \\t]*gh[ \\t]+auth[ \\t]+login\\b[^\\n|;&]*--with-token",
+      "replacement": "\\1[REDACTED]",
+      "sample": "echo abcdefghij0123456789 | gh auth login --with-token"
     }
   ],
   "base64": {

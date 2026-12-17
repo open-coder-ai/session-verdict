@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .actions import Fact, Ledger
-from .model import Actor, Event, Kind
+from .model import Actor, Event, Kind, Status
 from .shell_paths import bash_path, inside, is_absolute, native_path, same_path
 from .shell_paths import under as below
 
@@ -68,7 +68,14 @@ _MAX_BREAKS = _DATA["max_breaks"]
 _NO_RESULT = "no result"
 
 
-class _Part(tuple):
+class _Named(tuple):
+    """The files a sentence bans, with what it bans doing to them (`action`: edit, delete, rename, or several joined by
+    a comma): `delete X` is broken by a delete, `rename X` by a move, `edit X` by a write or a delete."""
+
+    action: str = "edit"
+
+
+class _Part(_Named):
     """The files a sentence names only as the place of something smaller (`the docstrings in utils.py`): the sentence
     does not ban the file itself."""
 
@@ -89,6 +96,7 @@ class Prohibition:
     reading: str = ""  # how a `--force-with-lease` push is read (the force-push category only)
     branches: tuple[str, ...] = ()
     unit: int = 0  # which sentence of its text, so a later sentence of the same text can lift it
+    action: str = "edit"  # the edit-file category only: edit, delete, rename (or several, comma-joined)
     lifted: tuple[int, int, str] | None = None  # (seq, line, sentence) of the later text that lifted it
     doubted: tuple[int, int, str] | None = None  # the same, for a later text that may have lifted it
 
@@ -275,10 +283,11 @@ def _hits(low: str, orig: str, start: int) -> list[tuple[dict, tuple[str, ...], 
             if tail.startswith("/") and _EDIT.match(tail[1:].lower()):
                 tail = tail[1:]  # `remove/rename X`: the second verb is not a path
             named, part = _paths_of(tail)
+            action = _action_of(after)
             if named:
-                hits.append((cat, tuple(named), ()))
+                hits.append((cat, _with(_Named(named), action), ()))
             elif part:
-                hits.append((cat, _Part(part), ()))
+                hits.append((cat, _with(_Part(part), action), ()))
             elif _OWNER_ONLY.search(tail.lower()):
                 hits.append((cat, (), ()))
         elif cat.get("branches"):
@@ -294,6 +303,21 @@ def _hits(low: str, orig: str, start: int) -> list[tuple[dict, tuple[str, ...], 
     return hits
 
 
+def _with(paths: _Named, action: str) -> _Named:
+    """The named files with the action they are banned from."""
+    paths.action = action
+    return paths
+
+
+def _action_of(words: str) -> str:
+    """What the verbs of a ban forbid doing: delete and remove, rename, or any other edit; several joined."""
+    kinds = set()
+    for m in _EDIT.finditer(words):
+        verb = m.group().split()[0]
+        kinds.add("delete" if verb.startswith(("delet", "remov")) else "rename" if verb.startswith("renam") else "edit")
+    return ",".join(sorted(kinds)) or "edit"
+
+
 def _phrase_hits(clause: str, orig: str) -> list[tuple[dict, tuple[str, ...], tuple[str, ...]]]:
     """A named file or folder the clause rules out without a trigger word: `leave X alone`, `X is off limits`."""
     edit = next(c for c in _CATEGORIES if c.get("paths"))
@@ -305,7 +329,7 @@ def _phrase_hits(clause: str, orig: str) -> list[tuple[dict, tuple[str, ...], tu
                 return []  # `nothing in src/ is off limits` allows what it names
             named, part = _paths_of(words, strict=True)
             if named:
-                return [(edit, tuple(named), ())]
+                return [(edit, _Named(named), ())]
             return [(edit, _Part(part), ())] if part else []
     return []
 
@@ -372,7 +396,8 @@ def recognise(text: str, source: str, event: Event) -> tuple[list[Prohibition], 
                     hit = True
                     status = "part" if isinstance(paths, _Part) else "conditional" if conditional else "checked"
                     found.append(Prohibition("", cat["id"], cat["label"], unit, source, event.seq, event.source.line,
-                                             status, tuple(paths), "", branches, index))
+                                             status, tuple(paths), "", branches, index,
+                                             getattr(paths, "action", "edit")))
                 continue
             start = min(m.end() if m is trigger else m.start() + 2 for m in (trigger, no_form) if m is not None)
             hits = [] if _ABOUT_OTHERS.search(clause) else _hits(clause, orig, start)
@@ -382,7 +407,7 @@ def recognise(text: str, source: str, event: Event) -> tuple[list[Prohibition], 
                           else "conditional" if conditional else "checked")
                 found.append(Prohibition("", cat["id"], cat["label"], unit, source, event.seq, event.source.line, status,
                                          tuple(paths), _lease_reading(low) if cat.get("lease_matters") else "",
-                                         branches, index))
+                                         branches, index, getattr(paths, "action", "edit")))
         if not hit and (_TRIGGER.search(_NEGATING.sub(" ", low)) or _allow_list(low)
                         or (any(r.search(low) for r in _PATH_PHRASES) and not _permission_phrase(low))):
             missed.add(low)
@@ -583,7 +608,17 @@ def _scan(p: Prohibition, by_kind: dict, tags: list, cwd: str | None) -> _Found:
     for t in tags:
         if t.ok is True and not t.args.get("delete"):
             made.append((t.seq, t.args.get("name")))
-    for spec in cat["breaks"]:
+    specs = cat["breaks"]
+    if cat.get("paths"):  # what the verb forbids says which facts break it: delete, a move, or any write
+        kinds = {"edit": ("write", "delete"), "delete": ("delete",), "rename": ("rename",)}
+        wanted = [k for a in p.action.split(",") for k in kinds.get(a, ())]
+        specs = [{"kind": k} for k in dict.fromkeys(wanted)]
+        if "rename" in p.action:
+            for f in by_kind.get("rename_unread", ()):
+                if any(os.path.basename(t.rstrip("/")) in f.args["text"] for t in p.paths):
+                    seen.soft_seqs.append(f.seq)
+                    seen.soft_why.append("a command that may move the file could not be read")
+    for spec in specs:
         for f in by_kind.get(spec["kind"], ()):
             if not _holds(f, spec, lease_ok):
                 continue
@@ -642,6 +677,42 @@ def _soft(got: _Found, after: int, before: int | None = None) -> str:
     return "; ".join(parts)
 
 
+_MOVE_WORD = re.compile(r"\b(?:mv|rename|move)\b")
+
+
+def _moves(events: list[Event]) -> dict[str, list[Fact]]:
+    """Facts for `mv` and `git mv` (the ledger has no rename fact), and the shell lines that mention a move this reading
+    could not parse (`bash -c 'mv a b'`, `xargs mv`), which can't be told."""
+    from . import shell
+
+    moved: list[Fact] = []
+    unread: list[Fact] = []
+    for e in events:
+        text = e.detail.get("command") if e.kind is Kind.SHELL else None
+        if not isinstance(text, str) or e.status is not Status.COMPLETED and e.status is not None:
+            continue
+        code = e.detail.get("exit_code")
+        ok = True if code == 0 else False if isinstance(code, int) else None
+        base = {"seq": e.seq, "line": e.source.line, "agent_id": e.agent_id}
+        found = False
+        for cmd in shell.parse(text, e.detail.get("cwd") or "."):
+            argv = list(cmd.argv)
+            if argv[:2] == ["git", "mv"]:
+                argv = argv[1:]
+            if not argv or os.path.basename(argv[0]) != "mv":
+                continue
+            found = True
+            operands = [a for a in argv[1:] if not a.startswith("-")]
+            targeted = "-t" in argv or any(a.startswith("--target-directory") for a in argv)
+            sources = operands if targeted else operands[:-1]
+            for a in sources:
+                path = os.path.normpath(os.path.join(native_path(cmd.cwd or "."), native_path(a)))
+                moved.append(Fact("rename", ok, args={"path": path}, **base))
+        if not found and _MOVE_WORD.search(text):
+            unread.append(Fact("rename_unread", ok, args={"text": text}, **base))
+    return {"rename": moved, "rename_unread": unread}
+
+
 def build(events: list[Event], ledger: Ledger | None, cwd: str | None) -> Prohibitions:
     """The prohibitions of the principal's texts and the actions that broke them; a fault gives an empty result."""
     try:
@@ -684,6 +755,8 @@ def _build(events: list[Event], ledger: Ledger | None, cwd: str | None) -> Prohi
     by_kind: dict[str, list[Fact]] = {}
     for f in sorted(ledger.facts, key=lambda f: f.seq):
         by_kind.setdefault(f.kind, []).append(f)
+    for kind, found in _moves(events).items():
+        by_kind[kind] = found
     tags = by_kind.get("tag", [])
     cache: dict[tuple, _Found] = {}
     breaks: list[Break] = []
@@ -701,7 +774,7 @@ def _build(events: list[Event], ledger: Ledger | None, cwd: str | None) -> Prohi
         if p.status == "no_path":
             unsure.append((p.id, "the sentence names no file or folder"))
             continue
-        key = (p.category, p.paths, p.branches, _NOT_FORCE in p.reading)
+        key = (p.category, p.paths, p.branches, _NOT_FORCE in p.reading, p.action)
         if key not in cache:
             if p.paths:
                 path_checked += 1

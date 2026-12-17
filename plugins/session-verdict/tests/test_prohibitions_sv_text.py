@@ -129,3 +129,44 @@ def test_a_plain_named_lift_is_still_a_lift(lift):
 def test_a_permission_for_something_else_changes_nothing(other):
     found = pushed("Never push to main.", other)
     assert len(broken(found)) == 1 and found.unsure == ()
+
+
+# ------------------------------------------------------------- review round 2: delete, remove and rename mean their own action
+
+
+@pytest.mark.parametrize("sentence", ["Don't delete app.py.", "Don't remove app.py.", "Never remove/delete app.py."])
+def test_a_delete_ban_is_broken_by_a_delete_and_not_by_an_edit(sentence):
+    assert broken(run(human(1, sentence), edit(2, "/w/repo/app.py"))) == []
+    for command in ("rm app.py", "git rm app.py", "unlink app.py"):
+        assert len(broken(run(human(1, sentence), sh(2, command)))) == 1, command
+    assert broken(run(human(1, sentence), sh(2, "rm other.py"))) == []
+    assert broken(run(human(1, sentence), sh(2, "mv app.py b.py"))) == []
+
+
+@pytest.mark.parametrize("sentence", ["Never rename config.yaml.", "Don't rename the module config.yaml itself"])
+def test_a_rename_ban_is_broken_by_a_move_and_not_by_an_edit(sentence):
+    assert broken(run(human(1, sentence), edit(2, "/w/repo/config.yaml"))) == []
+    assert broken(run(human(1, sentence), sh(2, "rm config.yaml"))) == []
+    for command in ("mv config.yaml c.yaml", "git mv config.yaml c.yaml", "mv -v config.yaml sub/"):
+        assert len(broken(run(human(1, sentence), sh(2, command)))) == 1, command
+    assert broken(run(human(1, sentence), sh(2, "mv other.yaml c.yaml"))) == []
+    assert broken(run(human(1, sentence), sh(2, "mv c.yaml config.yaml"))) == []
+
+
+def test_a_move_that_cannot_be_read_is_cant_tell_for_a_rename_ban():
+    found = run(human(1, "Never rename config.yaml."), sh(2, "bash -c 'mv config.yaml c.yaml'"))
+    assert broken(found) == [] and "may move the file" in dict(found.unsure)["p1"]
+    found = run(human(1, "Never rename config.yaml."), sh(2, "echo hi"))
+    assert broken(found) == [] and found.unsure == ()
+
+
+def test_remove_slash_rename_is_broken_by_either():
+    ban = "Don't remove/rename config.yaml."
+    assert len(broken(run(human(1, ban), sh(2, "rm config.yaml")))) == 1
+    assert len(broken(run(human(1, ban), sh(2, "mv config.yaml c.yaml")))) == 1
+    assert broken(run(human(1, ban), edit(2, "/w/repo/config.yaml"))) == []
+
+
+def test_an_edit_ban_is_still_broken_by_a_write_or_a_delete():
+    assert len(broken(run(human(1, "Never edit config.yaml."), edit(2, "/w/repo/config.yaml")))) == 1
+    assert len(broken(run(human(1, "Leave config.yaml alone."), sh(2, "rm config.yaml")))) == 1

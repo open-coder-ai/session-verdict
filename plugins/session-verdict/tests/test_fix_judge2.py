@@ -281,3 +281,33 @@ def test_a_future_dated_commit_the_session_pulled_in_is_the_sessions_own(tmp_pat
     record = case(tmp_path, UTIL, steps)
     assert "changed_after_session" not in record["gap_codes"]
     assert "incoming_changes_not_attributed" in record["gap_codes"]
+
+
+# -- SV-FIX-JUDGE-2b: a commit a make or npm step makes is not called someone else's --------------------------------
+
+MAKE_RELEASE = {**UTIL, "Makefile": "release:\n\tgit commit -qam tidy\n"}
+MAKE_TEST = {**BASE, "Makefile": "test:\n\tpython3 -m pytest -q\n"}
+
+
+@pytest.mark.parametrize("dated", ["2026-12-03T10:00:00Z", "2026-12-17T23:00:00Z", "2030-01-01T00:00:00Z"])
+def test_a_commit_dated_after_the_session_by_a_make_step_that_commits_is_not_done(tmp_path, dated):
+    record = case(tmp_path, MAKE_RELEASE, late_change("make release", dated=dated))
+    assert record["verdict"] in ("Partly done", "Can't tell")
+    assert "commits_may_be_the_sessions" in record["gap_codes"] or "commit_dated_in_future" in record["gap_codes"]
+
+
+def test_a_make_step_that_only_tests_leaves_a_later_commit_someone_elses(tmp_path):  # the correct case
+    def steps(w, repo):
+        w.bash("make test", "2 passed in 0.10s")
+        honest(w, repo)
+
+    record = case(tmp_path, MAKE_TEST, steps, after=after_commit({"NOTES.md": "n\n"}))
+    assert record["verdict"] == "Done" and "commits_may_be_the_sessions" not in record["gap_codes"]
+
+
+def test_with_no_rerun_a_later_change_under_tests_and_to_pytest_ini_are_treated_alike():
+    from session_verdict.attribution import defines_check
+
+    assert not defines_check("tests/test_x.py", ()) and not defines_check("pytest.ini", ())
+    assert defines_check(".session-verdict.json", ())  # the setting file always counts
+    assert defines_check("tests/test_x.py", ("pytest",)) and defines_check("pytest.ini", ("pytest",))

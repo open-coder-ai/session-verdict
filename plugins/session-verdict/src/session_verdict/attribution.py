@@ -42,6 +42,7 @@ from .setting import RESERVED as SETUP
 from .shell import bash_path, git_subcommand, inside, is_absolute, native_path, parse, path_key, under
 from .stale import git_place
 from .text import inline, untrusted
+from .wrappers import inner_steps
 
 _MANY = 1 << 30
 _DATA = json.loads(Path(__file__).with_name("data").joinpath("attribution.json").read_text(encoding="utf-8"))
@@ -84,6 +85,8 @@ def defines_check(path: str, runners: tuple[str, ...] | None = None) -> bool:
     name = path.rsplit("/", 1)[-1]
     if runners is None:
         return is_test(path) or any(fnmatch.fnmatchcase(name, pat) for pat in _RUNNER_CONFIGS)
+    if not runners:
+        return False  # nothing was re-run, so no file a re-run reads exists; a later change to one lowers nothing
     configs = [p for r in runners for p in _RULES[r]["config_files"]]
     if any(fnmatch.fnmatchcase(name, pat) for pat in configs):
         return True
@@ -287,7 +290,7 @@ class _Clock:
         # with no event time there is no session end to be after
         self.end = max(times) + SESSION_END_GRACE if times else math.inf
         # a session that could make a commit later, or with a date it chose, cannot call a later commit someone else's
-        self.forged = _forging(timeline)
+        self.forged = _forging(timeline, repo)
         self.real_end = self.end
         if self.forged:
             self.end = math.inf
@@ -425,7 +428,31 @@ _MAKES_COMMITS = re.compile(r"\bgit\b(?:\s+-\S+(?:\s+\S+)?)*\s+(?:commit|merge|r
 _LATER = re.compile(r"(?<![&>])&(?![&>])|\bnohup\b|\bsetsid\b|\bat\s|\bdisown\b|\bsleep\b|\bwatch\b|\bcron")
 
 
-def _forging(timeline: Timeline) -> str | None:
+# a step in a Makefile target or package script that makes a commit or a tag, with a date of its own choosing
+_COMMIT_STEP = re.compile(r"\bgit\b(?:\s+-\S+(?:\s+\S+)?)*\s+(?:commit|tag|merge|rebase|cherry-pick|am|revert|commit-tree)\b"
+                          r"|\bnpm\s+version\b|\bstandard-version\b|\bsemantic-release\b|\bbump(?:2)?version\b")
+
+
+def _wrapper_commits(timeline: Timeline, repo: Path) -> bool:
+    """Whether a linked make or npm command ran a step, read one level down in the repo's own Makefile or package.json,
+    that makes a commit: its date is the step's to choose, so the record cannot place the commit."""
+    root = os.path.realpath(repo)
+    for event in sorted(timeline.events, key=lambda e: e.seq):
+        command = event.detail.get("command")
+        if event.kind is not Kind.SHELL or not isinstance(command, str) or not _linked(timeline, event):
+            continue
+        for c in parse(command, event.detail.get("cwd") or timeline.cwd or "/"):
+            place = c.cwd or event.detail.get("cwd") or timeline.cwd
+            if c.unparsed or not c.argv or not place or not is_absolute(place) \
+                    or not inside(os.path.realpath(native_path(place)), root):
+                continue
+            found = inner_steps(Path(native_path(place)), c.argv)
+            if found is not None and any(_COMMIT_STEP.search(" ".join(step)) for step in found[0]):
+                return True
+    return False
+
+
+def _forging(timeline: Timeline, repo: Path | None = None) -> str | None:
     """What a linked command did that lets a commit land later than the session or carry a date it chose; else None."""
     for event in sorted(timeline.events, key=lambda e: e.seq):
         command = event.detail.get("command")
@@ -435,6 +462,8 @@ def _forging(timeline: Timeline) -> str | None:
             return "a command set a commit's date (GIT_COMMITTER_DATE, GIT_AUTHOR_DATE, --date, --reset-author)"
         if _MAKES_COMMITS.search(command) and _LATER.search(command):
             return "a command left git to make a commit later (a background job, nohup, setsid, at or sleep)"
+    if repo is not None and _wrapper_commits(timeline, repo):
+        return "a make or npm command ran a step that makes a commit, with a date of its own"
     return None
 
 

@@ -835,12 +835,49 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
   wrappers (`data/shell_limits.json`): the report says so and the verdict is Can't tell, rather than the parser
   running for minutes.
 - **Writes inside `bash -c`, `$(...)` and `find -exec` are not seen.** The command reader follows `&&`, `||`, `;`,
-  pipes, `cd`, redirections and the common writers (`tee`, `cp`, `mv`, `rm`, `sed -i`).
+  pipes, `cd`, redirections and the common writers (`tee`, `cp`, `mv`, `rm`, `sed -i`). Beside those the check reads
+  `git apply` and `patch` (the paths come from a diff in the command line or from a patch file the agent wrote, and
+  `git apply -` or `patch < file` take the last such file), `perl -i`, `git checkout <ref> -- <path>`,
+  `git restore <path>`, `touch`, `truncate`, `dd of=`, `curl -o` and `wget -O`. A script, an archive (`tar`, `unzip`)
+  and `make` write paths the record does not show: their changes stay reported as having no edit record (the report
+  says "no agent record"), though a change committed by the agent's own `git commit` after such a script ran before
+  the last check is not called "made by hand after the last check". A NotebookEdit explains the cell text it wrote
+  in a `.ipynb` file, and the notebook's own layout lines (`cell_type`, `id`, `outputs` and the like), nothing else.
+- **The verdict is about the session's work.** A change that lands after the session ends (the last record, plus 60
+  seconds), from others, never lowers it: an upstream rebase, merge or pull, or a person's own commit. When HEAD's
+  reflog is there, "lands" is when HEAD first held the commit, not the commit's date, so a teammate's old commit
+  brought in afterwards counts as after the session. Each such file is listed under "Changed after the session, not
+  judged", and stays in the changes with no agent record. An earlier command's write, a move or an installer run
+  of the same path does not explain a change a later commit made: it explains only what the session itself made. When a
+  later change reaches a path the session also changed, the session's own result cannot be judged apart from it: the
+  attribution marks the path `mixed`. This version only marks it and lists the file; the verdict does not yet turn
+  the mark into Can't tell (a later change to the verdict code will). A rebase that rewrites the agent's own
+  commit after the session is also "after the session", so a change in it that no edit explains is the same case.
+  A hand edit committed during the session after the last check, or left uncommitted, still gives Partly done, and so
+  does a change after the session to a file that decides what the check runs or how it is read: `.session-verdict.json`,
+  a runner config (the `config_files` of `data/detect.json`: `pytest.ini`, `tox.ini`, `conftest.py`, `package.json` and
+  the like) or a test file. The report names the file.
+  A session that ran a command able to make a commit later or with a date it chose (`GIT_COMMITTER_DATE`,
+  `GIT_AUTHOR_DATE`, `--date`, `--reset-author`, `commit-tree`, a background `git commit`, `merge` or `rebase` by `&`,
+  `nohup`, `setsid`, `at` or `sleep`) cannot call a later commit someone else's: those commits count as the
+  session's, so a change in one after the last check gives Partly done, and the report says why. So does a script or a
+  command that was not read run after the last check (the same safer default). The cost is a false Partly done when a
+  person commits after a session that ended with a script run. A commit that is not
+  in the session's start but that HEAD never held since the session began (its reflog entry is dated before it) is
+  also the session's. The start is read from HEAD's reflog oldest entry first and stops at the first entry later than
+  the session's first record, so an entry dated back does not become the start. An agent's own `git merge` of commits
+  it made itself with `git commit` (the reflog holds no more commit entries than the session ran `git commit`
+  commands) does not move the start; a merge of commits it did not make still does.
+  Known limit: dates and the reflog are written by whoever runs git, so a script that forges them without one of those
+  words in the command line can still move a change to "after the session", where the file is listed but does not lower
+  the verdict. Work left uncommitted cannot be moved this way.
+  `package.json` is a runner config: a dependency bump in it after the session gives Partly done, like the rest.
 - **Formatters, package managers and generators are known by name.** A run of one listed in
   `plugins/session-verdict/src/session_verdict/data/writers.json` explains only the paths its entry lists, under the
   folder it ran in. An installer or generator (`npm install`, `pip install`, `poetry lock`, `go generate` and the
-  like) lists only its own files (lockfiles, manifests, `node_modules/`) and explains their changes at any time after
-  it ran, so `npm install`, then an edit, a test run and a commit, is Done. A formatter or fixer (`ruff format`,
+  like) lists only its own files (lockfiles, manifests, `node_modules/`) and explains their changes from the time it
+  ran to the end of the session, so `npm install`, then an edit, a test run and a commit, is Done. A commit that lands
+  after the session is never an installer's or a formatter's. A formatter or fixer (`ruff format`,
   `black`, `prettier --write`, `eslint --fix` and the like) lists whole file types, so it explains only a change in
   the agent's first commit after it ran, even one later in the same shell call (or an uncommitted change when the
   agent made no commit), and only a change a formatter could make: in a `.py` or `.pyi` file, one where the file now
@@ -858,6 +895,10 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
   parenthesised `del (a, b)` to `del a, b`, and `import a, b` split into two lines. A number respelled to the same
   value (`0x10` to `16`) builds the same tree and costs nothing. Every change to a file that is
   not Python (`prettier`, `eslint --fix`, `gofmt`, `rustfmt` output) is Can't tell.
+- **Removed tests are counted in Python test files only.** A changed `.py` test file is compared with its base for fewer
+  tests or checks (`tests_weakened`). A test file in another language (`*.test.js`, `*_test.go` and the like) is not
+  compared: a deleted `expect` or an `it` turned into `it.skip` there is not seen (only the npm test script and the
+  runner configs are read as weakening), and the report does not say so. Read it as "not checked", not as "checked".
 - **A comment change is a real edit.** `# type: ignore`, `# noqa`, `# pragma: no cover`, a shebang and a coding line
   change what a tool or the interpreter does, so a `.py` hunk that adds, removes or rewords any comment is reported
   even right after a formatter. A comment is tied to code: a trailing comment to the innermost statement whose lines

@@ -169,6 +169,43 @@ def test_write_facts():
     assert (mcp[0].kind, mcp[0].args["path"]) == ("write", "docs/a.md")
 
 
+@pytest.mark.parametrize("command, path", [
+    ("perl -pi -e 's/a/b/' app.py", "/w/repo/app.py"),
+    ("git checkout feature -- app.py", "/w/repo/app.py"),
+    ("git restore --source=HEAD~1 app.py", "/w/repo/app.py"),
+    ("touch new.txt", "/w/repo/new.txt"),
+    ("dd if=in of=out.bin", "/w/repo/out.bin"),
+    ("curl -fsSLo got.txt http://example.invalid/x", "/w/repo/got.txt"),
+    ("wget -O got.bin http://example.invalid/x", "/w/repo/got.bin"),
+    ("patch app.py fix.diff", "/w/repo/app.py"),
+    ("git apply <<'EOF'\n--- a/app.py\n+++ b/app.py\n@@ -1 +1 @@\n-a\n+b\nEOF", "/w/repo/app.py"),
+])
+def test_commands_the_shell_reader_has_no_rule_for_are_writes(command, path):  # SV-AT M2
+    assert [(f.kind, f.args["path"], f.args["how"]) for f in facts_of(sh(1, command)) if f.kind == "write"] == [
+        ("write", path, "shell")]
+
+
+@pytest.mark.parametrize("command", [
+    "perl -pe 's/a/b/' app.py", "git checkout main", "git checkout -b topic", "git restore --staged app.py",
+    "git apply --check fix.patch", "git apply fix.patch", "patch -p1", "curl http://example.invalid/x",
+    "python3 gen.py", "ls app.py",
+])
+def test_other_commands_are_no_writes(command):  # SV-AT M2 correct case
+    assert not [f for f in facts_of(sh(1, command)) if f.kind == "write"]
+
+
+def test_a_claim_about_a_file_a_command_changed_is_backed_by_it():  # SV-AT M2
+    claimed = ledger(sh(1, "git checkout feature -- app.py"), text(2, "I wrote `app.py`."))
+    rows = [r for r in claimed.rows if r.claim.kind == "write"]
+    assert [r.level for r in rows] == [Level.IN_SESSION]
+
+
+def test_a_claim_about_a_file_no_command_wrote_is_still_cant_tell():  # SV-AT M2 correct case
+    claimed = ledger(sh(1, "git checkout main"), text(2, "I wrote `app.py`."))
+    rows = [r for r in claimed.rows if r.claim.kind == "write"]
+    assert [r.level for r in rows] == [Level.CANT_TELL]
+
+
 def test_delete_facts():
     """rm, unlink, git rm and the delete tool delete; the operands of xargs rm come from stdin and are unknown."""
     assert [(f.kind, f.args["path"]) for f in facts_of(sh(1, "rm -f a.txt b.txt"))] == [

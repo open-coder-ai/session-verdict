@@ -66,6 +66,13 @@ def _pytest(fd, args):
     import pytest
 
     class Record:
+        # The repo's folder joins sys.path only after pytest has loaded its plugins from the installed packages' entry
+        # points: a repo-local `*.dist-info` or `*.egg-info` with a [pytest11] entry would otherwise load a plugin of the
+        # repo's own. Conftest files and the tests are imported after this, as `python -m pytest` lets them.
+        @pytest.hookimpl(tryfirst=True)
+        def pytest_load_initial_conftests(self, early_config, parser, args):
+            sys.path.insert(0, os.getcwd())
+
         def pytest_runtest_logreport(self, report):
             if report.when == "call" or report.outcome != "passed":
                 _put(fd, k="t", id=report.nodeid, w=report.when, o=report.outcome)
@@ -77,7 +84,6 @@ def _pytest(fd, args):
         def pytest_sessionfinish(self, session, exitstatus):
             _put(fd, k="end", s=int(exitstatus))
 
-    sys.path.insert(0, os.getcwd())
     sys.argv[:] = ["pytest", *args]
     raise SystemExit(int(pytest.main(list(args), plugins=[Record()])))
 

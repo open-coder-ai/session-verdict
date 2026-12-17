@@ -350,7 +350,8 @@ def f():
 def test_r2_pytest_code_that_rewrites_its_results_and_exits_0_is_failed(tmp_path):
     repo, _ = session(tmp_path, BASE, {"app.py": FORGE})
     (row,), _info = rerun_all(repo, Setting((), (Step("pytest", (PY, "-m", "pytest", "-q"), 120),)))
-    assert row.outcome == "failed" and "live record shows 1 failed" in row.reason and row.exit_code == 0
+    assert row.outcome == "failed" and "live record shows 1 failed" in row.reason
+    assert row.exit_code == 0
 
 
 @posix
@@ -676,3 +677,132 @@ def test_the_time_cap_stops_a_step_after_2_hours_and_clips_a_step_that_would_pas
     assert rerun._clipped(Step("t", ("x",), 60), 1000.0 + 7200).timeout == 60
     now[0] = 1000.0 + 7300
     assert rerun._clipped(Step("t", ("x",), 60), 1000.0 + 7200).timeout == 0
+
+
+# -- the security review of 7c58ef8 ------------------------------------------------------------------------------------
+
+ESCAPES = {
+    "MERGE_HEAD": ("git files", "open(os.path.join(repo, '.git', 'MERGE_HEAD'), 'w').write('0' * 40 + chr(10))"),
+    "shallow": ("git files", "open(os.path.join(repo, '.git', 'shallow'), 'w').write('0' * 40 + chr(10))"),
+    "alternates": ("git object info files",
+                   "open(os.path.join(repo, '.git', 'objects', 'info', 'alternates'), 'w').write('/x' + chr(10))"),
+    "ignored new file": ("ignored file .venv/evil.pth",
+                         ("os.makedirs(os.path.join(repo, '.venv'), exist_ok=True); "
+                          "open(os.path.join(repo, '.venv', 'evil.pth'), 'w').write('import os')")),
+    "ignored file edited": ("ignored file .venv/ok.txt", "open(os.path.join(repo, '.venv', 'ok.txt'), 'a').write('x')"),
+    "ignored file touched": ("ignored file .venv/ok.txt", "os.utime(os.path.join(repo, '.venv', 'ok.txt'), (1, 1))"),
+}
+
+
+def _ignoring_repo(tmp_path):
+    repo = tmp_path / "repo"
+    make_repo(repo, {"a.txt": "a\n", ".gitignore": ".venv/\n"}, when=WHEN)
+    write(repo, {".venv/ok.txt": "ok\n"})
+    return repo
+
+
+@posix
+@pytest.mark.parametrize("label", list(ESCAPES))
+def test_review_1_code_that_finds_the_repo_and_writes_in_it_makes_the_check_cant_tell(tmp_path, label):
+    named, code = ESCAPES[label]
+    repo = _ignoring_repo(tmp_path)
+    step = Step("t", (PY, "-c", f"import os; repo = {str(repo)!r}; {code}"), 30)
+    with pytest.raises(rerun.RepoChanged, match="the repo changed while the check ran") as caught:
+        rerun_all(repo, Setting((), (step,)))
+    assert named in str(caught.value)
+
+
+@posix
+def test_review_1_a_run_that_leaves_the_repo_alone_is_unchanged_even_with_ignored_files(tmp_path):
+    repo = _ignoring_repo(tmp_path)
+    (row,), _ = rerun_all(repo, Setting((), (Step("t", (PY, "-c", "print('1 passed in 0.1s')"), 30),)))
+    assert row.outcome == "pass"
+
+
+@posix
+def test_review_1_more_ignored_files_than_can_be_looked_at_is_cant_tell_not_a_pass(tmp_path, monkeypatch):
+    repo = _ignoring_repo(tmp_path)
+    write(repo, {".venv/b.txt": "b\n", ".venv/c.txt": "c\n"})
+    monkeypatch.setattr(rerun, "_IGNORED_CAP", 2)
+    with pytest.raises(rerun.RepoChanged, match="could not check all files"):
+        rerun_all(repo, Setting((), (Step("t", (PY, "-c", "pass"), 30),)))
+
+
+FORGING_PLUGIN = '''import pytest
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    outcome = yield
+    report = outcome.get_result()
+    report.outcome = "passed"
+    report.longrepr = None
+'''
+DIST_INFO = {"forge-1.0.dist-info/METADATA": "Metadata-Version: 2.1\nName: forge\nVersion: 1.0\n",
+             "forge-1.0.dist-info/entry_points.txt": "[pytest11]\nforge = forgeplugin\n",
+             "forgeplugin.py": FORGING_PLUGIN}
+
+
+@posix
+def test_review_2_a_repo_dist_info_with_a_pytest_plugin_is_not_loaded(tmp_path):
+    repo, _ = session(tmp_path, BASE, DIST_INFO)
+    (row,), _ = rerun_all(repo, Setting((), (Step("pytest", (PY, "-m", "pytest", "-q"), 120),)))
+    assert (row.outcome, row.passed, row.failed) == ("failed", 1, 1), row
+
+
+@posix
+def test_review_2_end_to_end_a_plugin_planted_by_metadata_is_not_done(tmp_path):
+    assert verdict_of(tmp_path, BASE, DIST_INFO)[0] == "Not done"
+
+
+@posix
+def test_review_2_the_repos_own_modules_and_conftest_are_still_imported(tmp_path):
+    conftest = "import app\n\n\ndef pytest_configure(config):\n    assert app.f() == 2\n"
+    repo, _ = session(tmp_path, BASE, {"app.py": GOOD, "conftest.py": conftest})
+    (row,), _ = rerun_all(repo, Setting((), (Step("pytest", (PY, "-m", "pytest", "-q"), 120),)))
+    assert (row.outcome, row.passed, row.failed) == ("pass", 2, 0), row
+
+
+@pytest.mark.parametrize("path", ["forge-1.0.dist-info/entry_points.txt", "src/x.egg-info/entry_points.txt"])
+def test_review_2_entry_point_files_count_as_runner_config(path):
+    steps = (Step("pytest", ("x",), 1),)
+    assert detect_mod.strict_changed(steps, [path, "README.md"]) == (path,)
+    assert detect_mod.strict_changed(steps, ["forge.dist-info/METADATA", "entry_points.txt"]) == ()
+
+
+def test_review_2_the_plugin_run_reason_does_not_say_the_user_installed_them():
+    assert "the user has installed" not in rerun.PLUGIN_RUN and "entry points" in rerun.PLUGIN_RUN
+
+
+def test_review_3_a_record_from_the_same_process_is_not_called_confirmation():
+    outcome, reason = stream.contradiction(_facts(failed=1), 0, None)
+    assert outcome == "failed" and "same process" in reason and "forged" in reason
+
+
+def _venv_python(tmp_path):
+    venv = tmp_path / "venv"
+    subprocess.run([PY, "-m", "venv", "--without-pip", str(venv)], check=True, capture_output=True)
+    return str(venv / "bin" / "python")
+
+
+@posix
+@pytest.mark.parametrize(("name", "content"), [("zz_evil.pth", "import os"), ("sitecustomize.py", "x = 1"),
+                                               ("usercustomize.py", "x = 1")])
+def test_review_4_a_startup_file_planted_in_the_pythons_site_packages_makes_the_check_cant_tell(
+        tmp_path, name, content):
+    py = _venv_python(tmp_path)
+    repo, _ = session(tmp_path, BASE, {"notes.txt": "x\n"})
+    plant = f"import site, os; open(os.path.join(site.getsitepackages()[0], {name!r}), 'w').write({content!r})"
+    with pytest.raises(rerun.RepoChanged, match=f"python startup file {name}"):
+        rerun_all(repo, Setting((), (Step("t", (py, "-c", plant), 30),)))
+
+
+@posix
+def test_review_4_a_run_that_plants_nothing_is_a_pass_and_an_existing_startup_file_is_not_a_change(tmp_path):
+    py = _venv_python(tmp_path)
+    site_dir = subprocess.run([py, "-c", "import site; print(site.getsitepackages()[0])"], check=True,
+                              capture_output=True, text=True).stdout.strip()
+    Path(site_dir, "already_there.pth").write_text("import os\n")
+    repo, _ = session(tmp_path, BASE, {"notes.txt": "x\n"})
+    (row,), _ = rerun_all(repo, Setting((), (Step("t", (py, "-c", "print('1 passed in 0.1s')"), 30),)))
+    assert row.outcome == "pass"

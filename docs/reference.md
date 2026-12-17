@@ -74,11 +74,14 @@ How a re-run reads what happened:
   is not installed, and a package that needs installing first (a `src/` layout), is could not run.
 - **The runner starts through a launcher the repo cannot shadow.** `python -m pytest` and `python -m unittest` run as
   `python -I launch.py <runner> ...`: the runner and its own modules are imported before the repo's folder joins
-  `sys.path`, so a `pytest.py`, `unittest.py`, `pluggy.py` or `_pytest/` in the repo cannot take its place; the tests
-  still import the repo's modules as they do under `python -m`. The launcher also writes each test result to a pipe
+  `sys.path`, so a `pytest.py`, `unittest.py`, `pluggy.py` or `_pytest/` in the repo cannot take its place, and for pytest
+  the folder joins only after the plugins of the installed packages are loaded (a repo-local `*.dist-info` or
+  `*.egg-info` with a `[pytest11]` entry point is not one of them; `-p name` for a plugin file in the repo's top needs a
+  `pythonpath` setting). The tests and conftest files still import the repo's modules as they do under `python -m`. The launcher also writes each test result to a pipe
   as it happens. A step that exits 0 with a failure in that record is failed, and one whose record does not end with the
   exit the step reported, or counts the tests differently from pytest's results file, could not run. That record is
-  evidence, not proof: the code under test shares the process (see [SECURITY.md](../SECURITY.md)). On Windows the
+  evidence, not proof: the per-test record came from the same process and can be forged too (see
+  [SECURITY.md](../SECURITY.md)). On Windows the
   launcher is used without the record (unmeasured).
 - **Python is found.** A step that starts with `python` or `python3` and finds none on its `PATH` runs with the other
   name, then `py -3`, then the Python that runs session-verdict, and the report row says which ran.
@@ -605,8 +608,12 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
 - **The copy knows nothing of your repo, and the check compares your repo before and after.** The copy has no remote
   (`origin` is removed after the clone), no alternates or worktree link and no reflog line naming your repo. Code that
   finds your repo some other way can still write to it, so HEAD, branches and tags, the index, git config, hooks and
-  info files and every uncommitted file's content are fingerprinted before and after the re-run; any change makes every
-  row could not run ("the repo changed while the check ran", naming what moved), so the verdict is Can't tell.
+  info files, every file at the top of `.git` and under `.git/objects/info`, every uncommitted file's content and every
+  ignored file's size, change time and inode are fingerprinted before and after the re-run (as are the Python startup
+  files `*.pth`, `sitecustomize.py` and `usercustomize.py` in the site-packages of each Python the steps start); any
+  change ends the check as Can't tell ("the repo changed while the check ran", naming what moved). More than 200,000
+  ignored files is Can't tell too ("could not check all files"). Writes outside the repo cannot be seen: the re-run runs
+  the project's code with your own permissions.
 - **Cleanup of what a re-run starts is best effort.** Each step runs in its own session and process group; after it,
   the group is killed, anything with the run's `HOME` in its environment is killed, and the checker (a child subreaper
   while the step runs) kills the processes it adopted, even from `env -i setsid ...`. That needs Linux, `/proc` and

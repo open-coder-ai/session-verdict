@@ -62,7 +62,9 @@
       "strict_config_files": [
         ".pytest.ini",
         "pytest.toml",
-        ".pytest.toml"
+        ".pytest.toml",
+        "*.dist-info/entry_points.txt",
+        "*.egg-info/entry_points.txt"
       ],
       "python_signals": ["setup.py", "requirements*.txt"],
       "nested": ["tests/*", "test/*", "src/*/tests"],

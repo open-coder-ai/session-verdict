@@ -128,7 +128,8 @@ def contradiction(facts: Facts | None, exit_code: int | None,
     if facts is None:
         return None
     if facts.failed:
-        return "failed", f"exit 0, but the runner's live record shows {facts.failed} failed"
+        return "failed", (f"exit 0, but the runner's live record shows {facts.failed} failed (the record comes from the "
+                          "same process as the code under test, and can be forged too)")
     if not facts.ended or facts.exit != exit_code or not facts.complete:
         return "could_not_run", ("the runner's live record does not end with the exit the step reported, so the pass "
                                  "cannot be confirmed")

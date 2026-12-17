@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ctypes
 import dataclasses
+import fnmatch
 import hashlib
 import json
 import os
@@ -47,8 +48,8 @@ _RESULTS_CAP = 1 << 25
 # pytest's exit codes for an interrupted run, an internal error and a usage error: what a missing plugin gives
 NEEDS_PLUGIN = ("pytest could not start in the re-run (a usage or internal error); the suite may need a plugin that "
                 "is not installed where the check runs")
-PLUGIN_RUN = ("the suite passes only with the pytest plugins the user has installed, so the re-run ran it with them "
-              "and shows no per-test result")
+PLUGIN_RUN = ("the suite passes only with the pytest plugins that the Python running the re-run finds (installed "
+              "packages' entry points), so the re-run ran it with them and shows no per-test result")
 _NO_PLUGIN_CODES = frozenset({2, 3, 4})
 _NO_AUTOLOAD = {"PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"}
 _IGNORED_SKIP = _DETECT["ignored_hint_skip"]
@@ -992,11 +993,20 @@ def _hash(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8", errors="surrogateescape")).hexdigest()
 
 
-def _git_dir_files(top: Path, name: str) -> str:
-    """A fingerprint of the files under one of the repo's own git folders (`hooks`, `info`): what a planted hook is."""
-    # `--git-path hooks` follows core.hooksPath, which every git call here overrides: ask for the common git dir instead
+_IGNORED_CAP = 200_000
+_TOP_SKIP = frozenset({"index"})  # the index is read through `git status`; the checker's own git calls never write it
+
+
+def _common_dir(top: Path) -> Path:
+    """The repo's common git dir. `--git-path hooks` would follow core.hooksPath, which git calls here override."""
     found = git(top, "rev-parse", "--git-common-dir").strip()
-    root = (Path(found) if os.path.isabs(found) else top / found) / name
+    return Path(found) if os.path.isabs(found) else top / found
+
+
+def _git_dir_files(top: Path, name: str) -> str:
+    """A fingerprint of every file under one of the repo's own git folders (`hooks`, `info`, `objects/info`): what a
+    planted hook, a planted alternates file or a `packs` list is."""
+    root = _common_dir(top) / name
     entries = []
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames.sort()
@@ -1004,6 +1014,34 @@ def _git_dir_files(top: Path, name: str) -> str:
             path = os.path.join(dirpath, file)
             entries.append(f"{os.path.relpath(path, root)} {_digest(Path(path))}")
     return _hash("\n".join(entries))
+
+
+def _git_top_files(top: Path) -> str:
+    """A fingerprint of every file directly in the git dir (HEAD, MERGE_HEAD, shallow, config, packed-refs and the
+    like), the index apart."""
+    root = _common_dir(top)
+    try:
+        names = sorted(e.name for e in os.scandir(root) if e.is_file(follow_symlinks=False) and e.name not in _TOP_SKIP)
+    except OSError:
+        return "unreadable"
+    return _hash("\n".join(f"{name} {_digest(root / name)}" for name in names))
+
+
+def _ignored_files(top: Path) -> dict[str, str]:
+    """Every ignored file in the work tree (build output, environments, `.venv/x.pth`) as its size, change time and
+    inode; more than _IGNORED_CAP of them is a refusal, since a change among files not looked at could not be seen."""
+    raw = git(top, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--full-name")
+    found: dict[str, str] = {}
+    for rel in (e for e in raw.split("\0") if e):
+        if len(found) >= _IGNORED_CAP:
+            raise RepoChanged(f"could not check all files: more than {_IGNORED_CAP} ignored files in the repo")
+        try:
+            st = os.lstat(top / rel)
+        except OSError:
+            found[f"ignored file {_shown(rel)}"] = "gone"
+            continue
+        found[f"ignored file {_shown(rel)}"] = f"{st.st_size}:{st.st_mtime_ns}:{st.st_ino}"
+    return found
 
 
 def repo_state(top: Path) -> dict[str, str]:
@@ -1019,11 +1057,49 @@ def repo_state(top: Path) -> dict[str, str]:
         "git config": _hash(git(top, "config", "--local", "-z", "--list", check=False)),
         "git hooks": _git_dir_files(top, "hooks"),
         "git info files": _git_dir_files(top, "info"),
+        "git object info files": _git_dir_files(top, "objects/info"),
+        "git files (HEAD, MERGE_HEAD, shallow, ...)": _git_top_files(top),
     }
+    state.update(_ignored_files(top))
     for _letter, path in uncommitted(top):
         parts = _parts(path)
         state[f"file {_shown(path)}"] = _digest(top.joinpath(*parts)) if parts else "skipped"
     return state
+
+
+_STARTUP = ("*.pth", "sitecustomize.py", "usercustomize.py")
+_SITE_CODE = ("import json, site, sysconfig; print(json.dumps([*site.getsitepackages(), "
+              "sysconfig.get_path('purelib'), sysconfig.get_path('platlib')]))")
+
+
+def startup_state(setting: Setting, env: dict[str, str]) -> dict[str, str]:
+    """The Python startup files (`*.pth`, `sitecustomize.py`, `usercustomize.py`) in the site-packages of each Python
+    the steps start (at most 3), as a fingerprint of each. Every run and the run at the base share these folders, and a
+    file planted there in one run runs in every later Python. Best-effort: a Python that cannot be asked is skipped."""
+    seen: dict[str, str] = {}
+    steps = (*setting.setup, *setting.commands)
+    programs = list(dict.fromkeys(s.argv[0] for s in steps if s.argv and _is_python(s.argv[0])))
+    for program in programs[:3]:
+        found = shutil.which(program, path=env["PATH"]) if not os.path.isabs(program) else program
+        if found is None or _NT:
+            continue
+        try:
+            done = subprocess.run([found, "-I", "-c", _SITE_CODE], cwd=tempfile.gettempdir(), env=env,
+                                  stdin=subprocess.DEVNULL,
+                                  capture_output=True, timeout=30, check=False)
+            folders = json.loads(done.stdout.decode("utf-8", errors="replace") or "[]")
+        except (OSError, ValueError, subprocess.SubprocessError):
+            continue
+        for folder in dict.fromkeys(f for f in folders if isinstance(f, str) and os.path.isdir(f)):
+            try:
+                names = sorted(e.name for e in os.scandir(folder)
+                               if any(fnmatch.fnmatchcase(e.name, p) for p in _STARTUP))
+            except OSError:
+                continue
+            for name in names:
+                seen[f"python startup file {name} (in {os.path.basename(folder)} of {os.path.basename(found)})"] = \
+                    _digest(Path(folder, name))
+    return seen
 
 
 def repo_moved(before: dict[str, str], after: dict[str, str]) -> str | None:
@@ -1179,8 +1255,9 @@ def rerun_all(repo: Path, setting: Setting, base: str | None = None) -> tuple[tu
         try:
             try:
                 info = prepare_copy(repo, run_root / "tree")
-                before = repo_state(repo)
-            except (UnsafeRepoConfig, CloneTimeout):
+                site_env = _env(run_root, repo)
+                before = {**repo_state(repo), **startup_state(setting, site_env)}
+            except (UnsafeRepoConfig, CloneTimeout, RepoChanged):
                 # a copy that did not finish in time is not a verdict on the work: the caller reports it as git not run
                 raise
             except (GitError, OSError, CopyError) as exc:
@@ -1215,7 +1292,7 @@ def rerun_all(repo: Path, setting: Setting, base: str | None = None) -> tuple[tu
             if base is not None and any(r.outcome == "failed" for r in results):
                 running = Step("base", (), 0)
                 results = _at_base(repo, setting, results, base, run_root, started, deadline)
-            moved = repo_moved(before, repo_state(repo))
+            moved = repo_moved(before, {**repo_state(repo), **startup_state(setting, site_env)})
             if moved is not None:
                 # the re-run ran the change's own code; whatever it did to the real repo, no result of it can be trusted
                 raise RepoChanged(f"the repo changed while the check ran ({moved})")

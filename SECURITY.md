@@ -19,9 +19,12 @@ transcript or repo that shows the problem. A report is read as soon as a maintai
   its SHA-256.
 - **The code under test can fake its own result.** The re-run runs the change's code in the same process as the test
   runner, so that code can rewrite pytest's results file, print a runner's summary and exit 0. The re-run makes this
-  harder, not impossible: pytest and unittest start through a launcher the repo cannot shadow, and write each test
-  result to a pipe as it happens, so a failure the runner reported stays on record even if the code later rewrites the
-  results file; a pass the output claims but the record does not show is not a pass. A changed source file that adds
+  harder, not impossible: pytest and unittest start through a launcher the repo cannot shadow (the repo's folder joins
+  `sys.path` only after pytest has loaded its plugins, so a repo-local `*.dist-info` or `*.egg-info` entry point is not
+  loaded), and write each test result to a pipe as it happens, so a failure the runner reported stays on record even if
+  the code later rewrites the results file; a pass the output claims but the record does not show is not a pass. A
+  record that agrees with a pass is not confirmation: the per-test record came from the same process and can be forged
+  too. A changed source file that adds
   `os._exit`, `atexit` or a name for the results file caps the verdict at Partly done with the file named
   (best-effort: it does not look for every way). Treat a green re-run of code the agent wrote as evidence, not proof.
 - **The re-run trusts what is outside the repo.** Every program on its `PATH` (minus entries inside the repo) runs as
@@ -34,10 +37,18 @@ transcript or repo that shows the problem. A report is read as soon as a maintai
 - **The re-run works in a copy that knows nothing of your repo.** The copy has no `origin` or other remote, no
   alternates, no worktree link and no reflog line naming your repo, so code in it cannot push to, fetch from or
   commit in your repo by way of the copy. Code running as you can still find the repo by other means (the checker's
-  own command line, for one), so the check records your repo's HEAD, branches, index, git config, hooks and the content
-  of every uncommitted file before the re-run and again after it: any difference makes every re-run row could not run,
-  naming what moved ("the repo changed while the check ran"), and the verdict Can't tell. A change you make yourself
-  during a check reads the same way.
+  own command line, or `/proc/<ancestor>/cwd`), so the check records your repo's HEAD, branches, index, git config, every
+  file at the top of `.git` and under `.git/hooks`, `.git/info` and `.git/objects/info`, the content of every uncommitted
+  file, and the size, change time and inode of every ignored file (`.venv/`, build output) before the re-run and again
+  after it. Any difference ends the check as Can't tell, naming what moved ("the repo changed while the check ran");
+  more than 200,000 ignored files is also Can't tell ("could not check all files"). A change you make yourself during
+  a check reads the same way. **Writes outside the repo cannot be seen** (`../outside.txt`, your home, `/tmp`): the
+  re-run runs the project's code with your own permissions, and that is the trust you give it.
+- **The Python's startup files and the toolchain folders are shared.** Before and after the re-run the checker lists the
+  `*.pth` files, `sitecustomize.py` and `usercustomize.py` in the site-packages of each Python the steps start (at most
+  3); a new or changed one is Can't tell. It does not look at the rest of what the steps can write and later runs reuse:
+  `RUSTUP_HOME`, `PYENV_ROOT`, `ASDF_DATA_DIR` and `VOLTA_HOME` (a planted shim or toolchain there is used by the base
+  run too), the other site-packages files, and anything else on your `PATH`.
 - Cleanup of processes a re-run starts is best effort; see [docs/reference.md](docs/reference.md).
 - The checker clones and checks out the repo it judges, which git itself must handle safely. Use a git that carries
   the fixes for clone and checkout vulnerabilities (the maintained 2.39.4 or later, or your distribution's patched

@@ -228,8 +228,9 @@ def test_a_planted_shallow_file_does_not_hide_a_commit(tmp_path):
 def test_a_real_shallow_clone_keeps_its_cut(tmp_path):
     repo, a, _, c = three(tmp_path)
     clone = tmp_path / "clone"
-    subprocess.run(["git", "-c", "protocol.file.allow=always", "clone", "-q", "--depth", "1", repo.as_uri(), str(clone)],
-                   check=True, capture_output=True, timeout=60)
+    subprocess.run(
+        ["git", "-c", "protocol.file.allow=always", "clone", "-q", "--depth", "1", repo.as_uri(), str(clone)],
+        check=True, capture_output=True, timeout=60)
     assert (clone / ".git" / "shallow").is_file()
     assert gitrepo._shallow_planted(clone, ()) is False
     assert gitrepo.git(clone, "rev-list", "HEAD").split() == [c]  # the cut is honoured: one commit, no error
@@ -261,7 +262,7 @@ def test_a_pin_older_than_the_session_is_only_pinned_used(tmp_path):
     assert gap.code == "pinned_used" and gap.affects == ()
 
 
-# -- SV-CLI M2: deep nesting ---------------------------------------------------------------------------------------------
+# -- SV-CLI M2: deep nesting ---
 
 def test_deep_nesting_is_a_setting_error():
     with pytest.raises(SettingError, match="nests too deeply"):
@@ -281,7 +282,7 @@ def test_the_documented_shapes_still_parse():
     assert parse_setting(config(PASSES).encode()).commands[0].name == "test"
 
 
-# -- SV-CLI M3: a file-system error is one line and exit 2 ---------------------------------------------------------------
+# -- SV-CLI M3: a file-system error is one line and exit 2 ---
 
 def test_out_naming_a_file_is_one_line_and_exit_2(tmp_path, capsys):
     repo, start = failing_base(tmp_path)

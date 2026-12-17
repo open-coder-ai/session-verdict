@@ -667,7 +667,8 @@ class _Module:
         self.seen: set[int] = set()
         self.made: list[ast.ClassDef] = []  # the classes defined at import
         self.fresh_module = _fresh_module_names(tree)
-        self.module_names = self.defined - self.fresh_module
+        self.module_names = _risky_module_names(tree)
+        self.ident = _identity_funcs(tree)
         self.has_teardown = any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in _TEARDOWNS
                                 for n in ast.walk(tree))
         self.odd: list[str] = []
@@ -889,7 +890,7 @@ class _Module:
         # module-level name; one that is not found (a plugin, a built-in) stays exempt
         base = (set(self.imported) | self.module_names) - params
         given = self.parametrized(func, base | set(self.imported) | self.module_names)
-        risky = _aliases(func, base | (params & (self.hand | given)), params)
+        risky = _aliases(func, base | (params & (self.hand | given)), params, self.ident)
         first_yield = min((n.lineno for n in ast.walk(func) if isinstance(n, (ast.Yield, ast.YieldFrom))), default=None)
         in_finally = {id(sub) for n in ast.walk(func) if isinstance(n, ast.Try) for stmt in n.finalbody
                       for sub in ast.walk(stmt)}
@@ -950,7 +951,7 @@ class _Module:
                 given = [e.value for e in spec.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)]
             else:
                 given = []
-            if _holds(d.args[1], risky):
+            if _holds(d.args[1], risky, self.ident):
                 names |= set(given)
         return names
 
@@ -976,15 +977,18 @@ class _Module:
                 self.body_odd(n)
 
 
-def _aliases(func: ast.AST, risky: set, params: set) -> set:
-    """The risky names plus the locals of a function bound, by plain assignment, to one of them or to a literal that
-    holds one (`m = app`, `mods = [app]`)."""
+def _aliases(func: ast.AST, risky: set, params: set, ident: frozenset = frozenset()) -> set:
+    """The risky names plus the locals of a function bound, by plain assignment, to one of them or to something that
+    holds one (`m = app`, `mods = [app]`, `box = SimpleNamespace(m=app)`), and objects given one to hold."""
     risky = set(risky)
     for _ in range(2):
         for n in ast.walk(func):
             if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name) \
-                    and _holds(n.value, risky) and n.targets[0].id not in params:
+                    and _holds(n.value, risky, ident) and n.targets[0].id not in params:
                 risky.add(n.targets[0].id)
+            held = _taints(n, risky, ident)
+            if held is not None and held not in params:
+                risky.add(held)
     return risky
 
 
@@ -992,16 +996,18 @@ def _hand_fixtures(tree: ast.Module, imported: dict) -> set[str]:
     """The fixtures of a file that return or yield an imported name, a module-level name that is not a fresh literal,
     or an alias of one (`@pytest.fixture def mod(): return app`). A fixture that returns a fresh literal or the result
     of a call (`TestClient(create_app())`, `User()`) is not one."""
-    base = set(imported) | (_module_level_names(tree.body) - _fresh_module_names(tree))
+    base = set(imported) | _risky_module_names(tree)
+    ident = _identity_funcs(tree)
     found: set[str] = set()
     for f in ast.walk(tree):
         if not _is_fixture(f):
             continue
-        risky = _aliases(f, base, set())
+        risky = _aliases(f, base, set(), ident)
         name = next((k.value.value for d in f.decorator_list if isinstance(d, ast.Call) for k in d.keywords
                      if k.arg == "name" and isinstance(k.value, ast.Constant) and isinstance(k.value.value, str)), f.name)
         for n in ast.walk(f):
-            if isinstance(n, (ast.Return, ast.Yield, ast.YieldFrom)) and n.value is not None and _holds(n.value, risky):
+            if isinstance(n, (ast.Return, ast.Yield, ast.YieldFrom)) and n.value is not None \
+                    and _holds(n.value, risky, ident):
                 found.add(name)
     return found
 
@@ -1047,39 +1053,100 @@ def _has_modref(v: ast.AST) -> bool:
                for n in ast.walk(v))
 
 
-def _holds(v: ast.AST, risky: set) -> bool:
+_PASS_THROUGH = frozenset({"getattr", "next", "iter", "itemgetter", "attrgetter", "list", "tuple", "dict", "set",
+                           "frozenset", "SimpleNamespace", "param", "import_module"})
+
+
+def _identity_funcs(tree: ast.Module) -> frozenset:
+    """Functions the file defines that return a parameter or a member of one (`def wrap(x): return x`)."""
+    found = set()
+    for f in ast.walk(tree):
+        if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            params = {a.arg for a in [*f.args.args, *f.args.kwonlyargs]}
+            for n in ast.walk(f):
+                if isinstance(n, ast.Return) and n.value is not None:
+                    root = n.value
+                    while isinstance(root, (ast.Attribute, ast.Subscript)):
+                        root = root.value
+                    if isinstance(root, ast.Name) and root.id in params:
+                        found.add(f.name)
+    return frozenset(found)
+
+
+def _holds(v: ast.AST, risky: set, ident: frozenset = frozenset()) -> bool:
     """Whether an expression is, or holds, a module reference: a risky name (an import, a module-level object), an
-    attribute or item of one, a literal list, tuple, set or dict holding one, a call that returns a module
-    (`importlib.import_module`, `__import__`) or that is given one (`SimpleNamespace(m=app)`, `dict(m=app)`), or a
-    module reached through `request`. A call with no module reference among its arguments, `create_app()`, holds none."""
+    attribute or item of one, a literal list, tuple, set or dict holding one, a module reached through `request`, a call
+    that returns a module (`importlib.import_module`, `__import__`), and a call that can return its argument or a member
+    of it: getattr, next, iter, itemgetter, attrgetter, the builtin containers, SimpleNamespace, and a function the file
+    defines that returns its parameter. Any other call makes a new object: TestClient(app), create_app(), Client()."""
     if isinstance(v, (ast.List, ast.Tuple, ast.Set)):
-        return any(_holds(e, risky) for e in v.elts)
+        return any(_holds(e, risky, ident) for e in v.elts)
     if isinstance(v, ast.Dict):
-        return any(_holds(e, risky) for e in v.values)
+        return any(_holds(e, risky, ident) for e in v.values)
     if isinstance(v, ast.Starred):
-        return _holds(v.value, risky)
+        return _holds(v.value, risky, ident)
     if isinstance(v, ast.Call):
-        return _has_modref(v) or _dangerous(v.func) or any(
-            _holds(a, risky) for a in [*v.args, *(k.value for k in v.keywords)])
+        if _has_modref(v) or _dangerous(v.func):
+            return True
+        if _last(v.func) in _PASS_THROUGH or _last(v.func) in ident:
+            return any(_holds(a, risky, ident) for a in [*v.args, *(k.value for k in v.keywords)])
+        return False
     if isinstance(v, (ast.Attribute, ast.Subscript)):
-        return _has_modref(v) or _holds(v.value, risky)
+        return _has_modref(v) or _holds(v.value, risky, ident)
     if isinstance(v, ast.IfExp):
-        return _holds(v.body, risky) or _holds(v.orelse, risky)
+        return _holds(v.body, risky, ident) or _holds(v.orelse, risky, ident)
     return isinstance(v, ast.Name) and v.id in risky
 
 
+def _taints(n: ast.AST, risky: set, ident: frozenset) -> str | None:
+    """The name of an object that a statement puts a module reference into (`h.mod = app`, `box.append(app)`), else None."""
+    if isinstance(n, ast.Assign) and _holds(n.value, risky, ident):
+        for t in n.targets:
+            if isinstance(t, (ast.Attribute, ast.Subscript)):
+                root = t
+                while isinstance(root, (ast.Attribute, ast.Subscript)):
+                    root = root.value
+                if isinstance(root, ast.Name):
+                    return root.id
+    if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in (
+            "append", "extend", "add", "update", "insert", "setdefault", "appendleft") and isinstance(
+            n.func.value, ast.Name) and any(_holds(a, risky, ident) for a in [*n.args, *(k.value for k in n.keywords)]):
+        return n.func.value.id
+    return None
+
+
+def _risky_module_names(tree: ast.Module) -> set[str]:
+    """Module-level names that may hold a module: bound by something other than a plain fresh assignment, but not a def
+    or a class (a store into a class the file defines changes only the file's own tests)."""
+    defs = {n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))}
+    return _module_level_names(tree.body) - _fresh_module_names(tree) - defs
+
+
 def _fresh_module_names(tree: ast.Module) -> set[str]:
-    """Module-level names bound only by a literal (`TABLE = {}`), never declared global or rebound by anything else:
-    stores into them change nothing but the file's own data."""
-    fresh: dict[str, bool] = {}
-    for name in _module_level_names(tree.body):
-        fresh[name] = False
+    """Module-level names bound once by an expression that holds no module reference (`TABLE = {}`,
+    `client = TestClient(app)`), never declared global, and never given a module reference to hold (`h.mod = app`,
+    `box.append(app)`): stores into them change nothing but the file's own data."""
+    imported = set(_import_roots(tree))
+    ident = _identity_funcs(tree)
+    risky = set(imported)
+    fresh: dict[str, bool] = {name: False for name in _module_level_names(tree.body)}
     counts: dict[str, int] = {}
     for n in tree.body:
         if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name):
             name = n.targets[0].id
             counts[name] = counts.get(name, 0) + 1
-            fresh[name] = counts[name] == 1 and _new_object(n.value)
+            holds = _holds(n.value, risky, ident)
+            fresh[name] = counts[name] == 1 and name not in imported and not holds
+            if holds:
+                risky.add(name)
+    for _ in range(2):
+        for n in ast.walk(tree):
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            held = _taints(n, risky, ident)
+            if held is not None and held in fresh:
+                fresh[held] = False
+                risky.add(held)
     for n in ast.walk(tree):
         if isinstance(n, (ast.Global, ast.Nonlocal)):
             for name in n.names:

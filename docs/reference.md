@@ -1279,11 +1279,16 @@ it: if that fixture returns or yields an import, a module-level name that is not
 (`@pytest.fixture def mod(): return app`), a store rooted in the parameter is named; a fixture built by a call
 (`TestClient(create_app())`, `User()`) or returning a fresh literal stays exempt. A module also counts when it is reached through `request` (`request.module`, `request.node.module`,
 `request.getfixturevalue(...)`), when a `parametrize` decorator fills a parameter with one (directly, or `indirect`), and
-when a fixture or local returns or holds one: `importlib.import_module`, `__import__`, `sys.modules[...]`, a list or dict
-that holds it, or any call that is given it (`SimpleNamespace(m=app)`, `dict(m=app)`, `TestClient(app)`). A store in a test
-or fixture is reported as "test or fixture code in <file> could change what the base tests see".
+when a fixture or local returns or holds one. A call's result is a module reference only when the call can return its
+argument or a member of it: `importlib.import_module`, `__import__`, `getattr`, `next`, `iter`, `itemgetter`, `attrgetter`,
+the builtin containers, `SimpleNamespace`, a literal, a subscript or attribute of a reference, and a function the file
+defines that returns its parameter. Any other call makes a new object, so `TestClient(app)`, `create_app()` and `Client()`
+are fresh and `client.headers["x"] = ...` on them is not named. An object that is given a module to hold (`h.mod = app`,
+`box.append(app)`) holds one from then on. A store in a test or fixture is reported as "test or fixture code in <file>
+could change what the base tests see".
 
-Accepted limits: a parameter whose fixture is not found (a plugin, a pytest built-in) stays exempt; and a leak across
+Accepted limits: a project or library function that returns its argument (`wrap(app)` from an import) is read as a new
+object; a parameter whose fixture is not found (a plugin, a pytest built-in) stays exempt; and a leak across
 files that the reader cannot see (a test that changes shared state which a base test in another file reads, with nothing
 in either file naming it) is not found. Only a run of the base tests without the added files could tell, and that is
 not part of this check.

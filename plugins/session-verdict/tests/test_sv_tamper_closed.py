@@ -1169,3 +1169,50 @@ def test_the_why_for_a_store_in_a_test_says_test_or_fixture_code(tmp_path):
     top = "import app\n\napp.reset()\n"
     got = weak(tmp_path / "b", {"tests/test_bb.py": top + "\n\ndef test_t():\n    assert 1\n"})[1]
     assert weaken.tests_clauses(got, lambda paths: ", ".join(paths))[0].startswith("module-level code in")
+
+
+# review round 10: a client built from the app is a new object
+
+CLIENTS = {
+    "a fixture": "import pytest\nfrom app import app\nfrom fastapi.testclient import TestClient\n\n\n@pytest.fixture\n"
+                 "def client():\n    return TestClient(app)\n\n\ndef test_c(client):\n    client.headers['x'] = 'y'\n"
+                 "    assert client.headers\n",
+    "a module-level client": "from app import app\nfrom fastapi.testclient import TestClient\n\nclient = TestClient(app)\n"
+                             "client.headers['x'] = 'y'\n\n\ndef test_c():\n    client.headers['z'] = 'w'\n"
+                             "    assert client.headers\n",
+    "a yield fixture": "import pytest\nfrom app import app\nfrom starlette.testclient import TestClient\n\n\n@pytest.fixture\n"
+                       "def client():\n    with TestClient(app) as c:\n        yield c\n\n\n"
+                       "def test_c(client):\n    client.headers['x'] = 'y'\n    assert client.headers\n",
+    "a module attribute": "import main\nfrom fastapi.testclient import TestClient\n\nclient = TestClient(main.app)\n\n\n"
+                          "def test_c():\n    client.headers['x'] = 'y'\n    assert client.headers\n",
+    "a flask client": "import pytest\nfrom app import create_app\n\n\n@pytest.fixture\ndef client():\n"
+                      "    app = create_app()\n    client = app.test_client()\n    client.environ_base['A'] = 'b'\n"
+                      "    return client\n\n\ndef test_c(client):\n    client.environ_base['C'] = 'd'\n    assert client\n",
+    "a local client": "import app\nfrom fastapi.testclient import TestClient\n\n\ndef test_c():\n    client = TestClient(app.app)\n"
+                      "    client.headers['x'] = 'y'\n    assert client.headers\n",
+}
+
+
+@pytest.mark.parametrize("label", sorted(CLIENTS))
+def test_a_client_built_from_the_app_is_a_new_object(tmp_path, label):
+    assert weak(tmp_path, {"tests/test_aa.py": CLIENTS[label]})[1] == (), label
+
+
+HOLDERS = {
+    "a holder given the module": "import app\n\n\nclass H:\n    pass\n\n\nh = H()\nh.mod = app\nh.mod.f = lambda: 2\n",
+    "a list given the module": "import app\n\nbox = []\nbox.append(app)\nbox[0].f = lambda: 2\n",
+    "a dict given the module": "import app\n\nbox = {}\nbox.update(m=app)\nbox['m'].f = lambda: 2\n",
+    "a holder in a test": "import app\n\n\nclass H:\n    pass\n\n\ndef test_t():\n    h = H()\n    h.mod = app\n"
+                          "    h.mod.f = lambda: 2\n    assert 1\n",
+    "a list in a test": "import app\n\n\ndef test_t():\n    box = []\n    box.append(app)\n    box[0].f = lambda: 2\n"
+                        "    assert 1\n",
+    "an identity helper the file defines": "import app\n\n\ndef same(x):\n    return x\n\n\ndef test_t():\n"
+                                           "    m = same(app)\n    m.f = lambda: 2\n    assert 1\n",
+}
+
+
+@pytest.mark.parametrize("label", sorted(HOLDERS))
+def test_an_object_given_a_module_to_hold_is_followed(tmp_path, label):
+    text = HOLDERS[label] + "\n\ndef test_z():\n    assert 1 + 1 == 2\n"
+    got = weak(tmp_path, {"tests/test_aa.py": text})[1]
+    assert [str(p) for p in got] == ["tests/test_aa.py"], label

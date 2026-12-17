@@ -17,6 +17,7 @@ from ..model import Actor, Capture, Event, Gap, Kind, Source, Status
 from ..readers import FileEvents
 from ..records import RawRecord, ReadResult, read_jsonl
 from ..text import plain, scrub
+from .powershell import uses_powershell_syntax
 
 _DATA_FILE = Path(__file__).resolve().parent.parent / "data" / "copilot_events.json"
 _DATA = json.loads(_DATA_FILE.read_text(encoding="utf-8"))
@@ -36,6 +37,7 @@ ORPHAN = "copilot_unmatched_result"
 NOTE_COMPOUND = "unknown — compound command"
 NOTE_NO_EXIT = "unknown — no exit code"
 NOTE_NO_RESULT = "unknown — no result"
+POWERSHELL = "copilot_powershell_not_read"
 
 
 @dataclass
@@ -105,6 +107,7 @@ class _Reader:
         self.removed = 0
         self.bad: list[int] = []
         self.orphans: list[int] = []
+        self.powershell: list[int] = []
 
     def run(self, result: ReadResult) -> FileEvents:
         """Walk the records once, then build the calls and the gaps."""
@@ -124,6 +127,11 @@ class _Reader:
         if self.orphans:
             gaps.append(Gap(ORPHAN, plain(scrub(_listed("tool results have no call before them and were not used",
                                                         self.orphans))[0]), ("every",), None, None))
+        if self.powershell:
+            gaps.append(Gap(POWERSHELL, plain(scrub(_listed(
+                "Copilot shell calls use PowerShell syntax, which is not read: the checker reads a shell call as a "
+                "plain command, so what such a call does beyond that is not seen; its recorded exit code is kept",
+                self.powershell))[0]), ("every",), None, None))
         return FileEvents(events=events, version=None, gaps=gaps, unknown_types=dict(self.unknown),
                           invisible_removed=self.removed, read=result)
 
@@ -194,10 +202,13 @@ class _Reader:
         if call.name == _SHELL_TOOL:
             command = call.arguments.get("command") if isinstance(call.arguments.get("command"), str) else ""
             code, note, status = _exit(call, command)
+            not_read = uses_powershell_syntax(command)
+            if not_read:
+                self.powershell.append(line)
             detail = {"command": self._clean(command), "cwd": self.cwd, "exit_code": code, "output": output,
                       "background": False, "background_task_id": None, "persisted_path": None,
                       "full_output_available": False, "exit_evidence": "numeric" if code is not None else "none",
-                      "exit_note": note}
+                      "exit_note": note, "shell": "powershell", "command_read": not not_read}
             kind = Kind.SHELL
         elif call.name == _VIEW_TOOL:
             path = call.arguments.get("path") if isinstance(call.arguments.get("path"), str) else ""

@@ -15,7 +15,7 @@ from pathlib import Path
 from . import __version__, fsops, recorded_check, vendor_check, weaken
 from . import asks as asks_mod
 from . import detect as detect_mod
-from .attribution import Attribution, attribute
+from .attribution import Attribution, attribute, known_runners
 from .claims import Claims, collect, in_session_cutoff
 from .export import MAX_ARTIFACT_BYTES, bounded_record, run_info_json
 from .findings import (
@@ -68,6 +68,7 @@ from .rerun import CopyInfo, rerun_all
 from .risk import ReadFirst, read_first
 from .setting import Setting, load_setting, source_line, suggest
 from .text import controls, escape, inline, quote, short_id, untrusted
+from .vendors import witness
 from .verdict import (
     Decision,
     branch_moved_gap,
@@ -247,6 +248,8 @@ def _check_in(root_fd, target, session_id, repo, base, children, session_file, i
             outcome.decision, missing, outcome.read_first.unlisted if outcome.read_first else None, nxt))
     elif file_note is not None:
         outcome = dataclasses.replace(outcome, facts=dataclasses.replace(outcome.facts, read_from=file_note))
+    if source is not None and witness.is_unwitnessed(agent):
+        outcome = dataclasses.replace(outcome, decision=witness.capped(outcome.decision, agent))  # V-D6
     text, kept, total = bounded_record(outcome, timeline, claims, MAX_ARTIFACT_BYTES)
     if kept is not None:
         cut = json.loads(text)["truncated"]
@@ -471,7 +474,8 @@ def _attribution(side: _Side, timeline: Timeline, judged: Judged) -> Attribution
     if side.unsafe is not None or side.failed is not None or not side.facts.has_commits:
         return Attribution((), (), None, ())
     try:
-        return attribute(side.top, timeline, judged.last_check_time, base=side.base.commit)
+        return attribute(side.top, timeline, judged.last_check_time, base=side.base.commit,
+                         runners=known_runners(r.name for r in side.reruns))
     except UnsafeRepoConfig as exc:
         side.unsafe = exc
     except GitError as exc:

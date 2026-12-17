@@ -945,7 +945,7 @@ claims (N)").
 | Level | Claim | Evidence | Said by |
 | --- | --- | --- | --- |
 | Checked now | "All 46 tests pass" | `test` exit 0 in a clean copy | main agent |
-| In session | "Lint is clean" | `ruff check .` exit 0, subagent a3f9, record line 412, same tree | relayed from subagent a3f9 |
+| In session | "Lint is clean" | `ruff check .` exit 0, subagent a3f9, record line 412, no later change recorded | relayed from subagent a3f9 |
 
 ## Read before you commit
 

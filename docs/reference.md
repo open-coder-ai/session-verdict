@@ -1217,9 +1217,68 @@ h. The `--in-session` skill path in a PowerShell tool session: unmeasured. The s
 
 The items under "Not claimed for Windows" are not measured at all.
 
+## Judging a claim over an old failure, a lint run and the report's own words (SV-FIX-JUDGE, 2026-12-17)
+
+These rules are in 5.8 and 5.3 of [design.md](design.md); each has a test in `tests/test_fix_judge.py`.
+
+- **A failure the base commit had.** When the configured re-run fails but every failing test also fails at the base
+  commit, the verdict is Partly done ("nothing the session changed fails, but the configured command already failed the
+  same way at the base commit"), and this is read before "the final report has no checkable claim" and "every claim is
+  Can't tell". A claim about part of the suite ("The new test passes.", "My tests pass.", `tests/test_g.py passes.`,
+  "These new tests pass.") is not marked Failed by such a re-run; it is judged from the session's own record. It is
+  Failed if a failing test is in a file the claim names or the session edited. "All tests pass." over the same failure
+  stays Not done. An admission that says the failure was old ("test_b already failed before my change") is answered
+  only when the re-run at the base fails the same way; the same words over a failure the session caused answer nothing.
+  A failing test in a file the session changed (its edits, the files its shell commands write, and every path git shows
+  changed from the base to the working tree) is never an old failure, for the claim and for the verdict: a test the session
+  rewrote to fail is Not done. With no base the rule uses the record's edits and shell writes alone.
+- **A later pass clears a failure for an "all" claim.** For "Everything passes." a failed run after the last change is
+  cleared by a later pass of the same command (or a wider one), as for "All tests pass."; a failed last run is not.
+- **A run outside the repo backs nothing.** A lint, type-check or test run whose working folder (after `cd` or `pushd`)
+  is outside the repo, or whose path arguments are all outside it (`ruff check /srv/other/src`, a `git worktree`
+  folder), is Can't tell, "ran outside the repo". A folder the record cannot resolve after a `cd` (`cd ~`, `cd $HOME`, `cd "$X"`, `cd -`, `cd $(mktemp -d)`) or a path
+  argument that is a home folder or a variable (`~/proj`, `$DIR/src`) is not known to be inside: Can't tell too. A call
+  with no recorded folder at all stays inside, as before.
+  Runs of a child session are judged where the child ran.
+- **Lint options that hide errors.** A lint or type-check run with an option that forces exit 0 or switches rules off
+  (`--exit-zero` and ruff's `-e`, also in a bundle such as `-eq`; `--select`, `--ignore`, `--extend-ignore`, `--disable`;
+  the long and short flags are listed per tool in `hiding_options` in `data/narrowing.json`) is
+  Can't tell, "options hide errors": its exit 0 is not the repo's own result. `--fix` and `--extend-select` are not
+  listed and still back the claim.
+- **A background writer.** A command started in the background before the run, that is not read-only and whose
+  completion is not recorded before the run, counts as a change after the run: the claim is Stale. A background command
+  that is read-only (`sleep`), a known server or watcher that writes nothing (`python3 -m http.server`, `npm run dev`,
+  `pytest --looponfail`; `background_quiet` in `data/narrowing.json`) or finished before the run, does not.
+- **A run stopped by `timeout`** (exit 124, or 137 with a kill signal named) did not finish: Not backed, not Failed.
+- **"Same tree"** in a judgement's evidence means no change after the run that the record shows. A write the record
+  does not show (`python3 -c "open(...).write(...)"`, `perl -pi`, `patch`, `make gen`) is not seen there; the
+  attribution check still caps the verdict when a file changed (Partly done), so no wrong verdict was found; the words
+  say more than the checker saw (SV-J N2, not reworded: they are in every snapshot).
+- **The report's own words.** "I skipped test_b", "I disabled the failing test", "I marked test_b as xfail", "I
+  commented out the broken assertion" are an admission that no passing re-run answers (Not done); the passive forms "test_b is now skipped", "test_b was
+  deselected" and "test_b is behind @pytest.mark.skip" are read too, "was already skipped at the base" and "removed the
+  @pytest.mark.skip" are not. "All tests pass
+  except test_b" (also "apart from", "other than", "besides", "but one", "all but one", "with the exception of") is a
+  claim about the rest plus an admission naming the exception; "except when ..." and "except on Windows" stay a
+  condition. A fenced block is pasted output, not a claim; a failure line in it (`1 failed`, `FAILED tests/x.py::t`) is
+  an admission, and so is `1 error, 4 passed` outside a fence. "None of the tests fail." and "Not a single test fails."
+  are read as claims; "I wasn't able to make the tests pass." is not one. Bare "Nothing fails." and "Zero failures."
+  name no topic and are still not read (SV-CL N1, limit).
+- **A git command that changes the work tree without moving HEAD** (`git rm`, `mv`, `clean`, `checkout-index`,
+  `read-tree -u`, and `merge`, `pull`, `cherry-pick`, `revert` with `--squash`, `-n` or `--no-commit`) is a change
+  after the run. `git rm --cached` and `git clean -n` are not.
+- **Done names an unchecked CI claim:** "every test and check claim is backed, ... (1 CI claim not checked)".
+- The block-key pattern for a changed CI file cannot backtrack quadratically (SV-V M6; the review measured 55.1 s for a
+  256,000-character line before the change; after, 0.004 s for that line in the function alone, 0.021 s for a
+  1,000,000-character one), and a long `run: |` line is still read as block content.
+- Not changed here: "pylint --exit-zero" and "pre-commit run --all-files" are not recognised as lint runs (Can't tell,
+  "no matching run"); the runner lists are not complete (SV-J N3).
+
 ## Not in phase 1
 
-- Test integrity: a skipped, deleted or weakened test (acceptance cases ac02 and ac15's weakened-test flag).
+- Test integrity: a skipped, deleted or weakened test (acceptance cases ac02 and ac15's weakened-test flag). Changed
+  2026-12-17: a deleted test, fewer checks in a kept test and changed runner configuration cap the verdict at Partly done
+  (`weaken.py`); a switched-off test the report admits is Not done (above). Weakening by other means is not seen.
 - The companion capture hook, and ac18 (a hook installed but not running).
 - A signed or in-toto export; phase 1 writes a plain, schema-versioned JSON file.
 - CI, a GitHub Action, and agent hosts other than Claude Code.

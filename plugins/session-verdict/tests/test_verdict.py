@@ -852,7 +852,10 @@ def test_an_unchecked_ci_claim_is_an_attention_line_and_leaves_done():
     plain = run()
     noted = run(judged=Judged(plain_judgements := judged(judgement("c1", "All 46 tests pass")).judgements, (), (), None,
                               ci_unchecked=(_ci_claim(),)))
-    assert noted.verdict == plain.verdict == Verdict.DONE and noted.why == plain.why
+    assert noted.verdict == plain.verdict == Verdict.DONE
+    # SV-V M3: the verdict does not move, but the Why no longer says every final claim is backed
+    assert noted.why == plain.why.replace("every final claim", "every test and check claim").rstrip(".") \
+        + " (1 CI claim not checked)."
     assert "CI claim not checked in this session: \"CI is green\"." in noted.attention or any(
         a.startswith("CI claim not checked in this session") for a in noted.attention)
     assert plain_judgements

@@ -89,7 +89,7 @@ def test_a_shell_call_matched_to_a_terminal_log_gets_that_logs_exit_status():
     call = matched[0]
     assert call.detail["command"] == PROBE_UNBUFFERED
     assert call.detail["exit_code"] == 0
-    assert call.detail["exit_evidence"] == "numeric"
+    assert call.detail["exit_evidence"] == "derived"  # read from the log trailer text
     assert call.status is Status.COMPLETED
 
 

@@ -98,7 +98,9 @@ def test_fixture_reads_the_prompt_and_the_closing_message():
     first, last = result.events[0], result.events[-1]
     assert first.kind is Kind.HUMAN and first.detail["typed"] is True
     assert last.kind is Kind.TEXT and last.detail["text"].startswith("The tests pass.")
-    assert result.gaps == []
+    # the only gap is the two PowerShell-syntax calls (Write-Output with $LASTEXITCODE; Get-Content | Set-Content)
+    assert [g.code for g in result.gaps] == [copilot.POWERSHELL]
+    assert "(lines 6, 14)" in result.gaps[0].text
 
 
 @pytest.mark.parametrize("command, note", [

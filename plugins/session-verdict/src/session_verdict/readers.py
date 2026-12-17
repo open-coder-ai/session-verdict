@@ -16,8 +16,8 @@ from typing import Any
 from .claude_code import FileEvents, read_file
 from .model import Source
 
-__all__ = ["EXIT_EVIDENCE", "FileEvents", "ReaderRefused", "agent_info", "agents", "load_reader", "read_recorded",
-           "read_source", "store_source"]
+__all__ = ["EXIT_EVIDENCE", "FileEvents", "ReaderRefused", "agent_info", "agent_tier", "agents", "load_reader",
+           "read_recorded", "read_source", "store_source"]
 
 _DATA = Path(__file__).with_name("data")
 _VENDORS_PACKAGE = f"{__package__}.vendors"
@@ -45,6 +45,17 @@ def agent_info(agent: str) -> dict[str, Any]:
     if not isinstance(agent, str) or not _NAME.fullmatch(agent) or agent not in listed:
         raise ReaderRefused(f"no reader is allowed for the agent {_shown(agent)}")
     return listed[agent]
+
+
+def agent_tier(agent: str) -> str:
+    """The evidence tier of an agent's reader, as the README names it: "Witnessed" for an agent whose allow-list entry
+    says so, else "Sample-tested" or "Docs-only"; "Docs-only" for an allow-listed agent the tier file does not name,
+    the lowest tier, so a reader added without a tier is never called better than it is."""
+    if agent_info(agent)["witnessed"]:
+        return "Witnessed"
+    doc = json.loads((_DATA / "agent_tiers.json").read_text(encoding="utf-8"))
+    tier = doc["tiers"].get(agent)
+    return tier if isinstance(tier, str) else "Docs-only"
 
 
 def store_source(store: str, row_id: int) -> Source:

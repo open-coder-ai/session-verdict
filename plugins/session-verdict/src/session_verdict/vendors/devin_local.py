@@ -65,7 +65,7 @@ def read(source, *, session_id: str, agent_id: str, parent_agent_id: str | None,
         doc = json.loads(data.decode("utf-8"))
     except _Refused as exc:
         return _refused(str(exc))
-    except (ValueError, UnicodeDecodeError):
+    except (ValueError, UnicodeDecodeError, RecursionError):
         return _refused("it is not JSON")
     if not isinstance(doc, dict):
         return _refused("it is not a session export")
@@ -277,7 +277,7 @@ def _json_value(raw):
     if isinstance(raw, str):
         try:
             return json.loads(raw)
-        except ValueError:
+        except (ValueError, RecursionError):
             return None
     return raw
 

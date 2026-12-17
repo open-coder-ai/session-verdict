@@ -35,10 +35,14 @@ MALFORMED = "cursor_records_malformed"
 TERMINAL_UNREADABLE = "cursor_terminal_unreadable"
 REFUSED = "cursor_transcript_not_read"
 
+_SUCCEEDED = frozenset({"succeeded", "success"})  # only the first is seen in a real log
 _TERMINAL_HEAD = 8192  # a terminal log is never read whole: its header is at the top and its trailer at the end
 _TERMINAL_TAIL = 8192
 _CUT = 2000
-_TRAILER = re.compile(r"^exit_code: (-?\d+)\nelapsed_ms: \d+\nended_at: [^\n]*\n---\s*$", re.MULTILINE)
+# the trailer Cursor writes when a command ends is the last thing in its log, so a block of that shape anywhere
+# earlier is the command's own output; a code has at most nine digits
+_TRAILER = re.compile(r"^---\nexit_code: (-?[0-9]{1,9})\nelapsed_ms: [0-9]{1,15}\nended_at: [^\n]*\n---[ \t]*\n*\Z",
+                      re.MULTILINE)
 
 
 @dataclass(frozen=True)
@@ -161,8 +165,16 @@ def _terminal(path: Path, name: str) -> _Terminal | None:
             command = None
     exit_code = None
     trailer = _TRAILER.search(_text(tail or head))
+    # the header says "running" until the command ends, and then how it ended. Exit 0 is taken only under a status that
+    # says it succeeded, so a block printed as output cannot make a failed or killed command look like a pass. A
+    # non-zero code is taken under any finished status (anything but running or none): a forged one can only lower the
+    # verdict. The only real log seen says `succeeded`; the word Cursor writes for a failure is unmeasured, so none is
+    # listed for it.
     if trailer:
-        exit_code = int(trailer.group(1))
+        status = header.get("status", "").strip().lower()
+        code = int(trailer.group(1))
+        if status not in ("", "running") and (code != 0 or status in _SUCCEEDED):
+            exit_code = code
     return _Terminal(name, command if isinstance(command, str) else None, exit_code)
 
 
@@ -281,7 +293,7 @@ class _Reader:
         if exit_code is not None:
             status = Status.COMPLETED if exit_code == 0 else Status.FAILED
         detail = {"command": self._text(command), "cwd": None, "exit_code": exit_code,
-                  "exit_evidence": "numeric" if exit_code is not None else "none",
+                  "exit_evidence": "derived" if exit_code is not None else "none",
                   "unmatched_reason": None if exit_code is not None else reason,
                   "terminal_log": log.name if log is not None else None,
                   "output": "", "background": False, "background_task_id": None, "persisted_path": None,

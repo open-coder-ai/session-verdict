@@ -63,6 +63,8 @@ from .model import Actor, Gap, RerunResult, Timeline, Verdict
 from .prohibitions import build as build_prohibitions
 from .readers import CLAUDE, agent_info, agents
 from .records import read_repo_file
+from .repo_state import Stamp, changed_gap_text
+from .repo_state import stamp as take_stamp
 from .report import Outcome, RunFacts, activity_line
 from .rerun import CopyInfo, rerun_all
 from .risk import ReadFirst, read_first
@@ -76,6 +78,7 @@ from .verdict import (
     git_failed_gap,
     lookup_failed_gap,
     no_change_gap,
+    repo_changed_gap,
     submodule_gap,
 )
 from .verdict import _paths as _shown_paths
@@ -125,6 +128,7 @@ class _Side:
     failed: GitError | None = None
     base_chosen: str = "origin/HEAD"
     changes: list | None = None  # the hunks from the base to the work tree, read once (see _changes)
+    stamp: Stamp | None = None  # the repo's HEAD and uncommitted files when the check began (see repo_state)
 
 
 class _Clock:
@@ -434,6 +438,7 @@ def _repo_side(repo: Path, base: str | None, timeline: Timeline, session_id: str
             return side
         side.top = Path(git(repo, "rev-parse", "--show-toplevel").rstrip("\n"))
         side.top_known = True
+        side.stamp = take_stamp(side.top)
         # a typed --base wins and is never overridden; otherwise the hook's record for this session and repo is read
         recorded = None
         if base is None and session_id is not None:
@@ -512,6 +517,11 @@ def _extra_gaps(side: _Side, timeline: Timeline, judged: Judged, differs: bool,
     if side.top_known and side.facts.is_repo:
         mismatch = repo_mismatch(timeline, side.top)
         gaps += [mismatch] if mismatch is not None else []
+    # SV-RR: a repo that moved between the start of the check and here was not read as one state
+    if side.stamp is not None and side.unsafe is None and side.failed is None:
+        end = take_stamp(side.top)
+        if end is not None and end != side.stamp:
+            gaps.append(repo_changed_gap(changed_gap_text(side.stamp, end)))
     if _nothing_changed(side, timeline):
         gaps.append(no_change_gap())
     gaps += wrapper_gaps(timeline, judged.judgements, side.top)

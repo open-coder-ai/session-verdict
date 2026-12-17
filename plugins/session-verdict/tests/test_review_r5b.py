@@ -1,5 +1,5 @@
 """PR 11 review round 5 S1: a no-log base ref needs origin/HEAD's own clone entry; HEAD's log only agrees."""
-from basemoved import DONE, UNSHOWN, assert_report
+from basemoved import PARTLY, UNSHOWN, assert_report
 from gitfix import fetched, run
 from test_review_b_base import START, T1, T3, isolated  # noqa: F401
 from test_review_r1s_base import REF, check_report, marker_clone
@@ -26,7 +26,7 @@ def test_s1_a_forged_unborn_branch_head_log_runs_nothing_and_gives_done_with_the
     own_log(work).unlink(missing_ok=True)
     assert resolve_base(work, None, START).commit == evil
     assert resolve_base(work, None, START).unshown is True
-    assert_report(check_report(tmp_path, work), DONE, UNSHOWN)
+    assert_report(check_report(tmp_path, work), PARTLY, UNSHOWN)
     assert not marker.exists()
 
 
@@ -37,7 +37,7 @@ def test_s1_with_origin_head_s_log_expired_too_runs_nothing_and_gives_done_with_
     run(work, "update-ref", REF, evil)
     own_log(work).unlink(missing_ok=True)
     assert resolve_base(work, None, START).unshown is True
-    assert_report(check_report(tmp_path, work), DONE, UNSHOWN)
+    assert_report(check_report(tmp_path, work), PARTLY, UNSHOWN)
     assert not marker.exists()
 
 
@@ -58,7 +58,7 @@ def test_s1_a_fresh_clone_with_no_fetch_is_still_done_and_not_independent(tmp_pa
     base = resolve_base(work, None, START)
     assert base.commit == base_commit and base.unshown is False
     report = check_report(tmp_path, work)
-    assert report.startswith("# Session verdict: Done\n") and "not independent" in report
+    assert report.startswith("# Session verdict: Partly done\n") and "not independent" in report
 
 
 def test_s1_a_clone_with_a_fetch_is_still_done(tmp_path):
@@ -66,4 +66,4 @@ def test_s1_a_clone_with_a_fetch_is_still_done(tmp_path):
     fetched(work, T1)
     assert own_log(work).exists()
     assert resolve_base(work, None, START).unshown is False
-    assert check_report(tmp_path, work).startswith("# Session verdict: Done\n")
+    assert check_report(tmp_path, work).startswith("# Session verdict: Partly done\n")

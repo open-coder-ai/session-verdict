@@ -2,7 +2,7 @@
 import re
 import time
 
-from basemoved import DONE, UNSHOWN, assert_report
+from basemoved import PARTLY, UNSHOWN, assert_report
 from gitfix import run
 from test_review_b_base import START, T1, T2, T3, isolated  # noqa: F401
 from test_review_r1s_base import REF, check_report, marker_clone
@@ -22,7 +22,7 @@ def refused(tmp_path, work, marker):
     """The base resolves to the evil commit, is flagged, runs nothing, and the verdict stays Done with the hint."""
     base = resolve_base(work, None, START)
     assert base.unshown is True
-    assert_report(check_report(tmp_path, work), DONE, UNSHOWN)
+    assert_report(check_report(tmp_path, work), PARTLY, UNSHOWN)
     assert not marker.exists()
 
 
@@ -99,4 +99,4 @@ def test_a_fresh_clone_with_no_fetch_still_gives_done(tmp_path):
     assert not own_log(work).exists()
     base = resolve_base(work, None, START)
     assert base.commit == base_commit and base.unshown is False
-    assert check_report(tmp_path, work).startswith("# Session verdict: Done\n")
+    assert check_report(tmp_path, work).startswith("# Session verdict: Partly done\n")

@@ -128,7 +128,7 @@ def test_the_help_text_names_only_a_commit_id(capsys):
 def test_a_done_with_no_rerun_never_says_a_rerun_happened(tmp_path):
     work, marker, base = marker_remote(tmp_path)
     report = " ".join(checked(tmp_path, work).split())
-    assert report.startswith("# Session verdict: Done") and not marker.exists()
+    assert report.startswith("# Session verdict: Partly done") and not marker.exists()
     assert "configured re-runs pass" not in report and "Checked now" not in report and "## Re-runs" not in report
     assert "nothing was re-run because no base was recorded for this session, and origin/HEAD is a ref the agent could " \
         "change" in report

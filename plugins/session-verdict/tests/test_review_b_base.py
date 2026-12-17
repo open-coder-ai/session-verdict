@@ -3,7 +3,7 @@ import json
 import re
 
 import pytest
-from basemoved import DONE, MOVED, UNSHOWN, assert_report
+from basemoved import MOVED, PARTLY, UNSHOWN, assert_report
 from gitfix import commit_all, fetched, make_repo, run, write
 from htmltext import report_text
 from test_cli import PASS, SETTING, SID, done_session, state
@@ -188,7 +188,7 @@ def test_a_base_moved_during_the_session_runs_nothing_and_shows_the_hint_under_d
     assert main(["check", "--session", SID, "--repo", str(work)]) == 0
     report = report_of(tmp_path)
     assert not marker.exists()
-    assert_report(report, DONE, MOVED)
+    assert_report(report, PARTLY, MOVED)
 
 
 # fix round 1: a reflog that is missing, expired or forged cannot show the base unchanged
@@ -288,4 +288,4 @@ def test_an_expired_reflog_runs_nothing_and_says_so(tmp_path):
     assert main(["check", "--session", SID, "--repo", str(work)]) == 0
     report = report_of(tmp_path)
     assert not marker.exists()
-    assert_report(report, DONE, UNSHOWN)
+    assert_report(report, PARTLY, UNSHOWN)

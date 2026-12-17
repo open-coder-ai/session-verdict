@@ -175,7 +175,8 @@ admitted failure) and the unsafe-config, repo-mismatch, git-failed and global-ig
 unchanged. A check run from a terminal with `--session` is not changed by this: a late base there is the footer label
 and the gap "The recorded base was written late".
 
-**When no base was recorded, the `Why:` line says so.** A Done with nothing re-run names why nothing was re-run:
+**When no base was recorded, the `Why:` line says so.** A base the agent could move (origin/HEAD or a typed ref) gives at
+most Partly done unless a configured re-run ran and passed, and the `Why:` line names why nothing was re-run:
 - no record at all: "nothing was re-run because no base was recorded for this session, and origin/HEAD is a ref the
   agent could change";
 - a record that is refused, with the hook's note when the file holds one (`cwd is not inside a git work tree`, `the repo
@@ -818,8 +819,8 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
   judged", and stays in the changes with no agent record. An earlier command's write, a move or an installer run
   of the same path does not explain a change a later commit made: it explains only what the session itself made. When a
   later change reaches a path the session also changed, the session's own result cannot be judged apart from it: the
-  attribution marks the path `mixed`. This version only marks it and lists the file; the verdict does not yet turn
-  the mark into Can't tell (a later change to the verdict code will). A rebase that rewrites the agent's own
+  attribution marks the path `mixed`. The verdict is then Can't tell: "the session's own change to `<file>` and a
+  later change by others are in the same file, so the session's result cannot be judged apart from them". A rebase that rewrites the agent's own
   commit after the session is also "after the session", so a change in it that no edit explains is the same case.
   A hand edit committed during the session after the last check, or left uncommitted, still gives Partly done, and so
   does a change after the session to a file that decides what the check runs or how it is read: `.session-verdict.json`,
@@ -1271,8 +1272,30 @@ These rules are in 5.8 and 5.3 of [design.md](design.md); each has a test in `te
 - The block-key pattern for a changed CI file cannot backtrack quadratically (SV-V M6; the review measured 55.1 s for a
   256,000-character line before the change; after, 0.004 s for that line in the function alone, 0.021 s for a
   1,000,000-character one), and a long `run: |` line is still read as block content.
-- Not changed here: "pylint --exit-zero" and "pre-commit run --all-files" are not recognised as lint runs (Can't tell,
-  "no matching run"); the runner lists are not complete (SV-J N3).
+- `pylint` and `python3 -m pylint` are lint runners (SV-J N3); `pylint --exit-zero` hides errors, like the same option of
+  ruff and flake8. `pre-commit run --all-files` is still not recognised (Can't tell, "no matching run"): the runner lists
+  are not complete.
+
+## What SV-FIX-JUDGE left (SV-FIX-JUDGE-2, 2026-12-17)
+
+Each rule has its wrong case and its correct case in `tests/test_fix_judge2.py`.
+
+- **A later change by others.** One that reaches a path the session also changed gives Can't tell (above). One to a
+  file that decides what the check runs or how it is read (the setting file, a runner config, `conftest.py`, a package
+  script, a test file) gives Partly done: "`<file>` decides what the check runs or how it is read, and it changed after
+  the session". Any other later change never lowers the verdict, and the "no agent record" line ends "Left out of the
+  verdict, because it came after the session: `<file>`".
+- **A base the agent could move.** A base resolved through origin/HEAD or a typed ref gives at most Partly done
+  ("nothing failed, but nothing was re-run because ... a ref the agent could change"), unless the configured re-run ran
+  and passed: then Done is kept, and the gap "The repo's own files were not read from the base" stays in the report.
+- **The repo changed while the check ran.** The check takes HEAD and a digest of every uncommitted file when it begins
+  and again when it ends (`repo_state.py`). Any difference gives Can't tell ("the repo changed while the check ran, so
+  what it read is not one state of it"), and the gap names what moved. Files past 2000 files or 32 MiB are compared by
+  size and modification time.
+- **An unreadable `.git`.** When a `.git` entry is there but git was refused it, the `Why:` line says so instead of "not a
+  git repository" (SV-CLI N3).
+- **A run's evidence** ends "no later change recorded" where it said "same tree" (SV-J N2): the record shows no write
+  after the run; a write by a script or a tool is not seen there, and attribution still covers it.
 
 ## Not in phase 1
 

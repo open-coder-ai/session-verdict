@@ -115,7 +115,7 @@ def test_the_hooks_note_is_named_in_the_why_line(tmp_path, note):
     repo = marker_remote(tmp_path)[0]
     put(tmp_path, {"schema": 1, "session_id": SID, "source": "startup", "at": AT, "repos": [], "note": note})
     record, _ = checked(tmp_path, repo)
-    assert record["verdict"] == Verdict.DONE.value
+    assert record["verdict"] == Verdict.PARTLY.value
     assert record["why"].endswith(f"nothing was re-run because the hook recorded no base for this session ({note}), "
                                   "and origin/HEAD is a ref the agent could change.")
 
@@ -131,7 +131,7 @@ def test_a_record_with_no_note_gets_no_note_text(tmp_path):
 # (3) SV-D13h
 
 def remote_repo(tmp_path):
-    """A clone whose origin/HEAD is set, so the default base gives a no-rerun Done."""
+    """A clone whose origin/HEAD is set, so the default base gives a no-rerun Partly done."""
     from test_review_r5c import marker_remote
 
     return marker_remote(tmp_path)[0]
@@ -140,7 +140,7 @@ def remote_repo(tmp_path):
 def test_the_no_record_done_why_names_the_missing_record_not_independence(tmp_path):
     work_dir = remote_repo(tmp_path)
     record, _ = checked(tmp_path, work_dir)
-    assert record["verdict"] == Verdict.DONE.value
+    assert record["verdict"] == Verdict.PARTLY.value
     assert record["why"].endswith("nothing was re-run because no base was recorded for this session, and origin/HEAD "
                                   "is a ref the agent could change.")
     assert "not independent" not in record["why"]
@@ -150,7 +150,7 @@ def test_a_refused_record_done_why_says_so(tmp_path):
     work_dir = remote_repo(tmp_path)
     put(tmp_path, {"schema": 1, "session_id": SID, "source": "startup", "at": AT, "repos": []})
     record, _ = checked(tmp_path, work_dir)
-    assert record["verdict"] == Verdict.DONE.value
+    assert record["verdict"] == Verdict.PARTLY.value
     assert "because the recorded base was refused, and origin/HEAD is a ref the agent could change." in record["why"]
 
 
@@ -159,6 +159,7 @@ def test_a_typed_ref_done_why_says_the_ref_can_change(tmp_path):
     done_session(tmp_path, work_dir)
     assert main(["check", "--session", SID, "--repo", str(work_dir), "--base", "origin/main"]) == 0
     record = json.loads(state(tmp_path).joinpath("record.json").read_text(encoding="utf-8"))
+    assert record["verdict"] == Verdict.PARTLY.value  # decision 754bc724: nothing was re-run from a movable base
     assert record["why"].endswith("because the base is a ref the agent could change.")
 
 

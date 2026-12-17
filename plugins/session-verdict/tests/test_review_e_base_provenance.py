@@ -70,7 +70,7 @@ def test_the_default_base_note_does_not_lower_done(tmp_path):
     done_session(tmp_path, work)
     assert main(["check", "--session", SID, "--repo", str(work)]) == 0
     report = report_text(state(tmp_path).joinpath("report.html"))
-    assert report.startswith("# Session verdict: Done\n")
+    assert report.startswith("# Session verdict: Partly done\n")
     assert LINE in report_of(tmp_path)
     assert "## Needs your attention" not in report
 

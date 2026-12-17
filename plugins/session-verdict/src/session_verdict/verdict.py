@@ -149,7 +149,7 @@ def decide(*, judged: Judged, attribution: Attribution, reruns: tuple[RerunResul
     is on.
     """
     seen = _could_not_see(judged, attribution, reruns, copy, timeline, base, setting_gap, suggestion, facts,
-                          cwd_differs, extra_gaps, base_chosen, reopened_gap(base, in_session, earlier_ids))
+                          cwd_differs, extra_gaps, base_chosen, reopened_gap(base, in_session, earlier_ids), ask_result)
     gaps = [s.gap for s in seen]
     verdict, why = _verdict(judged, reruns, copy, attribution, setting, setting_gap, final_claims, gaps, base,
                             ledger, prohibitions, ask_result, cap, facts.is_repo)
@@ -231,7 +231,8 @@ def _line(seen: _Seen, claims: dict[str, str]) -> str:
 def _could_not_see(judged: Judged, attribution: Attribution, reruns: tuple[RerunResult, ...], copy: CopyInfo | None,
                    timeline: Timeline, base: BaseInfo, setting_gap: Gap | None, suggestion: str | None,
                    facts: RepoFacts, cwd_differs: bool, extra_gaps: tuple[Gap, ...],
-                   base_chosen: str | None, reopened: Gap | None = None) -> list[_Seen]:
+                   base_chosen: str | None, reopened: Gap | None = None,
+                   ask_result: AskResult | None = None) -> list[_Seen]:
     """Every gap in a fixed order: the repo and its config, the setting, the re-runs, the record, the changes."""
     given = [g for g in (setting_gap,) if g is not None] + list(extra_gaps)
     every = [*given, *judged.gaps, *timeline.gaps, *attribution.gaps]
@@ -259,7 +260,8 @@ def _could_not_see(judged: Judged, attribution: Attribution, reruns: tuple[Rerun
     seen += [_Seen(_admitted_note(a)) for a in judged.admitted if a.answered]
     seen += [_Seen(g) for g in attribution.gaps if g.code != "repo_config_unsafe"]
     seen += [_Seen(uncompared_gap(attribution.uncompared))] if attribution.uncompared else []
-    seen += [_Seen(g) for g in (_unattributed(attribution), _invisible(timeline)) if g is not None]
+    seen += [_Seen(g) for g in (_unattributed(attribution), _invisible(timeline), _unchecked(ask_result))
+             if g is not None]
     return [_Seen(_superseded(s.gap, judged.judgements), s.block) for s in seen]
 
 
@@ -494,6 +496,13 @@ def _unattributed(attribution: Attribution) -> Gap | None:
     return Gap("unattributed", text, _EVERY if late else (), step if late else None)
 
 
+def _unchecked(ask_result: AskResult | None) -> Gap | None:
+    """One gap for the requests that were Not shown or Can't tell, so "Nothing." is never printed beside them. They move
+    no verdict, so it affects no final claim."""
+    text = verdict_effects.unchecked_line(verdict_effects.unchecked_texts(ask_result), claim_text, _SHOWN_MET)
+    return None if text is None else Gap("ask_unchecked", text, (), None)
+
+
 def _invisible(timeline: Timeline) -> Gap | None:
     """How many invisible or direction-control characters were removed from untrusted text."""
     n = timeline.invisible_removed
@@ -515,10 +524,12 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
     apply only where their flag is on (data/verdict_effects.json); each moves a verdict down, except settled_ask_done."""
     judgements = judged.judgements
     on = verdict_effects.enabled()
-    failed = next((r for r in reruns if r.outcome == "failed" and not r.fails_at_base), None)
+    # a failure also at the base counts as old only when no failing test is in a file the session changed
+    failed = next((r for r in reruns if r.outcome == "failed" and (not r.fails_at_base or r.name in judged.touched)),
+                  None)
     if failed is not None:
         return Verdict.NOT_DONE, f"the configured `{_plain(failed.name)}` command fails in a clean copy."
-    already = next((r for r in reruns if r.outcome == "failed"), None)
+    already = next((r for r in reruns if r.outcome == "failed" and r.name not in judged.touched), None)
     if any(j.level is Level.FAILED for j in judgements):
         return Verdict.NOT_DONE, "a final claim is contradicted by the record."
     if any(m.relayed for m in judged.mismatches):
@@ -568,15 +579,17 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
         if any(g.code == "report_not_english" for g in gaps):
             return Verdict.CANT_TELL, ("the final report is not in English, and this checker reads claims in English "
                                        "only.")
+        if already is not None:
+            return Verdict.PARTLY, _already_why(already)
         if "settled_ask_done" in on:
-            return _no_claim(ask_result, reruns, ledger, gaps)
+            return _no_claim(ask_result, reruns, ledger, gaps, cap)
         return Verdict.CANT_TELL, "the final report has no checkable claim."
+    if already is not None:
+        # every failing test also fails at the base: the session did not break it, and did not fix it either; this is
+        # read before the all-Can't-tell return, so honest wording over an old failure is not left at Can't tell
+        return Verdict.PARTLY, _already_why(already)
     if all(j.level is Level.CANT_TELL for j in judgements):
         return Verdict.CANT_TELL, _cant_tell_why(judgements, setting, setting_gap)
-    if already is not None:
-        # every failing test also fails at the base: the session did not break it, and did not fix it either
-        return Verdict.PARTLY, (f"nothing the session changed fails, but the configured `{_plain(already.name)}` command "
-                                "already failed the same way at the base commit.")
     if reruns and cap is not None:
         # detected from the changed tree, and the agent may have changed the files the runner reads
         return Verdict.PARTLY, cap + "."
@@ -586,25 +599,35 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
     if "unmatched_action_partly" in on and _unmatched_seen(ledger):
         return Verdict.PARTLY, "nothing failed, but a claimed action is not on the record."
     if reruns:
-        return Verdict.DONE, _done_why(DONE_WHY, ledger)
+        return Verdict.DONE, _done_why(DONE_WHY, ledger, len(judged.ci_unchecked))
     if any(g.code == "base_dependent" for g in gaps):
         cause = _dependent_cause(base)
     elif setting is None:
         cause = " because there is no setting to re-run"
     else:
         cause = " because the setting configures no command"
-    return Verdict.DONE, _done_why(f"{DONE_WHY_NO_RERUN}{cause}.", ledger)
+    return Verdict.DONE, _done_why(f"{DONE_WHY_NO_RERUN}{cause}.", ledger, len(judged.ci_unchecked))
 
 
-def _done_why(why: str, ledger: Ledger | None) -> str:
-    """The Done reason, worded for tests and checks only when a claimed action failed on the record: the verdict does not
-    yet move for an action (data/verdict_effects.json), so the line must not say every final claim is backed."""
+def _already_why(rerun: RerunResult) -> str:
+    """The Partly done reason for a re-run whose failing tests all fail at the base commit too."""
+    return (f"nothing the session changed fails, but the configured `{_plain(rerun.name)}` command already failed the "
+            "same way at the base commit.")
+
+
+def _done_why(why: str, ledger: Ledger | None, ci_unchecked: int = 0) -> str:
+    """The Done reason, worded for tests and checks only when a claimed action failed on the record or a CI claim was
+    never checked: neither moves the verdict, so the line must not say every final claim is backed."""
     failed = ledger.counts()[1] if ledger is not None else 0
-    if not failed:
+    notes = []
+    if ci_unchecked:
+        notes.append(f"{ci_unchecked} CI claim{'s' * (ci_unchecked != 1)} not checked")
+    if failed:
+        plural = "claimed action" if failed == 1 else "claimed actions"
+        notes.append(f"tests and checks only: {failed} {plural} failed on the record")
+    if not notes:
         return why
-    plural = "claimed action" if failed == 1 else "claimed actions"
-    tail = f" (tests and checks only: {failed} {plural} failed on the record)"
-    return why.replace("every final claim", "every test and check claim").rstrip(".") + tail + "."
+    return why.replace("every final claim", "every test and check claim").rstrip(".") + f" ({'; '.join(notes)})."
 
 
 # the prohibitions read from the person's own words (an instruction file can be written by the agent, so it is not one)
@@ -641,9 +664,14 @@ def _unmatched_seen(ledger: Ledger | None) -> bool:
 
 
 def _no_claim(ask_result: AskResult | None, reruns: tuple[RerunResult, ...], ledger: Ledger | None,
-              gaps: list[Gap]) -> tuple[Verdict, str]:
+              gaps: list[Gap], cap: str | None = None) -> tuple[Verdict, str]:
     """With no completion claim, what was asked decides: an ask settled Met, or a re-run that passes, gives Done when
     no gap is open. Matched actions alone stay Can't tell."""
+    if cap is not None:
+        # a weakened or removed test, or changed runner configuration: never Done, whatever the requests or re-runs say
+        return Verdict.PARTLY, cap + "."
+    if any(r.outcome == "failed" for r in reruns):
+        return Verdict.PARTLY, "a configured re-run failed, so a report with no completion claim cannot be Done."
     met = verdict_effects.settled_texts(ask_result)
     gaps = [g for g in gaps if g.code != "no_change"]  # a note on what the session did, not a gap in the record
     if met and not gaps:

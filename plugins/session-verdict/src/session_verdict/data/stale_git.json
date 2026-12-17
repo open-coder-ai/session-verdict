@@ -1,9 +1,11 @@
 {
   "moves_head": ["checkout", "switch", "reset", "pull", "merge", "rebase", "cherry-pick", "revert", "am"],
-  "working_tree": ["restore", "stash", "apply"],
+  "working_tree": ["restore", "stash", "apply", "rm", "mv", "clean", "checkout-index"],
   "pathspec_capable": ["checkout", "reset"],
   "discards_working_tree": {"reset": ["--hard"], "checkout": ["-f", "--force"],
-                            "switch": ["-f", "--force", "--discard-changes"]},
+                            "switch": ["-f", "--force", "--discard-changes"], "read-tree": ["-u"],
+                            "merge": ["--squash", "--no-commit"], "pull": ["--squash", "--no-commit"],
+                            "cherry-pick": ["-n", "--no-commit"], "revert": ["-n", "--no-commit"]},
   "pathspec_options": ["--", "-p", "--patch", "--pathspec-from-file"],
   "no_pathspec_options": {
     "checkout": ["-b", "-B", "--orphan", "--detach", "-t", "--track"],
@@ -12,7 +14,10 @@
   "path_marks": [".", "/", "*", "?", "["],
   "read_only": {
     "stash": {"first_operand": ["list", "show"]},
-    "apply": {"any_option": ["--check", "--stat", "--numstat", "--summary"], "unless_option": ["--apply"]}
+    "apply": {"any_option": ["--check", "--stat", "--numstat", "--summary"], "unless_option": ["--apply"]},
+    "rm": {"any_option": ["--cached", "-n", "--dry-run"]},
+    "mv": {"any_option": ["-n", "--dry-run"]},
+    "clean": {"any_option": ["-n", "--dry-run"]}
   },
   "directory_option": "-C",
   "unknown_place_options": ["--git-dir", "--work-tree"]

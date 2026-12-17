@@ -45,6 +45,8 @@ from .gitrepo import (
     repo_facts,
     require_git,
     resolve_base,
+    untracked_budget,
+    untracked_unread,
 )
 from .html_report import render_html
 from .judge import Judged, judge
@@ -182,8 +184,10 @@ def check(*, session_id: str | None, repo: Path, base: str | None, children: dic
     if out_dir is None:
         root_fd = _open_state_root(_state_split(target)[0], repo)
     try:
-        return _check_in(root_fd, target, session_id, repo, base, children, session_file, in_session, clock, file_note,
-                         agent, recording, source)
+        # one byte budget for every untracked file this check reads
+        with untracked_budget():
+            return _check_in(root_fd, target, session_id, repo, base, children, session_file, in_session, clock,
+                             file_note, agent, recording, source)
     finally:
         if root_fd is not None:
             os.close(root_fd)
@@ -196,6 +200,8 @@ def _check_in(root_fd, target, session_id, repo, base, children, session_file, i
     if root_fd is not None:
         _vet_state(*_state_split(target))
     out = _refuse_inside(target, repo)
+    # a report folder that cannot be written is refused here, before the re-run, not after it
+    _probe_folder(_open_out(out) if root_fd is None else _open_state(root_fd, *_state_split(target)), out)
     if session_file is not None:
         timeline = build_timeline(session_file, children)
     elif source is not None:
@@ -509,6 +515,11 @@ def _extra_gaps(side: _Side, timeline: Timeline, judged: Judged, differs: bool,
     gaps += wrapper_gaps(timeline, judged.judgements, side.top)
     gaps += unparsed_shell_gaps(timeline)
     gaps += global_ignore_gaps(timeline, global_ignore())
+    unread = untracked_unread()
+    if unread:
+        gaps.append(Gap("untracked_unread", f"{unread} untracked file(s) were counted as changed without being read: "
+                                            "together they are past the byte budget for one check, so their lines "
+                                            "are not compared. Affects: no final claim.", (), None))
     return tuple(gaps)
 
 
@@ -576,6 +587,13 @@ def _vet(info: os.stat_result, path: Path, fd: int | None = None) -> None:
         if not fsops.owned_by_me(path if fd is None else fd):
             raise UsageError(f"the state folder {path} is not owned by you, or its owner could not be read; "
                              "nothing was written")
+        if fd is not None:
+            # as for the root: a write right given to a SID outside the user and the allow-list refuses the folder
+            from . import winfs
+            why = winfs.writable_by_others(fd)
+            if why:
+                raise UsageError(f"the state folder {path} can be written by others or by a group that is not yours "
+                                 f"({why}); nothing was written")
     elif hasattr(os, "getuid") and info.st_uid != os.getuid():
         raise UsageError(f"the state folder {path} is not owned by you; nothing was written")
     elif stat.S_ISDIR(info.st_mode) and (info.st_mode & 0o002 or (info.st_mode & 0o020 and not (
@@ -742,6 +760,16 @@ def _open_state(root_fd: int, shown: Path, parts: tuple[str, ...]) -> int:
             os.close(fd)
             raise
     return fd
+
+
+def _probe_folder(fd: int, shown: Path) -> None:
+    """Close the opened report folder, after refusing it when this user cannot write in it (POSIX; elsewhere the
+    write itself says so, and main turns that into one line)."""
+    try:
+        if os.name != "nt" and os.access in os.supports_dir_fd and not os.access(".", os.W_OK | os.X_OK, dir_fd=fd):
+            raise UsageError(f"could not write the report in {shown}: Permission denied; nothing was written")
+    finally:
+        os.close(fd)
 
 
 def _write(folder: int, name: str, data: bytes) -> None:
@@ -1034,5 +1062,11 @@ def main(argv: list[str] | None = None) -> int:
     except GitError as exc:
         print(f"session-verdict: git failed: {_terminal(str(exc))}", file=sys.stderr)
         return 1
+    except OSError as exc:
+        # a file-system error (an unwritable or missing folder, --out naming a file) is one line, never a traceback
+        where = f" {_terminal(str(exc.filename))}" if exc.filename else ""
+        print(f"session-verdict: a file operation failed:{where} {_terminal(exc.strerror or type(exc).__name__)}; "
+              "the report may not have been written", file=sys.stderr)
+        return 2
     parser.print_usage(sys.stderr)
     return 2

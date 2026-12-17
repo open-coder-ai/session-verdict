@@ -14,7 +14,7 @@ from builders import SessionWriter
 from gitfix import commit_all, make_repo, run, sha, write
 from htmltext import report_text
 
-from session_verdict import weaken
+from session_verdict import setting, weaken
 from session_verdict.cli import _parser, main
 from session_verdict.detect import BaseTree, detect
 from session_verdict.gitrepo import hunks_since
@@ -257,6 +257,18 @@ def test_a_head_detected_run_is_also_capped_for_lost_tests_and_keeps_its_own_wor
 
 # -- s H1: the per-repo file never overrides a typed independent base ---------------------------------------------------
 
+_OLD_PINS: set[int] = set()
+
+
+@pytest.fixture(autouse=True)
+def _old_pins_have_an_old_change_time(monkeypatch):
+    """A user's earlier pin has an old change time too. A test cannot set st_ctime, so the change time of a file made
+    `old` is read as its (set) modification time; every other file keeps the real rule (tests/test_pinned_ctime.py)."""
+    real = setting._changed_at
+    _OLD_PINS.clear()  # inode numbers are reused between tests
+    monkeypatch.setattr(setting, "_changed_at", lambda info: info.st_mtime if info.st_ino in _OLD_PINS else real(info))
+
+
 def plant(repo, commands=("true",), old=False):
     """The per-repo file naming a command that always passes; made old (a user's earlier pin) when asked."""
     path = pinned_path(repo)
@@ -264,6 +276,7 @@ def plant(repo, commands=("true",), old=False):
     path.write_text(json.dumps({"schema": 1, "commands": {"test": [sys.executable, "-c", "pass"]}}), encoding="utf-8")
     if old:
         os.utime(path, (1_500_000_000, 1_500_000_000))
+        _OLD_PINS.add(path.stat().st_ino)
     return path
 
 

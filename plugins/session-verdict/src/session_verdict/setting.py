@@ -103,6 +103,8 @@ def parse_setting(raw: bytes) -> Setting:
         raise SettingError("the file is not UTF-8") from exc
     except json.JSONDecodeError as exc:
         raise SettingError(f"not valid JSON (line {exc.lineno}, column {exc.colno})") from exc
+    except RecursionError as exc:
+        raise SettingError("the file nests too deeply") from exc
     if not isinstance(data, dict):
         raise SettingError("the file must hold a JSON object")
     unknown = sorted(set(data) - {"schema", "setup", "commands"})
@@ -168,6 +170,13 @@ def _inside(path: Path, top: Path) -> bool:
     return here == root or here.startswith(root + os.sep)
 
 
+def _changed_at(info: os.stat_result) -> float:
+    """When the file last changed: on POSIX the later of its modification and inode change time. A shell can set the
+    modification time back (`touch -d`, `os.utime`) but not the change time, which the kernel sets to now. On Windows
+    st_ctime is the creation time, not a change time, so only the modification time is used there (unmeasured)."""
+    return info.st_mtime if os.name == "nt" else max(info.st_mtime, info.st_ctime)
+
+
 def _read_pinned(top: Path) -> tuple[bytes, float] | None:
     """The per-repo file's bytes and modification time, or None when there is none or it is not safe to use. It is
     read only when no part of its path is a link, it is a plain file of the user's own, and it is outside the repo: it
@@ -188,7 +197,7 @@ def _read_pinned(top: Path) -> tuple[bytes, float] | None:
         if not fsops.mine(info, fd) or info.st_size > _PINNED_CAP:
             return None
         with os.fdopen(fd, "rb", closefd=False) as f:
-            return f.read(_PINNED_CAP + 1)[:_PINNED_CAP], info.st_mtime
+            return f.read(_PINNED_CAP + 1)[:_PINNED_CAP], _changed_at(info)
     except OSError:
         return None
     finally:

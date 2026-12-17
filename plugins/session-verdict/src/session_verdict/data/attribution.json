@@ -97,5 +97,27 @@
   "python_extensions": [
     ".py",
     ".pyi"
+  ],
+  "max_reflog_entries": 300,
+  "max_after_commits": 100,
+  "max_session_commits": 300,
+  "script_runners": [
+    "python",
+    "python3",
+    "node",
+    "ruby",
+    "perl",
+    "php",
+    "bash",
+    "sh",
+    "zsh",
+    "dash",
+    "ksh",
+    "pwsh",
+    "powershell",
+    "deno",
+    "bun",
+    "lua",
+    "Rscript"
   ]
 }

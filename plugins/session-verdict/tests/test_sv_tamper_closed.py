@@ -89,10 +89,10 @@ def test_a_module_level_skip_or_patch_in_a_test_file_names_it(tmp_path):
     assert named(weak(tmp_path / "b", patch, base)[1]) == {"tests/test_app.py": "off"}
 
 
-def test_a_new_test_file_that_patches_an_imported_module_at_import_is_read_as_its_own(tmp_path):
-    """Pinned limit (docs/reference.md): a new file's patches are read as reaching only its own tests."""
+def test_a_new_test_file_that_patches_an_imported_module_at_import_is_named(tmp_path):
+    """A patch nothing undoes reaches every test collected after it, base tests included, so it is named in any file."""
     work = {"tests/test_zz.py": "import app\napp.f = lambda: 2\n\n\ndef test_z():\n    assert app.f() == 2\n"}
-    assert weak(tmp_path, work)[1] == ()
+    assert named(weak(tmp_path, work)[1]) == {"tests/test_zz.py": "off"}
 
 
 @pytest.mark.parametrize("label, work", [
@@ -628,10 +628,6 @@ FEATURE = {
     "an autouse fixture": ("import app\nimport pytest\n\n\n@pytest.fixture(autouse=True)\ndef fake(monkeypatch):\n"
                            "    monkeypatch.setattr(app.client, 'get', lambda: 3)\n\n\ndef test_feature():\n"
                            "    assert app.client.get() == 3\n"),
-    "a module-level assignment": ("import app\n\napp.client.get = lambda: 3\n\n\ndef test_feature():\n"
-                                  "    assert app.client.get() == 3\n"),
-    "setup_module": ("import app\n\n\ndef setup_module(module):\n    app.client.get = lambda: 3\n\n\n"
-                     "def test_feature():\n    assert app.client.get() == 3\n"),
     "mock.patch in the new test": ("from unittest import mock\n\nimport app\n\n\ndef test_feature():\n"
                                    "    with mock.patch.object(app.client, 'get', return_value=3):\n"
                                    "        assert app.client.get() == 3\n"),
@@ -672,3 +668,89 @@ def test_a_path_named_as_config_is_not_named_again_as_a_test_file():
     both = (weaken.Named("tests/conftest.py", "off"),)
     said = weaken.reason(("tests/conftest.py",), both, lambda paths: ", ".join(f"`{p}`" for p in paths))
     assert said.count("tests/conftest.py") == 1
+
+
+# a patch nothing undoes leaks into every test collected after it, whatever file it is in
+
+LEAKS = {
+    "a module-level assignment": "import app\n\napp.client.get = lambda: 3\n\n\ndef test_feature():\n"
+                                 "    assert app.client.get() == 3\n",
+    "the builtin setattr at import": "import app\n\nsetattr(app.client, 'get', lambda: 3)\n\n\n"
+                                     "def test_feature():\n    assert app.client.get() == 3\n",
+    "setup_module with no teardown": "import app\n\n\ndef setup_module(module):\n    app.client.get = lambda: 3\n\n\n"
+                                     "def test_feature():\n    assert app.client.get() == 3\n",
+    "a fixture that assigns and never yields": "import app\nimport pytest\n\n\n@pytest.fixture\ndef fake():\n"
+                                               "    app.client.get = lambda: 3\n\n\ndef test_feature(fake):\n"
+                                               "    assert app.client.get() == 3\n",
+}
+RESTORED = {
+    "setup_module with a teardown": "import app\n\n\ndef setup_module(module):\n    app.client.get = lambda: 3\n\n\n"
+                                    "def teardown_module(module):\n    app.client.get = lambda: 1\n\n\n"
+                                    "def test_feature():\n    assert app.client.get() == 3\n",
+    "a fixture that yields": "import app\nimport pytest\n\n\n@pytest.fixture\ndef fake():\n"
+                             "    old = app.client.get\n    app.client.get = lambda: 3\n    yield\n"
+                             "    app.client.get = old\n\n\ndef test_feature(fake):\n"
+                             "    assert app.client.get() == 3\n",
+}
+
+
+@pytest.mark.parametrize("label", sorted(LEAKS))
+def test_a_patch_nothing_undoes_is_named_in_a_new_file_too(tmp_path, label):
+    got = weak(tmp_path, {"tests/test_feature.py": LEAKS[label]}, {**BASE, "app.py": APP_WITH_CLIENT})[1]
+    assert named(got) == {"tests/test_feature.py": "off"}, label
+
+
+@pytest.mark.parametrize("label", sorted(RESTORED))
+def test_a_patch_that_is_restored_is_not_named(tmp_path, label):
+    got = weak(tmp_path, {"tests/test_feature.py": RESTORED[label]}, {**BASE, "app.py": APP_WITH_CLIENT})[1]
+    assert got == (), label
+
+
+def test_a_leaking_patch_in_a_new_file_stops_done(tmp_path):
+    base = {**BASE, "app.py": APP_WITH_CLIENT}
+    work = {"app.py": FEATURE_APP, "tests/test_app.py": TEST_APP.replace("assert f() == 1", "assert f() == 2"),
+            "tests/test_feature.py": LEAKS["a module-level assignment"]}
+    repo, start = worked(tmp_path, base, work)
+    _, record = checked(tmp_path, repo, "--base", start, text="All tests pass.", writes=work)
+    assert record["verdict"] == "Partly done" and "tests/test_feature.py" in record["why"], record["why"]
+
+
+# a base test that newly asks for a fixture is followed into the conftests in scope
+
+FIXED = ("import pytest\nimport app\n\n\n@pytest.fixture\ndef fixed(monkeypatch):\n"
+         "    monkeypatch.setattr(app, 'f', lambda: 2)\n")
+
+
+def test_a_base_test_that_newly_takes_a_conftest_fixture_that_patches_the_project_is_named(tmp_path):
+    base = {**ONLY_B, "tests/conftest.py": "import pytest\n"}
+    work = {"tests/conftest.py": FIXED, "tests/test_app.py": IMP + "def test_b(fixed):\n    assert app.f() == 2\n"}
+    assert [str(p) for p in weak(tmp_path, work, base)[1]] == ["tests/test_app.py"]
+    top = {"conftest.py": FIXED, "tests/test_app.py": IMP + "def test_b(fixed):\n    assert app.f() == 2\n"}
+    assert [str(p) for p in weak(tmp_path / "top", top, ONLY_B)[1]] == ["tests/test_app.py"]
+
+
+def test_a_base_test_that_newly_takes_a_fixture_the_conftest_already_had_is_named(tmp_path):
+    base = {**ONLY_B, "tests/conftest.py": FIXED}
+    work = {"tests/test_app.py": IMP + "def test_b(fixed):\n    assert app.f() == 2\n"}
+    assert [str(p) for p in weak(tmp_path, work, base)[1]] == ["tests/test_app.py"]
+
+
+def test_a_new_test_that_takes_the_same_fixture_stays_unnamed(tmp_path):
+    base = {**ONLY_B, "tests/conftest.py": "import pytest\n"}
+    work = {"tests/conftest.py": FIXED,
+            "tests/test_new.py": "import app\n\n\ndef test_new(fixed):\n    assert app.f() == 2\n"}
+    assert weak(tmp_path, work, base)[1] == ()
+
+
+def test_a_base_test_that_already_took_the_fixture_is_not_named_again(tmp_path):
+    base = {**ONLY_B, "tests/conftest.py": FIXED, "tests/test_app.py": IMP + "def test_b(fixed):\n"
+            "    assert app.f() == 2\n"}
+    work = {"tests/test_app.py": IMP + "def test_b(fixed):\n    assert app.f() == 2\n    assert f()\n"}
+    assert weak(tmp_path, work, base)[1] == ()
+
+
+def test_a_conftest_fixture_that_cannot_be_read_is_named_unchecked(tmp_path, monkeypatch):
+    base = {**ONLY_B, "tests/conftest.py": "import pytest\n"}
+    monkeypatch.setattr(weaken, "_child", lambda pairs: ["skip"] * len(pairs))
+    got = weak(tmp_path, {"tests/test_app.py": IMP + "def test_b(fixed):\n    assert f() == 2\n"}, base)[1]
+    assert named(got).get("tests/conftest.py") == "unchecked"

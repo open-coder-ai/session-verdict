@@ -1189,10 +1189,14 @@ Named, Python tests only, read by AST in the same bounded child process as the f
 - a changed test file that could not be read (over 16 MiB, past 200 files, out of time) is named as unchecked, never
   skipped.
 
-Patches are read as reaching what they can reach: a patch of the project in a test the base had, in a plain fixture that
-test asks for from its own file, or in an autouse fixture, a setup or the module body of a file that had tests at the
-base, is named. A new file's own patches, and a plain fixture a base test asks for from another file's conftest, are not
-followed.
+Patches are read as reaching what they can reach. A patch that undoes itself (`monkeypatch`, `mock.patch`) of the
+project is named when it is in a test the base had, in a plain fixture a base test newly asks for (from its own file or
+from any `conftest.py` that applies to it), or in an autouse fixture, a setup or the module body of a file that had tests
+at the base; a new test, or a new file, that uses its own patch is not named. A patch nothing undoes (an assignment to an
+attribute of a project module, or the builtin `setattr`, in a module body, in a fixture that does not yield, or in a
+`setup_*` with no `teardown_*` in the file) stays in place for every test collected after it, base tests included, so it
+is named in any test file, new or not. A new feature test that assigns to the client at import is therefore named, and
+the reviewer's remedy is to use `monkeypatch`.
 
 Limits: an `if` or `while` whose condition holds a name or a call (`if f() == 3: assert ...`) keeps its check, because
 the code cannot say whether the condition holds; a wrapper decorator that comes from another module is not read (only

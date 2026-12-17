@@ -571,6 +571,44 @@ def _shared(node: ast.AST) -> bool:
         node.name in _SETUPS or any(_last(d) in ("fixture", "yield_fixture") for d in node.decorator_list))
 
 
+_TEARDOWNS = frozenset({"teardown_module", "tearDownModule", "teardown_class", "tearDownClass", "teardown_method",
+                        "teardown_function", "tearDown", "teardown"})
+
+
+def _leaks(node: ast.AST, imported: dict, roots: frozenset) -> int:
+    """Patches under node that nothing undoes: an assignment to an attribute of a project module, or the builtin
+    setattr or delattr on one. (monkeypatch and mock.patch undo themselves.)"""
+    count = 0
+    for sub in ast.walk(node):
+        if isinstance(sub, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
+            targets = sub.targets if isinstance(sub, ast.Assign) else [sub.target]
+            count += sum(isinstance(t, (ast.Attribute, ast.Subscript)) and _project_name(t, imported, roots)
+                         for t in targets)
+        elif isinstance(sub, ast.Call) and _name(sub.func) in ("setattr", "delattr") and sub.args:
+            count += _project_name(sub.args[0], imported, roots)
+    return count
+
+
+def _file_leaks(tree: ast.Module, imported: dict, roots: frozenset) -> int:
+    """Patches in a test file that stay in place for every test collected after it: in the module body, in a fixture
+    that does not yield, and in a setup when the file has no teardown to restore them."""
+    leaks = 0
+    has_teardown = any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in _TEARDOWNS
+                       for n in ast.walk(tree))
+    for node in tree.body:
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            leaks += _leaks(node, imported, roots)
+    for node in ast.walk(tree):
+        if not _shared(node) or isinstance(node, ast.ClassDef):
+            continue
+        if _is_fixture(node):
+            leaks += 0 if any(isinstance(n, (ast.Yield, ast.YieldFrom)) for n in ast.walk(node)) else \
+                _leaks(node, imported, roots)
+        elif not has_teardown:
+            leaks += _leaks(node, imported, roots)
+    return leaks
+
+
 def _file_facts(tree: ast.Module, consts: dict, imported: dict, roots: frozenset) -> dict:
     """What a test file does for every test in it: patches of a project module at import and in its fixtures and
     setups, a skip at import or in a fixture or setup, how many different cases each module-level list holds, and the
@@ -601,7 +639,8 @@ def _file_facts(tree: ast.Module, consts: dict, imported: dict, roots: frozenset
                 if isinstance(d, ast.Call) and _last(d.func) == "fixture" and any(
                         k.arg == "params" for k in d.keywords):
                     fixtures[node.name] = _cases([], d.keywords, consts)
-    return {"patches": patches, "skips": skips, "marks": marks, "lists": lists, "fixtures": fixtures}
+    return {"patches": patches, "skips": skips, "marks": marks, "lists": lists, "fixtures": fixtures,
+            "leaks": _file_leaks(tree, imported, roots)}
 
 
 def _unittest_like(node: ast.ClassDef) -> bool:
@@ -636,7 +675,22 @@ def _switched_by_name(tree: ast.Module) -> tuple[bool, set[str]]:
     return module, names
 
 
-def _tests(text: str, roots: frozenset = frozenset()) -> dict | None:
+def fixture_names(text: str, roots: tuple = ()) -> str:
+    """JSON list of the plain (not autouse) fixtures of a conftest that patch the project or leave a patch in place;
+    `skip` when the text is too deep to read, `[]` when it does not parse."""
+    try:
+        tree = _parse(text.removeprefix(_BOM))
+        if tree is None:
+            return "[]"
+        imported, known = _import_roots(tree), frozenset(roots)
+        found = {n.name for n in ast.walk(tree) if _is_fixture(n) and not _autouse(n)
+                 and (_project_patches(n, imported, known) or _leaks(n, imported, known))}
+    except (RecursionError, MemoryError, _Late):
+        return "skip"
+    return json.dumps(sorted(found))
+
+
+def _tests(text: str, roots: frozenset = frozenset(), asked: frozenset = frozenset()) -> dict | None:
     """The test functions of a text (test*, at the top or in a class) by qualified name, each with its reachable
     checks, its early exits that precede a check, its off marks, its parametrize cases, its loose approx tolerances and
     an id of its body; and the file's own facts. None when the text does not parse."""
@@ -647,7 +701,7 @@ def _tests(text: str, roots: frozenset = frozenset()) -> dict | None:
     imported = _import_roots(tree)
     file_marks = _file_facts(tree, consts, imported, roots)
     module_off, named_off = _switched_by_name(tree)
-    patching = _patching_fixtures(tree, imported, roots)
+    patching = {**_patching_fixtures(tree, imported, roots), **dict.fromkeys(asked, 1)}
     found: dict[str, dict] = {}
     memo: dict[str, tuple[int, int]] = {}
 
@@ -675,12 +729,13 @@ def _tests(text: str, roots: frozenset = frozenset()) -> dict | None:
     return {"tests": found, "file": {k: v for k, v in file_marks.items() if k != "marks"}}
 
 
-def count_tests(before: str, after: str, roots: tuple = ()) -> str:
+def count_tests(before: str, after: str, roots: tuple = (), asked: tuple = ()) -> str:
     """The tests of both texts as JSON, `{"old": <side>, "new": <side>}`, where a side is what _tests() gives or "bad"
     for a text that does not parse; `skip` when either side is too deep to read or the pair ran out of time (the
     caller then does not know what the file holds, and says so)."""
     try:
-        out = {"old": _tests(before, frozenset(roots)), "new": _tests(after, frozenset(roots))}
+        known, fixtures = frozenset(roots), frozenset(asked)
+        out = {"old": _tests(before, known, fixtures), "new": _tests(after, known, fixtures)}
     except (RecursionError, MemoryError, _Late):
         return "skip"
     except (SyntaxError, ValueError):
@@ -748,8 +803,10 @@ def count_conftest(before: str, after: str, roots: tuple = ()) -> str:
 def _answer(entry: list) -> str:
     """The child's answer for one request: [before, after] is a comparison of two sources, ["tests", before, after] a
     reading of the tests in them, ["conftest", before, after] a reading of a conftest's hooks."""
-    if len(entry) in (3, 4) and entry[0] == "tests":
+    if len(entry) in (3, 4, 5) and entry[0] == "tests":
         return count_tests(*entry[1:])
+    if len(entry) in (2, 3) and entry[0] == "fixtures":
+        return fixture_names(*entry[1:])
     if len(entry) in (3, 4) and entry[0] == "conftest":
         return count_conftest(*entry[1:])
     return judge(*entry)

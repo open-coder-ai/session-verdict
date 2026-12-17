@@ -261,6 +261,8 @@ def judge_tests(files: dict[str, tuple[dict | str, dict | str]]) -> tuple[dict[s
                 named.setdefault(path, fact)
             if old["tests"] and _file_switched(old["file"], new["file"]):
                 named.setdefault(path, "off")
+        if new["file"]["leaks"] > (old["file"]["leaks"] if old != "bad" else 0):
+            named.setdefault(path, "off")  # a patch nothing undoes reaches every test collected after it
         for name, info in old_tests.items():
             if name in new_tests:
                 expect.append((path, path, name, info))
@@ -376,6 +378,40 @@ def _read_pair(top: Path, base: str, path: str, hunks: list[Hunk]) -> tuple[str,
     return (old or b"").decode("utf-8", errors="replace"), new.decode("utf-8", errors="replace")
 
 
+def _chain(path: str) -> list[str]:
+    """The folders whose conftest.py applies to a test file: the repo's top down to the file's own folder."""
+    parts = PurePosixPath(path).parent.parts
+    return ["/".join(parts[:k]) for k in range(len(parts) + 1)]
+
+
+def _conftest_fixtures(top: Path, paths: list[str], roots: list[str], named: dict[str, str]) -> dict[str, list[str]]:
+    """For each folder that has a conftest.py applying to a changed test file, the plain fixtures in it that patch the
+    project (or leave a patch in place), by AST in the child. A conftest that cannot be read is named unchecked."""
+    folders = sorted({d for p in paths for d in _chain(p)})
+    pairs, where = [], []
+    for folder in folders[:MAX_TEST_FILES]:
+        rel = f"{folder}/conftest.py" if folder else "conftest.py"
+        if not (top / rel).exists():
+            continue
+        data = read_repo_file(top / rel, MAX_TEST_BYTES)
+        if data is None:
+            named[rel] = "unchecked"
+            continue
+        pairs.append(["fixtures", data.decode("utf-8", errors="replace"), roots])
+        where.append((folder, rel))
+    out: dict[str, list[str]] = {}
+    for (folder, rel), answer in zip(where, _child(pairs) if pairs else []):
+        try:
+            names = json.loads(answer) if answer != "skip" else None
+        except ValueError:
+            names = None
+        if isinstance(names, list):
+            out[folder] = [n for n in names if isinstance(n, str)]
+        else:
+            named[rel] = "unchecked"
+    return out
+
+
 def tests_weakened(top: Path, base: str, hunks: list[Hunk], reruns=()) -> tuple[Named, ...]:
     """The changed Python test files to name, in path order, each a `Named` path (kind removed, off or unchecked).
 
@@ -393,6 +429,7 @@ def tests_weakened(top: Path, base: str, hunks: list[Hunk], reruns=()) -> tuple[
     named: dict[str, str] = {}
     pairs, names, spent = [], [], 0
     roots = _project_roots(top)
+    fixtures = _conftest_fixtures(top, paths, roots, named)
     for index, path in enumerate(paths):
         both = _read_pair(top, base, path, hunks) if index < MAX_TEST_FILES else None
         if both is not None:
@@ -400,7 +437,7 @@ def tests_weakened(top: Path, base: str, hunks: list[Hunk], reruns=()) -> tuple[
         if both is None or spent > MAX_TEST_TOTAL_BYTES:
             named[path] = "unchecked"
             continue
-        pairs.append(["tests", *both, roots])
+        pairs.append(["tests", *both, roots, sorted({n for d in _chain(path) for n in fixtures.get(d, ())})])
         names.append(path)
     files: dict[str, tuple] = {}
     for path, answer in zip(names, _child(pairs) if pairs else []):

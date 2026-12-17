@@ -45,11 +45,17 @@ transcript or repo that shows the problem. A report is read as soon as a maintai
   more than 200,000 ignored files is also Can't tell ("could not check all files"). A change you make yourself during
   a check reads the same way. **Writes outside the repo cannot be seen** (`../outside.txt`, your home, `/tmp`): the
   re-run runs the project's code with your own permissions, and that is the trust you give it.
-- **The Python's site-packages and the toolchain folders are shared.** After any setup steps and again after the
-  re-run, the checker records the path, size, modification time and status-change time of every file under the
-  site-packages of each Python the steps start (at most 3; `__pycache__` left out; about 0.3 s each time for 30,000
-  files, measured). A new, edited or removed file (a `.pth`, `sitecustomize.py`, an installed package's `runner.py`) is
-  Can't tell, naming it. Setup steps may install there, so the look starts after them. **It does not see:** a 4th
+- **The Python's site-packages and the toolchain folders are shared.** Before and after any setup steps and again after
+  the re-run, the checker records the path, size, modification time and status-change time of every file under the
+  site-packages of each Python the steps start (at most 3; `.pyc` files included; about 0.3 s each time for 30,000
+  files, measured). A new, edited or removed file (a `.pth`, `sitecustomize.py`, an installed package's `runner.py`, a
+  `.pyc` that was there before) is Can't tell, naming it. The one exception is a new `.pyc` in `__pycache__` that
+  Python writes itself: named `<module>.<tag>.pyc`, beside a `.py` that did not change, with a timestamp header of that
+  Python's magic and the source's mtime and size. **A forged `.pyc` with such a header, for a module that had none, is
+  not seen.** Setup steps may install into site-packages, so the end is compared with the look taken after them; but
+  when setup changed anything there, the run at the base (which starts with the same files) is not made, no row says
+  "fails at the base", and the failed row says why. The base run's folder has a random name with no fixed prefix. **It
+  does not see:** a 4th
   Python and up; Pythons the tests start themselves; writes outside the repo and these folders; `RUSTUP_HOME`,
   `PYENV_ROOT`, `ASDF_DATA_DIR` and `VOLTA_HOME` (a planted shim or toolchain there is used by the base run too);
   anything else on your `PATH`; and the forged result of R2 above.

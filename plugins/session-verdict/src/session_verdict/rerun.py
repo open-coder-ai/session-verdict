@@ -1071,17 +1071,44 @@ def repo_state(top: Path) -> dict[str, str]:
     return state
 
 
-_SITE_CODE = ("import json, site, sysconfig; print(json.dumps([*site.getsitepackages(), "
-              "sysconfig.get_path('purelib'), sysconfig.get_path('platlib')]))")
+_SITE_CODE = ("import importlib.util, json, site, sys, sysconfig; print(json.dumps({'dirs': [*site.getsitepackages(), "
+              "sysconfig.get_path('purelib'), sysconfig.get_path('platlib')], 'magic': importlib.util.MAGIC_NUMBER.hex(), "
+              "'tag': sys.implementation.cache_tag}))")
 _SITE_CAP = 500_000
 
 
-def startup_state(setting: Setting, env: dict[str, str]) -> dict[str, str]:
+def _pyc_is_python_own(path: str, rel: str, folder: str, magic: bytes, tag: str, now: dict, before: dict, key) -> bool:
+    """Whether a `.pyc` that was not there before the run is one Python itself writes: it sits in `__pycache__` as
+    `<module>.<tag>.pyc` beside a `.py` that is unchanged since the first look, and its header is a timestamp pyc of this
+    Python (magic, flags 0, the source's modification time and size). A forged file with a copied header passes this:
+    the check only keeps ordinary imports from reading as changes, and SECURITY.md says so."""
+    head, name = os.path.split(rel)
+    stem, _, rest = name.partition(".")
+    if os.path.basename(head) != "__pycache__" or rest != f"{tag}.pyc":
+        return False
+    src_rel = os.path.join(os.path.dirname(head), stem + ".py")
+    src = os.path.join(folder, src_rel)
+    try:
+        st = os.lstat(src)
+        with open(path, "rb") as f:
+            header = f.read(16)
+    except OSError:
+        return False
+    same = f"{st.st_size}:{st.st_mtime_ns}:{st.st_ctime_ns}"
+    if before.get(key(src_rel)) != same or len(header) < 16:
+        return False
+    return (header[:4] == magic and header[4:8] == b"\0\0\0\0"
+            and int.from_bytes(header[8:12], "little") == int(st.st_mtime) & 0xFFFFFFFF
+            and int.from_bytes(header[12:16], "little") == st.st_size & 0xFFFFFFFF)
+
+
+def startup_state(setting: Setting, env: dict[str, str], before: dict[str, str] | None = None) -> dict[str, str]:
     """Every file under the site-packages of each Python the steps start (at most 3) as its size, modification time and
-    status-change time (stat only, no hashing; `__pycache__` and `.pyc` left out, since a Python writes them on import).
-    Every run and the run at the base share these folders: a `.pth`, `sitecustomize.py` or an edited installed package
-    (`_pytest/runner.py`) changed in one run runs in every later one. Best-effort: a Python that cannot be asked is
-    skipped, and a 4th Python and up, or one a test starts itself, is not looked at."""
+    status-change time (stat only, no hashing), `.pyc` files included. Every run and the run at the base share these
+    folders: a `.pth`, `sitecustomize.py`, an edited installed package (`_pytest/runner.py`) or a rewritten `.pyc` in one
+    run runs in every later one. Given the look from before the run, a `.pyc` that is new and that Python writes itself
+    for an unchanged source (see _pyc_is_python_own) is left out, so an ordinary first import is not a change. Best-effort:
+    a Python that cannot be asked is skipped, and a 4th Python and up, or one a test starts itself, is not looked at."""
     seen: dict[str, str] = {}
     steps = (*setting.setup, *setting.commands)
     programs = list(dict.fromkeys(s.argv[0] for s in steps if s.argv and _is_python(s.argv[0])))
@@ -1092,25 +1119,28 @@ def startup_state(setting: Setting, env: dict[str, str]) -> dict[str, str]:
         try:
             done = subprocess.run([found, "-I", "-c", _SITE_CODE], cwd=tempfile.gettempdir(), env=env,
                                   stdin=subprocess.DEVNULL, capture_output=True, timeout=30, check=False)
-            folders = json.loads(done.stdout.decode("utf-8", errors="replace") or "[]")
-        except (OSError, ValueError, subprocess.SubprocessError):
+            facts = json.loads(done.stdout.decode("utf-8", errors="replace") or "{}")
+            folders, magic, tag = facts["dirs"], bytes.fromhex(facts["magic"]), facts["tag"]
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
             continue
         label = f"in {os.path.basename(found)}'s site-packages"
         for folder in dict.fromkeys(f for f in folders if isinstance(f, str) and os.path.isdir(f)):
-            for dirpath, dirnames, filenames in os.walk(folder):
-                dirnames[:] = [d for d in dirnames if d != "__pycache__"]
+            def key(rel: str, label: str = label) -> str:
+                return f"python package file {rel} ({label})"
+            for dirpath, _dirs, filenames in os.walk(folder):
                 for name in filenames:
-                    if name.endswith((".pyc", ".pyo")):
-                        continue
                     if len(seen) >= _SITE_CAP:
                         raise RepoChanged(f"could not check all files: more than {_SITE_CAP} files in {label}")
                     path = os.path.join(dirpath, name)
+                    rel = os.path.relpath(path, folder)
                     try:
                         st = os.lstat(path)
                     except OSError:
                         continue
-                    seen[f"python package file {os.path.relpath(path, folder)} ({label})"] = \
-                        f"{st.st_size}:{st.st_mtime_ns}:{st.st_ctime_ns}"
+                    if before is not None and name.endswith(".pyc") and key(rel) not in before and \
+                            _pyc_is_python_own(path, rel, folder, magic, tag, seen, before, key):
+                        continue
+                    seen[key(rel)] = f"{st.st_size}:{st.st_mtime_ns}:{st.st_ctime_ns}"
     return seen
 
 
@@ -1285,12 +1315,15 @@ def rerun_all(repo: Path, setting: Setting, base: str | None = None) -> tuple[tu
             started = time.monotonic()
             deadline = started + _MAX_SECONDS
             setup = None
+            # setup steps may install into a Python's site-packages, so the look that the end is compared with is taken
+            # after them; a change they made is not an error but it taints the run at the base (it runs in those too)
+            site_pre = startup_state(setting, site_env) if setting.setup else None
             if setting.setup:
                 running = names[0]
                 setup = _setup(setting, tree, run_root, checked, repo, deadline)
                 results.append(setup)
-            # setup steps may install into a Python's site-packages: the look at those folders starts after them
             site_before = startup_state(setting, site_env)
+            tainted = repo_moved(site_pre, site_before) if site_pre is not None else None
             stopped = f"setup failed: {setup.reason}" if setup is not None and setup.outcome != "pass" else None
             for step in setting.commands:
                 running = step
@@ -1303,10 +1336,17 @@ def rerun_all(repo: Path, setting: Setting, base: str | None = None) -> tuple[tu
                 results.append(_command(step, tree, run_root, repo, len(results), bool(setting.setup), checked,
                                         deadline))
                 running = None
-            if base is not None and any(r.outcome == "failed" for r in results):
+            if base is not None and tainted is not None and any(r.outcome == "failed" for r in results):
+                # a setup step changed what the Python starts with, and the base run starts with it too: whether the
+                # same tests fail at the base cannot be told, and "fails at the base" is never claimed
+                note = f"; not compared with the base: setup changed the Python's site-packages ({tainted})"
+                results = [dataclasses.replace(r, reason=r.reason + note) if r.outcome == "failed" else r
+                           for r in results]
+            elif base is not None and any(r.outcome == "failed" for r in results):
                 running = Step("base", (), 0)
                 results = _at_base(repo, setting, results, base, run_root, started, deadline)
-            moved = repo_moved({**before, **site_before}, {**repo_state(repo), **startup_state(setting, site_env)})
+            moved = repo_moved({**before, **site_before},
+                               {**repo_state(repo), **startup_state(setting, site_env, site_before)})
             if moved is not None:
                 # the re-run ran the change's own code; whatever it did to the real repo, no result of it can be trusted
                 raise RepoChanged(f"the repo changed while the check ran ({moved})")
@@ -1337,9 +1377,9 @@ def _at_base(repo: Path, setting: Setting, results: list[RerunResult], base: str
     """Run each failed command once at the base commit; a row whose failing tests all fail there too is marked, since
     the session did not break them. A base that cannot be checked out, or a command with no per-test results, leaves
     the row as it was."""
-    # the base run has a folder of its own, with a name the changed code could not know while it ran: no HOME, TMPDIR
-    # or file the head run left behind can steer it
-    own = Path(tempfile.mkdtemp(prefix="base-", dir=run_root))
+    # the base run has a folder of its own, with a random name and no fixed prefix, so the changed code cannot know it
+    # while it runs: no HOME, TMPDIR or file the head run left behind can steer it
+    own = Path(tempfile.mkdtemp(prefix="", dir=run_root))
     try:
         prepare_copy(repo, own / "tree", base)
     except UnsafeRepoConfig:

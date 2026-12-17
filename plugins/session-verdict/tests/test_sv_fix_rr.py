@@ -511,8 +511,9 @@ def test_m1_the_base_run_never_shares_a_home_with_the_head_run(tmp_path):
     rerun_all(repo, setting, start)
     rows = [line.split(" ", 2) for line in log.read_text().splitlines()]
     assert len(rows) >= 2
-    base = [r for r in rows if Path(r[2]).parent.name.startswith("base-")]
-    head = [r for r in rows if r not in base]
+    head = [r for r in rows if r[2] == rows[0][2]]
+    base = [r for r in rows if r[2] != rows[0][2]]
+    assert not Path(base[0][2]).parent.name.startswith("base")  # a random name, no fixed prefix to look for
     assert base and head and {r[0] for r in head}.isdisjoint(r[0] for r in base)  # a HOME of its own
     assert len({r[0] for r in head}) == 1 and base[0][1] == "False"  # nothing the head run planted is there
     assert all(Path(r[2]).name == "tree" for r in rows)
@@ -887,3 +888,65 @@ def test_recheck_3_a_setup_step_may_install_into_site_packages(tmp_path):
     check_step = Step("t", (py, "-c", "import pkgx.new; print('1 passed in 0.1s')"), 30)
     (_setup_row, row), _ = rerun_all(repo, Setting((install,), (check_step,)))
     assert row.outcome == "pass"
+
+
+# -- the third security recheck -----------------------------------------------------------------------------------
+
+
+def _compiled_package(tmp_path):
+    """A venv with a package whose bytecode is compiled before the run, as an installed package's is."""
+    py, site_dir = _venv_with_package(tmp_path)
+    subprocess.run([py, "-m", "compileall", "-q", str(site_dir / "pkgx")], check=True, capture_output=True)
+    (pyc,) = (site_dir / "pkgx" / "__pycache__").glob("runner.*.pyc")
+    return py, site_dir, pyc
+
+
+@posix
+def test_recheck_3_a_pyc_that_existed_before_the_run_and_is_forged_with_its_header_is_seen(tmp_path):
+    py, _site, pyc = _compiled_package(tmp_path)
+    repo, _ = session(tmp_path, BASE, {"notes.txt": "x\n"})
+    forge = (f"p = {str(pyc)!r}; head = open(p, 'rb').read(16); "
+             "open(p, 'wb').write(head + b'forged'); import os; os.utime(p, (1, 1))")
+    with pytest.raises(rerun.RepoChanged, match=r"python package file pkgx/__pycache__/runner\."):
+        rerun_all(repo, Setting((), (Step("t", (py, "-c", forge), 30),)))
+
+
+@posix
+def test_recheck_3_other_new_files_under_pycache_are_seen(tmp_path):
+    py, site_dir, pyc = _compiled_package(tmp_path)
+    repo, _ = session(tmp_path, BASE, {"notes.txt": "x\n"})
+    cache = site_dir / "pkgx" / "__pycache__"
+    plants = {"a text file": "zz.txt", "a pyc with no source": "orphan.cpython-0.pyc",
+              "a pyc with a bad header": pyc.name.replace("runner", "newmod")}
+    for name in plants.values():
+        plant = f"open({str(cache / name)!r}, 'wb').write(b'x' * 32)"
+        with pytest.raises(rerun.RepoChanged, match="python package file"):
+            rerun_all(repo, Setting((), (Step("t", (py, "-c", plant), 30),)))
+        (cache / name).unlink()
+
+
+@posix
+def test_recheck_3_a_pyc_python_writes_itself_for_an_unchanged_source_is_not_a_change(tmp_path):
+    py, site_dir, _pyc = _compiled_package(tmp_path)
+    write(site_dir, {"pkgx/fresh.py": "z = 1\n"})
+    repo, _ = session(tmp_path, BASE, {"notes.txt": "x\n"})
+    step = Step("t", (py, "-c", "import pkgx.fresh, pkgx.runner; print('1 passed in 0.1s')"), 30)
+    (row,), _ = rerun_all(repo, Setting((), (step,)))
+    assert row.outcome == "pass" and any((site_dir / "pkgx" / "__pycache__").glob("fresh.*.pyc"))
+
+
+@posix
+def test_recheck_3_setup_that_changes_site_packages_means_no_fails_at_base_claim(tmp_path):
+    venv = tmp_path / "venv"
+    subprocess.run([PY, "-m", "venv", "--system-site-packages", str(venv)], check=True, capture_output=True)
+    py = str(venv / "bin" / "python")
+    site_dir = subprocess.run([py, "-c", "import site; print(site.getsitepackages()[0])"], check=True,
+                              capture_output=True, text=True).stdout.strip()
+    repo, start = session(tmp_path, BASE, {"notes.txt": "x\n"})
+    pytest_step = Step("pytest", (py, "-m", "pytest", "-q"), 120)
+    plain, _ = rerun_all(repo, Setting((), (pytest_step,)), start)
+    assert plain[0].outcome == "failed" and plain[0].fails_at_base  # no setup: the same failure at the base is told
+    plant = Step("plant", (py, "-c", f"open({str(Path(site_dir, 'zz.pth'))!r}, 'w').write('import os')"), 30)
+    (_setup_row, row), _ = rerun_all(repo, Setting((plant,), (pytest_step,)), start)
+    assert row.outcome == "failed" and not row.fails_at_base
+    assert "not compared with the base" in row.reason and "zz.pth" in row.reason

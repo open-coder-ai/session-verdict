@@ -68,6 +68,7 @@ from .rerun import CopyInfo, rerun_all
 from .risk import ReadFirst, read_first
 from .setting import Setting, load_setting, source_line, suggest
 from .text import controls, escape, inline, quote, short_id, untrusted
+from .vendors import witness
 from .verdict import (
     Decision,
     branch_moved_gap,
@@ -242,6 +243,8 @@ def _check_in(root_fd, target, session_id, repo, base, children, session_file, i
             outcome.decision, missing, outcome.read_first.unlisted if outcome.read_first else None, nxt))
     elif file_note is not None:
         outcome = dataclasses.replace(outcome, facts=dataclasses.replace(outcome.facts, read_from=file_note))
+    if source is not None and witness.is_unwitnessed(agent):
+        outcome = dataclasses.replace(outcome, decision=witness.capped(outcome.decision, agent))  # V-D6
     text, kept, total = bounded_record(outcome, timeline, claims, MAX_ARTIFACT_BYTES)
     if kept is not None:
         cut = json.loads(text)["truncated"]

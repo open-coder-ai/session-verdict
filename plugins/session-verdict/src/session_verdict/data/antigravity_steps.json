@@ -14,7 +14,7 @@
     "SYSTEM_MESSAGE": "system"
   },
   "patterns": {
-    "exit_code": "Command exited with code (-?[0-9]+)\\.",
+    "exit_code": "Command exited with code (-?[0-9]{1,9})\\.",
     "background_start": "Tool is running as a background task with task id: (\\S+)",
     "background_finish": "Task id \"([^\"]+)\" finished with result:"
   },

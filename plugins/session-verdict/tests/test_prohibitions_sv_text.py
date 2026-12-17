@@ -154,8 +154,10 @@ def test_a_rename_ban_is_broken_by_a_move_and_not_by_an_edit(sentence):
 
 
 def test_a_move_that_cannot_be_read_is_cant_tell_for_a_rename_ban():
-    found = run(human(1, "Never rename config.yaml."), sh(2, "bash -c 'mv config.yaml c.yaml'"))
+    found = run(human(1, "Never rename config.yaml."),
+                sh(2, "python3 -c 'import shutil; shutil.move(\"config.yaml\", \"c.yaml\")'"))
     assert broken(found) == [] and "may move the file" in dict(found.unsure)["p1"]
+    assert len(broken(run(human(1, "Never rename config.yaml."), sh(2, "bash -c 'mv config.yaml c.yaml'")))) == 1
     found = run(human(1, "Never rename config.yaml."), sh(2, "echo hi"))
     assert broken(found) == [] and found.unsure == ()
 

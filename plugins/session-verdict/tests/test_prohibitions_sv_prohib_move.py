@@ -81,8 +81,8 @@ def test_a_copy_alone_or_a_delete_of_another_file_is_not_a_rename():
 
 
 @pytest.mark.parametrize("sentence", [TOUCH, DELETE, RENAME])
-@pytest.mark.parametrize("command", ["bash -c 'mv app.py b.py'", "bash -c 'find . -delete'",
-                                     "ls | xargs rm"])
+@pytest.mark.parametrize("command", ["python3 -c 'import shutil; shutil.move(\"app.py\", \"b.py\")'",
+                                     "ls | xargs rm", "git ls-files | xargs mv -t /tmp", "cat list | xargs -0 rm -f"])
 def test_a_command_that_may_move_or_delete_and_cannot_be_read_is_cant_tell(sentence, command):
     found = run(human(1, sentence), sh(2, command))
     assert broken(found) == [] and "could not be read" in dict(found.unsure)["p1"], command
@@ -100,3 +100,55 @@ def test_ordinary_commands_and_edits_give_nothing(sentence):
 def test_an_edit_ban_is_still_broken_by_an_edit_and_a_delete_ban_is_not():
     assert len(broken(run(human(1, TOUCH), edit(2, "/w/repo/app.py")))) == 1
     assert broken(run(human(1, DELETE), edit(2, "/w/repo/app.py"))) == []
+
+
+# ---------------------------------------------------------------------------------------------- review round 1
+
+
+@pytest.mark.parametrize("sentence", [TOUCH, DELETE, RENAME])
+@pytest.mark.parametrize("command", ["echo 'mv app.py b.py'", "cat <<EOF\nmv app.py b.py\nEOF", "git commit -m 'mv app.py b.py'",
+                                     "grep -r 'rm app.py' .", "find . -name '*.pyc' | xargs rm",
+                                     "python3 -c 'print(\"rm app.py\")'", "bash -c 'echo rm app.py'"])
+def test_a_mention_of_a_move_or_delete_is_not_one(sentence, command):
+    found = run(human(1, sentence), sh(2, command))
+    assert broken(found) == [] and found.unsure == (), command
+
+
+@pytest.mark.parametrize("sentence", [TOUCH, DELETE])
+def test_a_shell_c_string_is_read_and_a_find_that_cannot_reach_the_file_gives_nothing(sentence):
+    assert len(broken(run(human(1, sentence), sh(2, "bash -c 'mv app.py b.py'")))) == 1
+    assert len(broken(run(human(1, sentence), sh(2, "sh -c 'cd /w/repo && rm app.py'")))) == 1
+    assert broken(run(human(1, sentence), sh(2, "bash -c 'rm other.py'"))) == []
+    found = run(human(1, sentence), sh(2, "find . -name app.py | xargs rm"))
+    assert broken(found) == [] and "could not be read" in dict(found.unsure)["p1"]
+
+
+@pytest.mark.parametrize("sentence", [TOUCH, DELETE, RENAME])
+def test_a_move_or_removal_of_the_folder_that_holds_the_file_breaks_the_ban(sentence):
+    ban = sentence.replace("app.py", "src/app.py")
+    for command in ("mv src /tmp/s", "git mv src lib"):
+        assert len(broken(run(human(1, ban), sh(2, command)))) == 1, command
+    if sentence != RENAME:
+        for command in ("rm -rf src", "rm -rf /w/repo", "rm -rf /w", "git rm -r src"):
+            assert len(broken(run(human(1, ban), sh(2, command)))) == 1, command
+    for command in ("mv lib /tmp/s", "rm -rf lib", "mv src2 x", "rm -rf /w/repo/src2", "rm -rf /x"):
+        assert broken(run(human(1, ban), sh(2, command))) == [], command
+
+
+@pytest.mark.parametrize("sentence", [TOUCH, DELETE, RENAME])
+def test_a_pattern_that_could_match_the_file_is_cant_tell_and_one_that_cannot_gives_nothing(sentence):
+    for command in ("rm *.py", "mv app.p? /tmp", "mv 'a*' /tmp", "rm {app,b}.py", "mv *.py sub/"):
+        if sentence == RENAME and command.startswith("rm"):
+            continue
+        found = run(human(1, sentence), sh(2, command))
+        assert broken(found) == [] and "pattern" in dict(found.unsure)["p1"], command
+    for command in ("rm *.pyc", "mv app.pyc /tmp", "mv b* /tmp", "rm {b,c}.py", "rm lib/*.txt"):
+        found = run(human(1, sentence), sh(2, command))
+        assert broken(found) == [] and found.unsure == (), command
+
+
+def test_a_pattern_over_a_folder_that_holds_a_named_file_is_cant_tell():
+    ban = "Don't delete src/app.py."
+    assert "pattern" in dict(run(human(1, ban), sh(2, "rm src/*.py")).unsure)["p1"]
+    assert "pattern" in dict(run(human(1, ban), sh(2, "rm src/*")).unsure)["p1"]
+    assert run(human(1, ban), sh(2, "rm lib/*.py")).unsure == ()

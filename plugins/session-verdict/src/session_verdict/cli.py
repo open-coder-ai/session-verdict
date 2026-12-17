@@ -859,7 +859,8 @@ def _parser() -> argparse.ArgumentParser:
                      help="the agent whose session is checked: a name from data/agents.json (default claude_code). "
                           "An agent whose reader is not witnessed is checked without its session: at most Can't tell")
     commands.add_parser("record-base", help="for the plugin's SessionStart hook: record the repo's HEAD from the hook "
-                                            "input on stdin; prints nothing and exits 0")
+                                            "input on stdin (--agent NAME names the agent instead of "
+                                            "guessing it from the payload); prints nothing and exits 0")
     commands.add_parser("record-event", help="for another agent's tool hook: record one tool event from the hook input "
                                              "on stdin; prints nothing and exits 0")
     where = commands.add_parser("asks-path", help="print the folder `check --in-session` reads asks.json from for the "
@@ -1031,7 +1032,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             from .basefile import run
 
-            return run()
+            return run(args=argv[1:])
         except BaseException:  # noqa: BLE001
             return 0
     if argv[:1] == ["record-event"]:

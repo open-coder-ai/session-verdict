@@ -136,6 +136,8 @@ def test_a_name_that_is_not_hex_keeps_its_old_path_and_is_not_independent(tmp_pa
 
 
 def test_a_recorded_id_is_read_as_an_object_only(tmp_path):
+    """Also the test that kills mutant M11 (SV-DT M5): with the id read through `_commit` (a ref, `^{commit}`) and no
+    check that the commit is the id itself, the 12-hex branch below stands in for the base and this fails."""
     repo, start = failing_base(tmp_path)
     run(repo, "branch", start[:12], "HEAD")
     rec = SimpleNamespace(head=start[:12], at=None, mtime=None, reflog_count=None, source="startup")
@@ -355,3 +357,60 @@ def test_a_folder_with_no_dot_git_keeps_the_old_text(tmp_path):
     plain = tmp_path / "plain"
     plain.mkdir()
     assert "not a git repository" in gitrepo.repo_facts(plain).problems[0]
+
+
+# -- SV-DT M5 (mutant M11): a missing 40-hex recorded id must not be read through a branch of that name ---------------
+
+def test_a_missing_recorded_id_is_not_read_through_a_branch_named_like_it(tmp_path):
+    repo, start = failing_base(tmp_path)
+    missing = "ab" * 20  # a full-length id that names no object
+    run(repo, "branch", missing, "HEAD")  # a branch of that name, at the agent's commit
+    rec = SimpleNamespace(head=missing, at=None, mtime=None, reflog_count=None, source="startup")
+    assert "is not a commit in this repo" in gitrepo._recorded_base(repo, rec)
+    rec.head = start  # the correct twin: the real id is accepted as itself
+    used = gitrepo._recorded_base(repo, rec)
+    assert isinstance(used, BaseInfo) and used.commit == start
+
+
+# -- record-base --agent NAME (SV-PK I1) ---
+
+def hook_payload(cwd):
+    """A Claude-shaped SessionStart payload, as Codex and Droid send."""
+    return {"session_id": SID, "hook_event_name": "SessionStart", "source": "startup", "cwd": str(cwd)}
+
+
+def test_agent_arg_reads_both_spellings_and_nothing_else():
+    from session_verdict.basefile import agent_arg
+    assert agent_arg(["--agent", "codex_cli"]) == "codex_cli"
+    assert agent_arg(["--agent=factory_droid"]) == "factory_droid"
+    assert agent_arg([]) is None and agent_arg(["--other", "x"]) is None
+    assert agent_arg(["--agent"]) == ""
+
+
+def test_a_named_agent_replaces_the_guess_and_no_name_changes_nothing(tmp_path):
+    from session_verdict import basefile
+    repo, _ = failing_base(tmp_path)
+    payload = hook_payload(repo)
+    assert basefile._hook(payload)["agent"] == "claude_code"  # no --agent: unchanged
+    assert basefile._hook(payload, "codex_cli")["agent"] == "codex_cli"
+    assert basefile._hook(payload, "factory_droid")["agent"] == "factory_droid"
+    assert basefile._hook(payload, "claude_code")["agent"] == "claude_code"
+    assert basefile._hook(payload, "not_an_agent") is None and basefile._hook(payload, "") is None
+    bad = {**payload, "hook_event_name": "Stop"}
+    assert basefile._hook(bad, "codex_cli") is None  # the payload is still checked
+
+
+def test_record_base_with_agent_writes_the_named_agent(tmp_path):
+    import io
+
+    from session_verdict import basefile
+    repo, _ = failing_base(tmp_path)
+    data = json.dumps(hook_payload(repo)).encode()
+    for args, want in ((["--agent", "codex_cli"], "codex_cli"), ([], "claude_code")):
+        state = tmp_path / "state" / "session-verdict" / SID
+        if state.exists():
+            for f in state.iterdir():
+                f.unlink()
+        assert basefile.run(io.BytesIO(data), args) == 0
+        # a Claude Code file has no agent key, byte for byte as it always was
+        assert json.loads((state / "base.json").read_text(encoding="utf-8")).get("agent", "claude_code") == want

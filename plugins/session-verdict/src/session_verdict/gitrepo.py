@@ -580,7 +580,10 @@ def _env(file_transport: bool = False) -> dict:
     # log.showSignature and merge.verifySignatures would make log, show and merge start gpg on a gpgsig header
     fixed = [("core.fsmonitor", "false"), ("log.showSignature", "false"), ("merge.verifySignatures", "false"),
              ("core.hooksPath", no_hooks_dir()), ("protocol.allow", "never"),
-             ("protocol.ext.allow", "never"), ("protocol.file.allow", "user" if file_transport else "never")]
+             ("protocol.ext.allow", "never"),
+             # a graft file is never read, so git's hint about it must not stand in for the real cause of an error;
+             # a commit-graph file is a cache whose parents are not checked against the commits
+             ("advice.graftFileDeprecated", "false"), ("core.commitGraph", "false"), ("protocol.file.allow", "user" if file_transport else "never")]
     excludes = global_ignore().excludes
     if excludes:
         # the one key read from the global config, which is otherwise left out (GIT_CONFIG_GLOBAL=/dev/null)
@@ -789,6 +792,7 @@ def _commit(repo: Path, rev: str) -> str | None:
 
 
 _HEX_ID = re.compile(r"[0-9a-fA-F]{4,64}")
+_PEELED_ID = re.compile(r"([0-9a-fA-F]{4,64})(?:\^\{commit\}|\^0|~0)")
 _FULL_ID = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 _MAX_ID_MATCHES = 16
 _MAX_SHALLOW_IDS = 64
@@ -919,8 +923,10 @@ def _default_base(repo: Path, explicit: str | None, session_start: str | None) -
     if explicit is not None:
         if explicit.startswith("-"):
             return BaseInfo(explicit, None, (f"base {untrusted(explicit)} is not a ref name",))
-        if _HEX_ID.fullmatch(explicit):
-            return _typed_id(repo, explicit)
+        peeled = _PEELED_ID.fullmatch(explicit)
+        if _HEX_ID.fullmatch(explicit) or peeled:
+            # `<hex>^{commit}`, `<hex>^0` and `<hex>~0` name the same commit as `<hex>`: read from objects the same way
+            return _typed_id(repo, peeled.group(1) if peeled else explicit)
         commit = _commit(repo, explicit)
         if commit is None:
             return BaseInfo(explicit, None, (f"base {untrusted(explicit)} was not found in this repo",))

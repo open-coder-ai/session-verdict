@@ -414,3 +414,53 @@ def test_record_base_with_agent_writes_the_named_agent(tmp_path):
         assert basefile.run(io.BytesIO(data), args) == 0
         # a Claude Code file has no agent key, byte for byte as it always was
         assert json.loads((state / "base.json").read_text(encoding="utf-8")).get("agent", "claude_code") == want
+
+
+# -- security review of #91: M-a, M-b, M-c and a nit -----------------------------------------------------------------
+
+def fixed_config() -> dict:
+    env = gitrepo._env()
+    return {env[f"GIT_CONFIG_KEY_{i}"]: env[f"GIT_CONFIG_VALUE_{i}"] for i in range(int(env["GIT_CONFIG_COUNT"]))}
+
+
+def test_the_fixed_config_turns_off_the_graft_hint_and_the_commit_graph():
+    fixed = fixed_config()
+    assert fixed["advice.graftFileDeprecated"] == "false" and fixed["core.commitGraph"] == "false"
+    assert fixed["core.fsmonitor"] == "false"  # the earlier keys are still there
+
+
+def test_a_git_error_names_its_cause_not_the_graft_hint(tmp_path):
+    repo, _, _, c = three(tmp_path)
+    (repo / ".git" / "info").mkdir(exist_ok=True)
+    (repo / ".git" / "info" / "grafts").write_text(f"{c} {c}\n", encoding="ascii")
+    with pytest.raises(gitrepo.GitError) as err:
+        gitrepo.git(repo, "cat-file", "-p", "cd" * 20)
+    assert "graft" not in str(err.value).lower()
+
+
+@pytest.mark.parametrize("suffix", ["^{commit}", "^0", "~0"])
+def test_a_peeled_hex_is_read_from_objects_only(tmp_path, suffix):
+    repo, start = failing_base(tmp_path)
+    plain = resolve_base(repo, start[:12] + suffix, None)
+    assert (plain.commit, plain.independent, plain.problems) == (start, True, ())  # the correct twin
+    assert resolve_base(repo, start + suffix, None).independent
+    run(repo, "branch", start[:12], "HEAD")  # the agent's shell
+    shadowed = resolve_base(repo, start[:12] + suffix, None)
+    assert shadowed.commit is None and not shadowed.independent and "also the name of the ref" in shadowed.problems[0]
+    assert resolve_base(repo, start + suffix, None).commit == start
+
+
+def test_a_name_with_a_suffix_that_is_not_hex_keeps_the_ref_path(tmp_path):
+    repo, start = failing_base(tmp_path)
+    run(repo, "branch", "keep", start)
+    got = resolve_base(repo, "keep^0", None)
+    assert got.commit == start and not got.independent
+
+
+def test_the_unread_gap_says_its_scope_once(tmp_path, monkeypatch):
+    repo, start = failing_base(tmp_path)
+    write(repo, {f"data{i}.txt": "row\n" * 100 for i in range(4)})
+    monkeypatch.setitem(gitrepo._LIMITS, "max_untracked_total_bytes", 500)
+    _, report, _ = checked(tmp_path, repo, "--base", start)
+    line = next(ln for ln in report.splitlines() if "without being read" in ln)
+    assert line.count("Affects: no final claim") == 1

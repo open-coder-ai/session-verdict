@@ -521,7 +521,7 @@ def _extra_gaps(side: _Side, timeline: Timeline, judged: Judged, differs: bool,
     if unread:
         gaps.append(Gap("untracked_unread", f"{unread} untracked file(s) were counted as changed without being read: "
                                             "together they are past the byte budget for one check, so their lines "
-                                            "are not compared. Affects: no final claim.", (), None))
+                                            "are not compared.", (), None))
     return tuple(gaps)
 
 

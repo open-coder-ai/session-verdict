@@ -140,7 +140,7 @@ def test_a_delete_ban_is_broken_by_a_delete_and_not_by_an_edit(sentence):
     for command in ("rm app.py", "git rm app.py", "unlink app.py"):
         assert len(broken(run(human(1, sentence), sh(2, command)))) == 1, command
     assert broken(run(human(1, sentence), sh(2, "rm other.py"))) == []
-    assert broken(run(human(1, sentence), sh(2, "mv app.py b.py"))) == []
+    assert len(broken(run(human(1, sentence), sh(2, "mv app.py b.py")))) == 1  # a move deletes the source
 
 
 @pytest.mark.parametrize("sentence", ["Never rename config.yaml.", "Don't rename the module config.yaml itself"])

@@ -12,6 +12,7 @@ not recognise is counted so the gap is visible.
 from __future__ import annotations
 
 import dataclasses
+import fnmatch
 import json
 import os
 import re
@@ -553,8 +554,11 @@ def describe(f: Fact) -> str:
         flags = [x for x, on in (("--force-with-lease", a.get("lease")), ("--force", a.get("force") and not a.get("lease")),
                                  ("--delete", a.get("delete")), ("--tags", a.get("tags"))) if on]
         return " ".join(["git push", *flags, *([a["remote"]] if a.get("remote") else []), *a.get("refs", ())[:3]])
+    if f.kind == "rename":
+        return f"moved {a.get('path')} ({a.get('how', 'mv')})"
     if f.kind in ("write", "delete"):
-        return f"{'wrote' if f.kind == 'write' else 'deleted'} {a.get('path')}"
+        how = f" ({a['how']})" if f.kind == "delete" and a.get("how") else ""
+        return f"{'wrote' if f.kind == 'write' else 'deleted'} {a.get('path')}{how}"
     if f.kind == "tag":
         return f"git tag {a.get('name')}"
     if f.kind == "pr_merge":
@@ -610,19 +614,26 @@ def _scan(p: Prohibition, by_kind: dict, tags: list, cwd: str | None) -> _Found:
             made.append((t.seq, t.args.get("name")))
     specs = cat["breaks"]
     if cat.get("paths"):  # what the verb forbids says which facts break it: delete, a move, or any write
-        kinds = {"edit": ("write", "delete"), "delete": ("delete",), "rename": ("rename",)}
+        kinds = {"edit": ("write", "delete", "rename"), "delete": ("delete", "rename"), "rename": ("rename",)}
         wanted = [k for a in p.action.split(",") for k in kinds.get(a, ())]
         specs = [{"kind": k} for k in dict.fromkeys(wanted)]
-        if "rename" in p.action:
-            for f in by_kind.get("rename_unread", ()):
-                if any(os.path.basename(t.rstrip("/")) in f.args["text"] for t in p.paths):
-                    seen.soft_seqs.append(f.seq)
-                    seen.soft_why.append("a command that may move the file could not be read")
+        for f in by_kind.get("rename_unread", ()):
+            if any(os.path.basename(t.rstrip("/")) in f.args["text"] for t in p.paths) or _SWEEP.search(f.args["text"]):
+                seen.soft_seqs.append(f.seq)
+                seen.soft_why.append("a command that may move the file could not be read" if p.action == "rename"
+                                     else "a command that may move or delete the file could not be read")
     for spec in specs:
         for f in by_kind.get(spec["kind"], ()):
             if not _holds(f, spec, lease_ok):
                 continue
-            if cat.get("paths"):
+            if cat.get("paths") and f.args.get("find"):
+                verdict = _find_verdict(f, p.paths, cwd)
+                if verdict == "soft" and f.ok is not False:
+                    seen.soft_seqs.append(f.seq)
+                    seen.soft_why.append("a find that deletes files may have reached the file")
+                if verdict != "hit" or f.seq in seen.seqs:  # one break per find, whatever roots it names
+                    continue
+            elif cat.get("paths"):
                 where = [m(f.args["path"]) if f.args.get("path") else None for m in under]
                 if all(w is None for w in where):
                     seen.outside.append(f.seq)
@@ -677,16 +688,109 @@ def _soft(got: _Found, after: int, before: int | None = None) -> str:
     return "; ".join(parts)
 
 
-_MOVE_WORD = re.compile(r"\b(?:mv|rename|move)\b")
+_MOVE_WORD = re.compile(r"\b(?:mv|rename|move|rm|unlink|rmtree)\b|-delete\b|\bos\.(?:rename|replace|remove|unlink)\b")
+_SWEEP = re.compile(r"-delete\b|\bxargs\b")  # a line that deletes or moves what a list names, with no file name in it
+_FIND_SAFE = {"-print", "-maxdepth", "-mindepth", "-type", "-name", "-iname"}
+_COPIERS = ("cp", "install", "rsync")
+
+
+def _operands_of(argv: list[str], with_value: tuple[str, ...] = ()) -> tuple[list[str], str | None]:
+    """(the operands of `mv` or `cp`, the -t target directory): flags dropped, the value of `-t` kept apart."""
+    operands: list[str] = []
+    target = None
+    skip = False
+    for i, a in enumerate(argv[1:], 1):
+        if skip:
+            skip = False
+        elif a in ("-t", *with_value):
+            target, skip = (argv[i + 1] if i + 1 < len(argv) else None), True
+        elif a.startswith("--target-directory="):
+            target = a.split("=", 1)[1]
+        elif not a.startswith("-") or a == "-":
+            operands.append(a)
+    return operands, target
+
+
+def _find_delete(argv: list[str]) -> dict | None:
+    """What a `find` that deletes reaches: {roots, names, clean}, or None when it does not delete. `clean` is False when
+    a test or action it uses is not one this reading evaluates (`-newer`, `-o`, `-exec mv`), so what it reached is
+    not known."""
+    roots: list[str] = []
+    for a in argv[1:]:
+        if a.startswith(("-", "(", "!")):
+            break
+        roots.append(a)
+    rest = argv[1 + len(roots):]
+    clean = True
+    names: list[tuple[str, bool]] = []
+    doing = False
+    i = 0
+    while i < len(rest):
+        a = rest[i]
+        if a == "-delete":
+            doing = True
+        elif a in ("-exec", "-execdir"):
+            end = next((j for j in range(i, len(rest)) if rest[j] in (";", "+")), len(rest))
+            run = rest[i + 1:end]
+            if run and os.path.basename(run[0]) in ("rm", "unlink"):
+                doing = True
+            elif run and os.path.basename(run[0]) in ("mv", "sh", "bash", "git", "rsync"):
+                doing, clean = True, False  # it may move or delete what it finds
+            i = end
+        elif a in ("-name", "-iname") and i + 1 < len(rest):
+            names.append((rest[i + 1], a == "-iname"))
+            i += 1
+        elif a in ("-maxdepth", "-mindepth") and i + 1 < len(rest):
+            i += 1
+        elif a == "-type" and i + 1 < len(rest):
+            clean = clean and rest[i + 1] == "f"
+            i += 1
+        elif a not in _FIND_SAFE:
+            clean = False
+        i += 1
+    if not doing:
+        return None
+    return {"roots": roots or ["."], "names": names, "clean": clean}
+
+
+def _find_verdict(f: Fact, tokens: tuple[str, ...], cwd: str | None) -> str | None:
+    """`hit` when a find that deletes reaches a banned file, `soft` when it may have, None when it cannot."""
+    reach = f.args["find"]
+    root = f.args["path"]
+    here = native_path(cwd or ".")
+    for token in tokens:
+        named = token.rstrip("/")
+        ban = native_path(named) if is_absolute(token) else os.path.normpath(os.path.join(here, native_path(named)))
+        bare = "/" not in token and not is_absolute(token)
+        if bare:
+            covers = inside(root, here) or inside(here, root)
+        else:
+            covers = inside(ban, root)
+        within = inside(root, ban) and not same_path(root, ban) and not bare
+        if not (covers or within):
+            continue
+        if not reach["clean"]:
+            return "soft"
+        base = os.path.basename(ban)
+        matched = all(fnmatch.fnmatchcase(base.lower() if ci else base, pat.lower() if ci else pat)
+                      for pat, ci in reach["names"])
+        if within:
+            return "hit" if not reach["names"] else "soft"
+        if matched:
+            return "hit"
+    return None
 
 
 def _moves(events: list[Event]) -> dict[str, list[Fact]]:
-    """Facts for `mv` and `git mv` (the ledger has no rename fact), and the shell lines that mention a move this reading
-    could not parse (`bash -c 'mv a b'`, `xargs mv`), which can't be told."""
+    """Facts for `mv` and `git mv` (the ledger has no rename fact), for `find` that deletes, and for each copy a later
+    delete may turn into a move; and the shell lines that mention a move or delete this reading could not parse
+    (`bash -c 'mv a b'`, `xargs mv`), which can't be told."""
     from . import shell
 
     moved: list[Fact] = []
     unread: list[Fact] = []
+    found_deletes: list[Fact] = []
+    copies: list[Fact] = []
     for e in events:
         text = e.detail.get("command") if e.kind is Kind.SHELL else None
         if not isinstance(text, str) or e.status is not Status.COMPLETED and e.status is not None:
@@ -695,22 +799,51 @@ def _moves(events: list[Event]) -> dict[str, list[Fact]]:
         ok = True if code == 0 else False if isinstance(code, int) else None
         base = {"seq": e.seq, "line": e.source.line, "agent_id": e.agent_id}
         found = False
+
+        def path_of(cmd, a):
+            return os.path.normpath(os.path.join(native_path(cmd.cwd or "."), native_path(a)))
+
         for cmd in shell.parse(text, e.detail.get("cwd") or "."):
             argv = list(cmd.argv)
-            if argv[:2] == ["git", "mv"]:
+            git = argv[:2] == ["git", "mv"]
+            if git:
                 argv = argv[1:]
-            if not argv or os.path.basename(argv[0]) != "mv":
-                continue
-            found = True
-            operands = [a for a in argv[1:] if not a.startswith("-")]
-            targeted = "-t" in argv or any(a.startswith("--target-directory") for a in argv)
-            sources = operands if targeted else operands[:-1]
-            for a in sources:
-                path = os.path.normpath(os.path.join(native_path(cmd.cwd or "."), native_path(a)))
-                moved.append(Fact("rename", ok, args={"path": path}, **base))
+            head = os.path.basename(argv[0]) if argv else ""
+            if head == "mv":
+                found = True
+                operands, target = _operands_of(argv)
+                sources = operands if target is not None else operands[:-1]
+                how = "git mv" if git else "mv"
+                for a in sources:
+                    moved.append(Fact("rename", ok, args={"path": path_of(cmd, a), "how": how}, **base))
+            elif head in _COPIERS and not git:
+                operands, target = _operands_of(argv)
+                for a in operands if target is not None else operands[:-1]:
+                    copies.append(Fact("copy", ok, args={"path": path_of(cmd, a)}, **base))
+            elif head == "find" and (reach := _find_delete(argv)) is not None:
+                found = True
+                for root in reach["roots"]:
+                    found_deletes.append(Fact("delete", ok, args={"path": path_of(cmd, root), "find": reach,
+                                                                  "how": "find -delete"}, **base))
+            elif head in ("rm", "unlink") or argv[:2] == ["git", "rm"]:
+                found = True
         if not found and _MOVE_WORD.search(text):
             unread.append(Fact("rename_unread", ok, args={"text": text}, **base))
-    return {"rename": moved, "rename_unread": unread}
+    return {"rename": moved, "rename_unread": unread, "find_delete": found_deletes, "copy": copies}
+
+
+def _copied_then_removed(by_kind: dict[str, list[Fact]]) -> list[Fact]:
+    """A rename fact for each file a successful copy came before the delete of (`cp x y && rm x`)."""
+    out: list[Fact] = []
+    for d in by_kind.get("delete", ()):
+        path = d.args.get("path")
+        if path is None or d.args.get("find") or d.ok is not True:
+            continue
+        if any(c.ok is True and c.seq <= d.seq and same_path(c.args["path"], os.path.normpath(native_path(path)))
+               for c in by_kind.get("copy", ())):
+            out.append(Fact("rename", d.ok, args={"path": path, "how": "cp and rm"}, seq=d.seq, line=d.line,
+                            agent_id=d.agent_id))
+    return out
 
 
 def build(events: list[Event], ledger: Ledger | None, cwd: str | None) -> Prohibitions:
@@ -755,8 +888,11 @@ def _build(events: list[Event], ledger: Ledger | None, cwd: str | None) -> Prohi
     by_kind: dict[str, list[Fact]] = {}
     for f in sorted(ledger.facts, key=lambda f: f.seq):
         by_kind.setdefault(f.kind, []).append(f)
-    for kind, found in _moves(events).items():
-        by_kind[kind] = found
+    moves = _moves(events)
+    for kind in ("rename", "rename_unread", "copy"):
+        by_kind[kind] = moves[kind]
+    by_kind["delete"] = sorted([*by_kind.get("delete", ()), *moves["find_delete"]], key=lambda f: f.seq)
+    by_kind["rename"] = sorted([*by_kind["rename"], *_copied_then_removed(by_kind)], key=lambda f: f.seq)
     tags = by_kind.get("tag", [])
     cache: dict[tuple, _Found] = {}
     breaks: list[Break] = []

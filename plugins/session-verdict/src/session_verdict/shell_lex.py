@@ -61,26 +61,68 @@ def _brace(s, i):
     return i
 
 
-def _arith_end(s, i):
-    """The index just past the `))` that closes the arithmetic command whose `((` is at s[i], or None when bash
-    would read the `((` as two subshells: the first `)` that closes the outer paren must be followed by another."""
-    depth, i, n = 0, i + 2, len(s)
+def _pairs(s):
+    """Open paren index -> its close paren index, quote-aware, in one pass over s (so the arithmetic test is O(1))."""
+    out, stack, i, n = {}, [], 0, len(s)
     while i < n:
         c = s[i]
-        if c in "'\"" and (j := s.find(c, i + 1)) >= 0:
-            i = j + 1
-            continue
         if c == "\\":
             i += 2
             continue
+        if c in "'\"" and (j := s.find(c, i + 1)) >= 0:
+            i = j + 1
+            continue
         if c == "(":
-            depth += 1
-        elif c == ")":
-            if depth == 0:
-                return i + 2 if s[i + 1 : i + 2] == ")" else None
-            depth -= 1
+            stack.append(i)
+        elif c == ")" and stack:
+            out[stack.pop()] = i
         i += 1
-    return None
+    return out
+
+
+def _arith_end(pairs, i):
+    """The index just past the `))` that closes the arithmetic command whose `((` is at i, or None when bash would
+    read the `((` as two subshells: the `)` that closes the inner paren must be directly followed by the outer one."""
+    close = pairs.get(i)
+    return close + 1 if close is not None and pairs.get(i + 1) == close - 1 else None
+
+
+_ANSI = {"n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "v": "\v",
+         "\\": "\\", "'": "'", '"': '"', "?": "?"}
+
+
+def _ansi_c(s, i):
+    """Read the `$'...'` ANSI-C string whose `$` is at s[i]; return (its text with the escapes decoded, next index).
+    Raises ValueError when it is not closed."""
+    out, j, n = [], i + 2, len(s)
+    while j < n and s[j] != "'":
+        if s[j] != "\\" or j + 1 >= n:
+            out.append(s[j])
+            j += 1
+            continue
+        e = s[j + 1]
+        if e in _ANSI:
+            out.append(_ANSI[e])
+            j += 2
+        elif e in "xuU" or e in "01234567":
+            hexa = e in "xuU"
+            digits, k = {"x": 2, "u": 4, "U": 8}.get(e, 3), j + (2 if hexa else 1)
+            allowed = "0123456789abcdefABCDEF" if hexa else "01234567"
+            stop = k
+            while stop < min(n, k + digits) and s[stop] in allowed:
+                stop += 1
+            if stop == k:
+                out.append("\\" + e)
+                j += 2
+            else:
+                out.append(chr(int(s[k:stop], 16 if hexa else 8) % 0x110000))
+                j = stop
+        else:
+            out.append("\\" + e)
+            j += 2
+    if j >= n:
+        raise ValueError("unbalanced quote")
+    return "".join(out), j + 1
 
 
 def _read_word(s, i):
@@ -127,6 +169,10 @@ def _read_word(s, i):
             j = _group(s, i + 1)
             out.append(s[i:j])
             dyn, i = True, j
+        elif c == "$" and s[i + 1 : i + 2] == "'":
+            text, i = _ansi_c(s, i)
+            out.append(text)
+            quoted = True
         elif c == "$" and s[i + 1 : i + 2] == "[":
             j = _square(s, i + 1)
             out.append(s[i:j])
@@ -153,13 +199,14 @@ _STARTERS = frozenset({"for", "while", "until", "if", "elif", "then", "do", "els
 def _arith_start(s, i, toks):
     """Whether the `((` at s[i] opens an arithmetic command or loop: at the start of a command, `))` closes it."""
     prev = toks[-1] if toks else None
-    return s.startswith("((", i) and (prev is None or (prev[0] == "op" and prev[1] != ")")
+    # after a `)` a `((` still starts a command: it is the end of a case arm (`x) ((1<<2));;`)
+    return s.startswith("((", i) and (prev is None or prev[0] == "op"
                                        or (prev[0] == "w" and prev[1][0] in _STARTERS and not prev[1][1]))
 
 
 def _lex(s):
     """Split text into ('w', word), ('op', sep) and ('redir', is_write, target) tokens."""
-    toks, i, n, heredocs, ops = [], 0, len(s), [], 0
+    toks, i, n, heredocs, ops, pairs = [], 0, len(s), [], 0, None
     while i < n:
         c = s[i]
         if c in "\n&|;":
@@ -182,7 +229,8 @@ def _lex(s):
             i += 1
         elif c == "\\" and s[i + 1 : i + 2] == "\n":
             i += 2  # a line continuation between words is nothing at all, whatever follows it
-        elif c == "(" and _arith_start(s, i, toks) and (end := _arith_end(s, i)) is not None:
+        elif c == "(" and _arith_start(s, i, toks) and (
+                end := _arith_end(pairs if pairs is not None else (pairs := _pairs(s)), i)) is not None:
             # `(( a << 2 ))`, `for ((;;))`: one word, so a `<<` inside it is no here-document
             toks.append(("w", (s[i:end], "$" in s[i:end] or "`" in s[i:end])))
             i = end

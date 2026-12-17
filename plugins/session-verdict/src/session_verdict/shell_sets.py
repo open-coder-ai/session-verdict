@@ -97,7 +97,7 @@ def _definitions(toks: list) -> list[tuple[int, str]]:
     for i, tok in enumerate(toks):
         if tok[0] != "w":
             continue
-        first = i == 0 or toks[i - 1][0] == "op" or toks[i - 1][1][0] in _FN_OPENERS
+        first = i == 0 or toks[i - 1][0] == "op" or (toks[i - 1][0] == "w" and toks[i - 1][1][0] in _FN_OPENERS)
         if toks[i + 1 : i + 3] == [("op", "("), ("op", ")")]:
             found.append((i, tok[1][0]))
         elif first and tok[1][0] == "function" and toks[i + 1 : i + 2] and toks[i + 1][0] == "w":

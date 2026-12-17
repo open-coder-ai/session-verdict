@@ -407,6 +407,27 @@
     "node": {
       "exact": [["--version"], ["-v"]]
     },
+    "jq": {
+      "flags": "acCehjnrRsSVM",
+      "valued": "fL",
+      "long": ["--compact-output", "--raw-output", "--raw-output0", "--join-output", "--ascii-output", "--slurp",
+               "--null-input", "--raw-input", "--exit-status", "--sort-keys", "--color-output", "--monochrome-output",
+               "--tab", "--seq", "--stream", "--unbuffered", "--version"],
+      "long_valued": ["--indent", "--from-file"]
+    },
+    "awk": {
+      "awk": true
+    },
+    "gawk": {
+      "awk": true
+    },
+    "tree": {
+      "flags": "adfgilnpqrstuvxACDFJNQSUXh",
+      "valued": "LPI",
+      "long": ["--dirsfirst", "--noreport", "--prune", "--du", "--si", "--gitignore", "--ignore-case", "--matchdirs",
+               "--charset-none", "--inodes", "--device", "--timefmt-none"],
+      "long_valued": ["--charset", "--filelimit", "--sort"]
+    },
     "date": {
       "flags": "uIR",
       "valued": "d",
@@ -526,7 +547,6 @@
         "--patch",
         "--no-patch",
         "--short",
-        "--porcelain",
         "--branch",
         "--summary",
         "--no-ext-diff",
@@ -547,6 +567,7 @@
         "--word-diff",
         "--no-renames"
       ],
+      "long_eq": ["--porcelain"],
       "long_valued": [
         "--max-count",
         "--unified",
@@ -573,8 +594,9 @@
           ]
         },
         "branch": {
-          "exact": [[], ["--show-current"], ["-a"], ["-r"], ["-v"], ["-vv"], ["-l"], ["--list"], ["-av"], ["-rv"],
-                    ["--all"], ["--remotes"], ["--verbose"]]
+          "flags": "avrl",
+          "long": ["--all", "--remotes", "--verbose", "--list", "--show-current"],
+          "no_operands": true
         },
         "ls-files": {
           "flags": "cdomskuztv",

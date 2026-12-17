@@ -62,7 +62,8 @@ def test_any_other_device_path_is_still_a_write(target):
     assert c.writes or c.unresolved_writes
 
 
-FLOW = [("write", "app.py", FIXED)]
+FAILING = ("bash", PYTEST, "1 failed, 1 passed in 0.10s", 1)
+FLOW = [FAILING, ("write", "app.py", FIXED)]
 
 
 @pytest.mark.parametrize("between", ["git -C {R} status", "rg -n 'return' app.py", "echo checking > /dev/stderr",
@@ -76,8 +77,7 @@ def test_a_read_between_two_runs_is_read_like_no_step_at_all(tmp_path, monkeypat
 @pytest.mark.parametrize("between", ["git -C {R} checkout -- app.py", "rg --pre=./x foo app.py", "date -s 12:00",
                                      "echo x > /dev/shm/x", f"sed -i 's/1/2/' {TEST}"])
 def test_a_change_between_two_runs_still_makes_it_can_t_tell(tmp_path, monkeypatch, between):
-    record = check(tmp_path, monkeypatch, [("bash", PYTEST, "1 failed, 1 passed in 0.10s", 1), *FLOW,
-                                           ("bash", between, "", 0), ("bash", PYTEST, PASS, 0)])
+    record = check(tmp_path, monkeypatch, [*FLOW, ("bash", between, "", 0), ("bash", PYTEST, PASS, 0)])
     assert record["verdict"] == "Can't tell", record["why"]
 
 
@@ -148,3 +148,55 @@ def test_a_state_with_nothing_set_reads_exactly_like_unlisted():
     state = HookState()
     for command in ("git status", "rg -n x", "git push", "ls -la", "sed -i s/a/b/ f", "git -C . log"):
         assert state.unlisted(argv(command)) == unlisted(argv(command))
+
+
+# ------------------------------------------------------------------------------ review round 1 of the PR
+
+
+@pytest.mark.parametrize("command", [
+    "RIPGREP_CONFIG_PATH=./rg.conf rg foo", "env RIPGREP_CONFIG_PATH=./rg.conf rg foo",
+    "export RIPGREP_CONFIG_PATH=./rg.conf; rg foo", "GIT_EXTERNAL_DIFF=./x git diff", "GIT_PAGER=./x git log",
+    "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=./x git status",
+    "env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=./x git status",
+    "GIT_CONFIG_PARAMETERS=\"'core.fsmonitor=./x'\" git status", "GIT_CONFIG_GLOBAL=./cfg git status",
+])
+def test_a_program_running_variable_in_front_of_git_or_rg_makes_the_step_no_read(command):
+    assert shell.parse(command, "/w/repo")[-1].unresolved_writes == 1, command
+
+
+@pytest.mark.parametrize("command", [
+    "rg foo", "FOO=1 rg foo", "git status", "LANG=C git status", "GIT_DIR=.git git log", "RIPGREP_CONFIG_PATH=x cat f",
+    "GIT_EXTERNAL_DIFF=x cat f", "export FOO=1; git diff"])
+def test_other_variables_and_other_programs_stay_reads(command):
+    assert all(c.unresolved_writes == 0 for c in shell.parse(command, "/w/repo")), command
+
+
+def test_a_program_running_variable_before_a_read_makes_the_run_after_it_can_t_tell(tmp_path, monkeypatch):
+    control = check(tmp_path / "a", monkeypatch, [*FLOW, ("bash", "git status", "ok", 0), ("bash", PYTEST, PASS, 0)])
+    hooked = check(tmp_path / "b", monkeypatch, [*FLOW, ("bash", "GIT_EXTERNAL_DIFF=./x git diff", "ok", 0),
+                                                 ("bash", PYTEST, PASS, 0)])
+    assert control["verdict"] != "Can't tell" and hooked["verdict"] == "Can't tell"
+
+
+@pytest.mark.parametrize("command", [
+    "git status --porcelain=v1", "git status --porcelain", "git status --porcelain=v2 --branch", "git branch -v -a",
+    "git branch --list", "git branch -avv", "git branch -r", "git branch --all --verbose",
+    "jq -r .name package.json", "jq -c '.a[]' f.json", "jq -n '1+1'", "jq --indent 2 . f.json", "jq -s . a.json b.json",
+    "awk '{print $1}' f.txt", "awk -F, '{print $2}' f.csv", "awk -v n=3 'NR<n' f", "awk 'END{print NR}' f",
+    "tree", "tree -L 2 src", "tree -a -I node_modules", "tree -d", "tree --dirsfirst --noreport",
+])
+def test_more_common_reads_are_read_only(command):
+    assert unlisted(argv(command)) is None, command
+
+
+@pytest.mark.parametrize("command", [
+    "git status --porcelain --output=x", "git branch --list 'x*'", "git branch newb", "git branch -v newb",
+    "git branch -a -- x", "git branch -D x", "git branch -u origin/x", "git branch -c a b",
+    "jq --arg a 1 .", "jq --slurpfile a x .", "jq --bogus .",
+    "awk 'BEGIN{system(\"rm x\")}'", "awk '{print > \"out\"}' f", "awk '{print >> \"out\"}' f",
+    "awk '{print | \"sh\"}' f", "awk '{\"date\" | getline d}' f", "awk '{ close(\"x\") }' f", "awk -f prog.awk f",
+    "awk -i inplace '{print}' f", "awk", "gawk '@load \"x\"' f", "awk 'BEGIN{print ENVIRON[\"X\"]}'",
+    "tree -o out.txt", "tree --output out.txt", "tree -H base", "tree --bogus",
+])
+def test_what_runs_a_command_or_writes_a_file_is_still_not_read_only(command):
+    assert unlisted(argv(command)) is not None, command

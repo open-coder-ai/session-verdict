@@ -4,9 +4,19 @@ import os
 import posixpath
 from dataclasses import replace
 
-from .shell_data import _ASSIGN, _ENV_MAY_SET, _ENV_SETTERS, _LIMITS, _NO_WRITE, _SED_IN_PLACE
-from .shell_lex import _lex, _TooBig
+from .shell_data import (
+    _ASSIGN,
+    _ENV_MAY_SET,
+    _ENV_SETTERS,
+    _LIMITS,
+    _NO_WRITE,
+    _PROGRAM_ENV,
+    _PROGRAM_ENV_USERS,
+    _SED_IN_PLACE,
+)
+from .shell_lex import _group, _lex, _TooBig
 from .shell_paths import bash_path
+from .shell_sets import _inner
 from .shell_tree import SimpleCommand, _flatten, _set_exports, _tree, _unwrap
 
 
@@ -72,16 +82,22 @@ def _resolve(target, cwd):
 
 
 def _substituted(words):
-    """The texts of the $(...) and backtick substitutions in the values of the leading assignments."""
-    out = []
+    """The texts of the `$(...)` and backtick substitutions in the values of the leading assignments, and inside an
+    arithmetic word (`(( ))`, a `for ((;;))` header, `$[ ]`). Each runs in a subshell, ahead of the command it sits
+    in. A substitution in an ordinary argument stays in its word (`echo $(rm x)`), as it always did."""
+    out, leading = [], True
     for text, dyn in words:
-        if not _ASSIGN.match(text):
-            break
-        value = text.partition("=")[2]
-        if dyn and value.startswith("$(") and value.endswith(")"):
+        if leading and not _ASSIGN.match(text):
+            leading = False
+        if not dyn:
+            continue
+        value = text.partition("=")[2] if _ASSIGN.match(text) else text
+        if leading and value.startswith("$(") and value.endswith(")") and _group(value, 1) == len(value):
             out.append(value[2:-1])
-        elif dyn and len(value) > 1 and value[0] == value[-1] == "`":
+        elif leading and len(value) > 1 and value[0] == value[-1] == "`" and value.count("`") == 2:
             out.append(value[1:-1])
+        elif text.startswith("((") or "$[" in text:
+            out.extend(_inner(text))
     return out
 
 
@@ -132,6 +148,9 @@ def _parse(command, cwd, groups=(), depth=0):
         targets = [r[2] for r in redirs if r[1] and r[2][0] not in _NO_WRITE] + _write_targets(words)
         paths = [_resolve(t, cur) for t in targets]
         writes = tuple(p for p in paths if p is not None)
+        # a program-running variable (RIPGREP_CONFIG_PATH, GIT_EXTERNAL_DIFF, GIT_CONFIG_COUNT, ...) in front of git or
+        # rg makes even a read run a program: counted as a write that cannot be resolved, so it is no read-only step
+        runs_program = head in _PROGRAM_ENV_USERS and any(_PROGRAM_ENV.match(e.partition("=")[0]) for e in here_env)
         # a ~ target is not resolved here (the session's home may not be this one), but kept as written
         home = tuple(t[0] for t in targets if not t[1] and (t[0] == "~" or t[0].startswith("~/")))
         if words or writes or paths:
@@ -139,8 +158,8 @@ def _parse(command, cwd, groups=(), depth=0):
                 raise _TooBig("too many commands")
             result.append(
                 SimpleCommand(
-                    tuple(w[0] for w in words), cur, writes, len(paths) - len(writes), index, length, link, bg, home,
-                    groups=here, env=here_env,
+                    tuple(w[0] for w in words), cur, writes, len(paths) - len(writes) + runs_program, index, length,
+                    link, bg, home, groups=here, env=here_env,
                 )
             )
         if words and words[0][0] in ("cd", "pushd", "popd") and solo:

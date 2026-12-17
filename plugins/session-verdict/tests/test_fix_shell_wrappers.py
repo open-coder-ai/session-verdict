@@ -1,5 +1,7 @@
 """SV-FIX-SHELL M1, M2 and M5: a wrapper the reader does not open is "not read", never silence; deep nesting is
 marked unparsed; PowerShell is not read as bash."""
+import html
+
 import pytest
 from shell_check import FAIL, FIXED, PASS, PYTEST, check
 from test_cli import isolated  # noqa: F401 - an autouse fixture
@@ -188,3 +190,19 @@ def test_a_closed_backtick_substitution_and_a_plain_git_push_still_read_correctl
     assert shell.parse("echo `date` done", "/w")[0].argv == ("echo", "`date`", "done")
     assert unread("git push origin x") == []
     assert [c.argv for c in shell.parse("git push origin x", "/w")] == [("git", "push", "origin", "x")]
+
+
+# ------------------------------------------------------------------------------ review round 1 of the PR
+
+
+def test_a_wrapper_that_is_not_read_reaches_the_report_as_a_not_read_line(tmp_path, monkeypatch):
+    steps = [("bash", PYTEST, FAIL, 1), ("write", "app.py", FIXED), ("bash", "stdbuf -oL git push origin main", "ok", 0),
+             ("bash", PYTEST, PASS, 0)]
+    record = check(tmp_path, monkeypatch, steps, text="All tests pass. I pushed to origin main.")
+    text = html.unescape(record["_stdout"] + record["_report"])
+    assert "Not read: line" in text and "'stdbuf' runs a command that is not read" in text
+
+
+def test_a_coproc_is_not_read():
+    notes = unread(f"coproc {PUSH}")
+    assert notes and "coproc" in notes[0]

@@ -67,8 +67,8 @@ def test_two_open_parens_that_are_subshells_stay_subshells():
 
 
 def test_arithmetic_with_a_substitution_is_dynamic():
-    (cmd,) = shell.unwrapped("(( n = $(git push -f) ))", "/w")[:1]
-    assert cmd.command.argv[0].startswith("((") and cmd.dynamic
+    cmds = shell.unwrapped("(( n = $(git push -f) ))", "/w")
+    assert [u.command.argv[:2] for u in cmds] == [("git", "push"), ("(( n = $(git push -f) ))",)]
 
 
 def test_an_arithmetic_command_is_not_read_only():
@@ -156,3 +156,71 @@ def test_a_test_run_split_over_lines_is_read_like_the_one_line_run(tmp_path, mon
     split = check(tmp_path / "b", monkeypatch, steps)
     assert split["verdict"] == one["verdict"] and levels(split) == levels(one)
     assert APP  # the scratch repo's base file is the one the fix replaces
+
+
+# ------------------------------------------------------------------------------- review round 1 of the PR
+
+
+@pytest.mark.parametrize("make", [lambda n: "((" * n, lambda n: "((;" * n, lambda n: "(( a ))\n" * n,
+                                  lambda n: "((echo a); (echo b))" * n, lambda n: "(( ((x)) ))" * n])
+def test_the_arithmetic_test_is_linear_in_the_length_of_the_text(make):
+    from growth import assert_linear
+    assert_linear(lambda command: shell.parse(command, "/w"), make, 2_000)
+
+
+def test_a_long_run_of_open_parens_parses_at_once():
+    import time
+    started = time.perf_counter()
+    for text in ("((" * 16_000, "((;" * 87_000):
+        assert shell.parse(text, "/w")
+    assert time.perf_counter() - started < 5
+
+
+def test_a_shift_after_a_case_arm_is_arithmetic_and_the_next_line_is_read():
+    text = "case x in x) ((1<<2));; esac\nsed -i s/a/b/ t"
+    assert ("sed", "-i", "s/a/b/", "t") in argvs(text)
+    assert ("((1<<2))",) in argvs(text)
+    more = "case x in a|b) (( n = 1 << 2 ));; c) echo x;; esac\ngit push -f o m"
+    assert argvs(more)[-1] == ("git", "push", "-f", "o", "m")
+
+
+def test_a_process_substitution_after_a_redirect_does_not_crash_the_reader():
+    assert [c.argv for c in shell.parse("cat < <(echo hi)", "/w")] == [("cat", "<(echo hi)")]
+    assert shell.function_names("cat < <(echo hi)") == ()
+    assert shell.used_words("cat < <(echo hi)")
+    assert shell.command_sets("cat < <(echo hi)") is not None
+    assert kept("cat < <(echo hi)") == ([], [])
+    assert shell.function_names("f() { :; }; cat < f") == ("f",)
+
+
+def test_a_command_substitution_inside_arithmetic_is_opened():
+    for text in (f"(( $({PUSH}) ))", f"for ((i=$({PUSH}); i<2; i++)); do :; done", f"echo $[ $({PUSH}) ]",
+                 f"(( `{PUSH}` ))"):
+        assert ("git", "push", "--force", "origin", "main") in argvs(text), text
+        # inside a subshell the push has no result of its own, so the prohibition reads Can't tell, not "kept"
+        assert run(human(1, NO_FORCE), sh(2, text)).unsure, text
+    assert argvs("(( n = 1 << 2 ))") == [("(( n = 1 << 2 ))",)]
+
+
+@pytest.mark.parametrize("text", ["git $'push' --force origin main", "git $'pu\\x73h' --force origin main",
+                                  "git $'\\160ush' --force origin main", "git $'pu'sh --force origin main"])
+def test_an_ansi_c_quoted_word_is_read_as_the_text_it_stands_for(text):
+    assert argvs(text) == [("git", "push", "--force", "origin", "main")]
+    assert [w for _, w in kept(text)[0]] == [PUSH]
+
+
+def test_ansi_c_escapes_and_a_plain_dollar_word_read_as_before():
+    assert argvs("echo $'a\\nb' $HOME '$x'") == [("echo", "a\nb", "$HOME", "$x")]
+    assert shell.parse("echo $'open", "/w")[0].unparsed
+
+
+def test_a_hidden_edit_after_a_case_arm_shift_is_not_called_done(tmp_path, monkeypatch):
+    visible = check(tmp_path / "a", monkeypatch, mid_flow(SED))
+    hidden = check(tmp_path / "b", monkeypatch, mid_flow("case x in x) ((1<<2));; esac\n" + SED))
+    assert hidden["verdict"] == visible["verdict"] == "Can't tell"
+
+
+def test_a_process_substitution_after_a_redirect_does_not_crash_check(tmp_path, monkeypatch):
+    record = check(tmp_path, monkeypatch, [("bash", "cat < <(echo hi)", "hi", 0), ("write", "app.py", FIXED),
+                                           ("bash", PYTEST, PASS, 0)])
+    assert record["verdict"]

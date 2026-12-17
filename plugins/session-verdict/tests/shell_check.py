@@ -49,9 +49,14 @@ def check(tmp_path, monkeypatch, steps, text="All tests pass.", prompt="make tes
     commit_all(repo, "the work", LATER)
     w.say(text)
     w.finish()
-    with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+    out = io.StringIO()
+    with redirect_stdout(out), redirect_stderr(io.StringIO()):
         main(["check", "--session", SID, "--repo", str(repo), "--base", start])
-    return json.loads((tmp_path / "state" / "session-verdict" / SID / "record.json").read_text())
+    folder = tmp_path / "state" / "session-verdict" / SID
+    record = json.loads((folder / "record.json").read_text())
+    record["_stdout"] = out.getvalue()
+    record["_report"] = "\n".join(p.read_text(errors="replace") for p in sorted(folder.glob("report.*")))
+    return record
 
 
 def levels(record):

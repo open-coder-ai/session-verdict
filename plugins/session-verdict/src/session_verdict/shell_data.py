@@ -19,6 +19,9 @@ _SUBCOMMANDS = _MAKE["subcommand_aliases"]
 _INERT = {prog: frozenset(opts) for prog, opts in _MAKE["inert"].items()}
 _LAUNCHERS = json.loads(Path(__file__).with_name("data").joinpath("launchers.json").read_text(encoding="utf-8"))
 _UNWRAP = json.loads(Path(__file__).with_name("data").joinpath("unwrap.json").read_text(encoding="utf-8"))
+# environment variables that make git or rg run a program of their own (a read of the repo then may write)
+_PROGRAM_ENV = re.compile("(?:" + "|".join(_UNWRAP["program_env"]) + ")$")
+_PROGRAM_ENV_USERS = frozenset(_UNWRAP["program_env_users"])
 # the commands that set variables for the rest of a call, or may (source, eval)
 RUN_ENV = json.loads(Path(__file__).with_name("data").joinpath("run_env.json").read_text(encoding="utf-8"))
 _ENV_SETTERS = frozenset(RUN_ENV["setters"])

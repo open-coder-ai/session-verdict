@@ -133,7 +133,10 @@ TEST_CHANGES = {
     "echo-append": [("bash", "echo skip >> tests/test_a.py", "", 0)],
     "python-c": [("bash", "python -c \"open('tests/test_a.py','w').write('')\"", "", 0)],
     "python-script": [("bash", "python fix_tests.py", "", 0)],
-    "awk": [("bash", "awk '{print}' tests/test_a.py", "", 0)],
+    # a plain `awk '{print}' f` only reads (SV-FIX-SHELL): the forms that change a file are the ones that count
+    "awk": [("bash", "awk -i inplace '{print}' tests/test_a.py", "", 0)],
+    "awk-redirect": [("bash", "awk '{print > \"tests/test_a.py\"}' tests/test_b.py", "", 0)],
+    "awk-system": [("bash", "awk 'BEGIN{system(\"rm tests/test_a.py\")}'", "", 0)],
     "git-checkout": [("bash", "git checkout other -- tests/test_a.py", "", 0)],
 }
 

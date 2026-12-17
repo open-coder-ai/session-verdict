@@ -39,6 +39,8 @@ def _short(word: str, spec: dict, rest: list[str]) -> str | None:
 def _long(word: str, spec: dict, rest: list[str]) -> str | None:
     """The long option word when the spec does not list it; a valued one takes `=value` or the next word."""
     name, eq, _ = word.partition("=")
+    if name in spec.get("long_eq", ()):
+        return None  # `--porcelain` and `--porcelain=v1`: takes no separate value
     if name in spec.get("long_valued", ()):
         if not eq and rest:
             rest.pop(0)
@@ -77,6 +79,31 @@ def _sed(args: list[str]) -> str | None:
     return next((a for a in args[2:] if a.startswith("-") and a != "-"), None)
 
 
+_AWK_BAD = re.compile(r"system|getline|[|>]|close\s*\(|fflush|@|\bENVIRON\b")
+
+
+def _awk(args: list[str]) -> str | None:
+    """The first awk word that keeps it from being a read: any option but `-F` and `-v`, a program that runs a command
+    (`system`, a pipe, `getline`) or redirects (`>`), else None. The program is the first operand."""
+    rest = list(args)
+    while rest:
+        word = rest.pop(0)
+        if word == "--":
+            break
+        if word.startswith(("-F", "-v")):
+            if len(word) == 2 and rest:
+                rest.pop(0)
+        elif word.startswith("-"):
+            return word
+        else:
+            rest.insert(0, word)
+            break
+    if not rest:
+        return "awk"
+    program = rest[0]
+    return program if _AWK_BAD.search(program) else None
+
+
 def _git(args: list[str], spec: dict) -> str | None:
     """The first git word off the lists: a subcommand that is not a read, or one of its options."""
     args = list(args)
@@ -92,10 +119,12 @@ def _git(args: list[str], spec: dict) -> str | None:
     while rest:
         word = rest.pop(0)
         if word == "--":
-            return None
+            return None if not (own or {}).get("no_operands") or not rest else rest[0]
         bad = _option(word, own or spec, rest)
         if bad is not None:
             return bad
+        if (own or {}).get("no_operands") and not word.startswith("-"):
+            return word  # `git branch newb` makes a branch: no operand is a read
     return None
 
 
@@ -113,6 +142,8 @@ def unlisted(argv: tuple[str, ...]) -> str | None:
         return None if args in spec["exact"] else " ".join(args) or head
     if "sed" in spec:
         return _sed(args)
+    if "awk" in spec:
+        return _awk(args)
     if head == "find":
         return _find(args, spec)
     if head == "git":

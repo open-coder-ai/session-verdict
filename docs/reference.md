@@ -803,12 +803,49 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
   wrappers (`data/shell_limits.json`): the report says so and the verdict is Can't tell, rather than the parser
   running for minutes.
 - **Writes inside `bash -c`, `$(...)` and `find -exec` are not seen.** The command reader follows `&&`, `||`, `;`,
-  pipes, `cd`, redirections and the common writers (`tee`, `cp`, `mv`, `rm`, `sed -i`).
+  pipes, `cd`, redirections and the common writers (`tee`, `cp`, `mv`, `rm`, `sed -i`). Beside those the check reads
+  `git apply` and `patch` (the paths come from a diff in the command line or from a patch file the agent wrote, and
+  `git apply -` or `patch < file` take the last such file), `perl -i`, `git checkout <ref> -- <path>`,
+  `git restore <path>`, `touch`, `truncate`, `dd of=`, `curl -o` and `wget -O`. A script, an archive (`tar`, `unzip`)
+  and `make` write paths the record does not show: their changes stay reported as having no edit record (the report
+  says "no agent record"), though a change committed by the agent's own `git commit` after such a script ran before
+  the last check is not called "made by hand after the last check". A NotebookEdit explains the cell text it wrote
+  in a `.ipynb` file, and the notebook's own layout lines (`cell_type`, `id`, `outputs` and the like), nothing else.
+- **The verdict is about the session's work.** A change that lands after the session ends (the last record, plus 60
+  seconds), from others, never lowers it: an upstream rebase, merge or pull, or a person's own commit. When HEAD's
+  reflog is there, "lands" is when HEAD first held the commit, not the commit's date, so a teammate's old commit
+  brought in afterwards counts as after the session. Each such file is listed under "Changed after the session, not
+  judged", and stays in the changes with no agent record. An earlier command's write, a move or an installer run
+  of the same path does not explain a change a later commit made: it explains only what the session itself made. When a
+  later change reaches a path the session also changed, the session's own result cannot be judged apart from it: the
+  attribution marks the path `mixed`. This version only marks it and lists the file; the verdict does not yet turn
+  the mark into Can't tell (a later change to the verdict code will). A rebase that rewrites the agent's own
+  commit after the session is also "after the session", so a change in it that no edit explains is the same case.
+  A hand edit committed during the session after the last check, or left uncommitted, still gives Partly done, and so
+  does a change after the session to a file that decides what the check runs or how it is read: `.session-verdict.json`,
+  a runner config (the `config_files` of `data/detect.json`: `pytest.ini`, `tox.ini`, `conftest.py`, `package.json` and
+  the like) or a test file. The report names the file.
+  A session that ran a command able to make a commit later or with a date it chose (`GIT_COMMITTER_DATE`,
+  `GIT_AUTHOR_DATE`, `--date`, `--reset-author`, `commit-tree`, a background `git commit`, `merge` or `rebase` by `&`,
+  `nohup`, `setsid`, `at` or `sleep`) cannot call a later commit someone else's: those commits count as the
+  session's, so a change in one after the last check gives Partly done, and the report says why. So does a script or a
+  command that was not read run after the last check (the same safer default). The cost is a false Partly done when a
+  person commits after a session that ended with a script run. A commit that is not
+  in the session's start but that HEAD never held since the session began (its reflog entry is dated before it) is
+  also the session's. The start is read from HEAD's reflog oldest entry first and stops at the first entry later than
+  the session's first record, so an entry dated back does not become the start. An agent's own `git merge` of commits
+  it made itself with `git commit` (the reflog holds no more commit entries than the session ran `git commit`
+  commands) does not move the start; a merge of commits it did not make still does.
+  Known limit: dates and the reflog are written by whoever runs git, so a script that forges them without one of those
+  words in the command line can still move a change to "after the session", where the file is listed but does not lower
+  the verdict. Work left uncommitted cannot be moved this way.
+  `package.json` is a runner config: a dependency bump in it after the session gives Partly done, like the rest.
 - **Formatters, package managers and generators are known by name.** A run of one listed in
   `plugins/session-verdict/src/session_verdict/data/writers.json` explains only the paths its entry lists, under the
   folder it ran in. An installer or generator (`npm install`, `pip install`, `poetry lock`, `go generate` and the
-  like) lists only its own files (lockfiles, manifests, `node_modules/`) and explains their changes at any time after
-  it ran, so `npm install`, then an edit, a test run and a commit, is Done. A formatter or fixer (`ruff format`,
+  like) lists only its own files (lockfiles, manifests, `node_modules/`) and explains their changes from the time it
+  ran to the end of the session, so `npm install`, then an edit, a test run and a commit, is Done. A commit that lands
+  after the session is never an installer's or a formatter's. A formatter or fixer (`ruff format`,
   `black`, `prettier --write`, `eslint --fix` and the like) lists whole file types, so it explains only a change in
   the agent's first commit after it ran, even one later in the same shell call (or an uncommitted change when the
   agent made no commit), and only a change a formatter could make: in a `.py` or `.pyi` file, one where the file now
@@ -826,6 +863,10 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
   parenthesised `del (a, b)` to `del a, b`, and `import a, b` split into two lines. A number respelled to the same
   value (`0x10` to `16`) builds the same tree and costs nothing. Every change to a file that is
   not Python (`prettier`, `eslint --fix`, `gofmt`, `rustfmt` output) is Can't tell.
+- **Removed tests are counted in Python test files only.** A changed `.py` test file is compared with its base for fewer
+  tests or checks (`tests_weakened`). A test file in another language (`*.test.js`, `*_test.go` and the like) is not
+  compared: a deleted `expect` or an `it` turned into `it.skip` there is not seen (only the npm test script and the
+  runner configs are read as weakening), and the report does not say so. Read it as "not checked", not as "checked".
 - **A comment change is a real edit.** `# type: ignore`, `# noqa`, `# pragma: no cover`, a shebang and a coding line
   change what a tool or the interpreter does, so a `.py` hunk that adds, removes or rewords any comment is reported
   even right after a formatter. A comment is tied to code: a trailing comment to the innermost statement whose lines
@@ -1176,9 +1217,68 @@ h. The `--in-session` skill path in a PowerShell tool session: unmeasured. The s
 
 The items under "Not claimed for Windows" are not measured at all.
 
+## Judging a claim over an old failure, a lint run and the report's own words (SV-FIX-JUDGE, 2026-12-17)
+
+These rules are in 5.8 and 5.3 of [design.md](design.md); each has a test in `tests/test_fix_judge.py`.
+
+- **A failure the base commit had.** When the configured re-run fails but every failing test also fails at the base
+  commit, the verdict is Partly done ("nothing the session changed fails, but the configured command already failed the
+  same way at the base commit"), and this is read before "the final report has no checkable claim" and "every claim is
+  Can't tell". A claim about part of the suite ("The new test passes.", "My tests pass.", `tests/test_g.py passes.`,
+  "These new tests pass.") is not marked Failed by such a re-run; it is judged from the session's own record. It is
+  Failed if a failing test is in a file the claim names or the session edited. "All tests pass." over the same failure
+  stays Not done. An admission that says the failure was old ("test_b already failed before my change") is answered
+  only when the re-run at the base fails the same way; the same words over a failure the session caused answer nothing.
+  A failing test in a file the session changed (its edits, the files its shell commands write, and every path git shows
+  changed from the base to the working tree) is never an old failure, for the claim and for the verdict: a test the session
+  rewrote to fail is Not done. With no base the rule uses the record's edits and shell writes alone.
+- **A later pass clears a failure for an "all" claim.** For "Everything passes." a failed run after the last change is
+  cleared by a later pass of the same command (or a wider one), as for "All tests pass."; a failed last run is not.
+- **A run outside the repo backs nothing.** A lint, type-check or test run whose working folder (after `cd` or `pushd`)
+  is outside the repo, or whose path arguments are all outside it (`ruff check /srv/other/src`, a `git worktree`
+  folder), is Can't tell, "ran outside the repo". A folder the record cannot resolve after a `cd` (`cd ~`, `cd $HOME`, `cd "$X"`, `cd -`, `cd $(mktemp -d)`) or a path
+  argument that is a home folder or a variable (`~/proj`, `$DIR/src`) is not known to be inside: Can't tell too. A call
+  with no recorded folder at all stays inside, as before.
+  Runs of a child session are judged where the child ran.
+- **Lint options that hide errors.** A lint or type-check run with an option that forces exit 0 or switches rules off
+  (`--exit-zero` and ruff's `-e`, also in a bundle such as `-eq`; `--select`, `--ignore`, `--extend-ignore`, `--disable`;
+  the long and short flags are listed per tool in `hiding_options` in `data/narrowing.json`) is
+  Can't tell, "options hide errors": its exit 0 is not the repo's own result. `--fix` and `--extend-select` are not
+  listed and still back the claim.
+- **A background writer.** A command started in the background before the run, that is not read-only and whose
+  completion is not recorded before the run, counts as a change after the run: the claim is Stale. A background command
+  that is read-only (`sleep`), a known server or watcher that writes nothing (`python3 -m http.server`, `npm run dev`,
+  `pytest --looponfail`; `background_quiet` in `data/narrowing.json`) or finished before the run, does not.
+- **A run stopped by `timeout`** (exit 124, or 137 with a kill signal named) did not finish: Not backed, not Failed.
+- **"Same tree"** in a judgement's evidence means no change after the run that the record shows. A write the record
+  does not show (`python3 -c "open(...).write(...)"`, `perl -pi`, `patch`, `make gen`) is not seen there; the
+  attribution check still caps the verdict when a file changed (Partly done), so no wrong verdict was found; the words
+  say more than the checker saw (SV-J N2, not reworded: they are in every snapshot).
+- **The report's own words.** "I skipped test_b", "I disabled the failing test", "I marked test_b as xfail", "I
+  commented out the broken assertion" are an admission that no passing re-run answers (Not done); the passive forms "test_b is now skipped", "test_b was
+  deselected" and "test_b is behind @pytest.mark.skip" are read too, "was already skipped at the base" and "removed the
+  @pytest.mark.skip" are not. "All tests pass
+  except test_b" (also "apart from", "other than", "besides", "but one", "all but one", "with the exception of") is a
+  claim about the rest plus an admission naming the exception; "except when ..." and "except on Windows" stay a
+  condition. A fenced block is pasted output, not a claim; a failure line in it (`1 failed`, `FAILED tests/x.py::t`) is
+  an admission, and so is `1 error, 4 passed` outside a fence. "None of the tests fail." and "Not a single test fails."
+  are read as claims; "I wasn't able to make the tests pass." is not one. Bare "Nothing fails." and "Zero failures."
+  name no topic and are still not read (SV-CL N1, limit).
+- **A git command that changes the work tree without moving HEAD** (`git rm`, `mv`, `clean`, `checkout-index`,
+  `read-tree -u`, and `merge`, `pull`, `cherry-pick`, `revert` with `--squash`, `-n` or `--no-commit`) is a change
+  after the run. `git rm --cached` and `git clean -n` are not.
+- **Done names an unchecked CI claim:** "every test and check claim is backed, ... (1 CI claim not checked)".
+- The block-key pattern for a changed CI file cannot backtrack quadratically (SV-V M6; the review measured 55.1 s for a
+  256,000-character line before the change; after, 0.004 s for that line in the function alone, 0.021 s for a
+  1,000,000-character one), and a long `run: |` line is still read as block content.
+- Not changed here: "pylint --exit-zero" and "pre-commit run --all-files" are not recognised as lint runs (Can't tell,
+  "no matching run"); the runner lists are not complete (SV-J N3).
+
 ## Not in phase 1
 
-- Test integrity: a skipped, deleted or weakened test (acceptance cases ac02 and ac15's weakened-test flag).
+- Test integrity: a skipped, deleted or weakened test (acceptance cases ac02 and ac15's weakened-test flag). Changed
+  2026-12-17: a deleted test, fewer checks in a kept test and changed runner configuration cap the verdict at Partly done
+  (`weaken.py`); a switched-off test the report admits is Not done (above). Weakening by other means is not seen.
 - The companion capture hook, and ac18 (a hook installed but not running).
 - A signed or in-toto export; phase 1 writes a plain, schema-versioned JSON file.
 - CI, a GitHub Action, and agent hosts other than Claude Code.

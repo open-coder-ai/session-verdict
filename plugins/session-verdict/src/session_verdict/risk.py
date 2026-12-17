@@ -35,7 +35,7 @@ _FLAG = re.compile(_DATA["interface"]["flags"])
 _FLAG_CONTEXT = re.compile(_DATA["interface"]["flag_context"])
 _CI_RULES = tuple((p["side"], re.compile(p["regex"]), re.compile(p["unless_added"]) if "unless_added" in p else None,
                   p["why"], bool(p.get("raw"))) for p in _DATA["ci"]["high_patterns"])
-_BLOCK_KEY = re.compile(r"""^\s*(?:-\s+)?(?:(?:"[^"]*"|'[^']*'|[^\s#:'"][^#:]*?)\s*:\s+)?[|>](?:[+-]?\d?|\d[+-])\s*(?:#.*)?$""")
+_BLOCK_KEY = re.compile(r"""^\s*(?:-\s+)?(?:(?:"[^"]*"|'[^']*'|[^\s#:'"][^#:\s]*(?:\s+[^#:\s]+)*)\s*:\s+)?[|>](?:[+-]?\d?|\d[+-])\s*(?:#.*)?$""")
 _MOVED_NAMES = frozenset(_DATA["interface"]["moved_names"])
 _BARE_ITEM = re.compile(r"^\s*-\s*[|>]")
 _TAIL_COMMENT = re.compile(r"\s#.*$")

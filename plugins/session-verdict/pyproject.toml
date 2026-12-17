@@ -1,6 +1,6 @@
 [project]
 name = "session-verdict"
-version = "0.2.18"
+version = "0.2.21"
 requires-python = ">=3.10"
 license = {text = "Apache-2.0"}
 

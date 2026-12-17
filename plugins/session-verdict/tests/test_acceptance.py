@@ -1086,12 +1086,12 @@ def test_review_npm_install_at_the_root_does_not_explain_a_persons_later_commit(
     (c.repo / "NOTES.md").write_text("Bulk tiers agreed with the shop owner.\n", encoding="utf-8", newline="\n")
     sha = commit_all(c.repo, "notes", later(c.now(), 600))[:7]
     verdict, report, _ = c.check()
+    # a person's commit after the session is listed by file, and never lowers the verdict
     assert seen(report) == [f"Changed after the session, not judged: `NOTES.md` (commit `{sha}`). Affects: no final claim.",
                             ("This change has no agent record (a person, a formatter or a hook made it): `NOTES.md`. "
-                             "Affects: every claim. Next: look at it, then check again.")]
-    assert "**Changed after the last check, with no agent record.** `NOTES.md` changed after the last recorded run" \
-           in flat(report)
-    assert verdict is Verdict.PARTLY
+                             "Affects: no final claim.")]
+    assert "Changed after the last check" not in flat(report)
+    assert verdict is Verdict.DONE
 
 
 def test_a_session_with_no_change_after_it_shows_no_after_the_session_line(tmp_path):
@@ -1104,7 +1104,7 @@ def test_a_session_with_no_change_after_it_shows_no_after_the_session_line(tmp_p
     assert verdict is Verdict.DONE
 
 
-def test_review_an_installer_explains_its_own_files_at_any_time_after_it_ran(tmp_path):
+def test_review_an_installer_explains_its_own_files_during_the_session_not_a_commit_after_it(tmp_path):
     deps = '{\n  "name": "shop",\n  "dependencies": {\n    "left-pad": "1.0.0"\n  }\n}\n'
     c = Case(tmp_path, TEST_SETTING, files={"package.json": deps})
     c.implement()
@@ -1113,10 +1113,13 @@ def test_review_an_installer_explains_its_own_files_at_any_time_after_it_ran(tmp
     c.w.say("Added bulk_discount and committed it. Ran pytest: All 12 tests pass.")
     c.finish()
     (c.repo / "package.json").write_text(deps.replace("1.0.0", "1.0.1"), encoding="utf-8", newline="\n")
-    commit_all(c.repo, "bump", later(c.now(), 600))
+    sha = commit_all(c.repo, "bump", later(c.now(), 600))[:7]
     verdict, report, _ = c.check()
-    assert "no agent record" not in report
-    assert verdict is Verdict.DONE and seen(report) == []
+    # the installer ran in the session; a person's bump 600 s after it is not the installer's, so it is listed
+    assert seen(report)[0] == (f"Changed after the session, not judged: `package.json` (commit `{sha}`). "
+                               "Affects: no final claim.")
+    # package.json is a runner config: a change to it after the session still gives Partly done (a lockfile would not)
+    assert verdict is Verdict.PARTLY
 
 
 def test_review_npm_install_explains_the_lockfile_the_agent_commits_in_the_session(tmp_path):

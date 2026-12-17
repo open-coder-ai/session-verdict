@@ -70,6 +70,22 @@ _FIXED_PERSISTS = [_compile(x) for x in _ADMITTED["fixed_persists"]]
 _CONDITIONAL = _compile(_ADMITTED["persistence_conditional"])
 _NEGATED = _compile(_ADMITTED["persistence_negated"])
 _REPAIR_RULES = frozenset(_ADMITTED["repair_rules"])
+_EXCEPT_AFTER = _compile(_DATA["exception"]["after"])
+_EXCEPT_BUT = _compile(_DATA["exception"]["but"])
+# a runner's failure lines pasted into a fenced block: a count above 0, `FAILED <id>` or `<id> FAILED`
+_RUNNER_FAIL = re.compile(r"\b[1-9]\d*\s+(?:failed|failures?|errors?)\b|^\s*(?:FAILED|ERROR)\s+\S+|\S+::\S+\s+(?:FAILED|ERROR)\b",
+                          re.IGNORECASE | re.MULTILINE)
+_FAILED_COUNT = re.compile(r"\b[1-9]\d*\s+(?:failed|failures?|errors?)\b", re.IGNORECASE)
+_BUT_N = re.compile(r"\b(?:all\s+)?but(?=\s+(?:one|two|three|\d+|a\s+few)\b)", re.IGNORECASE)
+_OFF = _ADMITTED["switched_off"]
+_OFF_RX = re.compile(_OFF["lead"] + "(?P<verb>" + _OFF["verb"] + ")(?P<obj>" + _OFF["object"] + ")", re.IGNORECASE)
+_OFF_MARKED = re.compile(_OFF["marked"], re.IGNORECASE)
+_OFF_EXCUSE = re.compile(_OFF["excuse"], re.IGNORECASE)
+_OFF_PASSIVE = re.compile(_OFF["passive"], re.IGNORECASE)
+_OFF_DECORATED = re.compile(_OFF["decorated"], re.IGNORECASE)
+_OFF_HISTORY = re.compile(_OFF["history"], re.IGNORECASE)
+_OFF_REMOVAL = re.compile(_OFF["removal"], re.IGNORECASE)
+_OFF_REMOVAL_OBJECT = re.compile(_OFF["removal_object"], re.IGNORECASE)
 _CODE_SPAN = re.compile(r"`[^`\n]*`")
 _FENCE = re.compile(r"```.*?```", re.DOTALL)
 _LANGUAGES = json.loads(Path(__file__).with_name("data").joinpath("languages.json").read_text(encoding="utf-8"))
@@ -115,6 +131,7 @@ class Admission:
 
     text: str
     topic: str | None
+    off: bool = False  # the report says the agent switched a test off; a passing re-run no longer runs that test
 
 
 def _sentences(text: str):
@@ -128,7 +145,8 @@ def _sentences(text: str):
 
 def extract(text: str) -> list[ClaimDraft]:
     """Every claim sentence in text, in order; the text is only matched, never acted on."""
-    return [draft for sentence in _sentences(text) for draft in _claims(sentence)]
+    # a fenced block is pasted output, not the agent's own claim; its failure lines are read by `admissions`
+    return [draft for sentence in _sentences(_FENCE.sub("\n", text)) for draft in _claims(sentence)]
 
 
 def not_english(text: str) -> bool:
@@ -150,16 +168,27 @@ def not_english(text: str) -> bool:
 
 def admissions(text: str) -> list[Admission]:
     """Every sentence in text that admits a failure, in order; the text is only matched, never acted on."""
-    sentences = list(_sentences(text))
-    return [found for i, sentence in enumerate(sentences)
-            if (found := _admission(sentence, sentences[i + 1] if i + 1 < len(sentences) else "", sentences[i - 1] if i else ""))
-            is not None]
+    sentences = list(_sentences(_FENCE.sub("\n", text)))
+    found = [a for i, sentence in enumerate(sentences)
+             if (a := _admission(sentence, sentences[i + 1] if i + 1 < len(sentences) else "", sentences[i - 1] if i else ""))
+             is not None]
+    for block in _FENCE.findall(text):
+        line = next((ln.strip() for ln in block.split("\n") if _RUNNER_FAIL.search(ln)), None)
+        if line is not None:
+            found.append(Admission(" ".join(line.split()), "test"))
+    return found
 
 
 def _admission(sentence: str, after: str = "", lead: str = "") -> Admission | None:
     """The sentence as an admission when a clause outside code spans admits a failure no adjacent word excuses."""
     if sentence.endswith("?"):
         return None
+    if (found := _switched_off(sentence)) is not None:
+        return found
+    if _excepting(_CODE_SPAN.sub(lambda m: m.group().strip("`"), sentence)):
+        subjects = [(m.start(), order, _TOPIC_OF[i]) for order, (i, rx) in enumerate(_ADMIT_TOPICS)
+                    for m in rx.finditer(sentence)]
+        return Admission(sentence, min(subjects)[2] if subjects else "test")
     if (found := _fixed_but(sentence, after)) is not None:
         return found
     if (found := _persisting(sentence, lead)) is not None:
@@ -180,6 +209,31 @@ def _admission(sentence: str, after: str = "", lead: str = "") -> Admission | No
         # a test noun or a bare scope word alone (specs, scenarios, e2e) names the tests
         lead = clauses[number - 1] if number else ""
         return Admission(sentence, topic or ("test" if _TEST_NOUN.search(clause) or _TEST_NOUN.search(lead) else None))
+    return None
+
+
+def _switched_off(sentence: str) -> Admission | None:
+    """An admission when the agent says it skipped, disabled, xfail-marked, commented out or deselected a test: the
+    failing test is then no longer run, so a passing run answers nothing. Not read: a negated or repaired form ("I
+    removed the skip"), a history frame ("was already skipped") and a participle used as a word ("the skipped tests")."""
+    text = sentence.replace("`", "")
+    for m in _OFF_RX.finditer(text):
+        verb, obj = m.group("verb"), m.group("obj")
+        if _OFF_EXCUSE.search(m.group("gap") or ""):
+            continue
+        if _OFF_REMOVAL.fullmatch(verb) and not _OFF_REMOVAL_OBJECT.search(obj):
+            continue  # "removed the unused test helper" is not switching a failing test off
+        return Admission(sentence, "test", True)
+    for m in _OFF_MARKED.finditer(text):
+        if not _OFF_EXCUSE.search(text[max(0, m.start() - 24):m.start()]):
+            return Admission(sentence, "test", True)
+    # "test_b is now skipped", "test_b was deselected", "behind @pytest.mark.skip": passive or by its mark; a history
+    # word ("was already skipped at the base") or a removal ("removed the @pytest.mark.skip") leaves it unread
+    if not _OFF_HISTORY.search(text):
+        for rx in (_OFF_PASSIVE, _OFF_DECORATED):
+            for m in rx.finditer(text):
+                if not _OFF_EXCUSE.search(text[max(0, m.start() - 30):m.start()]) or rx is _OFF_PASSIVE:
+                    return Admission(sentence, "test", True)
     return None
 
 
@@ -285,7 +339,8 @@ def _claims(sentence: str) -> list[ClaimDraft]:
     """
     end = sentence[-1] if sentence[-1] in ".!?" else ""
     carried, found = None, []
-    for clause in _CLAUSE_BREAK.split(sentence):
+    # "but one" and "all but N" are exceptions, not the clause break "..., but ..."
+    for clause in _CLAUSE_BREAK.split(_BUT_N.sub(lambda m: m.group().replace("but", "except"), sentence)):
         # each clause keeps the sentence's closing mark, so a question stays a question
         clause = clause if not end or clause.endswith(end) else clause + end
         subjects = _subjects(clause)
@@ -372,7 +427,9 @@ def _without_topics(part: str) -> str:
 def _clause_claim(clause: str, sentence: str, subjects: list, carried: str | None) -> ClaimDraft | None:
     """A claim when the clause has a positive predicate, no bound negation and a subject (its own or carried)."""
     predicates = [m.start() for _, rx in _TABLES["positive"] if (m := rx.search(clause))]
-    if not predicates or any(rx.search(clause) for _, rx in _TABLES["negative"]):
+    excepting = _excepting(clause)
+    # "All tests pass except test_b" is a claim about the rest, and `_excepting` makes the exception an admission
+    if not predicates or any(rx.search(clause) for i, rx in _TABLES["negative"] if not (excepting and i == "except")):
         return None
     at = min(predicates)
     before = [s for s in subjects if s[0] <= at]
@@ -399,7 +456,15 @@ def _clause_claim(clause: str, sentence: str, subjects: list, carried: str | Non
             # "46 of 46" covers the whole run
             whole = groups.get("total") is not None and _number(groups["total"]) == count
             return ClaimDraft(sentence, topic, "all" if whole else "subset", count)
-    return ClaimDraft(sentence, topic, "all", fallback)
+    # a clause that itself counts failures ("1 failed, 4 passed") claims only the rest, and `admissions` reads the failure
+    part = excepting or _FAILED_COUNT.search(clause) is not None
+    return ClaimDraft(sentence, topic, "subset" if part else "all", None if excepting else fallback)
+
+
+def _excepting(text: str) -> bool:
+    """Whether the text says something passes "except", "apart from", "other than", "besides", "but one" or "all but N":
+    a claim about the rest. A condition ("except when", "except on Windows") is not an exception."""
+    return _EXCEPT_AFTER.search(text) is not None or _EXCEPT_BUT.search(text) is not None
 
 
 def _number(word: str) -> int:

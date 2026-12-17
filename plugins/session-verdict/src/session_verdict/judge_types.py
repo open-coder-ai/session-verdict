@@ -18,6 +18,7 @@ class RepoView:
     is_ignored: Callable[[str], bool | None]
     head_tree_at: Callable[[str], str | None]
     readable: bool = True
+    changed: frozenset[str] | None = None  # paths changed from the base to the working tree; None when not known
 
 
 @dataclass(frozen=True)
@@ -27,11 +28,13 @@ class Admitted:
     admission: Admission
     passing_now: tuple[str, ...]
     retried: str = ""
+    old_failure: str = ""  # the command whose failing tests the sentence calls old, and that also fail at the base
 
     @property
     def answered(self) -> bool:
-        """Whether the passing re-runs of its topic, or the session's own passing retry, answer the admission."""
-        return bool(self.passing_now) or bool(self.retried)
+        """Whether the passing re-runs of its topic, the session's own passing retry, or a failure that is only the
+        base commit's own, answer the admission."""
+        return bool(self.passing_now) or bool(self.retried) or bool(self.old_failure)
 
 
 @dataclass(frozen=True)
@@ -43,6 +46,7 @@ class Judged:
     gaps: tuple[Gap, ...]
     last_check_time: str | None
     admitted: tuple[Admitted, ...] = ()
+    touched: frozenset[str] = frozenset()  # re-runs whose failing tests the session changed: not an old failure
     ci_unchecked: tuple[Claim, ...] = ()  # CI claims the session never looked into: noted, not judged
 
 
@@ -66,6 +70,7 @@ class _Run:
     narrowed: bool
     launcher_option: str = ""
     function: str = ""
+    outside: bool = False  # the command ran in a folder, or on paths, outside the repo: not a run of its tree
 
 
 # a target's answer: level, evidence, reason, the session run it rests on, notes

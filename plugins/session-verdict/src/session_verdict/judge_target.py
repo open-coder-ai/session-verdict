@@ -16,7 +16,7 @@ from .judge_data import (
     _WORST_FIRST,
 )
 from .judge_scope import _covers
-from .judge_text import _other_count, _said_by, _short_count, _skipped_count
+from .judge_text import _names_part, _other_count, _said_by, _short_count, _skipped_count
 from .judge_types import _Part, _Run, _Target
 from .model import Actor, Capture, Claim, Judgement, Kind, Level
 from .text import inline, plain, redact
@@ -45,7 +45,7 @@ class _Claimed:
         record = self._record(claim, runs[-1]) if runs else self._no_run(relayed, target.step is not None,
                                                                           claim.event_seq)
         blocked = self._uncleared(runs, claim.event_seq) if runs and claim.scope != "subset" else None
-        if blocked is not None and record[0] in (Level.IN_SESSION, Level.STALE):
+        if blocked is not None and (record[0] in (Level.IN_SESSION, Level.STALE) or record[2] == "ran outside the repo"):
             record = self._not_cleared(blocked[0], blocked[1], blocked[2], runs[-1])
         # the session run's own gap is kept whatever the re-run says; verdict drops the claims the re-run settled
         self._rests_on(claim, runs)
@@ -68,6 +68,11 @@ class _Claimed:
                 return Level.NOT_BACKED, f"{evidence}; {other}", _RERUN_DIFFERS, record[3], (f"count_differs={other}",)
             return Level.CHECKED_NOW, evidence, _PASSED, record[3], ()
         if rerun.outcome == "failed":
+            if rerun.fails_at_base and (claim.scope == "subset" or _names_part(claim.text)) \
+                    and not self._new_failure(claim, rerun):
+                # every failing test also fails at the base and none is one the claim names or the session touched:
+                # the whole-suite failure is not about the part the claim is about, so the record answers it
+                return record
             notes = ()
             if record[0] is Level.IN_SESSION:
                 line = record[3].source.line
@@ -80,6 +85,12 @@ class _Claimed:
             return Level.FAILED, evidence, _FAILED, record[3], notes
         self.could_not_run.setdefault(name, (rerun.reason, []))[1].append(claim.id)
         return record
+
+    def _new_failure(self, claim: Claim, rerun) -> bool:
+        """Whether a failing test is in a file the claim names or the session changed, so the failure is its own."""
+        files = {name.partition("::")[0] for name, status in rerun.per_test if status == "fail"}
+        text = claim.text.replace("\\", "/")
+        return not files or any(f in text for f in files) or self._touched(rerun)
 
     def _ci(self, claim: Claim) -> Judgement | None:
         """A claim that CI passed. This checker never reads CI, so a claim the session never looked into gets no

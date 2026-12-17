@@ -7,6 +7,8 @@ from pathlib import Path
 import pytest
 from builders import SessionWriter
 from gitfix import make_repo, run, write
+from test_recorded_check import RECORDED_AGENTS, record_calls
+from test_recorded_check import SID as RECORDED_SID
 
 from session_verdict import readers
 from session_verdict.cli import main
@@ -139,3 +141,16 @@ def test_every_agent_with_a_reader_is_unwitnessed_but_claude_code(tmp_path):
     names = {p.stem for p in vendors.glob("*.py")} & set(readers.agents())
     assert names and all(witness.is_unwitnessed(name) for name in names)
     assert not witness.is_unwitnessed("claude_code")
+
+
+@pytest.mark.parametrize("agent", RECORDED_AGENTS)
+def test_a_session_recorded_by_hooks_cannot_reach_done_even_with_a_passing_rerun(tmp_path, capsys, agent):
+    """The hooks record tool calls and never the agent's closing report, so no claim can be backed: Can't tell."""
+    repo = tmp_path / "repo"
+    make_repo(repo, {"app.py": "x = 1\n", ".session-verdict.json": json.dumps(SETTING)}, when=WHEN)
+    write(repo, {"app.py": "x = 2\n"})
+    record_calls(agent, str(repo))
+    assert main(["check", "--agent", agent, "--session", RECORDED_SID, "--repo", str(repo),
+                 "--base", run(repo, "rev-parse", "HEAD").strip()]) == 0
+    out = capsys.readouterr().out
+    assert out.startswith("Session verdict: Can't tell\n") and "no checkable claim" in out

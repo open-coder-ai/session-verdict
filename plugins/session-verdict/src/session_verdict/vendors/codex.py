@@ -23,6 +23,7 @@ from ..model import Actor, Capture, Event, Gap, Kind, Source, Status
 from ..readers import FileEvents
 from ..records import ReadResult, read_jsonl
 from ..text import scrub
+from .powershell import is_powershell_launcher, uses_powershell_syntax
 
 _DATA = json.loads((Path(__file__).resolve().parents[1] / "data" / "codex_items.json").read_text(encoding="utf-8"))
 _EXEC_TOOL = _DATA["exec_tool"]
@@ -34,6 +35,7 @@ _IGNORED_RESPONSES = frozenset(_DATA["ignored_response_items"])
 NOT_READ = "codex_rollout_not_read"
 UNREADABLE = "codex_lines_unreadable"
 LEGACY = "codex_legacy_not_read"
+POWERSHELL = "codex_powershell_not_read"
 _LEGACY_TYPES = frozenset({"response:function_call", "event:exec_command_end", "event:agent_message",
                            "event:user_message"})
 _HALF = 4000
@@ -302,6 +304,7 @@ class _Reader:
         self.version: str | None = None
         self.folder: str | None = None  # the session's own folder: where a command with no folder of its own ran
         self.history: str | None = None
+        self.powershell: list[int] = []  # lines of the commands that ran in PowerShell and hold its syntax
         self.removed = 0
 
     def run(self, result: ReadResult) -> FileEvents:
@@ -399,11 +402,12 @@ class _Reader:
         at a time, so a call with no result is left unmatched rather than paired with a later command's result."""
         argv = item.get("command")
         text = argv[-1] if isinstance(argv, list) and argv and isinstance(argv[-1], str) else None
+        launcher = argv[0] if isinstance(argv, list) and len(argv) > 1 else None  # the shell that ran the text
         call = self._take(text)
         if call is None:
             self.unknown["result:CommandExecution without exec call"] += 1
             call = _Call(number, _stamp(row), text or "", None, None, "")
-        self.found.append((call.line, self._shell(call, item)))
+        self.found.append((call.line, self._shell(call, item, launcher)))
 
     def _take(self, text: str | None) -> _Call | None:
         """The newest waiting call whose command text is text, removed from the waiting list."""
@@ -415,7 +419,7 @@ class _Reader:
             del self.waiting[text]
         return call
 
-    def _shell(self, call: _Call, item: dict | None) -> Event:
+    def _shell(self, call: _Call, item: dict | None, launcher=None) -> Event:
         """A SHELL event: the exit code and folder from the result, never assumed; no result means unknown."""
         exit_code, folder, output, status = None, None, "", Status.NO_RESULT
         if item is not None:
@@ -430,7 +434,14 @@ class _Reader:
         kept, cut = _cut(output)
         detail = {"command": call.cmd, "cwd": folder, "exit_code": exit_code, "output": kept, "background": False,
                   "background_task_id": None, "persisted_path": None, "full_output_available": False,
-                  "exit_evidence": "numeric" if exit_code is not None else "none", "recorded_by_hook": False}
+                  "exit_evidence": "numeric" if exit_code is not None else "none", "recorded_by_hook": False,
+                  "shell": None, "command_read": True}
+        if is_powershell_launcher(launcher):
+            # the checker reads the text as a plain command; PowerShell syntax in it is not read
+            detail["shell"] = "powershell"
+            detail["command_read"] = not uses_powershell_syntax(call.cmd)
+            if not detail["command_read"]:
+                self.powershell.append(call.line)
         return self._event(call.line, call.at, Kind.SHELL, detail, status, Capture.TRUNCATED if cut else Capture.FULL,
                            call.call_id, call.name)
 
@@ -468,6 +479,14 @@ class _Reader:
             many = len(result.unreadable_lines)
             gaps.append(Gap(UNREADABLE, f"{many} Codex rollout line{'s' if many != 1 else ''} could not be read and "
                                         f"{'were' if many != 1 else 'was'} not used.", ("every",), None, None))
+        if self.powershell:
+            many = len(self.powershell)
+            gaps.append(Gap(POWERSHELL, f"{many} Codex shell call{'s' if many != 1 else ''} ran in PowerShell with its "
+                                        f"syntax, which is not read: the checker reads a command as a plain one, so "
+                                        f"what such a call does beyond that is not seen; its recorded exit code is "
+                                        f"kept (line{'s' if many != 1 else ''} "
+                                        f"{', '.join(str(n) for n in sorted(self.powershell)[:20])}).",
+                            ("every",), None, None))
         legacy = sorted(set(self.unknown) & _LEGACY_TYPES)
         if legacy or self.history not in (None, "paginated"):
             gaps.append(Gap(LEGACY, "This Codex rollout is in the Legacy shape, which is not read: its commands, their "

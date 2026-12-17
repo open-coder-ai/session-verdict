@@ -23,9 +23,12 @@ transcript or repo that shows the problem. A report is read as soon as a maintai
   package); the checker's own floor (2.32, for `GIT_CONFIG_GLOBAL`) only says the git is new enough to run it.
 - The transcript a check reads (Claude Code's under `~/.claude/projects`, and Cursor's and Antigravity's stores) is
   the judged agent's own record, in a file its shell can rewrite. It is read as written: the checks on its id chain
-  and timestamps do not survive an in-place rewrite that keeps them. Only the re-run is independent of it. What a
-  transcript holds that the agent wrote (a Bash description, a subagent's report, a command's output) is read as
-  text and never as the harness's own fields, such as an exit code.
+  and timestamps do not survive an in-place rewrite that keeps them. Only the re-run is independent of it. The readers
+  take an exit code only from where the harness writes it: a typed field, the end of a notification's summary, the
+  tool's fixed header lines, or the final block of a finished command's terminal log. Text the agent wrote elsewhere
+  (a Bash description, a subagent's report, a command's output) never supplies one. That holds for the formats the
+  readers were built on; no reader but Claude Code's has been seen in a live run, so a format that differs from them
+  is not covered, and the verdict of such a reader is capped (README, "Not done, for all agents").
 - What the hooks record (`record-event`, `--raw` included) has secret-shaped text replaced before it is written. That
   is best effort, as in the report; old session folders under the state folder are not deleted for you. The `n` of a
   recorded line is not unique when hooks run at the same moment.

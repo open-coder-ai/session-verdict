@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -18,6 +17,7 @@ from ..model import Actor, Capture, Event, Gap, Kind, Source, Status
 from ..readers import FileEvents
 from ..records import RawRecord, ReadResult, read_jsonl
 from ..text import plain, scrub
+from .powershell import uses_powershell_syntax
 
 _DATA_FILE = Path(__file__).resolve().parent.parent / "data" / "copilot_events.json"
 _DATA = json.loads(_DATA_FILE.read_text(encoding="utf-8"))
@@ -27,13 +27,6 @@ _IGNORED_PREFIXES = tuple(_DATA["ignored_prefixes"])
 _SHELL_TOOL = "powershell"  # file writes are made inside PowerShell, so they arrive as shell commands
 _VIEW_TOOL = "view"
 _GUARD = "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }"
-# text only PowerShell gives a meaning to: a line continuation, a sub-expression, an array or hash, a variable, a
-# cmdlet (Verb-Noun), a comparison operator. The checker reads a shell call as a plain command, so a call that holds
-# any of these is not read: a backtick, for one, joins lines in PowerShell and the plain reader would drop the rest
-_POWERSHELL = re.compile(
-    r"`|\$[\w{(?]|@[({]|(?<![\w.-])[A-Z][a-z]+-[A-Z][A-Za-z]+\b"
-    r"|\s-(?:eq|ne|gt|ge|lt|le|like|notlike|match|notmatch|contains|and|or|not)\b"
-    r"|(?:^|[;|(\s])&(?!&)\s*[\"'(\w$]")
 _HALF = 4000
 _CUT_MARK = "\n...\n"
 _LISTED = 20  # line numbers quoted in one gap
@@ -81,11 +74,6 @@ def _compound(command: str) -> bool:
     none. A ';' inside a string counts too, which only makes the answer more cautious."""
     parts = [" ".join(part.split()) for part in command.split(";")]
     return len(parts) > 1 and any(parts[i] != _GUARD and parts[i + 1] != _GUARD for i in range(len(parts) - 1))
-
-
-def _powershell(command: str) -> bool:
-    """Whether a command holds PowerShell syntax, apart from the exit guard the agent adds after each command."""
-    return _POWERSHELL.search(command.replace(_GUARD, "")) is not None
 
 
 def _cut(text: str) -> tuple[str, bool]:
@@ -214,7 +202,7 @@ class _Reader:
         if call.name == _SHELL_TOOL:
             command = call.arguments.get("command") if isinstance(call.arguments.get("command"), str) else ""
             code, note, status = _exit(call, command)
-            not_read = _powershell(command)
+            not_read = uses_powershell_syntax(command)
             if not_read:
                 self.powershell.append(line)
             detail = {"command": self._clean(command), "cwd": self.cwd, "exit_code": code, "output": output,

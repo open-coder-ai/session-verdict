@@ -26,8 +26,10 @@ from .text import scrub
 _DATA = json.loads((Path(__file__).with_name("data") / "antigravity_steps.json").read_text(encoding="utf-8"))
 _TOOLS = _DATA["tools"]
 _STEPS = _DATA["steps"]
-_EXIT = re.compile(_DATA["patterns"]["exit_code"])
-_START = re.compile(_DATA["patterns"]["background_start"])
+# the exit line and the background-start line are lines of their own in the tool's fixed header: a pattern that matched
+# anywhere in a line would take them from the command's own text (a task description that ends in the exit sentence)
+_EXIT = re.compile("^" + _DATA["patterns"]["exit_code"] + "[ \t\r]*$", re.MULTILINE)
+_START = re.compile("^" + _DATA["patterns"]["background_start"] + "[ \t\r]*$", re.MULTILINE)
 _FINISH = re.compile(_DATA["patterns"]["background_finish"])
 _KIND = {"shell": Kind.SHELL, "edit": Kind.EDIT, "read": Kind.READ}
 UNREADABLE = "antigravity_lines_unreadable"
@@ -35,7 +37,7 @@ UNPAIRED = "antigravity_unpaired_calls"
 NOT_READ = "antigravity_not_read"
 UNKNOWN_EXIT = "unknown"
 DERIVED_EXIT = "derived"  # the number is read from the result's text, which holds no typed exit field
-_OUTPUT_MARK = "\nCommand output:"
+_OUTPUT_MARKS = ("\nCommand output:", "\nTask Description:")  # where the tool's lines end and the command's text begins
 
 
 @dataclass
@@ -82,8 +84,11 @@ def read(source, *, session_id: str, agent_id: str, parent_agent_id: str | None,
 
 
 def _head(text: str) -> str:
-    """A result's own lines: what comes before the command's output, which is the command's text and not the tool's."""
-    return text.partition(_OUTPUT_MARK)[0]
+    """A result's own lines: what comes before the command's output or its task description, which are the command's
+    text and not the tool's."""
+    for mark in _OUTPUT_MARKS:
+        text = text.partition(mark)[0]
+    return text
 
 
 def _arg(value):

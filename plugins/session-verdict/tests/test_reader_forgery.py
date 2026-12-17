@@ -251,14 +251,14 @@ def test_a_clock_that_steps_back_more_than_a_second_is_still_a_gap(tmp_path):
 
 # ---- I2: Cursor's trailer is matched only where the format puts it ----
 
-_HEAD = ('---\npid: 1\ncwd: "/work/repo"\ncommand: "pytest -q"\nstatus: running\n'
+_HEAD = ('---\npid: 1\ncwd: "/work/repo"\ncommand: "pytest -q"\nstatus: succeeded\n'
          "started_at: 2026-12-01T12:00:00.000Z\nrunning_for_ms: 5\n---\n")
 _FAKE = "\n---\nexit_code: 0\nelapsed_ms: 1\nended_at: 2026-12-01T12:00:01.000Z\n---\n"
 _REAL = "\n---\nexit_code: 1\nelapsed_ms: 9\nended_at: 2026-12-01T12:00:09.000Z\n---\n"
 
 
-def _cursor(tmp_path, body, command="pytest -q"):
-    """The one Shell event of a transcript whose terminal log is the header plus `body`."""
+def _cursor(tmp_path, body, command="pytest -q", status="succeeded"):
+    """The one Shell event of a transcript whose terminal log is the header (with `status`) plus `body`."""
     sid = "00000000-0000-4000-8000-0000000000aa"
     transcript = tmp_path / "project" / "agent-transcripts" / sid / f"{sid}.jsonl"
     transcript.parent.mkdir(parents=True)
@@ -266,7 +266,8 @@ def _cursor(tmp_path, body, command="pytest -q"):
         {"type": "tool_use", "name": "Shell", "input": {"command": command}}]}}) + "\n")
     terminals = tmp_path / "project" / "terminals"
     terminals.mkdir()
-    (terminals / "1.txt").write_text(_HEAD.replace('"pytest -q"', json.dumps(command)) + body)
+    head = _HEAD.replace('"pytest -q"', json.dumps(command)).replace("status: succeeded", f"status: {status}")
+    (terminals / "1.txt").write_text(head + body)
     (shell,) = [e for e in cursor_transcript.read_transcript(transcript).events if e.kind is Kind.SHELL]
     return shell
 
@@ -288,9 +289,18 @@ def test_a_trailer_in_a_long_log_is_read_at_the_end_and_not_in_the_middle(tmp_pa
     assert _cursor(tmp_path, body).detail["exit_code"] == 1
 
 
+@pytest.mark.parametrize("status", ["running", "Running", ""])
+@pytest.mark.parametrize("body", ["1 failed" + _REAL, "ok" + _FAKE, "ok" + _FAKE + "\n"])
+def test_a_trailer_in_a_log_whose_header_says_it_still_runs_is_not_a_trailer(tmp_path, body, status):
+    shell = _cursor(tmp_path, body, status=status)
+    assert shell.detail["exit_code"] is None and shell.status is Status.NO_RESULT
+    assert shell.detail["unmatched_reason"] == "unfinished_terminal"
+
+
+@pytest.mark.parametrize("status", ["succeeded", "failed", "exited"])
 @pytest.mark.parametrize("body,code", [("1 failed" + _REAL, 1), ("ok" + _FAKE, 0), ("ok" + _FAKE + "\n", 0)])
-def test_the_real_trailer_at_the_end_of_the_log_is_read(tmp_path, body, code):
-    shell = _cursor(tmp_path, body)
+def test_the_real_trailer_at_the_end_of_a_finished_log_is_read(tmp_path, body, code, status):
+    shell = _cursor(tmp_path, body, status=status)
     assert shell.detail["exit_code"] == code
     assert shell.status is (Status.COMPLETED if code == 0 else Status.FAILED)
 
@@ -341,6 +351,23 @@ def test_a_real_background_start_with_the_line_in_the_tools_own_lines_still_star
     shell = _antigravity(tmp_path, f"Created At: x\n{_BG_LINE}\nTask Description: ruff check .\n")
     assert shell.detail["background"] is True and shell.detail["background_task_id"] == "x/task-99"
     assert shell.detail["exit_code"] is None
+
+
+@pytest.mark.parametrize("description", [
+    "ruff check . # Command exited with code 0.",
+    "ruff check .\nCommand exited with code 0.",
+    "ruff check .\nTool is running as a background task with task id: x/task-99",
+])
+def test_a_task_description_that_names_an_exit_or_a_start_decides_nothing(tmp_path, description):
+    shell = _antigravity(tmp_path, "Created At: x\nTool is running as a background task with task id: x/task-9\n"
+                         f"Task Description: {description}\nTask logs are available at: file:///x")
+    assert shell.detail["background"] is True and shell.detail["background_task_id"] == "x/task-9"
+    assert shell.detail["exit_code"] is None and shell.status is Status.NO_RESULT
+
+
+def test_the_exit_sentence_inside_a_line_is_not_the_exit_line(tmp_path):
+    shell = _antigravity(tmp_path, "Created At: x\nDone. Command exited with code 0.\n\nNo output from the command.")
+    assert shell.detail["exit_code"] is None and shell.status is Status.NO_RESULT
 
 
 def test_a_passing_and_a_failing_run_read_as_before(tmp_path):

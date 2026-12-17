@@ -164,7 +164,9 @@ def _terminal(path: Path, name: str) -> _Terminal | None:
             command = None
     exit_code = None
     trailer = _TRAILER.search(_text(tail or head))
-    if trailer:
+    # the header says "running" until the command ends; a log that still says so has no trailer yet, so a block of that
+    # shape at its end is the command's own output
+    if trailer and header.get("status", "").strip().lower() not in ("", "running"):
         exit_code = int(trailer.group(1))
     return _Terminal(name, command if isinstance(command, str) else None, exit_code)
 

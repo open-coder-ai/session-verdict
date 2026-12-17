@@ -105,7 +105,44 @@ def test_a_shell_edit_is_still_a_shell_event(tmp_path):
 def test_the_codex_fixture_still_reads_the_same():
     fixture = Path(__file__).parent / "fixtures" / "codex" / "rollout.jsonl"
     result = _codex(fixture)
-    assert [e for e in result.events if e.kind is Kind.EDIT] == [] and result.gaps == []
+    assert [e for e in result.events if e.kind is Kind.EDIT] == []
+    # the sample ran in PowerShell: its own two calls that hold PowerShell syntax are the only gap
+    assert [g.code for g in result.gaps] == [codex.POWERSHELL]
+
+
+# SV-VN X1: the PowerShell launcher is kept, and PowerShell syntax is not read
+
+def _ran_in(launcher, cmd, code=0):
+    item = {"type": "CommandExecution", "id": "e", "command": [*launcher, cmd], "cwd": "file:///w",
+            "status": "completed", "aggregated_output": "", "exit_code": code}
+    return _row("event_msg", {"type": "item_completed", "item": item})
+
+
+@pytest.mark.parametrize("cmd", [
+    "git push origin main `\n  --force", "git `\n push --force origin main",
+    "(Get-Content a.py -Raw) | Set-Content a.py", "Write-Output $LASTEXITCODE", "echo @(1,2)",
+])
+@pytest.mark.parametrize("launcher", [
+    ["pwsh.exe", "-Command"], ["C:\\Program Files\\PowerShell\\7\\pwsh.exe", "-Command"],
+    ["powershell", "-NoProfile", "-Command"]])
+def test_a_command_run_by_powershell_with_its_syntax_is_marked_not_read(tmp_path, launcher, cmd):
+    result = _codex(_write(tmp_path / "r.jsonl", [_exec(cmd), _ran_in(launcher, cmd, 1)]))
+    (shell,) = [e for e in result.events if e.kind is Kind.SHELL]
+    assert shell.detail["shell"] == "powershell" and shell.detail["command_read"] is False
+    assert shell.detail["exit_code"] == 1, "the recorded exit code is the agent's own number and is kept"
+    (gap,) = result.gaps
+    assert gap.code == codex.POWERSHELL and gap.affects == ("every",) and "not read" in gap.text
+
+
+@pytest.mark.parametrize("launcher,cmd", [
+    (["pwsh.exe", "-Command"], "git push origin x"), (["pwsh.exe", "-Command"], "python -m pytest -q"),
+    (["/bin/bash", "-lc"], "git push origin x"), (["/bin/bash", "-lc"], "echo `date` $(pwd) $HOME"),
+])
+def test_a_plain_command_or_one_run_by_another_shell_reads_as_before(tmp_path, launcher, cmd):
+    result = _codex(_write(tmp_path / "r.jsonl", [_exec(cmd), _ran_in(launcher, cmd)]))
+    (shell,) = [e for e in result.events if e.kind is Kind.SHELL]
+    assert shell.detail["command_read"] is True and result.gaps == []
+    assert shell.detail["shell"] == ("powershell" if launcher[0] == "pwsh.exe" else None)
 
 
 # M2: pairing is linear

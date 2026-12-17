@@ -120,11 +120,14 @@ class _Reader:
         handlers = {"assistant": self._assistant, "user": self._user, "system": self._system,
                     "attachment": self._attachment, "derived-from": self._derived}
         sidechain: list[int] = []
+        # a file made only of sidechain records is a subagent's own file given as the session (nothing is the main
+        # agent's to mistake); a sidechain record among the session's own is another agent's, written into it
+        mixed = any(r.data.get("isSidechain") is not True and r.data.get("type") in _CHAIN for r in read.records)
         for record in read.records:
             data = record.data
             if version is None and isinstance(data.get("version"), str):
                 version = self._clean(data["version"])
-            if data.get("isSidechain") is True and self.actor is not Actor.SUBAGENT:
+            if mixed and data.get("isSidechain") is True and self.actor is not Actor.SUBAGENT:
                 # a subagent's record in a session's own file: its text and calls are not the main agent's
                 sidechain.append(record.line)
                 if isinstance(data.get("uuid"), str):

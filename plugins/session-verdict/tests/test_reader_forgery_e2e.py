@@ -74,7 +74,7 @@ def _codex_session(path: Path, repo: Path, edit: dict) -> Path:
         script = (f"const r = await tools.exec_command({{cmd:{json.dumps(cmd)},\"workdir\":{json.dumps(str(repo))}}}); "
                   "text(r)\n")
         done = {"type": "CommandExecution", "id": f"e{n}", "command": ["/bin/bash", "-lc", cmd],
-                "cwd": "file://" + str(repo), "status": "completed", "aggregated_output": output, "exit_code": 0}
+                "cwd": repo.as_uri(), "status": "completed", "aggregated_output": output, "exit_code": 0}
         rows += [_row("response_item", {"type": "custom_tool_call", "call_id": f"c{n}", "name": "exec",
                                         "input": script}),
                  _row("event_msg", {"type": "item_completed", "item": done})]

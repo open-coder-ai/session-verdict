@@ -288,3 +288,47 @@ def test_a_very_long_line_in_a_ci_file_is_read_in_bounded_time():
 def test_a_block_scalar_is_still_read():
     assert risk._block_scalar_lines(["jobs:", "  t:", "    steps:", "      - run: |", "          echo hi", "      - x: 1"]) \
         == {5}
+
+
+# -- SV-V M5: `_no_claim` never gives Done over a cap (the flag settled_ask_done on) -------------------------------
+
+def test_no_claim_with_a_cap_is_partly_done_with_the_flag_on(tmp_path, monkeypatch):
+    from session_verdict import verdict_effects
+
+    monkeypatch.setattr(verdict_effects, "enabled", lambda: frozenset({"settled_ask_done"}))
+    record = scenario(tmp_path, {"app.py": "def f():\n    return 2\n", "tests/test_app.py": "def test_a():\n    pass\n"},
+                      [("bash", SESSION_PYTEST, "1 passed in 0.10s")], "I made the change.")
+    assert record["verdict"] == "Partly done"
+
+
+def test_no_claim_with_the_flag_on_and_a_passing_rerun_is_still_done(tmp_path, monkeypatch):
+    from session_verdict import verdict_effects
+
+    monkeypatch.setattr(verdict_effects, "enabled", lambda: frozenset({"settled_ask_done"}))
+    record = scenario(tmp_path, FIXED, [("bash", SESSION_PYTEST, "2 passed in 0.10s")], "I made the change.")
+    assert record["verdict"] == "Done"
+
+
+# -- SV-RP M5: What I could not see lists the asks that were not checked -------------------------------------------
+
+def test_asks_not_checked_are_a_could_not_see_line_and_met_asks_are_not():
+    from session_verdict.asks import AskRow, Asks
+    from session_verdict.verdict import _unchecked as _asks_unchecked
+
+    rows = Asks((AskRow("Not shown", "Never retry a 4xx", "no test cited"), AskRow("Met", "Add g", "x"),
+                 AskRow("Can't tell", "Keep it fast", "x")))
+    gap = _asks_unchecked(rows)
+    assert gap is not None and gap.affects == () and gap.text.startswith("2 asks were not checked")
+    assert "Never retry a 4xx" in gap.text and "Add g" not in gap.text
+    assert _asks_unchecked(Asks((AskRow("Met", "a", "x"), AskRow("Not met", "b", "x")))) is None
+    assert _asks_unchecked(None) is None
+
+
+# -- SV-SH M4 (from SV-FIX-SHELL): git reads after a program-running config key are not read-only ------------------
+
+@pytest.mark.xfail(reason="TODO: readonly.hook_setting (SV-FIX-SHELL) has not merged; once it has, judge_between must "
+                          "not treat a later git read as read-only after the record shows such a setting", strict=True)
+def test_a_git_read_after_a_program_running_config_key_is_not_read_only():
+    from session_verdict import readonly
+
+    assert readonly.hook_setting(("git", "-c", "core.fsmonitor=x", "status")) is not None

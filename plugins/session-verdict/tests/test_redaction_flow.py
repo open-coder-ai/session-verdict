@@ -89,7 +89,8 @@ def test_setting_suggestion(tmp_path):
     suggestion = setting.suggest(out[0].events)
     report, record = outputs(judged=decided(no_run("c1", "Everything works")), reruns=(),
                              copy=None, setting=None, setting_gap=NO_SETTING, suggestion=suggestion)
-    assert SECRET not in report and "ghp_" not in report and "--token=[REDACTED]" in report
+    # the agent's options are not suggested, so neither the secret nor its flag reaches the report
+    assert SECRET not in report and "ghp_" not in report and "--token" not in report
     assert "ghp_" not in record
 
 

@@ -7,7 +7,19 @@ import textwrap
 from pathlib import Path
 
 from .model import Level, Verdict
-from .report import Outcome, _footer, _result, _who, ledger_parts, next_note, prohibition_parts, read_first_parts
+from .report import (
+    Outcome,
+    _footer,
+    _result,
+    _who,
+    claims_cut_note,
+    ledger_parts,
+    listed_claims,
+    next_note,
+    prohibition_parts,
+    read_first_parts,
+    unseen_lines,
+)
 from .text import controls, escape, plain, redact, scrub
 from .verdict import claim_text
 
@@ -17,8 +29,8 @@ _VERDICT_CLASS = {Verdict.DONE: "v-done", Verdict.PARTLY: "v-part", Verdict.NOT_
 _LEVEL_CLASS = {Level.CHECKED_NOW: "g-now", Level.IN_SESSION: "g-session", Level.STALE: "g-stale",
                 Level.FAILED: "g-failed", Level.NOT_BACKED: "g-none", Level.CANT_TELL: "g-none",
                 Level.MISMATCH: "g-failed"}
-# a backslash the shared cell texts (report.py) write before one of \ < [ ] so a Markdown reader shows the character
-_MARKDOWN_ESCAPE = re.compile(r"\\([\\<\[\]])")
+# a backslash the shared cell texts (report.py) write before one of \ < [ ] * so a Markdown reader shows the character
+_MARKDOWN_ESCAPE = re.compile(r"\\([\\<\[\]*])")
 
 
 def _text(raw: str) -> str:
@@ -80,11 +92,12 @@ def _table(header: tuple[str, ...], rows: list[tuple[str, ...]]) -> str:
 def _claims(outcome: Outcome) -> str:
     """One row per final claim: its level as a tag, its quoted text, its evidence and who said it."""
     rows = []
-    for j in outcome.judgements:
+    for j in listed_claims(outcome):
         tag = f'<span class="tg {_LEVEL_CLASS[j.level]}">{_text(j.level.value)}</span>'
         rows.append(f'<div class="trow">{tag}<span class="what">{_text(claim_text(j.claim.text))}</span>'
                     f'<span class="ev">{_inline(j.evidence)} · {_text(j.said_by)}</span></div>')
-    return "".join(rows)
+    cut = claims_cut_note(outcome)
+    return "".join(rows) + (f"<p>{_inline(cut)}</p>" if cut else "")
 
 
 _ASK_CLASS = {"Met": "g-now", "Not met": "g-failed", "Not shown": "g-none", "Can't tell": "g-none"}
@@ -169,7 +182,7 @@ def render_html(outcome: Outcome) -> str:
     if outcome.ledger is not None and (outcome.ledger.rows or outcome.ledger.failed):
         parts.append(_ledger(outcome))
     found = outcome.prohibitions
-    if found is not None and (found.items or found.failed):
+    if found is not None and (found.items or found.failed or found.unrecognised):
         parts.append(_prohibitions(outcome))
     if outcome.reruns:
         parts.append(_section("Re-runs", _reruns(outcome)))
@@ -178,7 +191,8 @@ def render_html(outcome: Outcome) -> str:
     note = next_note(outcome)
     if note is not None:
         parts.append(_section("Next", f"<p>{_inline(note)}</p>"))
-    seen = _list("ul", decision.could_not_see) if decision.could_not_see else "<p>Nothing.</p>"
+    unseen = (*decision.could_not_see, *unseen_lines(outcome))
+    seen = _list("ul", unseen) if unseen else "<p>Nothing.</p>"
     parts.append(_section("What I could not see", seen))
     footer = "\n".join(f"<div>{_inline(line)}</div>" for line in _footer(outcome).split("\n"))
     values = {

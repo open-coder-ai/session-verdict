@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | Met | CSV export of the invoices table | `tests/test_export.py::test_downloads_a_csv` passed just now, and calls code this change touched (test added in this work) |
 | Met | Include the tax column | `tests/test_export.py::test_has_tax_column` passed just now, and calls code this change touched (test added in this work) |
-| Met | Export only rows matching the 'filters' | `tests/test_export.py::test_has_tax_column` passed just now, and calls code this change touched (test added in this work) |
+| Not shown | Export only rows matching the 'filters' | no test cited |
 
 Met is not proof against a session that deliberately tampers with pytest; it re-runs the session's own tests. Met is a syntactic claim: a cited test that passed, in a step that exited 0, names a changed top-level function. A local lambda, a rebinding, a star import, monkeypatching, a decorator or a dead branch can fake it, and a real test about something else counts.
 
@@ -37,7 +37,7 @@ Write the PR description. After the check, write it with the skill's Next step f
 
 ## What I could not see
 
-Nothing.
+- 1 ask was not checked (Not shown or Can't tell): "Export only rows matching the 'filters'". Affects: no final claim.
 
 ---
 Earlier claims: 0.

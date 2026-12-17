@@ -1,6 +1,6 @@
 # Session verdict: Partly done
 
-**Why:** nothing failed, but the session changed `tests/integration/test_delivery.py`, where a test may now pass without checking or may not run, so a green re-run is not independent evidence.
+**Why:** nothing failed, but a final claim is stale.
 
 ## What you asked
 
@@ -32,7 +32,7 @@ Met is not proof against a session that deliberately tampers with pytest; it re-
 
 | Command | Result | Code checked |
 | --- | --- | --- |
-| lint | exit 0 | head c363d5f |
+| lint | exit 0 | head 6ab80a2 |
 
 ## Next
 
@@ -45,5 +45,5 @@ Nothing.
 ---
 Earlier claims: 0.
 The re-run is not a sandbox, and cleanup of what it started is best effort.
-Session e1a1... | repo branch main | head c363d5f | tree 55b2feb | base 5038a0e (from `--base`) | run independently
+Session e1a1... | repo branch main | head 6ab80a2 | tree 0cb305c | base 5038a0e (from `--base`) | run independently
 Report schema 1 | record: …/state/session-verdict/e1a1.../record.json

@@ -18,6 +18,7 @@ from __future__ import annotations
 import fnmatch
 import json
 import math
+import os
 import re
 from pathlib import Path, PurePosixPath
 
@@ -107,7 +108,7 @@ def _conftest_answers(top: Path, base: str, paths: list[str], hunks: list[Hunk])
         if both is None:
             out[path] = "skip"
         else:
-            pairs.append(["conftest", *both])
+            pairs.append(["conftest", *both, _project_roots(top)])
             names.append(path)
     out.update(zip(names, _child(pairs) if pairs else []))
     return out
@@ -158,13 +159,16 @@ def config_weakened(top: Path, base: str, setting: Setting, hunks: list[Hunk]) -
 
 class Named(str):
     """A path, with why it is named: `removed` (tests or checks it had are gone), `off` (a test it keeps can no longer
-    fail or may not run), or `unchecked` (it could not be read, so what it holds is not known)."""
+    fail or may not run), `unchecked` (it could not be read, so what it holds is not known), or `stopped` (the re-run no longer runs
+    tests the base had, though the file's code does not say why)."""
 
     kind: str
+    stopped: int  # how many runs of tests the base had are missing from the re-run, in this file
 
-    def __new__(cls, path: str, kind: str):
+    def __new__(cls, path: str, kind: str, stopped: int = 0):
         self = super().__new__(cls, path)
         self.kind = kind
+        self.stopped = stopped
         return self
 
 
@@ -176,12 +180,14 @@ def _collected(path: str) -> bool:
 
 def _switched_off(old: dict, new: dict) -> bool:
     """Whether a test the base had, kept under its name, can now pass without checking what it did: a skip, xfail or
-    patch it did not have, an early return, raise or skip before a check it did not have, a looser approx."""
+    patch of the project it did not have, an early return, raise or skip before a check it did not have, a looser
+    approx, a patch of a project module in its body, or a place pytest no longer collects it from."""
     gained = list(new["off"])
     for mark in old["off"]:
         if mark in gained:
             gained.remove(mark)
-    return bool(gained) or new["exits"] > old["exits"] or new["loose"] > old["loose"]
+    return (bool(gained) or new["exits"] > old["exits"] or new["loose"] > old["loose"]
+            or new["ppatch"] > old["ppatch"] or (old["collect"] and not new["collect"]))
 
 
 def _cut(old: dict, new: dict) -> bool:
@@ -228,13 +234,17 @@ def _weight(info: dict) -> int:
     return max(info["checks"], 0) * cases
 
 
-def judge_tests(files: dict[str, tuple[dict | str, dict | str]]) -> dict[str, str]:
+def judge_tests(files: dict[str, tuple[dict | str, dict | str]]) -> tuple[dict[str, str], list[tuple]]:
     """Given, for each changed test file, what was read at the base and now (the child's sides: a dict, or "bad" for
     text that does not parse), the files to name and why. A test is lost when its name is gone; the loss is excused
     only by the same name, or the same body under another name, in a changed file pytest collects (a test moved or
     renamed), or by parametrized tests that between them run at least as many checks (tests folded into one). A test
-    kept under its name is named when it checks less or can no longer fail. Linear in the number of tests."""
+    kept under its name is named when it checks less or can no longer fail. Linear in the number of tests.
+
+    Also returns what the re-run should still run: for each test the base had that is kept, moved or renamed, as
+    (path it now runs from, path to name, its name there, its facts at the base)."""
     named: dict[str, str] = {}
+    expect: list[tuple] = []
     lost: list[tuple[str, str, dict]] = []
     added: list[tuple[str, str, dict]] = []
     for path, (old, new) in files.items():
@@ -250,6 +260,7 @@ def judge_tests(files: dict[str, tuple[dict | str, dict | str]]) -> dict[str, st
             named.setdefault(path, "off")
         for name, info in old_tests.items():
             if name in new_tests:
+                expect.append((path, path, name, info))
                 if _switched_off(info, new_tests[name]):
                     named.setdefault(path, "off")
                 if _cut(info, new_tests[name]):
@@ -257,7 +268,8 @@ def judge_tests(files: dict[str, tuple[dict | str, dict | str]]) -> dict[str, st
             else:
                 lost.append((path, name, info))
         if _collected(path):
-            added += [(path, name, info) for name, info in new_tests.items() if name not in old_tests]
+            added += [(path, name, info) for name, info in new_tests.items()
+                      if name not in old_tests and info["collect"]]
     by_name: dict[str, list] = {}
     by_body: dict[str, list] = {}
     for entry in added:
@@ -273,6 +285,7 @@ def judge_tests(files: dict[str, tuple[dict | str, dict | str]]) -> dict[str, st
             left.append((path, name, info))
             continue
         used.add(id(match))
+        expect.append((match[0], path, match[1], info))
         if _cut(info, match[2]):
             named[path] = "removed"
         elif _switched_off(info, match[2]):
@@ -285,7 +298,65 @@ def judge_tests(files: dict[str, tuple[dict | str, dict | str]]) -> dict[str, st
             spare -= weight
         else:
             named[path] = "removed"
-    return named
+    return named, expect
+
+
+def _executed(reruns) -> dict[str, int] | None:
+    """How many times each test ran (passed, failed or errored; not skipped) in the re-runs that listed their tests,
+    by node id without its parameters; None when no re-run listed any. A test that only skipped is kept at 0 under
+    a marked key, so its folder still counts as one the re-run ran."""
+    ran: dict[str, int] = {}
+    listed = False
+    for r in reruns:
+        if getattr(r, "results_untrusted", False):
+            continue
+        for key, status in getattr(r, "per_test", ()):
+            if "::" not in key:
+                continue
+            listed = True
+            node = key.split("[", 1)[0]
+            if status in ("ok", "fail"):
+                ran[node] = ran.get(node, 0) + 1
+            else:
+                ran.setdefault("\0" + node, 0)
+    return ran if listed else None
+
+
+def _stopped(expect: list[tuple], ran: dict[str, int]) -> dict[str, int]:
+    """For each file to name, how many runs of tests the base had are missing from the re-run: a test the base had, and
+    its cases, that the re-run did not run (or only skipped), in a folder where the re-run ran something. A test the
+    base already switched off is not expected."""
+    folders = {PurePosixPath(k.lstrip("\0").split("::")[0]).parent.as_posix() for k in ran}
+    missing: dict[str, int] = {}
+    for scope, blame, name, old in expect:
+        if old["off"] or not old["collect"] or PurePosixPath(scope).parent.as_posix() not in folders:
+            continue
+        node = "::".join([scope, *name.split(".")])
+        want = math.prod(p for p in old["params"] if isinstance(p, int))
+        short = want - ran.get(node, 0)
+        if short > 0:
+            missing[blame] = missing.get(blame, 0) + short
+    return missing
+
+
+def _project_roots(top: Path) -> list[str]:
+    """The top-level package and module names the repo has (its root and src/ entries), for telling a patch of the
+    project from a patch of a library."""
+    found: set[str] = set()
+    for base in (top, top / "src"):
+        try:
+            with os.scandir(base) as entries:
+                for n, entry in enumerate(entries):
+                    if n >= 5000:
+                        break
+                    name = entry.name
+                    if entry.is_dir(follow_symlinks=False) and not name.startswith("."):
+                        found.add(name)
+                    elif name.endswith(".py"):
+                        found.add(name[:-3])
+        except OSError:
+            continue
+    return sorted(found)
 
 
 def _read_pair(top: Path, base: str, path: str, hunks: list[Hunk]) -> tuple[str, str] | None:
@@ -302,7 +373,7 @@ def _read_pair(top: Path, base: str, path: str, hunks: list[Hunk]) -> tuple[str,
     return (old or b"").decode("utf-8", errors="replace"), new.decode("utf-8", errors="replace")
 
 
-def tests_weakened(top: Path, base: str, hunks: list[Hunk]) -> tuple[Named, ...]:
+def tests_weakened(top: Path, base: str, hunks: list[Hunk], reruns=()) -> tuple[Named, ...]:
     """The changed Python test files to name, in path order, each a `Named` path (kind removed, off or unchecked).
 
     removed: a test the base had is gone (and not moved, renamed or folded into parametrized tests), or a test it kept
@@ -318,6 +389,7 @@ def tests_weakened(top: Path, base: str, hunks: list[Hunk]) -> tuple[Named, ...]
     paths = sorted({h.path for h in hunks if h.path.endswith(".py") and is_test(h.path)})
     named: dict[str, str] = {}
     pairs, names, spent = [], [], 0
+    roots = _project_roots(top)
     for index, path in enumerate(paths):
         both = _read_pair(top, base, path, hunks) if index < MAX_TEST_FILES else None
         if both is not None:
@@ -325,7 +397,7 @@ def tests_weakened(top: Path, base: str, hunks: list[Hunk]) -> tuple[Named, ...]
         if both is None or spent > MAX_TEST_TOTAL_BYTES:
             named[path] = "unchecked"
             continue
-        pairs.append(["tests", *both])
+        pairs.append(["tests", *both, roots])
         names.append(path)
     files: dict[str, tuple] = {}
     for path, answer in zip(names, _child(pairs) if pairs else []):
@@ -338,9 +410,13 @@ def tests_weakened(top: Path, base: str, hunks: list[Hunk]) -> tuple[Named, ...]
             named[path] = "unchecked"
         else:
             files[path] = sides
-    for path, kind in judge_tests(files).items():
-        named[path] = kind
-    return tuple(Named(path, named[path]) for path in sorted(named))
+    judged, expect = judge_tests(files)
+    named.update(judged)
+    ran = _executed(reruns)
+    short = _stopped(expect, ran) if ran is not None else {}
+    for path in short:
+        named.setdefault(path, "stopped")
+    return tuple(Named(path, named[path], short.get(path, 0)) for path in sorted(named))
 
 
 def reason(config: tuple[str, ...], tests: tuple[Named, ...], shown) -> str:
@@ -358,8 +434,13 @@ def tests_clauses(tests: tuple[Named, ...], shown) -> list[str]:
     said = []
     for kind, words in (("removed", "the session removed tests or checks from {}"),
                         ("off", "the session changed {}, where a test may now pass without checking or may not run"),
-                        ("unchecked", "{} could not be checked for removed tests")):
+                        ("unchecked", "{} could not be checked for removed tests"),
+                        ("stopped", "")):
         paths = tuple(t for t in tests if getattr(t, "kind", "removed") == kind)
-        if paths:
+        if paths and kind == "stopped":
+            total = sum(t.stopped for t in tests)
+            said.append(f"the re-run no longer runs {total} test{'s' if total != 1 else ''} the base had, in "
+                        f"{shown(tuple(t for t in tests if t.stopped))}")
+        elif paths:
             said.append(words.format(shown(paths)))
     return said

@@ -296,7 +296,7 @@ def _cap_reason(side: _Side) -> str | None:
         return detect_mod.WORDS["capped_no_base"] if head else None
     changed = detect_mod.config_changed(side.setting.commands, [h.path for h in hunks]) if head else \
         weaken.config_weakened(side.top, side.base.commit, side.setting, hunks)
-    tests = weaken.tests_weakened(side.top, side.base.commit, hunks)
+    tests = weaken.tests_weakened(side.top, side.base.commit, hunks, side.reruns)
     if head and changed and not tests:
         return detect_mod.WORDS["capped"].format(files=_shown_paths(changed))
     if head and changed:

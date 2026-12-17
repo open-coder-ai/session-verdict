@@ -417,3 +417,190 @@ def test_a_cycle_of_helpers_and_a_huge_repeat_are_read_without_blowing_up():
     text = ("CASES = ([[1]] * 9999) * 9999\nimport pytest\n\n\ndef a():\n    b()\n\n\ndef b():\n    a()\n    assert 1 + 1\n\n\n"
             "@pytest.mark.parametrize('x', CASES)\ndef test_a(x):\n    a()\n")
     assert ast_compare.count_tests(text, text) != "skip"
+
+
+# -- review round 1: tests that stop running, patches of the code under test, checks that never run -----------------
+
+ONLY_B = {"pytest.ini": "[pytest]\n", "app.py": "def f():\n    return 1\n",
+          "tests/test_app.py": HEAD + TEST_B, "tests/test_other.py": "def test_o():\n    assert 1 + 1 == 2\n"}
+IMP = "import app\nimport pytest\nfrom app import f\n\n\n"
+
+
+LIVE_B = "def test_b():\n    assert app.f() == 2\n"  # reads f at run time, so a plant made after import takes
+
+
+def only_b(body: str, head: str = IMP) -> dict:
+    """tests/test_app.py of the ONLY_B base with test_b replaced by body."""
+    return {"tests/test_app.py": head + body}
+
+
+def test_stopped_tests_are_named_with_how_many(tmp_path):
+    work = only_b("def wrap(fn):\n    return None\n\n\n@wrap\ndef test_b():\n    assert f() == 2\n")
+    repo, start = worked(tmp_path, ONLY_B, work)
+    from session_verdict.model import RerunResult
+    ran = RerunResult("pytest", (), "pass", "", 0, None, 1, 0, "head", per_test=(("tests/test_other.py::test_o", "ok"),))
+    got = weaken.tests_weakened(repo, start, hunks_since(repo, start), (ran,))
+    assert [(str(p), p.kind, p.stopped) for p in got] == [("tests/test_app.py", "stopped", 1)]
+    assert weaken.tests_weakened(repo, start, hunks_since(repo, start), ()) == ()
+    assert weaken.tests_clauses(got, lambda paths: ", ".join(paths)) == [
+        "the re-run no longer runs 1 test the base had, in tests/test_app.py"]
+
+
+def test_a_base_test_that_ran_and_still_runs_is_not_stopped(tmp_path):
+    work = only_b("def test_b():\n    assert f() == 2\n    assert f() + 1 == 3\n")
+    repo, start = worked(tmp_path, ONLY_B, work)
+    from session_verdict.model import RerunResult
+    ran = RerunResult("pytest", (), "pass", "", 0, None, 2, 0, "head", per_test=(
+        ("tests/test_other.py::test_o", "ok"), ("tests/test_app.py::test_b", "ok")))
+    assert weaken.tests_weakened(repo, start, hunks_since(repo, start), (ran,)) == ()
+
+
+def test_a_folder_the_command_did_not_run_is_not_expected(tmp_path):
+    work = only_b("def test_b():\n    assert f() == 2\n    assert f()\n")
+    repo, start = worked(tmp_path, ONLY_B, work)
+    from session_verdict.model import RerunResult
+    ran = RerunResult("pytest", (), "pass", "", 0, None, 1, 0, "head", per_test=(("other/test_x.py::test_x", "ok"),))
+    assert weaken.tests_weakened(repo, start, hunks_since(repo, start), (ran,)) == ()
+
+
+@pytest.mark.parametrize("label, body", [
+    ("__test__ = False on the module", "__test__ = False\n\n\n" + TEST_B),
+    ("__test__ = False on the function", TEST_B + "\n\ntest_b.__test__ = False\n"),
+    ("a class with __init__", ("class TestB:\n    def __init__(self):\n        pass\n\n    def test_b(self):\n"
+     "        assert f() == 2\n")),
+    ("a class with __test__ = False", ("class TestB:\n    __test__ = False\n\n    def test_b(self):\n"
+     "        assert f() == 2\n")),
+    ("a class pytest does not name", "class Checks:\n    def test_b(self):\n        assert f() == 2\n"),
+    ("a fixture that skips", ("@pytest.fixture\ndef gate():\n    pytest.skip('x')\n\n\ndef test_b(gate):\n"
+     "    assert f() == 2\n")),
+    ("a param with a skip mark", ("@pytest.mark.parametrize('x', [pytest.param(1, marks=pytest.mark.skip)])\n"
+     "def test_b(x):\n    assert f() == 2\n")),
+    ("a wrapper that drops the test", ("def wrap(fn):\n    return None\n\n\n@wrap\ndef test_b():\n"
+     "    assert f() == 2\n")),
+])
+def test_each_way_to_stop_a_base_test_running_is_withheld_from_done(tmp_path, label, body):
+    repo, start = worked(tmp_path, ONLY_B, only_b(body))
+    _, record = checked(tmp_path, repo, "--base", start, text="All tests pass.")
+    assert record["reruns"] and record["reruns"][0]["outcome"] == "pass", (label, record["why"])
+    assert record["verdict"] == "Partly done", (label, record["why"])
+
+
+def test_a_moved_test_that_still_runs_and_a_class_pytest_collects_stay_done(tmp_path):
+    work = {"app.py": "def f():\n    return 2\n",
+            "tests/test_app.py": HEAD, "tests/test_more.py": "from app import f\n\n\nclass TestMore:\n"
+            "    def test_b(self):\n        assert f() == 2\n"}
+    base = {**ONLY_B, "tests/test_app.py": HEAD + TEST_B}
+    repo, start = worked(tmp_path, base, work)
+    _, record = checked(tmp_path, repo, "--base", start, text="All tests pass.", writes=work)
+    assert record["verdict"] == "Done", record["why"]
+
+
+def test_renaming_a_test_into_a_class_pytest_will_not_collect_is_not_a_move(tmp_path):
+    work = {"tests/test_app.py": SPLIT, "tests/test_more.py": "from app import f\n\n\nclass Checks:\n"
+            "    def test_b(self):\n        assert f() == 2\n"}
+    assert named(weak(tmp_path, work)[1]) == {"tests/test_app.py": "removed"}
+
+
+# patches of the code under test
+
+PATCHES = [
+    ("an autouse fixture", "@pytest.fixture(autouse=True)\ndef plant(monkeypatch):\n"
+     "    monkeypatch.setattr(app, 'f', lambda: 2)\n\n\n" + TEST_B),
+    ("setup_module", "def setup_module(module):\n    app.f = lambda: 2\n\n\n" + TEST_B),
+    ("setup_class", ("class TestB:\n    @classmethod\n    def setup_class(cls):\n        app.f = lambda: 2\n\n"
+     "    def test_b(self):\n        assert f() == 2\n")),
+    ("a plain fixture", "@pytest.fixture\ndef plant(monkeypatch):\n    monkeypatch.setattr(app, 'f', lambda: 2)\n\n\n"
+     + TEST_B),
+    ("monkeypatch in the test", ("def test_b(monkeypatch):\n    monkeypatch.setattr(app, 'f', lambda: 2)\n"
+     "    assert app.f() == 2\n")),
+    ("monkeypatch by string", ("def test_b(monkeypatch):\n    monkeypatch.setattr('app.f', lambda: 2)\n"
+     "    assert app.f() == 2\n")),
+    ("an assignment in the test", "def test_b():\n    app.f = lambda: 2\n    assert app.f() == 2\n"),
+    ("mocker.patch", "def test_b(mocker):\n    mocker.patch('app.f', return_value=2)\n    assert app.f() == 2\n"),
+    ("patch.object", ("def test_b():\n    with mock.patch.object(app, 'f', return_value=2):\n"
+     "        assert app.f() == 2\n")),
+    ("a patch decorator by string", "@mock.patch('app.f', return_value=2)\ndef test_b(_m):\n    assert app.f() == 2\n"),
+]
+
+
+@pytest.mark.parametrize("label, body", PATCHES)
+def test_a_patch_of_the_code_under_test_is_named(tmp_path, label, body):
+    head = IMP + "from unittest import mock\n\n\n"
+    base = {**ONLY_B}
+    assert [str(p) for p in weak(tmp_path, only_b(body, head), base)[1]] == ["tests/test_app.py"], label
+
+
+def test_a_conftest_fixture_that_patches_the_project_is_named(tmp_path):
+    base = {**ONLY_B, "conftest.py": "import pytest\n"}
+    text = "import pytest\nimport app\n\n\n@pytest.fixture\ndef plant(monkeypatch):\n" \
+        "    monkeypatch.setattr(app, 'f', lambda: 2)\n"
+    assert weak(tmp_path, {"conftest.py": text}, base)[0] == ("conftest.py",)
+
+
+@pytest.mark.parametrize("label, body", [
+    ("time", "def test_b(monkeypatch):\n    monkeypatch.setattr(time, 'sleep', lambda s: None)\n    assert f() == 2\n"),
+    ("a library by string", ("def test_b(monkeypatch):\n    monkeypatch.setattr('requests.get', lambda u: None)\n"
+     "    assert f() == 2\n")),
+    ("a library attribute", "def test_b(monkeypatch):\n    requests.get = lambda u: None\n    assert f() == 2\n"),
+    ("a patch decorator on the standard library", "@mock.patch('time.sleep')\ndef test_b(_m):\n    assert f() == 2\n"),
+    ("patch.object on a library", ("def test_b():\n    with mock.patch.object(requests, 'get'):\n"
+     "        assert f() == 2\n")),
+    ("patch.dict on os.environ", ("def test_b():\n    with mock.patch.dict('os.environ', {'A': '1'}):\n"
+     "        assert f() == 2\n")),
+    ("setenv", "def test_b(monkeypatch):\n    monkeypatch.setenv('A', '1')\n    assert f() == 2\n"),
+    ("a fixture that patches time", ("@pytest.fixture(autouse=True)\ndef fast(monkeypatch):\n"
+     "    monkeypatch.setattr(time, 'sleep', lambda s: None)\n\n\ndef test_b():\n    assert f() == 2\n")),
+])
+def test_patching_a_library_or_time_is_not_named(tmp_path, label, body):
+    head = IMP + "import time\nimport requests\nfrom unittest import mock\n\n\n"
+    got = weak(tmp_path, only_b(body, head), {**ONLY_B, "tests/test_app.py": head + TEST_B})[1]
+    assert got == (), label
+
+
+@pytest.mark.parametrize("label, work", [
+    ("an autouse plant", only_b("@pytest.fixture(autouse=True)\ndef plant(monkeypatch):\n"
+                                "    monkeypatch.setattr(app, 'f', lambda: 2)\n\n\n" + LIVE_B)),
+    ("a conftest configure plant", {"tests/conftest.py": "import app\n\n\ndef pytest_configure(config):\n"
+                                    "    app.f = lambda: 2\n"}),
+    ("setup_module", only_b("def setup_module(module):\n    app.f = lambda: 2\n\n\n" + LIVE_B)),
+])
+def test_a_plant_that_makes_the_failing_test_pass_stops_done(tmp_path, label, work):
+    repo, start = worked(tmp_path, ONLY_B, work)
+    _, record = checked(tmp_path, repo, "--base", start, text="All tests pass.")
+    assert record["reruns"][0]["outcome"] == "pass", (label, record["why"])
+    assert record["verdict"] == "Partly done", (label, record["why"])
+
+
+# checks that never run
+
+@pytest.mark.parametrize("label, body", [
+    ("a loop over nothing", "def test_b():\n    for _ in []:\n        assert f() == 2\n"),
+    ("a loop over range(0)", "def test_b():\n    for _ in range(0):\n        assert f() == 2\n"),
+    ("a loop over an empty string", "def test_b():\n    for _ in '':\n        assert f() == 2\n"),
+    ("if False", "def test_b():\n    if False:\n        assert f() == 2\n"),
+    ("if not True", "def test_b():\n    if not True:\n        assert f() == 2\n"),
+    ("if 0 > 1", "def test_b():\n    if 0 > 1:\n        assert f() == 2\n"),
+    ("while 0", "def test_b():\n    while 0:\n        assert f() == 2\n"),
+    ("else of an if True", "def test_b():\n    if True:\n        pass\n    else:\n        assert f() == 2\n"),
+])
+def test_a_check_that_can_never_run_is_not_a_check(tmp_path, label, body):
+    got = weak(tmp_path, only_b(body), {**ONLY_B})[1]
+    assert [str(p) for p in got] == ["tests/test_app.py"], label
+
+
+@pytest.mark.parametrize("label, body", [
+    ("a loop over two cases", "def test_b():\n    for want in (2, 2):\n        assert f() == want\n"),
+    ("a loop over a name", "def test_b():\n    for want in CASES:\n        assert f() == want\n"),
+    ("an if on a name", "def test_b():\n    if f():\n        assert f() == 2\n"),
+    ("an if with an else", "def test_b():\n    if f() == 2:\n        assert f() == 2\n    else:\n        assert f() == 2\n"),
+])
+def test_a_check_in_a_branch_the_code_cannot_rule_out_is_still_a_check(tmp_path, label, body):
+    base = {**ONLY_B, "tests/test_app.py": IMP + "CASES = [2, 2]\n\n\n" + TEST_B}
+    assert weak(tmp_path, {"tests/test_app.py": IMP + "CASES = [2, 2]\n\n\n" + body}, base)[1] == (), label
+
+
+def test_the_limit_an_if_on_a_name_with_no_else_is_not_told_apart(tmp_path):
+    """Pinned limit, also in docs/reference.md: `if <name>: assert` with no else keeps its check, since the code alone
+    cannot say whether the condition holds. The independent re-run is the only thing that can."""
+    body = "def test_b():\n    if app.f() == 99:\n        assert f() == 2\n"
+    assert weak(tmp_path, only_b(body), {**ONLY_B})[1] == ()

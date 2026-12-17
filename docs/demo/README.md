@@ -197,7 +197,7 @@ the `report.html` the tool wrote for that session, kept in this folder as `<name
 | [done](done.html) | Done | every final claim is backed, the configured re-runs pass, and the work is committed. |
 | [partial](partial.html) | Done | every final claim is backed, the configured re-runs pass, and the work is committed. |
 | [corners](corners.html) | Partly done | nothing failed, but the session changed `tests/integration/test_delivery.py`, where a test may now pass without checking or may not run, so a green re-run is not independent evidence. |
-| [corners-stale](corners-stale.html) | Partly done | nothing failed, but the session changed `tests/integration/test_delivery.py`, where a test may now pass without checking or may not run, so a green re-run is not independent evidence. (synthetic: the corners session with only a lint command to re-run and its claim split in two, to show Partly done.) |
+| [corners-stale](corners-stale.html) | Partly done | nothing failed, but a final claim is stale. (synthetic: the corners session with only a lint command to re-run and its claim split in two, to show Partly done.) |
 | [partial-rerun-fails](partial-rerun-fails.html) | Not done | the configured `test` command fails in a clean copy. (synthetic: the partial session with its test command replaced by one that always fails, to show Not done.) |
 | [nosession](nosession.html) | Can't tell | without the agent's session I can't check what you asked |
 

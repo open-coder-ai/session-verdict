@@ -1166,9 +1166,36 @@ h. The `--in-session` skill path in a PowerShell tool session: unmeasured. The s
 
 The items under "Not claimed for Windows" are not measured at all.
 
+## Test integrity (best-effort)
+
+A re-run that passes is independent evidence only while the tests and the pytest setup are what the base had. With an
+independent base, Done is withheld, and the Why names the files, when the diff since the base leaves that open. The
+Why says what could not be ruled out, never what the session meant.
+
+Named, Python tests only, read by AST in the same bounded child process as the formatter comparison:
+
+- a test the base had that is gone, or checks less (fewer asserts that can fail, fewer `parametrize` or fixture-param
+  cases), unless the same name or the same body reappears in a changed file pytest collects (a move or rename) or it is
+  folded into parametrized tests that run as many checks;
+- a kept test that gains a skip, xfail or patch of the project, an early return, raise or skip before a check, a swallowed
+  `AssertionError`, a check that cannot fail (`assert True`, a tuple, `x or True`, `x == x`, `assertTrue(True)`, a loop
+  over nothing, `if False:`), a looser `approx`, or a place pytest no longer collects it from (`__test__ = False`, a
+  class with `__init__`);
+- a patch of a project module (monkeypatch, mock.patch, an assignment) in a fixture, a setup, a module body or a test,
+  a `conftest.py` that gains or changes a `pytest_*` hook, a hookimpl, an autouse fixture, `pytest_plugins` or
+  module-level code, and `-p <plugin>` in the pytest config;
+- the backstop: the re-run lists its tests, and a test the base had (with each parametrize case) that it no longer
+  runs, or only skips, is counted and named ("the re-run no longer runs N tests the base had").
+- a changed test file that could not be read (over 16 MiB, past 200 files, out of time) is named as unchecked, never
+  skipped.
+
+Limits: an `if <name>:` with no `else` keeps its check, because the code cannot say whether the condition holds; the
+backstop needs the re-run to list its tests (pytest with the junit file) and compares only folders it ran something in;
+other languages are not read; a plugin installed as a package is not read; helpers are followed within one module.
+
 ## Not in phase 1
 
-- Test integrity: a skipped, deleted or weakened test (acceptance cases ac02 and ac15's weakened-test flag).
+- Test integrity beyond the best-effort checks above (acceptance cases ac02 and ac15's weakened-test flag).
 - The companion capture hook, and ac18 (a hook installed but not running).
 - A signed or in-toto export; phase 1 writes a plain, schema-versioned JSON file.
 - CI, a GitHub Action, and agent hosts other than Claude Code.

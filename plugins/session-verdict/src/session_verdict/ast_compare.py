@@ -228,6 +228,40 @@ def _suppresses(item: ast.withitem) -> bool:
     return any(isinstance(a, (ast.Name, ast.Attribute)) and _last(a) in _SWALLOWED for a in call.args) or not call.args
 
 
+_CONST_NODES = (ast.Constant, ast.UnaryOp, ast.Not, ast.BoolOp, ast.And, ast.Or, ast.Compare, ast.Tuple, ast.List,
+                ast.Load, ast.Eq, ast.NotEq, ast.Lt, ast.LtE, ast.Gt, ast.GtE, ast.Is, ast.IsNot, ast.In, ast.NotIn)
+
+
+def _truth(test: ast.expr) -> bool | None:
+    """Whether a condition made only of constants is true or false (`if False`, `if not True`, `if 0 > 1`); None when
+    it holds a name, a call or any arithmetic, and so cannot be told from the code alone."""
+    if not all(isinstance(n, _CONST_NODES) for n in ast.walk(test)):
+        return None
+    try:
+        return bool(eval(compile(ast.Expression(test), "<cond>", "eval"), {"__builtins__": {}}))
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _empty_iter(node: ast.expr) -> bool:
+    """A loop over something that holds nothing: [], (), {}, set(), "", range(0)."""
+    if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+        return not node.elts
+    if isinstance(node, ast.Dict):
+        return not node.keys
+    if isinstance(node, ast.Constant):
+        return isinstance(node.value, (str, bytes)) and not node.value
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and not node.keywords:
+        if node.func.id in ("set", "list", "tuple", "dict", "frozenset") and not node.args:
+            return True
+        if node.func.id == "range" and node.args and all(isinstance(a, ast.Constant) for a in node.args):
+            try:
+                return not range(*[a.value for a in node.args])
+            except (TypeError, ValueError):
+                return False
+    return False
+
+
 class _Counter:
     """The checks a test function makes that can run and can fail, and where it can end early.
 
@@ -324,10 +358,10 @@ class _Counter:
             return
         if isinstance(node, ast.If):
             self.calls(node.test)
-            const = node.test.value if isinstance(node.test, ast.Constant) else None
-            if not (isinstance(node.test, ast.Constant) and not const):
+            truth = _truth(node.test)
+            if truth is not False:
                 self.block(node.body)
-            if not (isinstance(node.test, ast.Constant) and const):
+            if truth is not True:
                 self.block(node.orelse)
             return
         if isinstance(node, ast.Try) or type(node).__name__ == "TryStar":
@@ -341,10 +375,10 @@ class _Counter:
         bodies = [getattr(node, f, None) for f in ("body", "orelse", "finalbody")]
         if isinstance(node, (ast.For, ast.AsyncFor, ast.While)):
             self.calls(node.iter if hasattr(node, "iter") else node.test)
-            if isinstance(node, ast.While) and isinstance(node.test, ast.Constant) and not node.test.value:
-                return
-            for body in bodies:
-                self.block(body or [])
+            never = _truth(node.test) is False if isinstance(node, ast.While) else _empty_iter(node.iter)
+            self.block(node.orelse)
+            if not never:
+                self.block(node.body)
             return
         if isinstance(node, ast.Match):
             self.calls(node.subject)
@@ -358,13 +392,74 @@ class _Counter:
         self.calls(node)
 
 
-def _off_marks(nodes: list[ast.expr]) -> list[str]:
+_SETTERS = frozenset({"setattr", "setitem", "delattr", "delitem"})
+
+
+def _import_roots(tree: ast.Module) -> dict[str, str]:
+    """For each name a module's top level imports, the top package it comes from ("." for a relative import)."""
+    found: dict[str, str] = {}
+    for node in tree.body:
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                found[(a.asname or a.name).split(".")[0]] = a.name.split(".")[0]
+        elif isinstance(node, ast.ImportFrom):
+            for a in node.names:
+                found[a.asname or a.name] = "." if node.level else (node.module or "").split(".")[0]
+    return found
+
+
+def _project_name(node: ast.AST, imported: dict[str, str], roots: frozenset) -> bool:
+    """Whether a name or dotted name, or a "pkg.mod.attr" string, is a module or object of the project: imported from a
+    top package the repo has (or relatively), not from the standard library or a library."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value.split(".")[0] in roots
+    base = node
+    while isinstance(base, (ast.Attribute, ast.Subscript, ast.Call)):
+        base = base.value if not isinstance(base, ast.Call) else base.func
+    return isinstance(base, ast.Name) and (imported.get(base.id) == "." or imported.get(base.id) in roots)
+
+
+def _patch_hits_project(call: ast.Call, imported: dict, roots: frozenset) -> bool:
+    """Whether a patch(...) call replaces something of the project: its target string or object is the project's, or
+    cannot be read (`__name__ + ".f"`). patch("time.sleep") and patch.object(requests, "get") are not."""
+    if not call.args:
+        return False
+    first = call.args[0]
+    kind = _last(call.func)
+    if kind == "dict":
+        return _project_name(first, imported, roots)
+    if kind == "object":
+        return _project_name(first, imported, roots)
+    if isinstance(first, ast.Constant) and isinstance(first.value, str):
+        return _project_name(first, imported, roots)
+    return True
+
+
+def _project_patches(node: ast.AST, imported: dict, roots: frozenset) -> int:
+    """How many places under node assign to an attribute of a project module, call monkeypatch.setattr (or setitem,
+    delattr) on one, or patch one (mock.patch, mocker.patch)."""
+    count = 0
+    for sub in ast.walk(node):
+        if isinstance(sub, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
+            targets = sub.targets if isinstance(sub, ast.Assign) else [sub.target]
+            count += sum(isinstance(t, (ast.Attribute, ast.Subscript)) and _project_name(t, imported, roots)
+                         for t in targets)
+        elif isinstance(sub, ast.Call):
+            parts = _name(sub.func).split(".")
+            if parts[-1] in _SETTERS and len(parts) > 1 and parts[-2] in ("monkeypatch", "mp", "m", "monkey"):
+                count += bool(sub.args) and _project_name(sub.args[0], imported, roots)
+            elif "patch" in parts and _patch_hits_project(sub, imported, roots):
+                count += 1
+    return count
+
+
+def _off_marks(nodes: list[ast.expr], imported: dict | None = None, roots: frozenset = frozenset()) -> list[str]:
     """The decorators or marks among nodes that turn a test off or replace what it calls: skip, skipif, xfail, the
     unittest skips and expectedFailure, and any patch."""
     out = []
     for node in nodes:
         parts = _name(node).split(".")
-        if parts[-1] in _OFF_MARKS or "patch" in parts:
+        if parts[-1] in _OFF_MARKS - {"patch"} or "patch" in parts and (not isinstance(node, ast.Call) or _patch_hits_project(node, imported or {}, roots)):
             out.append(ast.dump(node))
     return sorted(out)
 
@@ -409,6 +504,20 @@ def _cases(args: list[ast.expr], keywords: list[ast.keyword], consts: dict):
     return ast.dump(node)
 
 
+def _param_marks(decorators: list[ast.expr], imported: dict, roots: frozenset) -> list[str]:
+    """Off marks given to single cases: `pytest.param(..., marks=pytest.mark.skip)` in a parametrize list."""
+    out: list[str] = []
+    for d in decorators:
+        if isinstance(d, ast.Call) and _last(d.func) == "parametrize" and len(d.args) > 1 and isinstance(
+                d.args[1], (ast.List, ast.Tuple)):
+            for case in d.args[1].elts:
+                if isinstance(case, ast.Call) and _last(case.func) == "param":
+                    for k in case.keywords:
+                        if k.arg == "marks":
+                            out += _off_marks(_mark_nodes(k.value), imported, roots)
+    return out
+
+
 def _params(decorators: list[ast.expr], consts: dict) -> list:
     """One entry per parametrize decorator, in order."""
     return [_cases(d.args, d.keywords, consts) for d in decorators
@@ -434,35 +543,33 @@ def _module(tree: ast.Module) -> tuple[dict, dict]:
     return consts, funcs
 
 
-def _imports(tree: ast.Module) -> set[str]:
-    """The names a module's top level imports."""
-    found = set()
-    for node in tree.body:
-        if isinstance(node, ast.Import):
-            found.update((a.asname or a.name).split(".")[0] for a in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            found.update(a.asname or a.name for a in node.names)
-    return found
+_SETUPS = frozenset({"setup_module", "teardown_module", "setup_class", "setup_method", "setup_function", "setUp",
+                     "setUpClass", "setUpModule", "setup", "teardown"})
 
 
-def _file_facts(tree: ast.Module, consts: dict) -> dict:
-    """What a test file does at import: assignments to an attribute of an imported name, a module-level skip, how many
-    different cases each module-level list holds, and the params of its fixtures."""
-    known = _imports(tree)
+def _shared(node: ast.AST) -> bool:
+    """A function that runs around other tests: a fixture, or a setup or teardown."""
+    return isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and (
+        node.name in _SETUPS or any(_last(d) in ("fixture", "yield_fixture") for d in node.decorator_list))
+
+
+def _file_facts(tree: ast.Module, consts: dict, imported: dict, roots: frozenset) -> dict:
+    """What a test file does for every test in it: patches of a project module at import and in its fixtures and
+    setups, a skip at import or in a fixture or setup, how many different cases each module-level list holds, and the
+    params of its fixtures."""
     patches = skips = 0
     marks: list[str] = []
     for node in tree.body:
-        targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(
-            node, (ast.AugAssign, ast.AnnAssign)) else []
-        for t in targets:
-            base = t
-            while isinstance(base, (ast.Attribute, ast.Subscript)):
-                base = base.value
-            patches += isinstance(t, (ast.Attribute, ast.Subscript)) and isinstance(base, ast.Name) and base.id in known
+        if isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign, ast.Expr, ast.With, ast.If, ast.Try)):
+            patches += _project_patches(node, imported, roots)
         if isinstance(node, ast.Expr) and any(_is_skip_call(n) for n in ast.walk(node.value)):
             skips += 1
         if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "pytestmark" for t in node.targets):
-            marks += _off_marks(_mark_nodes(node.value))
+            marks += _off_marks(_mark_nodes(node.value), imported, roots)
+    for node in ast.walk(tree):
+        if _shared(node):
+            patches += _project_patches(node, imported, roots)
+            skips += sum(_is_skip_call(n) for n in ast.walk(node))
     lists = {}
     for name, value in consts.items():
         items = _literal_cases(value, consts)
@@ -478,7 +585,39 @@ def _file_facts(tree: ast.Module, consts: dict) -> dict:
     return {"patches": patches, "skips": skips, "marks": marks, "lists": lists, "fixtures": fixtures}
 
 
-def _tests(text: str) -> dict | None:
+def _unittest_like(node: ast.ClassDef) -> bool:
+    """A class pytest collects whatever its name or constructor: a unittest TestCase."""
+    return any(_last(b).endswith("TestCase") for b in node.bases)
+
+
+def _class_collected(node: ast.ClassDef) -> bool:
+    """Whether pytest collects the tests of a class: a TestCase, or a class named Test* with no __init__ and no
+    `__test__ = False`."""
+    for stmt in node.body:
+        if isinstance(stmt, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "__test__" for t in stmt.targets) \
+                and isinstance(stmt.value, ast.Constant) and not stmt.value.value:
+            return False
+    if _unittest_like(node):
+        return True
+    has_init = any(isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef)) and s.name in ("__init__", "__new__")
+                   for s in node.body)
+    return node.name.startswith("Test") and not has_init
+
+
+def _switched_by_name(tree: ast.Module) -> tuple[bool, set[str]]:
+    """`__test__ = False` at module level, and the names `name.__test__ = False` is set on."""
+    module, names = False, set()
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) and not node.value.value:
+            for t in node.targets:
+                if isinstance(t, ast.Name) and t.id == "__test__":
+                    module = True
+                if isinstance(t, ast.Attribute) and t.attr == "__test__" and isinstance(t.value, ast.Name):
+                    names.add(t.value.id)
+    return module, names
+
+
+def _tests(text: str, roots: frozenset = frozenset()) -> dict | None:
     """The test functions of a text (test*, at the top or in a class) by qualified name, each with its reachable
     checks, its early exits that precede a check, its off marks, its parametrize cases, its loose approx tolerances and
     an id of its body; and the file's own facts. None when the text does not parse."""
@@ -486,34 +625,40 @@ def _tests(text: str) -> dict | None:
     if tree is None:
         return None
     consts, funcs = _module(tree)
-    file_marks = _file_facts(tree, consts)
+    imported = _import_roots(tree)
+    file_marks = _file_facts(tree, consts, imported, roots)
+    module_off, named_off = _switched_by_name(tree)
     found: dict[str, dict] = {}
     memo: dict[str, tuple[int, int]] = {}
 
-    def visit(body, prefix: str, helpers: dict, above: list[ast.expr]) -> None:
+    def visit(body, prefix: str, helpers: dict, above: list[ast.expr], collected: bool) -> None:
         methods = {"self." + n.name: n for n in body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
         for node in body:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test"):
                 counter = _Counter({**helpers, **methods}, memo).run(node)
                 exits = sum(1 for e in counter.exit_lines if e < counter.last_check)
                 decorators = [*above, *node.decorator_list]
+                here = collected and not module_off and not (not prefix and node.name in named_off)
                 found[prefix + node.name] = {
-                    "checks": counter.count, "exits": exits, "loose": counter.loose,
-                    "off": _off_marks(decorators) + file_marks["marks"], "params": _params(decorators, consts),
-                    "body": _body_id(node)}
+                    "checks": counter.count, "exits": exits, "loose": counter.loose, "collect": here,
+                    "off": sorted(_off_marks(decorators, imported, roots) + file_marks["marks"]
+                                  + _param_marks(decorators, imported, roots)),
+                    "ppatch": _project_patches(node, imported, roots),
+                    "params": _params(decorators, consts), "body": _body_id(node)}
             elif isinstance(node, ast.ClassDef):
-                visit(node.body, f"{prefix}{node.name}.", helpers, [*above, *node.decorator_list])
+                visit(node.body, f"{prefix}{node.name}.", helpers, [*above, *node.decorator_list],
+                      collected and _class_collected(node))
 
-    visit(tree.body, "", funcs, [])
+    visit(tree.body, "", funcs, [], True)
     return {"tests": found, "file": {k: v for k, v in file_marks.items() if k != "marks"}}
 
 
-def count_tests(before: str, after: str) -> str:
+def count_tests(before: str, after: str, roots: tuple = ()) -> str:
     """The tests of both texts as JSON, `{"old": <side>, "new": <side>}`, where a side is what _tests() gives or "bad"
     for a text that does not parse; `skip` when either side is too deep to read or the pair ran out of time (the
     caller then does not know what the file holds, and says so)."""
     try:
-        out = {"old": _tests(before), "new": _tests(after)}
+        out = {"old": _tests(before, frozenset(roots)), "new": _tests(after, frozenset(roots))}
     except (RecursionError, MemoryError, _Late):
         return "skip"
     except (SyntaxError, ValueError):
@@ -532,7 +677,7 @@ def _plain_assign(node: ast.stmt) -> bool:
     return all(isinstance(n, literal) for n in ast.walk(node.value))
 
 
-def _conftest_items(text: str) -> list[str] | None:
+def _conftest_items(text: str, roots: frozenset = frozenset()) -> list[str] | None:
     """What a conftest does for pytest or at import, as dumps, in order: a `pytest_*` function, a function decorated
     with hookimpl or hookspec, an autouse fixture, `pytest_plugins`, and any module-level statement that is not an
     import, a docstring, a def or class that is none of those, or a plain assignment of a constant. None when the text
@@ -541,6 +686,7 @@ def _conftest_items(text: str) -> list[str] | None:
     if tree is None:
         return None
     items = []
+    imported = _import_roots(tree)
     for node in tree.body:
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             continue
@@ -549,7 +695,7 @@ def _conftest_items(text: str) -> list[str] | None:
             autouse = [d for d in node.decorator_list if isinstance(d, ast.Call) and any(
                 k.arg == "autouse" and not (isinstance(k.value, ast.Constant) and not k.value.value)
                 for k in d.keywords)]
-            if node.name.startswith("pytest_") or hooks or autouse:
+            if node.name.startswith("pytest_") or hooks or autouse or _project_patches(node, imported, roots):
                 items.append(ast.dump(node))
             continue
         if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
@@ -559,11 +705,11 @@ def _conftest_items(text: str) -> list[str] | None:
     return items
 
 
-def count_conftest(before: str, after: str) -> str:
+def count_conftest(before: str, after: str, roots: tuple = ()) -> str:
     """`new` when the conftest gained or changed a hook, an autouse fixture or module-level code (see _conftest_items),
     `same` when it did not, `bad` when the new text does not parse; `skip` when it could not be read."""
     try:
-        old, new = _conftest_items(before), _conftest_items(after)
+        old, new = _conftest_items(before, frozenset(roots)), _conftest_items(after, frozenset(roots))
     except (RecursionError, MemoryError, _Late, SyntaxError, ValueError):
         return "skip"
     if new is None:
@@ -580,10 +726,10 @@ def count_conftest(before: str, after: str) -> str:
 def _answer(entry: list) -> str:
     """The child's answer for one request: [before, after] is a comparison of two sources, ["tests", before, after] a
     reading of the tests in them, ["conftest", before, after] a reading of a conftest's hooks."""
-    if len(entry) == 3 and entry[0] == "tests":
-        return count_tests(entry[1], entry[2])
-    if len(entry) == 3 and entry[0] == "conftest":
-        return count_conftest(entry[1], entry[2])
+    if len(entry) in (3, 4) and entry[0] == "tests":
+        return count_tests(*entry[1:])
+    if len(entry) in (3, 4) and entry[0] == "conftest":
+        return count_conftest(*entry[1:])
     return judge(*entry)
 
 

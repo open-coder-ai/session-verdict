@@ -1249,24 +1249,28 @@ attribute of a project module, or the builtin `setattr`, in a module body, in a 
 is named in any test file, new or not. A new feature test that assigns to the client at import is therefore named, and
 the reviewer's remedy is to use `monkeypatch`.
 
-What a test file runs when it is imported (and in a `setup_*` with no `teardown_*` in the file) is read by a closed
-rule, because the ways to reach into another module cannot be listed one by one. Only these pass: imports, defs, classes;
-a decorator that only names something (`@pytest.fixture`, `@pytest.mark.parametrize(...)`, `@mock.patch("x")`, a wrapper
-the file defines that does not call what it wraps while it is applied); an assignment of a name to data (a literal, a
-name, an operator, a lambda, a comprehension over such things, or the result of any call, a call into the project
-included: `client = create_app().test_client()`); an assignment into a name the file itself defines; a loop, `with` or
-comprehension whose target is such a name; `sys.path.insert` or `append`, `pytest.importorskip`, logging config,
-`warnings.filterwarnings`, `random.seed`; and `if`, `try`, `with` and loops over such code. Anything else is named as
-"module-level code in <file> could change what the base tests see": a bare call; an attribute or subscript target of an
-object the file does not define, wherever it appears (assignment, augmented assignment, `for`, `with ... as`,
-comprehension), `os.environ[...] = ...` and `setdefault` included; `del`; a lambda or call-at-import decorator; and any
-`getattr` whose name argument is not a plain string, or any use of `setattr`, `delattr`, `exec`, `eval`, `compile`,
-`vars`, `globals`, `importlib`, `builtins`, `operator`, `functools.partial`, `attrgetter`, `sys.modules`, `__dict__`,
-`__setattr__`, `__code__`, `monkeypatch` or `patch` in an assigned value. It gives Partly done, never Not done, and is read
-against the base's file, so code the base already had is not named again. An environment variable the project reads
-reaches the base tests as a patch does, so `os.environ[...] = ...` and a bare setup call at import stay named by design;
-build them in a fixture. A project call whose result is assigned passes unread, so a call that itself patches the project
-is not told from one that builds a client.
+What a test file runs when it is imported is read by a structural rule, because the ways to reach into another module
+cannot be listed one by one. Code that can run at import is the module body, class bodies, decorators and defaults, a
+class's base classes' `__init_subclass__` and its metaclass, any `setup_*` in a file with no `teardown_*`, and any function
+or class the file defines that import-level code mentions (called, instantiated or passed), followed through the file.
+In a test file the session added or changed, that code may do these: import; define; assign a name to data or to the
+result of any call (`client = create_app().test_client()`); decorate with something that only names something
+(`@pytest.fixture`, `@pytest.mark.parametrize(...)`, `@mock.patch("x")`, a wrapper that does not call what it wraps while
+it is applied); a few quiet calls (`sys.path.insert` or `append`, `pytest.importorskip`, logging config,
+`warnings.filterwarnings`, `random.seed`); and `if`, `try`, `with` and loops over such code. Every store to an attribute or
+item (assignment, augmented assignment, `del`, a `for`, `with ... as` or comprehension target, a `setattr`-family call)
+whose root is not `self`, `cls` or a local that is provably a new object in the same function is named, because aliases
+are not tracked: `m = app; m.f = g`, `mods[0].f = g`, `h.mod.f = g`, `(lambda m=app: m)().f = g`, and a helper, class
+`__init__` or `__post_init__`, `__init_subclass__` or metaclass that stores into something passed in or imported. So is a
+bare call, a lambda or call-at-import decorator, and any `getattr` whose name is not a plain string or any use of
+`setattr`, `delattr`, `exec`, `eval`, `compile`, `vars`, `globals`, `importlib`, `builtins`, `operator`,
+`functools.partial`, `attrgetter`, `sys.modules`, `__dict__`, `__setattr__`, `__code__`, `monkeypatch` or `patch`. The
+output is "module-level code in <file> could change what the base tests see", Partly done, never Not done. It is read
+against the base's file, so code the base already had is not named again. Accepted costs, by design: `app.config["TESTING"]
+= True`, an edit to a module-level table, `os.environ[...] = ...` and `setdefault`, and a bare setup call at import are
+named (an environment variable the project reads reaches the base tests as a patch does); build them in a fixture or
+`monkeypatch`. A project call whose result is assigned passes unread, so a call that itself patches the project is not told
+from one that builds a client.
 
 Limits: an `if` or `while` whose condition holds a name or a call (`if f() == 3: assert ...`) keeps its check, because
 the code cannot say whether the condition holds; a wrapper decorator that comes from another module is not read (only

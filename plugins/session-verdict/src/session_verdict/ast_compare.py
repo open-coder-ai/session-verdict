@@ -664,6 +664,10 @@ class _Module:
             if isinstance(n, ast.Assign):
                 self.defined |= {t.id for t in n.targets if isinstance(t, ast.Name)}
         self.funcs = {n.name: n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+        self.classes = {n.name: n for n in tree.body if isinstance(n, ast.ClassDef)}
+        self.fresh: set[str] | None = None  # None while reading import-level code, else the fresh locals of a function
+        self.seen: set[int] = set()
+        self.made: list[ast.ClassDef] = []  # the classes defined at import
         self.odd: list[str] = []
 
     def safe(self, node: ast.AST | None) -> bool:
@@ -701,6 +705,9 @@ class _Module:
         return not (local is not None and _calls_its_argument(local))
 
     def target_ok(self, t: ast.AST) -> bool:
+        """Whether storing to a target is plain: a name, or an attribute or item whose root is `self` or `cls` or a local
+        that is provably a fresh object, inside a function. At import level nothing but a plain name is: aliases are
+        not tracked, so any other root (an import, a table, `m = app; m.f = g`, a call, a lambda) counts."""
         if isinstance(t, ast.Name):
             return True
         if isinstance(t, (ast.Tuple, ast.List)):
@@ -710,7 +717,8 @@ class _Module:
         base = t
         while isinstance(base, (ast.Attribute, ast.Subscript)):
             base = base.value
-        return isinstance(base, ast.Name) and base.id in self.defined and base.id not in self.imported
+        return self.fresh is not None and isinstance(base, ast.Name) and (
+            base.id in ("self", "cls") or base.id in self.fresh) and base.id not in self.imported
 
     def block(self, body: list) -> None:
         for stmt in body:
@@ -777,25 +785,118 @@ class _Module:
         if not ok:
             self.odd.append(ast.dump(node))
 
-    def setup(self, func) -> None:
-        """A setup function with no teardown: odd when it assigns to, deletes from or reaches into something that is not
-        its own (a parameter or a local), or uses exec, eval, vars, setattr, importlib, sys.modules or __dict__."""
-        local = {a.arg for a in [*func.args.args, *func.args.kwonlyargs]}
+    def analyze(self, func: ast.AST) -> list[ast.AST]:
+        """Read a function that runs at import (called or instantiated by import-level code, or a setup with no
+        teardown): every store must be plain (see target_ok), and no expression may reach into another module. Returns
+        the functions and classes it names, which run too."""
+        if id(func) in self.seen:
+            return []
+        self.seen.add(id(func))
+        saved, self.fresh = self.fresh, _fresh_locals(func)
+        named: list[ast.AST] = []
         for n in ast.walk(func):
-            if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store):
-                local.add(n.id)
-        for n in ast.walk(func):
-            targets = n.targets if isinstance(n, (ast.Assign, ast.Delete)) else \
-                [n.target] if isinstance(n, (ast.AugAssign, ast.AnnAssign)) else []
-            for t in targets:
-                base = t
-                while isinstance(base, (ast.Attribute, ast.Subscript)):
-                    base = base.value
-                if isinstance(t, (ast.Attribute, ast.Subscript)) and not (isinstance(base, ast.Name) and base.id in local
-                                                                           and base.id not in self.imported):
-                    self.odd.append(ast.dump(n))
-            if isinstance(n, ast.Call) and _dangerous(n.func):
+            if isinstance(n, (ast.Assign, ast.Delete)):
+                targets = n.targets
+            elif isinstance(n, (ast.AugAssign, ast.AnnAssign, ast.For, ast.AsyncFor, ast.comprehension)):
+                targets = [n.target]
+            elif isinstance(n, (ast.With, ast.AsyncWith)):
+                targets = [i.optional_vars for i in n.items if i.optional_vars is not None]
+            else:
+                targets = []
+            if any(not self.target_ok(t) for t in targets) or (isinstance(n, ast.Call) and _dangerous(n)):
                 self.odd.append(ast.dump(n))
+            if isinstance(n, ast.Name):
+                named += self.reaches(n.id)
+        self.fresh = saved
+        return named
+
+    def reaches(self, name: str) -> list[ast.AST]:
+        """What running a name's definition at import can run: a function; a class, which is instantiated (all its
+        methods), and whose base classes' `__init_subclass__` run."""
+        if name in self.funcs:
+            return [self.funcs[name]]
+        cls = self.classes.get(name)
+        if cls is None:
+            return []
+        return [m for m in cls.body if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef))] + self.hooks(cls)
+
+    def hooks(self, cls: ast.ClassDef) -> list[ast.AST]:
+        """What making a class runs: its base classes' `__init_subclass__` and `__set_name__`, and its metaclass."""
+        methods = (ast.FunctionDef, ast.AsyncFunctionDef)
+        found: list[ast.AST] = []
+        for base in cls.bases:
+            parent = self.classes.get(_last(base))
+            if parent is not None:
+                found += [m for m in parent.body if isinstance(m, methods)
+                          and m.name in ("__init_subclass__", "__set_name__")]
+        for kw in cls.keywords:
+            meta = self.classes.get(_last(kw.value))
+            if kw.arg == "metaclass" and meta is not None:
+                found += [m for m in meta.body if isinstance(m, methods)]
+        return found
+
+    def import_names(self, body: list) -> set[str]:
+        """The names that import-level code mentions: in statements, in decorators, defaults, bases and keywords; and
+        the classes defined at import, whose base classes and metaclass run code when the class is made."""
+        names: set[str] = set()
+        for stmt in body:
+            if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                nodes = [*stmt.decorator_list, *stmt.args.defaults, *(d for d in stmt.args.kw_defaults if d)]
+            elif isinstance(stmt, ast.ClassDef):
+                nodes = [*stmt.decorator_list, *stmt.bases, *stmt.keywords]
+                names |= self.import_names(stmt.body)
+                self.made.append(stmt)
+            else:
+                nodes = [stmt]
+            for node in nodes:
+                names |= {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}
+        return names
+
+    def run_all(self, tree: ast.Module, with_setups: bool) -> None:
+        """Read the import-level code, then every function it can run, transitively."""
+        self.block(tree.body)
+        queue: list[ast.AST] = []
+        for name in sorted(self.import_names(tree.body)):
+            queue += self.reaches(name)
+        for cls in self.made:
+            queue += self.hooks(cls)
+        if with_setups:
+            queue += [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+                      and n.name in _SETUPS and not _is_fixture(n)]
+        while queue:
+            queue += self.analyze(queue.pop())
+
+
+def _fresh_locals(func: ast.AST) -> set[str]:
+    """The names in a function that are provably new objects: bound only by plain assignment of a literal, a
+    comprehension, or a builtin constructor, and never a parameter, a loop or with variable, or an import."""
+    args = func.args
+    params = {a.arg for a in [*args.posonlyargs, *args.args, *args.kwonlyargs, *filter(None, [args.vararg, args.kwarg])]}
+    fresh: dict[str, bool] = {}
+    for n in ast.walk(func):
+        if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name):
+            value = n.value
+            new = isinstance(value, (ast.Constant, ast.List, ast.Dict, ast.Set, ast.Tuple, ast.ListComp, ast.DictComp,
+                                     ast.SetComp, ast.JoinedStr)) or (
+                isinstance(value, ast.Call) and isinstance(value.func, ast.Name)
+                and value.func.id in ("dict", "list", "set", "tuple", "bytearray", "object"))
+            name = n.targets[0].id
+            fresh[name] = fresh.get(name, True) and new
+        elif isinstance(n, (ast.Global, ast.Nonlocal)):
+            fresh.update({name: False for name in n.names})
+        elif isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store):
+            fresh.setdefault(n.id, False)
+        elif isinstance(n, (ast.Import, ast.ImportFrom)):
+            fresh.update({(a.asname or a.name).split(".")[0]: False for a in n.names})
+    for n in ast.walk(func):
+        bound = []
+        if isinstance(n, (ast.For, ast.AsyncFor, ast.comprehension)):
+            bound = [n.target]
+        elif isinstance(n, (ast.With, ast.AsyncWith)):
+            bound = [i.optional_vars for i in n.items if i.optional_vars is not None]
+        for target in bound:
+            fresh.update({t.id: False for t in ast.walk(target) if isinstance(t, ast.Name)})
+    return {name for name, ok in fresh.items() if ok and name not in params}
 
 
 def _module_code(tree: ast.Module, imported: dict, roots: frozenset) -> list[str]:
@@ -803,11 +904,8 @@ def _module_code(tree: ast.Module, imported: dict, roots: frozenset) -> list[str
     not pass."""
     import hashlib
     rule = _Module(tree, imported, roots)
-    rule.block(tree.body)
-    if not any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in _TEARDOWNS for n in ast.walk(tree)):
-        for n in ast.walk(tree):
-            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in _SETUPS and not _is_fixture(n):
-                rule.setup(n)
+    rule.run_all(tree, not any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in _TEARDOWNS
+                               for n in ast.walk(tree)))
     return sorted(hashlib.sha1(d.encode("utf-8", "replace")).hexdigest()[:12] for d in rule.odd)
 
 

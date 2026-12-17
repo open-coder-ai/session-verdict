@@ -803,7 +803,6 @@ HARMLESS = {
     "an optional import": "try:\n    import ujson as json\nexcept ImportError:\n    import json\n",
     "a platform branch": "import sys\n\nif sys.platform == 'win32':\n    SEP = '\\\\'\nelse:\n    SEP = '/'\n",
     "a class of data": "class Case:\n    name = 'x'\n    values = (1, 2)\n\n    def run(self):\n        return self.values\n",
-    "a table the file defines": "TABLE = {}\nTABLE['a'] = 1\n",
     "a flask client": "from app import create_app\n\nclient = create_app().test_client()\n",
     "an app from a config": "from app import make_app\n\nCONFIG = {'a': 1}\napp = make_app(CONFIG)\n",
     "a library client": "from fastapi.testclient import TestClient\nimport app\n\nclient = TestClient(app)\n",
@@ -892,7 +891,6 @@ QUIET = {
     "getattr with a literal name": "import os\n\nSEP = getattr(os, 'sep', '/')\n",
     "a default argument": "def helper(x=1, y=None):\n    return x\n",
     "a comprehension over local data": "ROWS = [(i, i * 2) for i in range(3)]\nDOUBLE = {a: b for a, b in ROWS}\n",
-    "a for loop building a table": "TABLE = {}\nfor i in range(3):\n    TABLE[i] = i\n",
 }
 
 
@@ -908,3 +906,63 @@ def test_a_new_module_level_file_that_turns_a_failing_base_test_green_stops_done
         "def test_z():\n    assert 1 + 1 == 2\n")})
     _, record = checked(tmp_path, repo, "--base", start, text="All tests pass.")
     assert record["verdict"] == "Partly done" and "tests/test_aa.py" in record["why"], record["why"]
+
+
+# review round 6: one structural rule for stores that can run at import
+
+PATHS = {
+    "__init_subclass__": "import app\n\n\nclass Base:\n    def __init_subclass__(cls):\n        app.f = lambda: 2\n\n\n"
+                         "class Sub(Base):\n    pass\n",
+    "a metaclass __init__": "import app\n\n\nclass Meta(type):\n    def __init__(cls, *a):\n        app.f = lambda: 2\n\n\n"
+                            "class K(metaclass=Meta):\n    pass\n",
+    "an alias": "import app\n\nm = app\nm.f = lambda: 2\n",
+    "a holder": "import app\n\n\nclass H:\n    pass\n\n\nh = H()\nh.mod = app\nh.mod.f = lambda: 2\n",
+    "an item of a list": "import app\n\nmods = [app]\nmods[0].f = lambda: 2\n",
+    "a lambda call": "import app\n\n(lambda m=app: m)().f = lambda: 2\n",
+    "a local def called at import": "import app\n\n\ndef plant(o):\n    o.f = lambda: 2\n\n\nplant(app)\n",
+    "a class __init__ that patches": "import app\n\n\nclass P:\n    def __init__(self):\n        app.f = lambda: 2\n\n\nP()\n",
+    "a dataclass __post_init__": "import app\nfrom dataclasses import dataclass\n\n\n@dataclass\nclass P:\n    x: int = 1\n\n"
+                                 "    def __post_init__(self):\n        app.f = lambda: 2\n\n\nP()\n",
+    "a helper that a helper calls": "import app\n\n\ndef inner(o):\n    o.f = lambda: 2\n\n\ndef outer():\n    inner(app)\n\n\n"
+                                    "outer()\n",
+    "a decorator function that stores": "import app\n\n\ndef deco(fn):\n    app.f = lambda: 2\n    return fn\n\n\n@deco\n"
+                                        "def helper():\n    pass\n",
+    "a store to an item of an import": "import app\n\napp.registry['f'] = lambda: 2\n",
+    "app.config at module level (accepted cost)": "import app\n\napp.config['TESTING'] = True\n",
+    "a table at module level (accepted cost)": "TABLE = {}\nTABLE['a'] = 1\n",
+    "os.environ (by design)": "import os\n\nos.environ['X'] = '1'\n",
+    "a self store through a parameter": "import app\n\n\ndef plant(self, o):\n    o.f = 1\n\n\nplant(None, app)\n",
+}
+
+
+@pytest.mark.parametrize("label", sorted(PATHS))
+def test_a_store_that_can_run_at_import_to_anything_not_provably_fresh_is_named(tmp_path, label):
+    text = PATHS[label] + "\n\ndef test_z():\n    assert 1 + 1 == 2\n"
+    got = weak(tmp_path, {"tests/test_aa.py": text})[1]
+    assert [str(p) for p in got] == ["tests/test_aa.py"], label
+
+
+FRESH = {
+    "a function that builds a table": "def make(i):\n    d = {}\n    d['i'] = i\n    d['sq'] = i * i\n    return d\n\n\n"
+                                      "ROWS = [make(i) for i in range(3)]\n",
+    "a class that sets its own state": "class Box:\n    def __init__(self):\n        self.items = []\n"
+                                       "        self.items.append(1)\n        self.meta = {}\n"
+                                       "        self.meta['a'] = 1\n\n\nBOX = Box()\n",
+    "a metaclass that sets cls": "class Meta(type):\n    def __init__(cls, *a):\n        cls.registry = []\n\n\n"
+                                 "class K(metaclass=Meta):\n    pass\n",
+    "an __init_subclass__ that sets cls": "class Base:\n    def __init_subclass__(cls):\n        cls.tag = cls.__name__\n\n\n"
+                                          "class Sub(Base):\n    pass\n",
+    "a fixture with params": "import pytest\n\n\n@pytest.fixture(params=[1, 2])\ndef n(request):\n    return request.param\n",
+    "parametrize": "import pytest\n\n\n@pytest.mark.parametrize('x, y', [(1, 2), (2, 3)])\ndef test_p(x, y):\n    assert x < y\n",
+    "TestClient(create_app())": "from fastapi.testclient import TestClient\nfrom app import create_app\n\n"
+                                "client = TestClient(create_app())\n",
+    "logging setLevel": "import logging\n\nlogging.getLogger('x').setLevel(logging.DEBUG)\n",
+    "a helper never called at import": "import app\n\n\ndef plant(o):\n    o.f = lambda: 2\n",
+    "a store inside a test": "import app\n\n\ndef test_t(monkeypatch):\n    d = {}\n    d['a'] = 1\n    assert d\n",
+}
+
+
+@pytest.mark.parametrize("label", sorted(FRESH))
+def test_ordinary_files_stay_unnamed_under_the_structural_rule(tmp_path, label):
+    text = FRESH[label] + "\n\ndef test_z():\n    assert 1 + 1 == 2\n"
+    assert weak(tmp_path, {"tests/test_aa.py": text})[1] == (), label

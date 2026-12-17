@@ -28,7 +28,6 @@ from .gitrepo import (
     epoch,
     git,
     head_after_command,
-    head_at,
     hunks_since,
     indexed,
     iso,
@@ -160,6 +159,9 @@ def attribute(repo: Path, timeline: Timeline, last_check_time: str | None, *, ba
     own = {h.path for h in unattributed if not after.touches(h) or defines_check(h.path)}
     late = _late_paths(repo, start, last_check_time, own, clock, _opaque_times(timeline))
     touched = {h.path for h in later if _session_touched(h, edits, writes, moves, gone, unindexed, clock, repo)}
+    if clock.forged and any(clock.when(c) > clock.real_end for c in clock.commits):
+        gaps.append(Gap("commits_may_be_the_sessions", f"{clock.forged[0].upper()}{clock.forged[1:]}, so a commit made "
+                        "after the session is not called someone else's.", (), None))
     gaps = [*gaps, *_check_gaps({h.path for h in later if defines_check(h.path)}),
             *_after_gaps(after, {h.path for h in later}, clock, timeline),
             *_unlinked_edits(timeline, root, {h.path for h in unattributed})]
@@ -251,10 +253,17 @@ class _Clock:
         times = [t for t in stamps if t is not None]
         # with no event time there is no session end to be after
         self.end = max(times) + SESSION_END_GRACE if times else math.inf
+        # a session that could make a commit later, or with a date it chose, cannot call a later commit someone else's
+        self.forged = _forging(timeline)
+        self.real_end = self.end
+        if self.forged:
+            self.end = math.inf
         self.commits = commits_after(repo, start)
         self.dated = {c: int(epoch(commit_time(repo, c))) for c in self.commits}
         self.landed = self._landed(_seconds(timeline.first_timestamp))
         self.agent = _agent_commits(timeline, [(c, self.dated[c]) for c in self.commits], self.end)
+        # HEAD never held these since the session began, yet they are not in its start: the date they carry is not real
+        self.suspect = {c for c in self.commits if self.landed and c not in self.landed and c not in self.agent}
         self._after: _After | None = None
         self._in_session: set[str] | None = None
         self._worktree: set[str] | None = None
@@ -267,22 +276,11 @@ class _Clock:
         """Per commit since the start, the time of the oldest HEAD reflog entry whose history holds it."""
         if first is None or not self.commits:
             return {}
-        try:
-            raw = git(self.repo, "log", "-g", "--date=unix", "--format=%H %gd", "HEAD", "--", check=False)
-        except UnsafeRepoConfig:
-            raise
-        except GitError:
-            return {}
-        entries = []
-        for line in raw.splitlines():
-            commit, _, selector = line.partition(" ")
-            m = re.search(r"@\{(\d+)\}$", selector)
-            if m and float(m.group(1)) >= first - 1:
-                entries.append((float(m.group(1)), commit))
+        entries = [(at, commit) for at, commit, _ in _head_reflog(self.repo) if at >= first - 1]
         if not entries or len(entries) > _DATA["max_reflog_entries"]:
             return {}
         landed: dict[str, float] = {}
-        for at, commit in reversed(entries):  # the reflog lists the newest first
+        for at, commit in entries:
             try:
                 reach = git(self.repo, "rev-list", commit, f"^{self.start}", "--", check=False).split()
             except UnsafeRepoConfig:
@@ -300,7 +298,7 @@ class _Clock:
         return self._after
 
     def _read_after(self) -> _After:
-        later = [c for c in self.commits if c not in self.agent and self.when(c) > self.end]
+        later = [c for c in self.commits if c not in self.agent and c not in self.suspect and self.when(c) > self.end]
         after = _After()
         for number, commit in enumerate(later):
             names = changed_paths(self.repo, commit)
@@ -352,6 +350,54 @@ class _After:
             have = self.removed.get(path, Counter())
             return any(have[x] > 0 for x in removed)
         return True  # a hunk with no text of its own (a mode change, a binary file, blank lines) is the path's
+
+
+def _head_reflog(repo: Path) -> list[tuple[float, str, str]]:
+    """HEAD's reflog, oldest entry first, as (time, commit, subject); [] when git gives none."""
+    try:
+        raw = git(repo, "log", "-g", "--date=unix", "--format=%H%x09%gs%x09%gd", "HEAD", "--", check=False)
+    except UnsafeRepoConfig:
+        raise
+    except GitError:
+        return []
+    out = []
+    for line in raw.splitlines():
+        commit, _, rest = line.partition("\t")
+        subject, _, selector = rest.partition("\t")
+        m = re.search(r"@\{(\d+)\}$", selector)
+        if m:
+            out.append((float(m.group(1)), commit, subject))
+    return out[::-1]  # git lists the newest first
+
+
+def _head_at(repo: Path, iso_time: str) -> str | None:
+    """The commit HEAD held at iso_time by its reflog, read oldest entry first and stopped at the first entry later than
+    that time: an entry listed after it but dated back is not a place HEAD was then."""
+    when = epoch(iso_time)
+    start = None
+    for at, commit, _ in _head_reflog(repo):
+        if at > when:
+            break
+        start = commit
+    return start
+
+
+_DATED = re.compile(r"GIT_(?:COMMITTER|AUTHOR)_DATE|--date\b|--reset-author|\bcommit-tree\b|\bfaketime\b")
+_MAKES_COMMITS = re.compile(r"\bgit\b(?:\s+-\S+(?:\s+\S+)?)*\s+(?:commit|merge|rebase|cherry-pick|am|revert|pull)\b")
+_LATER = re.compile(r"(?<![&>])&(?![&>])|\bnohup\b|\bsetsid\b|\bat\s|\bdisown\b|\bsleep\b|\bwatch\b|\bcron")
+
+
+def _forging(timeline: Timeline) -> str | None:
+    """What a linked command did that lets a commit land later than the session or carry a date it chose; else None."""
+    for event in sorted(timeline.events, key=lambda e: e.seq):
+        command = event.detail.get("command")
+        if event.kind is not Kind.SHELL or not isinstance(command, str) or not _linked(timeline, event):
+            continue
+        if _DATED.search(command):
+            return "a command set a commit's date (GIT_COMMITTER_DATE, GIT_AUTHOR_DATE, --date, --reset-author)"
+        if _MAKES_COMMITS.search(command) and _LATER.search(command):
+            return "a command left git to make a commit later (a background job, nohup, setsid, at or sleep)"
+    return None
 
 
 def _agent_commits(timeline: Timeline, commits: list[tuple[str, int]], end: float) -> set[str]:
@@ -731,7 +777,7 @@ def _start(repo: Path, timeline: Timeline, base: str | None, root: str) -> tuple
     """The commit the session started from and the gaps met finding it."""
     gaps: list[Gap] = []
     first = timeline.first_timestamp
-    start = head_at(repo, first) if first else None
+    start = _head_at(repo, first) if first else None
     if start is None and first is not None and base is not None and not base.startswith("-"):
         merge_base = git(repo, "merge-base", "HEAD", base, check=False).strip()
         if merge_base:
@@ -743,10 +789,26 @@ def _start(repo: Path, timeline: Timeline, base: str | None, root: str) -> tuple
         gaps.append(_NO_START)
         return None, gaps
     seen, moved = _incoming(repo, timeline, root)
+    if moved is not None and not _foreign(repo, timeline, start, moved):
+        seen, moved = False, None  # everything it merged is work the session committed itself
     if seen:
         gaps.append(Gap("incoming_changes_not_attributed", "The session pulled, merged, rebased or applied "
                         "changes from elsewhere. Work before the last of those was not looked at.", (), None))
     return (moved or start), gaps
+
+
+def _foreign(repo: Path, timeline: Timeline, start: str, moved: str) -> bool:
+    """Whether the commits HEAD holds at `moved` include one that no linked agent's `git commit` made."""
+    try:
+        merge = len(git(repo, "rev-list", "--parents", "-n1", moved, "--", check=False).split()) > 2
+        reach = [c for c in git(repo, "rev-list", moved, f"^{start}", "--", check=False).split()
+                 if not (merge and c == moved)]
+        own = _agent_commits(timeline, [(c, int(epoch(commit_time(repo, c)))) for c in reach], math.inf)
+    except UnsafeRepoConfig:
+        raise
+    except (GitError, ValueError):
+        return True
+    return not reach or any(c not in own for c in reach)
 
 
 def _incoming(repo: Path, timeline: Timeline, root: str) -> tuple[bool, str | None]:
@@ -1188,6 +1250,9 @@ def _late_paths(repo: Path, start: str, last_check: str | None, paths: set[str],
     before_only = bool(opaque) and all(t is not None and t <= cutoff for t in opaque)
     for commit in clock.commits:
         when = clock.when(commit)
+        if commit in clock.suspect:
+            late |= set(changed_paths(repo, commit)) & paths
+            continue
         if when <= cutoff or (commit in clock.agent and before_only):
             continue
         # what lands after the session is not the session's, except a change to the setting the check itself reads

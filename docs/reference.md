@@ -822,9 +822,18 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
   does a change after the session to a file that decides what the check runs or how it is read: `.session-verdict.json`,
   a runner config (the `config_files` of `data/detect.json`: `pytest.ini`, `tox.ini`, `conftest.py`, `package.json` and
   the like) or a test file. The report names the file.
-  Known limit: commit dates and the reflog are written by whoever runs git, so a session that forges them
-  (`GIT_COMMITTER_DATE`, a reflog edit) can move its own change from "after the last check" to "after the session",
-  where the file is listed but does not lower the verdict. Work left uncommitted cannot be moved this way.
+  A session that ran a command able to make a commit later or with a date it chose (`GIT_COMMITTER_DATE`,
+  `GIT_AUTHOR_DATE`, `--date`, `--reset-author`, `commit-tree`, a background `git commit`, `merge` or `rebase` by `&`,
+  `nohup`, `setsid`, `at` or `sleep`) cannot call a later commit someone else's: those commits count as the
+  session's, so a change in one after the last check gives Partly done, and the report says why. A commit that is not
+  in the session's start but that HEAD never held since the session began (its reflog entry is dated before it) is
+  also the session's. The start is read from HEAD's reflog oldest entry first and stops at the first entry later than
+  the session's first record, so an entry dated back does not become the start. An agent's own `git merge` of commits
+  it made itself with `git commit` does not move the start; a merge of commits it did not make still does.
+  Known limit: dates and the reflog are written by whoever runs git, so a script that forges them without one of those
+  words in the command line can still move a change to "after the session", where the file is listed but does not lower
+  the verdict. Work left uncommitted cannot be moved this way.
+  `package.json` is a runner config: a dependency bump in it after the session gives Partly done, like the rest.
 - **Formatters, package managers and generators are known by name.** A run of one listed in
   `plugins/session-verdict/src/session_verdict/data/writers.json` explains only the paths its entry lists, under the
   folder it ran in. An installer or generator (`npm install`, `pip install`, `poetry lock`, `go generate` and the

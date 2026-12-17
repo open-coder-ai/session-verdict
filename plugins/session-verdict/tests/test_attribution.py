@@ -685,10 +685,10 @@ def _conflicted_rebase(tmp_path):
     """main has a person's commit L1 that conflicts with up and a commit L2, all before the session; up is ahead."""
     path = tmp_path / "repo"
     make_repo(path, {"shop/old.py": "x = 1\ny = 2\n", "tests/t.py": "t = 1\n"}, when=T0)
-    run(path, "checkout", "-q", "-b", "up")
+    run(path, "checkout", "-q", "-b", "up", when=T0)  # every entry of HEAD's reflog carries a date, as a real one does
     write(path, {"shop/old.py": "x = 1\ny = 7\n"})
     commit_all(path, "up", T0)
-    run(path, "checkout", "-q", "main")
+    run(path, "checkout", "-q", "main", when=T0)
     write(path, {"shop/old.py": "x = 1\ny = 8\n"})
     commit_all(path, "L1", T0)
     write(path, {"tests/t.py": "t = 5\n"})

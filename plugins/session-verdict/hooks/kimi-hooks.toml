@@ -1,8 +1,12 @@
 # Kimi Code reads hooks only from ~/.kimi/config.toml, not from a plugin. Append this block to that file and replace
-# /ABSOLUTE/PATH/TO/session-verdict with the folder that holds scripts/session-verdict (the plugins/session-verdict folder
-# of a checkout). SessionStart gets session_id, cwd, hook_event_name and source; a timeout or any exit but 2 lets the
-# session go on, and record-base always exits 0 with no output, so it never blocks Kimi.
+# /ABSOLUTE/PATH/TO/session-verdict (it appears 8 times in the command) with the folder that holds scripts/session-verdict (the
+# plugins/session-verdict folder of a checkout). Write a Windows path as it is, backslashes and all (D:\tools\sv\...):
+# the command is a TOML literal string ('''...'''), which has no escapes, so a backslash stays a backslash. Keep the
+# three quotes on each side; a path may hold one ' but never three in a row. SessionStart gets session_id, cwd,
+# hook_event_name and source; a timeout or any exit but 2 lets the session go on, and record-base always exits 0 with
+# no output, so it never blocks Kimi. The command first moves into the plugin's own folder, so a python3 planted in the
+# repo Kimi is started in is never the one that runs.
 [[hooks]]
 event = "SessionStart"
-command = "python3 -I \"/ABSOLUTE/PATH/TO/session-verdict/scripts/session-verdict\" record-base || py -3 -I \"/ABSOLUTE/PATH/TO/session-verdict/scripts/session-verdict\" record-base || python -I \"/ABSOLUTE/PATH/TO/session-verdict/scripts/session-verdict\" record-base"
+command = '''cd "/ABSOLUTE/PATH/TO/session-verdict" && (python3 -I "/ABSOLUTE/PATH/TO/session-verdict/scripts/session-verdict" record-base || python3.13 -I "/ABSOLUTE/PATH/TO/session-verdict/scripts/session-verdict" record-base || python3.12 -I "/ABSOLUTE/PATH/TO/session-verdict/scripts/session-verdict" record-base || python3.11 -I "/ABSOLUTE/PATH/TO/session-verdict/scripts/session-verdict" record-base || python3.10 -I "/ABSOLUTE/PATH/TO/session-verdict/scripts/session-verdict" record-base || py -3 -I "/ABSOLUTE/PATH/TO/session-verdict/scripts/session-verdict" record-base || python -I "/ABSOLUTE/PATH/TO/session-verdict/scripts/session-verdict" record-base)'''
 timeout = 10

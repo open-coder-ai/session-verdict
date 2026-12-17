@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/scripts/session-verdict\" record-base || py -3 -I \"${CLAUDE_PLUGIN_ROOT}/scripts/session-verdict\" record-base || python -I \"${CLAUDE_PLUGIN_ROOT}/scripts/session-verdict\" record-base",
+            "command": "cd \"${CLAUDE_PLUGIN_ROOT}\" && (python3 -I \"${CLAUDE_PLUGIN_ROOT}/scripts/session-verdict\" record-base || python3.13 -I \"${CLAUDE_PLUGIN_ROOT}/scripts/session-verdict\" record-base || python3.12 -I \"${CLAUDE_PLUGIN_ROOT}/scripts/session-verdict\" record-base || python3.11 -I \"${CLAUDE_PLUGIN_ROOT}/scripts/session-verdict\" record-base || python3.10 -I \"${CLAUDE_PLUGIN_ROOT}/scripts/session-verdict\" record-base || py -3 -I \"${CLAUDE_PLUGIN_ROOT}/scripts/session-verdict\" record-base || python -I \"${CLAUDE_PLUGIN_ROOT}/scripts/session-verdict\" record-base)",
             "timeout": 10
           }
         ]

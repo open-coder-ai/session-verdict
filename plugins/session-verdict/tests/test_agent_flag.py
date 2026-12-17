@@ -123,24 +123,65 @@ def test_a_claude_variable_is_not_used_for_another_agent(tmp_path, capsys, monke
     assert not (tmp_path / "state").exists()
 
 
+def record_cursor_base(monkeypatch, capsys, repo: Path, sid: str) -> None:
+    """Record a base for repo under session sid from a Cursor-shaped payload, which the recorder labels `cursor`."""
+    payload = {"conversation_id": sid, "session_id": sid, "hook_event_name": "sessionStart",
+               "workspace_roots": [str(repo)], "cwd": str(repo), "is_background_agent": False,
+               "composer_mode": "agent", "transcript_path": None}
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(json.dumps(payload).encode("utf-8"))))
+    assert main(["record-base"]) == 0
+    capsys.readouterr()
+
+
 def test_the_state_folder_binding_refuses_zero_and_several_matches(tmp_path, capsys, monkeypatch):
     repo = repo_with(tmp_path)
     other = repo_with(tmp_path, name="other")
     monkeypatch.chdir(repo)
-    record_base(monkeypatch, capsys, other, KIMI_SID)
+    record_cursor_base(monkeypatch, capsys, other, KIMI_SID)
     # zero: the only record is for another repo
     assert main(["check", "--agent", "cursor", "--in-session"]) == 2
     err = capsys.readouterr().err
-    assert err.count("\n") == 1 and "found no cursor session recorded" in err
+    assert err.count("\n") == 1 and "cannot find a cursor session" in err
     # one: a record for this repo
-    record_base(monkeypatch, capsys, repo, SID)
+    record_cursor_base(monkeypatch, capsys, repo, SID)
     assert main(["check", "--agent", "cursor", "--in-session", "--base", sha(repo)]) == 0
     assert capsys.readouterr().out.startswith("Session verdict: Can't tell\n")
     # two: a second record for this repo
-    record_base(monkeypatch, capsys, repo, SID2)
+    record_cursor_base(monkeypatch, capsys, repo, SID2)
     assert main(["check", "--agent", "cursor", "--in-session"]) == 2
     err = capsys.readouterr().err
     assert err.count("\n") == 1 and "found 2 cursor sessions recorded" in err
+
+
+@pytest.mark.parametrize("agent", ["cursor", "codex_cli", "factory_droid", "devin", "gemini_cli", "copilot"])
+def test_a_base_another_agent_wrote_is_never_taken_and_the_refusal_says_what_to_do(tmp_path, capsys, monkeypatch,
+                                                                                  agent):
+    """The reproduced case: two Claude Code sessions' bases for this repo, then a non-Claude client's --in-session."""
+    repo = repo_with(tmp_path)
+    monkeypatch.chdir(repo)
+    record_base(monkeypatch, capsys, repo, SID)
+    record_base(monkeypatch, capsys, repo, SID2)
+    for command in (["check", "--agent", agent, "--in-session"], ["asks-path", "--agent", agent]):
+        assert main(command) == 2
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        err = captured.err
+        assert err.count("\n") == 1 and "found 2" not in err and f"cannot find a {agent} session" in err
+        assert f"check --agent {agent} --session <its id or file>" in err
+    state = tmp_path / "state" / "session-verdict"
+    assert sorted(p.name for p in state.iterdir()) == sorted([SID, SID2])
+    assert sorted(p.name for p in (state / SID).iterdir()) == ["base.json"]
+
+
+def test_a_claude_code_base_is_still_found_by_claude_code_in_session(tmp_path, capsys, monkeypatch):
+    """The correct case: Claude Code takes its session from the env var and never from the recorded bases."""
+    repo = repo_with(tmp_path)
+    monkeypatch.chdir(repo)
+    record_base(monkeypatch, capsys, repo, SID)
+    record_base(monkeypatch, capsys, repo, SID2)
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", SID)
+    assert main(["asks-path"]) == 0
+    assert capsys.readouterr().out.strip().endswith(SID)
 
 
 def test_an_unwitnessed_agent_is_capped_at_cant_tell_even_when_the_tests_pass(tmp_path, capsys, monkeypatch):

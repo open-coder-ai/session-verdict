@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I \"${extensionPath}/scripts/session-verdict\" record-base || py -3 -I \"${extensionPath}/scripts/session-verdict\" record-base || python -I \"${extensionPath}/scripts/session-verdict\" record-base",
+            "command": "cd \"${extensionPath}\" && (python3 -I \"${extensionPath}/scripts/session-verdict\" record-base || python3.13 -I \"${extensionPath}/scripts/session-verdict\" record-base || python3.12 -I \"${extensionPath}/scripts/session-verdict\" record-base || python3.11 -I \"${extensionPath}/scripts/session-verdict\" record-base || python3.10 -I \"${extensionPath}/scripts/session-verdict\" record-base || py -3 -I \"${extensionPath}/scripts/session-verdict\" record-base || python -I \"${extensionPath}/scripts/session-verdict\" record-base)",
             "timeout": 10000
           }
         ]

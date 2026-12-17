@@ -34,13 +34,19 @@ Then run `/session-verdict` in a session. The plugin's SessionStart hook records
 begins; `/session-verdict` checks the session from inside and re-runs your tests, found from the repo's own files, from
 that recorded base. Nothing is asked of your repo: no file to add.
 
+On a Mac, Apple's own `python3` is 3.9, which is too old: a session-start hook that gets it records no base and
+says nothing, and a check that gets it prints `session-verdict: needs Python 3.10 or later`. The hook also tries
+`python3.13` down to `python3.10`, so installing a newer Python (Homebrew or python.org) is enough when that
+program is on the `PATH` the client was started with; a client started from the Dock may not have the
+Homebrew folder on it.
+
 Other agents get the same skill through their own package. Their install steps are not witnessed in those clients.
 Only the Codex and Factory Droid packages reference a session-start hook; the others ship the manifest and skill only.
 Each agent's reader, hook file and what is not done are in [Other agents (2026-12-13)](#other-agents-2026-12-13).
 
 | Agent | Package | Install (not witnessed in that client) |
 |---|---|---|
-| Codex | `plugins/session-verdict/.codex-plugin/plugin.json` | run `codex plugin marketplace add open-coder-ai/session-verdict` (marketplace file `.agents/plugins/marketplace.json`), then install `session-verdict` |
+| Codex | `plugins/session-verdict/.codex-plugin/plugin.json` | run `codex plugin marketplace add open-coder-ai/session-verdict` (marketplace file `.agents/plugins/marketplace.json`), then `codex plugin add session-verdict@session-verdict` (the bare name `session-verdict` is refused) |
 | Cursor | `.cursor-plugin/marketplace.json`, `plugins/session-verdict/.cursor-plugin/plugin.json` | add `open-coder-ai/session-verdict` as a Cursor plugin marketplace, then install `session-verdict` |
 | Devin | `plugins/session-verdict/.devin-plugin/plugin.json` | add the repo as a Devin plugin source, then install `session-verdict` |
 | Factory Droid | `.factory-plugin/marketplace.json`, `plugins/session-verdict/.factory-plugin/plugin.json` | add `open-coder-ai/session-verdict` as a Factory plugin marketplace, then install `session-verdict` |

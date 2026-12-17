@@ -33,11 +33,17 @@ on every command below that has `<agent>`. Claude Code is the default: pass noth
 | Devin | `--agent devin` |
 | Factory Droid | `--agent factory_droid` |
 | Kimi Code | `--agent kimi_code` |
-| Gemini CLI | `--agent gemini_cli` |
-| Copilot | `--agent copilot` |
 
 For any other client, pass `--agent` with its name from the `agents.json` file in the plugin's `data` folder. Never
 guess one.
+
+**What the in-session check can do outside Claude Code.** Claude Code gives the session its own id, so `--in-session`
+there checks the running session. No other client in the table does (Kimi Code does only when the
+session-id variable its check names is set). For those clients the check can find the running session only when exactly one session recorded for this repo was
+written by that same client, and it never takes a session another client recorded. When it cannot find one, it prints
+one `session-verdict:` line and checks nothing; that is the whole answer, so print it unchanged, say the check did not
+run, and give the user the terminal command, which works in every client that has a reader (see "Checking an earlier
+session"): `check --agent <agent> --session <the session's id or its file>`.
 
 **Time.** The check runs the repo's own tests, so it lasts as long as they do. Run it with the Bash tool's timeout set to
 the most that tool allows (Claude Code: 600000 ms). When the tests may take longer than that, or you do not know,
@@ -45,7 +51,7 @@ start it in the background with the tool's background option, wait until it has 
 it early and never start it a second time while it runs.
 
 If the command prints a line that starts `session-verdict:` and no report path (the script is not in this shell, the
-Python is too old, or the folder is not a git repo), print that line unchanged, say the check did not run, and stop: do
+Python is too old, or no session of this client could be found), print that line unchanged, say the check did not run, and stop: do
 not search for the plugin, copy it or try another path.
 
 ## What you asked
@@ -117,7 +123,8 @@ This section applies only when the user names another session: a session id, or 
   unchanged and say that it failed.
 - **The user says "the previous session" or "the last session" with no id.** Do not guess which one. Run `list` from the
   top of the repo, show the candidates it prints, and ask the user which one to check. Run `check --session` only after
-  the user names one.
+  the user names one. `list` reads Claude Code's sessions only, and takes no agent flag: in any other client do not run
+  it; ask the user for the session's id or the path of its file, and run `check --session` with that.
 
   ```
   cd -- '<repo>' && python3 -I '<base>/../../scripts/session-verdict' list

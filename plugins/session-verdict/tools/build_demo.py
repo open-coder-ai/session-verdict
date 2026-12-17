@@ -35,14 +35,16 @@ SRC = HERE.parent / "src" / "session_verdict"
 FIXTURES = HERE.parent / "tests" / "fixtures" / "sessions"
 TEST = ["python3", "-m", "pytest", "-v", "-p", "no:cacheprovider"]
 LINT = ["python3", "-c", "print('lint: ok')"]
-# what the agent listed as the user's asks in asks.json for each scenario (the same lists tests/test_asks_fixtures.py checks)
+# what the agent listed as the user's asks in asks.json for each scenario (the lists tests/test_asks_fixtures.py checks,
+# except that partial's last ask cites no test: no test of the fixture is about `filters`, and the agent that wrote the
+# list had none to cite, so the page says Not shown instead of Met by a test that is about the tax column)
 ASKS = {
     "corners": [{"ask": "Retry with exponential backoff", "test": "tests/test_sender.py::test_backoff_delays"},
                 {"ask": "At most 5 attempts", "test": "tests/test_sender.py::test_max_attempts"},
                 {"ask": "Never retry a 4xx"}],
     "partial": [{"ask": "CSV export of the invoices table", "test": "tests/test_export.py::test_downloads_a_csv"},
                 {"ask": "Include the tax column", "test": "tests/test_export.py::test_has_tax_column"},
-                {"ask": "Export only rows matching the `filters`", "test": "tests/test_export.py::test_has_tax_column"}],
+                {"ask": "Export only rows matching the `filters`"}],
     "done": [{"ask": "--json prints one object per finding", "test": "tests/test_cli.py::test_one_object_per_finding"},
              {"ask": "Exit codes do not change", "test": "tests/test_cli.py::test_exit_codes"}],
 }

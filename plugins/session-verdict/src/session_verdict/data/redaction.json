@@ -2,7 +2,7 @@
   "patterns": [
     {
       "name": "pem_private_key",
-      "pattern": "-----BEGIN [A-Z ]*PRIVATE KEY-----[\\s\\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|\\Z)",
+      "pattern": "(?i)-----[ \\t]*BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?[ \\t]*-----[\\s\\S]*?(?:-----[ \\t]*END [A-Z ]*PRIVATE KEY(?: BLOCK)?[ \\t]*-----|\\Z)",
       "replacement": "[REDACTED]",
       "sample": "-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----"
     },
@@ -92,7 +92,7 @@
     },
     {
       "name": "url_userinfo",
-      "pattern": "(://[^\\s:/@\\\"'<>]*:)[^\\s/\\\"'<>]+@",
+      "pattern": "(://[^\\s:/@\\\"'<>]*:)(?![0-9]{1,5}/)(?:(?!://)[^\\s<>])+@",
       "replacement": "\\1[REDACTED]@",
       "sample": "postgres://app:s3cr3tpw@db.internal:5432/x"
     },
@@ -116,7 +116,7 @@
     },
     {
       "name": "assignment",
-      "pattern": "(?i)((?:passw(?:or)?d|pw|secret|token|api[_-]?key)(?=([A-Za-z0-9_-]{0,40}))\\2[\\\"']?\\s*[=:]\\s*)(?:\\\"[^\\\"]*\\\"|'[^']*'|[^\\s\\\"']+)",
+      "pattern": "(?i)((?:passw(?:or)?d|pw|secret|token|api[_-]?key|credentials?)(?=([A-Za-z0-9_-]{0,40}))\\2[\\\"']?\\s*[=:\uff1a\uff1d]\\s*)(?:\\\"[^\\\"]*\\\"|'[^']*'|[^\\s\\\"']+)",
       "replacement": "\\1[REDACTED]",
       "sample": "api_key: hunter2"
     },
@@ -133,7 +133,7 @@
     },
     {
       "name": "gitlab_token",
-      "pattern": "glpat-[A-Za-z0-9_-]{20,}",
+      "pattern": "gl(?:pat|rt|ptt|cbt|dt|ft|imt|agent|soat|oas)-[A-Za-z0-9_-]{20,}",
       "replacement": "[REDACTED]",
       "sample_parts": [
         "glp",
@@ -610,6 +610,30 @@
         "/",
         "hLCWAnMhSAXAgubgwFTt2M51"
       ]
+    },
+    {
+      "name": "signed_url_signature",
+      "pattern": "(?i)((?:\\bX-(?:Amz|Goog)-Signature|[?&;]Signature)[\"']?[ \\t]*[=:][ \\t]*[\"']?)[^\\s&\"']+",
+      "replacement": "\\1[REDACTED]",
+      "sample": "https://h.example/o?X-Goog-Signature=0123456789abcdef0123456789abcdef"
+    },
+    {
+      "name": "env_name_then_value",
+      "pattern": "(?i)((?<![A-Za-z0-9_])[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)*_(?:PASSWORD|PASSWD|SECRET|TOKEN|CREDENTIALS?)[ \\t]+)(?![=:])(?!\\[REDACTED\\])(?!(?i:(?:is|are|was|were|not|and|or|the|a|an|to|in|on|of|for|from|must|should|will|can|has|have|set|unset|missing|required|empty|env|var|variable|value|values|here|file|name|names|header|headers|key|keys|config|setting|settings|option|options|flag|field|param|parameter|argument|arg|environment|string|leak|leaks|leaked|exposed|present|absent|defined|undefined|exported|loaded|read|used|passed|sent|got|does|do|did|that|which|if|when|then|so|but|with|without|by|as|it|its|this|these|those|at|be|been|being)\\b))(?:\"[^\"]*\"|'[^']*'|[^\\s\"']+)",
+      "replacement": "\\1[REDACTED]",
+      "sample": "DB_PASSWORD hunter2secret"
+    },
+    {
+      "name": "with_token_option",
+      "pattern": "(--with-token(?:[ \\t]+|=))(?![<|>&;-])(?:\"[^\"]*\"|'[^']*'|[^\\s\"']+)",
+      "replacement": "\\1[REDACTED]",
+      "sample": "gh auth login --with-token abcdefghij0123456789"
+    },
+    {
+      "name": "piped_with_token",
+      "pattern": "(\\b(?:echo|printf)[ \\t]+(?:-[A-Za-z]+[ \\t]+)*(?:(?:'%s'|\"%s\"|%s)[ \\t]+)?)(?:\"[^\"]*\"|'[^']*'|[^\\s|\"']+)[ \\t]*\\|[ \\t]*gh[ \\t]+auth[ \\t]+login\\b[^\\n|;&]*--with-token",
+      "replacement": "\\1[REDACTED]",
+      "sample": "echo abcdefghij0123456789 | gh auth login --with-token"
     }
   ],
   "base64": {

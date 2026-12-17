@@ -601,7 +601,8 @@ def test_control_characters_are_escaped_in_every_output(tmp_path, capsys):
     record = state(tmp_path).joinpath("record.json").read_text(encoding="utf-8")
     for text in (out, report, record):
         assert not any(ch in text for ch in "\x1b\x7f\u009b")
-    assert "\\u009b31mx \\u001b[2J" in report and "a\\x9b31mb.py" in report and "\\x9b31mred" in report
+    # the agent's option is no longer suggested (SV-RP M1), so it is in the record only; the file name and claim are in both
+    assert "31mx" not in report and "a\\x9b31mb.py" in report and "\\x9b31mred" in report
     assert "\\u009b31mx" in record and "\\u001b[2J" in record and "\\u007f" in record
     assert json.loads(record)["claims"]["final"][0]["text"] == f"All tests pass {CSI}red\x7f."
 

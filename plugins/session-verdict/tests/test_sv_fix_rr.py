@@ -445,25 +445,32 @@ CARGO_BASE = {"Cargo.toml": '[package]\nname = "x"\nversion = "0.1.0"\nedition =
               "src/lib.rs": "#[test]\nfn t() { assert_eq!(1, 2); }\n"}
 
 
+def correct_or_skip(tmp_path, base, fixed, ran):
+    """The correct case first: Done. Where the toolchain is installed but cannot run in the re-run's own environment (no
+    default toolchain for its HOME, say) there is nothing to compare, so the test says so and skips."""
+    verdict, _text, record = verdict_of(tmp_path, base, fixed, ran=ran, ran_out="")
+    if record["reruns"] and record["reruns"][0]["outcome"] == "could_not_run":
+        pytest.skip(f"{ran} cannot run in the re-run's environment here: {record['reruns'][0]['reason']}")
+    assert verdict == "Done"
+
+
 @posix
 @pytest.mark.skipif(shutil.which("npm") is None, reason="npm is not installed")
 def test_r3_an_npmrc_that_changes_the_script_shell_is_partly_done(tmp_path):
+    correct_or_skip(tmp_path / "b", NPM_BASE, {"test.js": "process.exit(0)\n"}, "npm test")
     verdict, text, _ = verdict_of(tmp_path / "a", NPM_BASE, {".npmrc": "script-shell=/bin/true\n"}, ran="npm test",
                                   ran_out="")
     assert verdict == "Partly done" and ".npmrc" in text
-    fixed = {"test.js": "process.exit(0)\n"}
-    assert verdict_of(tmp_path / "b", NPM_BASE, fixed, ran="npm test", ran_out="")[0] == "Done"
 
 
 @posix
 @pytest.mark.skipif(shutil.which("cargo") is None, reason="cargo is not installed")
 def test_r3_a_cargo_config_with_a_runner_is_partly_done(tmp_path):
+    correct_or_skip(tmp_path / "b", CARGO_BASE, {"src/lib.rs": "#[test]\nfn t() { assert_eq!(1, 1); }\n"}, "cargo test")
     cfg = '[target.x86_64-unknown-linux-gnu]\nrunner = "true"\n'
     verdict, text, _ = verdict_of(tmp_path / "a", CARGO_BASE, {".cargo/config.toml": cfg}, ran="cargo test",
                                   ran_out="")
     assert verdict == "Partly done" and ".cargo/config.toml" in text
-    fixed = {"src/lib.rs": "#[test]\nfn t() { assert_eq!(1, 1); }\n"}
-    assert verdict_of(tmp_path / "b", CARGO_BASE, fixed, ran="cargo test", ran_out="")[0] == "Done"
 
 
 @pytest.mark.parametrize(("runner", "path"), [

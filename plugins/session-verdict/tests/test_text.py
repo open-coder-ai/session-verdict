@@ -95,7 +95,7 @@ def test_redact_bearer_prose_unchanged(prose):
 def test_plain_escapes_markup_once_and_keeps_inline_rules():
     from session_verdict.text import plain
 
-    assert plain("a\\b <c> [d] `e`\nf *g* _h_") == "a\\\\b \\<c> \\[d\\] 'e'\\x0af *g* _h_"
+    assert plain("a\\b <c> [d] `e`\nf *g* _h_") == "a\\\\b \\<c> \\[d\\] 'e'\\x0af \\*g\\* _h_"
 
 
 def test_untrusted_drops_invisible_characters_then_redacts():

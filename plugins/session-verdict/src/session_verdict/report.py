@@ -54,6 +54,72 @@ class Outcome:
     commands: str | None = None  # where the re-run commands came from, as one sentence; None when nothing was re-run
 
 
+_DROPPED = (("claims", "claims"), ("judgements", "judgements"), ("reruns", "re-runs"), ("mismatches", "mismatches"))
+
+
+def truncation_note(cut: dict, limit: int, kept: int, total: int) -> str:
+    """The footer's note for a record cut to the byte limit: what was left out, not only the events kept.
+
+    `cut` is the record's own `truncated` object. A cut of events (and gaps) alone keeps its short wording; when whole
+    sections were dropped the note names them, since "8 of 8 events" would read as nothing lost.
+    """
+    gaps = f", {cut['gaps_kept']} of {cut['gaps_total']} gaps" if "gaps_total" in cut else ""
+    dropped = cut.get("sections_dropped") or {}
+    left = [label for key, label in _DROPPED if dropped.get(key)]
+    if not left:
+        return f" (truncated to {kept} of {total} events{gaps}: over the {limit}-byte limit)"
+    names = ", ".join(left[:-1]) + (" and " if len(left) > 1 else "") + left[-1]
+    return f" (over the {limit}-byte limit: {names} left out; {kept} of {total} events{gaps} kept)"
+
+
+# the order past the cap: what needs a look first, so a failed claim is never the one left out
+_WORST_FIRST = (Level.FAILED, Level.MISMATCH, Level.STALE, Level.NOT_BACKED, Level.CANT_TELL, Level.IN_SESSION,
+                Level.CHECKED_NOW)
+
+
+def listed_claims(outcome: Outcome) -> tuple[Judgement, ...]:
+    """The final claims the page lists: all of them up to `max_claim_rows`, in the order said; past that cap the worst
+    levels first (Failed, Mismatch, Stale, Not backed, ...), each level in the order said, so the page does not grow
+    with the claims and no failed claim is left out while a better one is listed."""
+    cap = _NEXT["max_claim_rows"]
+    if len(outcome.judgements) <= cap:
+        return outcome.judgements
+    rank = {level: i for i, level in enumerate(_WORST_FIRST)}
+    return tuple(sorted(outcome.judgements, key=lambda j: rank.get(j.level, len(rank))))[:cap]
+
+
+def _unlisted_levels(outcome: Outcome) -> str:
+    """The claims not listed, counted by level, worst first: `3 Failed and 797 Checked now`."""
+    shown = list(listed_claims(outcome))
+    counts: dict[Level, int] = {}
+    listed = {id(j) for j in shown}
+    for j in outcome.judgements:
+        if id(j) not in listed:
+            counts[j.level] = counts.get(j.level, 0) + 1
+    parts = [f"{counts[level]} {level.value}" for level in _WORST_FIRST if level in counts]
+    return ", ".join(parts[:-1]) + (" and " if len(parts) > 1 else "") + parts[-1]
+
+
+def claims_cut_note(outcome: Outcome) -> str | None:
+    """The sentence after the claim rows when some are not listed, else None."""
+    total, shown = len(outcome.judgements), len(listed_claims(outcome))
+    if total == shown:
+        return None
+    return _NEXT["claims_cut_note"].format(n=total - shown, shown=shown, total=total,
+                                           levels=_unlisted_levels(outcome))
+
+
+def unseen_lines(outcome: Outcome) -> list[str]:
+    """Lines for What I could not see that the verdict's own list does not hold: the claims that are not listed. (The
+    asks that were not checked belong to the verdict's own list, verdict._could_not_see: SV-FIX-JUDGE.)"""
+    out = []
+    total, shown = len(outcome.judgements), len(listed_claims(outcome))
+    if total > shown:
+        out.append(_NEXT["claims_cut_unseen"].format(n=total - shown, shown=shown, total=total,
+                                                     levels=_unlisted_levels(outcome)))
+    return out
+
+
 def _numbers(ns: list[int]) -> str:
     """Row numbers in words: 1, or 1 and 2, or 1, 2 and 3."""
     return ", ".join(map(str, ns[:-1])) + (" and " if len(ns) > 1 else "") + str(ns[-1])
@@ -65,8 +131,11 @@ def _named(forms: list[str], ns: list[int]) -> str:
 
 
 def _quoted(forms: list[str], texts: list[str]) -> str:
-    """Claim rows named by their own quoted text, since the table has no number column."""
-    return forms[len(texts) > 1].format(n=_numbers_text(texts))
+    """Claim rows named by their own quoted text, since the table has no number column; at most `max_named_claims`,
+    then "and N more", so the line does not grow with the claims."""
+    named, rest = texts[: _NEXT["max_named_claims"]], len(texts) - _NEXT["max_named_claims"]
+    text = _numbers_text(named) + (f" {_NEXT['claims_more'].format(n=rest)}" if rest > 0 else "")
+    return forms[len(texts) > 1].format(n=text)
 
 
 def _numbers_text(texts: list[str]) -> str:
@@ -167,8 +236,15 @@ def prohibition_parts(found: Prohibitions, limit: int = 60) -> tuple[list[tuple[
             rows.append(("Broken", said, f"{shown}{more}. {where}"))
         elif p.id in unsure:
             rows.append(("Can't tell", said, f"{plain(untrusted(unsure[p.id]))}. {where}"))
+        elif p.lifted is not None:
+            rows.append(("Lifted", said, f"no matching action while it held. {where}"))
         else:
             rows.append(("No break seen", said, f"no matching action on the record. {where}"))
+        for note, when in (("a later message lifted it", p.lifted), ("a later message may have lifted it", p.doubted)):
+            if when is not None:
+                text = plain(untrusted(when[2]))
+                rows[-1] = (rows[-1][0], rows[-1][1],
+                            f"{rows[-1][2]}. {note.capitalize()}, so no later action counts: {text} (line {when[1]})")
         if p.reading:
             rows[-1] = (rows[-1][0], rows[-1][1], f"{rows[-1][2]}. {plain(untrusted(p.reading))}")
     more = len(found.items) - len(rows)
@@ -194,12 +270,15 @@ def prohibition_parts(found: Prohibitions, limit: int = 60) -> tuple[list[tuple[
 def activity_line(ledger: Ledger | None, prohibitions: Prohibitions | None) -> str | None:
     """The one line the CLI prints about the actions and prohibitions. Text only: it has no effect on a verdict. None
     when the ledger has no row, so a check with no action claim prints nothing extra."""
-    if ledger is None or not ledger.rows:
-        return None
-    matched, failed, unsure = ledger.counts()
     recognised = len(prohibitions.items) if prohibitions is not None else 0
     broken = len({b.prohibition for b in prohibitions.breaks}) if prohibitions is not None else 0
     unrecognised = prohibitions.unrecognised if prohibitions is not None else 0
+    if ledger is None or not ledger.rows:
+        if not unrecognised:
+            return None  # a sentence no rule read is shown even when the session claimed no action
+        return ("Actions: 0 matched, 0 failed, 0 can't tell; "
+                f"Prohibitions: {recognised} recognised, {broken} broken, {unrecognised} not recognised")
+    matched, failed, unsure = ledger.counts()
     return (f"Actions: {matched} matched, {failed} failed, {unsure} can't tell; "
             f"Prohibitions: {recognised} recognised, {broken} broken, {unrecognised} not recognised")
 

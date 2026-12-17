@@ -105,7 +105,6 @@ class _Reader:
         self.slots: list[list[Event]] = []
         self.pending: dict[str, tuple[int, RawRecord, dict]] = {}
         self.spawn_ids: set[str] = set()
-        self.shell_ids: set[str] = set()
         self.reports: list[tuple[int, Event]] = []
         self.gaps: list[Gap] = []
         self.removed = 0
@@ -248,8 +247,6 @@ class _Reader:
                 self.slots.append([])
                 if isinstance(block.get("name"), str) and _TOOL_KIND.get(block["name"]) is Kind.SPAWN:
                     self.spawn_ids.add(block["id"])
-                elif isinstance(block.get("name"), str) and _TOOL_KIND.get(block["name"]) is Kind.SHELL:
-                    self.shell_ids.add(block["id"])
 
     def _user(self, record: RawRecord) -> None:
         """Tool results, human turns, notifications, hand-backs and the compaction summary; nothing else."""
@@ -375,13 +372,16 @@ class _Reader:
         summary, after = "", rest
         if rest.startswith("<summary>"):
             rest = rest[len("<summary>"):]
-            ends = list(_SUMMARY_THEN_RESULT.finditer(rest)) if tool_use_id not in self.shell_ids else []
+            # a spawn's summary ends where its report begins; any other call's has no report, so its summary runs to
+            # the last closing tag, where the harness's own exit code is
+            reports = tool_use_id is None or tool_use_id in self.spawn_ids
+            ends = list(_SUMMARY_THEN_RESULT.finditer(rest)) if reports else []
             close = ends[-1].start() if ends else rest.rfind("</summary>")
             summary, after = (rest[:close], rest[close + len("</summary>"):]) if close >= 0 else (rest, "")
         result = after.lstrip()
         result = _tag(result, "result", last=True) if result.startswith("<result>") else None
-        if tool_use_id in self.shell_ids:
-            result = None  # a shell call's notification has no report; a <result> there is the agent's own text
+        if tool_use_id is not None and tool_use_id not in self.spawn_ids:
+            result = None  # only a subagent spawn has a report; a <result> in any other call's notification is text
         if task_id is not None and result is not None:
             self._add(self._report(record, task_id, result.strip(), "notification", tool_use_id))
         elif tool_use_id is not None and tool_use_id not in self.spawn_ids:

@@ -14,6 +14,7 @@ from .judge_data import _NOT_RETRIED, _RETRIED, _SKIPPED
 from .judge_exec import _Exec
 from .judge_scope import _covers_admission
 from .judge_target import _Claimed
+from .judge_text import PRE_EXISTING
 from .judge_types import Admitted, Judged, RepoView, _Target
 from .model import Actor, Gap, RerunResult, Timeline
 from .setting import Setting
@@ -71,13 +72,27 @@ class _Judge(_Between, _Exec, _Clear, _After, _Claimed, _Change):
                       tuple(unchecked))
 
     def _admitted(self, admission: Admission, report: str = "") -> Admitted:
-        """The admission with what answers it: its topic's configured re-runs passing now, and nothing else."""
+        """The admission with what answers it: its topic's configured re-runs passing now, and nothing else. A test the
+        report says was switched off is answered by nothing: a passing re-run no longer runs it."""
+        if admission.off:
+            return Admitted(admission, (), "")
         steps = [t.step.name for t in self._targets(admission.topic) if t.step is not None
                  and _covers_admission(t.step, admission)] \
             if admission.topic is not None else []
         passing = bool(steps) and all(self._ran_itself(n) for n in steps)
         retried = "" if passing else self._retried(admission, report)
-        return Admitted(admission, tuple(steps) if passing else (), retried)
+        return Admitted(admission, tuple(steps) if passing else (), retried,
+                        "" if passing or retried else self._old_failure(admission))
+
+    def _old_failure(self, admission: Admission) -> str:
+        """The command whose failure the sentence says was there before the work, when its failing tests also fail at the
+        base commit; else empty. The sentence alone is never enough: the re-run at the base must show it."""
+        if not PRE_EXISTING.search(admission.text):
+            return ""
+        names = [t.step.name for t in self._targets(admission.topic) if t.step is not None] \
+            if admission.topic is not None else list(self.reruns)
+        return next((n for n in names if (r := self.reruns.get(n)) is not None and r.outcome == "failed"
+                     and r.fails_at_base), "")
 
     def _retried(self, admission: Admission, report: str) -> str:
         """The command a flaky failure the report names failed and then passed again, unchanged; else empty."""

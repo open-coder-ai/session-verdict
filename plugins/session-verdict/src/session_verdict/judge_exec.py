@@ -4,19 +4,21 @@ from __future__ import annotations
 
 import os
 import posixpath
+import re
 
 from .judge_data import _EXPANSION_ASSIGN, _KEYWORDS, _LEADING, _NEVER_RAN, _SET_WORD
 from .judge_errexit import _errexit, _errexit_states, _neutral, _plain, _set_pipefail
 from .judge_names import _narrowed
-from .judge_picks import _runs_no_test
+from .judge_picks import _own_args, _runs_no_test
 from .judge_text import _odd_assignment
 from .judge_types import _Run, _Target
-from .model import Capture, Event, Kind
+from .model import Actor, Capture, Event, Kind
 from .readers import EXIT_EVIDENCE
 from .shell import (
     SimpleCommand,
     command_sets,
     function_names,
+    is_absolute,
     launched,
     native_path,
     runner_topic,
@@ -26,6 +28,9 @@ from .shell import (
 )
 from .testout import SINKS, final_pass, single_summary, summarize, tail_ok
 from .text import inline, redact
+
+_TIMEOUT = re.compile(r"(?<![\w/.=-])timeout\s+(?:-\S+\s+)*\d")
+_KILL = re.compile(r"\s(?:-s|--signal|-k|--kill-after)\b")
 
 
 class _Exec:
@@ -51,8 +56,26 @@ class _Exec:
                 narrowed = next((n for t in targets if (n := _narrowed(argv, t)) is not None), None)
                 if narrowed is not None:
                     fn = self._function_named(event, command)
-                    runs.append(_Run(event, index, narrowed or self._moved_into_folder(event, command), option, fn))
+                    outside = event.actor is not Actor.CHILD and self._outside_repo(command, argv)
+                    runs.append(_Run(event, index, narrowed or self._moved_into_folder(event, command), option, fn,
+                                     outside))
         return runs
+
+    def _outside_repo(self, command: SimpleCommand, argv: tuple[str, ...]) -> bool:
+        """Whether the run is known to be of a tree other than the repo: its folder (after `cd` or `pushd`) is outside the
+        repo, or every path it names is. A folder or path that is not known stays inside, as before."""
+        cwd = command.cwd
+        if cwd is not None and is_absolute(cwd) and "\x00" not in cwd and not self._inside_repo(cwd):
+            return True
+        base = native_path(cwd) if cwd is not None and is_absolute(cwd) else self.root
+        paths = []
+        args = _own_args(argv)
+        for k, arg in enumerate(args):
+            if arg.startswith("-") or "\x00" in arg or (k and args[k - 1].startswith("-") and "=" not in args[k - 1]):
+                continue
+            if "/" in arg or arg.startswith(".."):
+                paths.append(arg.partition("::")[0])
+        return bool(paths) and all(self._under(os.path.join(base, native_path(p))) is None for p in paths)
 
     def _function_named(self, event: Event, command: SimpleCommand) -> str:
         """The first word of the command that the session defined as a shell function in this or an earlier call, else empty."""
@@ -167,6 +190,8 @@ class _Exec:
                             and all(c.connector == ";" for c in commands[run.index:-1])
                             and _errexit_states(commands, self.steps)[run.index])
         code = event.detail.get("exit_code")
+        if self._stopped_by_timeout(event, code):
+            return "unproven", None
         background = bool(event.detail.get("background"))
         if background:
             done = next((m for m in self.events if m.seq < bound and m.kind is Kind.MARKER
@@ -188,6 +213,14 @@ class _Exec:
                 return "unproven", None
             return "pass", None
         return "unproven", None
+
+    @staticmethod
+    def _stopped_by_timeout(event: Event, code) -> bool:
+        """Whether the call's exit code is `timeout`'s own (124, or 137 with a kill signal named): the run did not finish."""
+        text = event.detail.get("command") or ""
+        if not isinstance(code, int) or code not in (124, 137) or not _TIMEOUT.search(text):
+            return False
+        return code == 124 or _KILL.search(text) is not None
 
     def _shares_status(self, run: _Run) -> bool:
         """Whether an earlier command of the call (joined by `&&`, or under `set -e`) may be the one that failed."""

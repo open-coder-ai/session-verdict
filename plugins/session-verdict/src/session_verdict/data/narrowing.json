@@ -746,5 +746,9 @@
         "vitest"
       ]
     ]
+  },
+  "hiding_options": {
+    "exit_zero": ["--exit-zero", "--exit-0"],
+    "rule_selection": ["--select", "--ignore", "--extend-ignore", "--disable", "-d", "--per-file-ignores"]
   }
 }

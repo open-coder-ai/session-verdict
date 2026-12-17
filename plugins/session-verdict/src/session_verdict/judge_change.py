@@ -6,17 +6,22 @@ import os
 
 from .attribution import is_writer
 from .judge_data import _NEVER_RAN
-from .judge_text import _counts
+from .judge_errexit import _plain
+from .judge_text import _counts, _unlisted_option
 from .judge_types import _Run
 from .model import RECORD_ONLY, Claim, Event, Kind, Mismatch, Status
-from .shell import SimpleCommand, git_subcommand, is_absolute, native_path, same_path
+from .readonly import unlisted
+from .shell import SimpleCommand, git_subcommand, is_absolute, native_path, runner_topic, same_path
 from .stale import git_effect
 from .text import inline, redact, scrub
 
 
 class _Change:
     def _staler(self, run: _Run, bound: int) -> str | None:
-        """The first change to the repo's code after the run (its own later commands too) and before the claim."""
+        """The first change to the repo's code after the run (its own later commands too) and before the claim; a
+        background command started before the run that may still be writing counts as one."""
+        if (open_ := self._background_open(run, bound)) is not None:
+            return open_
         for event in self.events:
             if event.seq >= bound:
                 break
@@ -24,6 +29,31 @@ class _Change:
                 change = self._change(event, bound, run)
                 if change is not None:
                     return change
+        return None
+
+    def _background_open(self, run: _Run, bound: int) -> str | None:
+        """A command started in the background before the run, not read-only and not finished before the run began: it
+        may write after the run, and the record shows no write to place it. None when none."""
+        for event in self.events:
+            if event.seq >= run.event.seq:
+                break
+            if event.kind is not Kind.SHELL or event.agent_id != run.event.agent_id:
+                continue
+            tool = event.tool_use_id
+            done = tool is not None and any(
+                m.kind is Kind.MARKER and m.detail.get("subtype") == "background_done" and m.tool_use_id == tool
+                and m.agent_id == event.agent_id and m.seq < run.event.seq for m in self.events)
+            if done:
+                continue
+            for command in self._commands(event):
+                argv = _plain(command.argv, self.steps)
+                if not argv or not (command.background or event.detail.get("background")):
+                    continue
+                writes = any(self._in_repo(w, command.cwd) is not None for w in command.writes)
+                plain_run = runner_topic(argv) in ("test", "lint", "typecheck") and _unlisted_option(argv) is None
+                if writes or is_writer(command.argv) or (unlisted(argv) is not None and not plain_run):
+                    return (f"a background command `{inline(redact(' '.join(command.argv)))}` started at record line "
+                            f"{event.source.line} may have written after the run")
         return None
 
     def _last_change(self, bound: int) -> int:

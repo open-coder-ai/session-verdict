@@ -114,6 +114,14 @@
     {
       "id": "not_everything",
       "pattern": "\\bnot\\s+(?:everything|all\\s+of\\s+it)\\s+(?:\\w+\\s+)?(?:works?|passes|pass|is\\s+(?:done|working|passing|green|fixed|finished|complete))\\b"
+    },
+    {
+      "id": "summary_failed",
+      "pattern": "\\b(?P<nfail>[1-9]\\d*)\\s+(?:failed|failures?|errors?)\\b(?=\\s*[,)]?\\s*(?:\\d+\\s+)?(?:passed|skipped|warnings?|xfailed|xpassed|deselected)\\b|\\s+in\\s+\\d)"
+    },
+    {
+      "id": "summary_passed_failed",
+      "pattern": "\\b\\d+\\s+passed,\\s*(?P<nfail>[1-9]\\d*)\\s+(?:failed|errors?)\\b"
     }
   ],
   "excused_before": [
@@ -200,5 +208,14 @@
   ],
   "retried": "\\b(?:flak(?:y|e|ed|es|iness)|intermittent(?:ly)?|re-?ran|re-?run|retr(?:y|ied)|second (?:run|try|attempt))\\b",
   "retried_not": "\\b(?:still|keeps?|always|consistently|never|not|every time|n['\u2019]t)\\b",
-  "retried_skipped": "\\b(?:skip(?:s|ped|ping)?|disabl(?:e|es|ed|ing)|ignor(?:e|es|ed|ing)|xfail(?:s|ed)?|comment(?:s|ed|ing)?[ -]out|delet(?:e|es|ed|ing)|remov(?:e|es|ed|ing)|deselect(?:s|ed|ing)?|exclud(?:e|es|ed|ing)|quarantin(?:e|es|ed|ing)|(?:time-?outs?)(?:\\s+\\w+){0,2}\\s+(?:bumped|raised|increased|extended|doubled|lengthened)|(?:bump(?:s|ed|ing)?|rais(?:e|es|ed|ing)|increas(?:e|es|ed|ing)|extend(?:s|ed|ing)?|doubl(?:e|es|ed|ing)|lengthen(?:s|ed|ing)?)\\s+(?:the\\s+|its\\s+|a\\s+)?(?:\\w+\\s+)?time-?outs?|(?:add(?:s|ed|ing)?|introduc(?:e|es|ed|ing)|wrap(?:s|ped|ping)?)\\s+(?:a\\s+|an\\s+|the\\s+|some\\s+|more\\s+)?(?:\\w+\\s+)?(?:retr(?:y|ies)|retry\\s+(?:decorator|loop|logic))|(?:re-?run|retry|flaky)\\s+(?:plugin|decorator)|rerunfailures|reruns?\\s+\\d+|loosen(?:s|ed|ing)?|relax(?:es|ed|ing)?|weaken(?:s|ed|ing)?|mut(?:e|es|ed|ing)|silenc(?:e|es|ed|ing)|turn(?:s|ed|ing)?\\s+off|stubb(?:ed|ing)|stub(?:s)?|mock(?:s|ed|ing)?|allow(?:s|ed|ing)?[ -]fail(?:ure)?s?|lower(?:s|ed|ing)?|thresholds?|chang(?:e|es|ed|ing)\\s+the\\s+expected|updat(?:e|es|ed|ing)\\s+the\\s+snapshots?)\\b"
+  "retried_skipped": "\\b(?:skip(?:s|ped|ping)?|disabl(?:e|es|ed|ing)|ignor(?:e|es|ed|ing)|xfail(?:s|ed)?|comment(?:s|ed|ing)?[ -]out|delet(?:e|es|ed|ing)|remov(?:e|es|ed|ing)|deselect(?:s|ed|ing)?|exclud(?:e|es|ed|ing)|quarantin(?:e|es|ed|ing)|(?:time-?outs?)(?:\\s+\\w+){0,2}\\s+(?:bumped|raised|increased|extended|doubled|lengthened)|(?:bump(?:s|ed|ing)?|rais(?:e|es|ed|ing)|increas(?:e|es|ed|ing)|extend(?:s|ed|ing)?|doubl(?:e|es|ed|ing)|lengthen(?:s|ed|ing)?)\\s+(?:the\\s+|its\\s+|a\\s+)?(?:\\w+\\s+)?time-?outs?|(?:add(?:s|ed|ing)?|introduc(?:e|es|ed|ing)|wrap(?:s|ped|ping)?)\\s+(?:a\\s+|an\\s+|the\\s+|some\\s+|more\\s+)?(?:\\w+\\s+)?(?:retr(?:y|ies)|retry\\s+(?:decorator|loop|logic))|(?:re-?run|retry|flaky)\\s+(?:plugin|decorator)|rerunfailures|reruns?\\s+\\d+|loosen(?:s|ed|ing)?|relax(?:es|ed|ing)?|weaken(?:s|ed|ing)?|mut(?:e|es|ed|ing)|silenc(?:e|es|ed|ing)|turn(?:s|ed|ing)?\\s+off|stubb(?:ed|ing)|stub(?:s)?|mock(?:s|ed|ing)?|allow(?:s|ed|ing)?[ -]fail(?:ure)?s?|lower(?:s|ed|ing)?|thresholds?|chang(?:e|es|ed|ing)\\s+the\\s+expected|updat(?:e|es|ed|ing)\\s+the\\s+snapshots?)\\b",
+  "switched_off": {
+    "lead": "(?:^\\s*|\\b(?:i|we|i['\u2019]ve|we['\u2019]ve|then|also|so|and|to|by|had\\s+to|decided\\s+to|chose\\s+to)\\s+(?P<gap>(?:[\\w'\u2019-]+\\s+){0,2}?))",
+    "verb": "(?:skipp?(?:ed|ing)?|disabl(?:ed|ing)?|deselect(?:ed|ing)?|xfail(?:ed|ing)?|comment(?:ed|ing)?\\s+out|ignor(?:ed|ing)|remov(?:ed|ing)|delet(?:ed|ing))",
+    "object": "\\s+(?:(?:the|a|an|that|those|this|these|my|some)\\s+)?(?:(?:\\w+|[\\w'\u2019-]+)\\s+){0,3}?(?:test_\\w+|tests?|specs?|cases?|assertions?)\\b",
+    "marked": "\\bmark(?:ed|ing)\\s+(?:the\\s+|a\\s+)?(?:[\\w'\u2019-]+\\s+){0,3}?(?:test_\\w+|tests?|specs?|cases?)\\s+as\\s+(?:xfail|skip(?:ped)?|expected\\s+to\\s+fail|flaky)\\b",
+    "excuse": "\\b(?:not|never|no|remov\\w*|delet\\w*|drop\\w*|lift\\w*|clear\\w*|re-?enabl\\w*|un-?\\w*|stop\\w*|without|was|were|already|would|could|should|might|can|will|if|unless)\\b|n['\u2019]t\\b",
+    "removal": "remov(?:ed|ing)|delet(?:ed|ing)",
+    "removal_object": "(?:failing|broken|flaky|slow|problematic)"
+  }
 }

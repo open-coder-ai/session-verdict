@@ -56,6 +56,7 @@ _NARROWING = json.loads(Path(__file__).with_name("data").joinpath("narrowing.jso
 _GRAMMAR = sorted(((tuple(c.split()), e) for e in _NARROWING["runners"] for c in e["commands"]),
                   key=lambda g: -len(g[0]))
 # the grammars of programs a runner hands the words after `--` to
+_HIDING = {k: frozenset(v) for k, v in _NARROWING["hiding_options"].items()}
 _PASSED_THROUGH = {e["id"]: e for e in _NARROWING["passed_through"]}
 # the folders a path argument may name and still run the whole suite; options after which a runner runs no test
 _WHOLE_FOLDERS = frozenset(_NARROWING["whole_folders"])

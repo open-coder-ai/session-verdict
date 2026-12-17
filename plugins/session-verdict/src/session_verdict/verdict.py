@@ -568,15 +568,17 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
         if any(g.code == "report_not_english" for g in gaps):
             return Verdict.CANT_TELL, ("the final report is not in English, and this checker reads claims in English "
                                        "only.")
+        if already is not None:
+            return Verdict.PARTLY, _already_why(already)
         if "settled_ask_done" in on:
             return _no_claim(ask_result, reruns, ledger, gaps)
         return Verdict.CANT_TELL, "the final report has no checkable claim."
+    if already is not None:
+        # every failing test also fails at the base: the session did not break it, and did not fix it either; this is
+        # read before the all-Can't-tell return, so honest wording over an old failure is not left at Can't tell
+        return Verdict.PARTLY, _already_why(already)
     if all(j.level is Level.CANT_TELL for j in judgements):
         return Verdict.CANT_TELL, _cant_tell_why(judgements, setting, setting_gap)
-    if already is not None:
-        # every failing test also fails at the base: the session did not break it, and did not fix it either
-        return Verdict.PARTLY, (f"nothing the session changed fails, but the configured `{_plain(already.name)}` command "
-                                "already failed the same way at the base commit.")
     if reruns and cap is not None:
         # detected from the changed tree, and the agent may have changed the files the runner reads
         return Verdict.PARTLY, cap + "."
@@ -586,25 +588,35 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
     if "unmatched_action_partly" in on and _unmatched_seen(ledger):
         return Verdict.PARTLY, "nothing failed, but a claimed action is not on the record."
     if reruns:
-        return Verdict.DONE, _done_why(DONE_WHY, ledger)
+        return Verdict.DONE, _done_why(DONE_WHY, ledger, len(judged.ci_unchecked))
     if any(g.code == "base_dependent" for g in gaps):
         cause = _dependent_cause(base)
     elif setting is None:
         cause = " because there is no setting to re-run"
     else:
         cause = " because the setting configures no command"
-    return Verdict.DONE, _done_why(f"{DONE_WHY_NO_RERUN}{cause}.", ledger)
+    return Verdict.DONE, _done_why(f"{DONE_WHY_NO_RERUN}{cause}.", ledger, len(judged.ci_unchecked))
 
 
-def _done_why(why: str, ledger: Ledger | None) -> str:
-    """The Done reason, worded for tests and checks only when a claimed action failed on the record: the verdict does not
-    yet move for an action (data/verdict_effects.json), so the line must not say every final claim is backed."""
+def _already_why(rerun: RerunResult) -> str:
+    """The Partly done reason for a re-run whose failing tests all fail at the base commit too."""
+    return (f"nothing the session changed fails, but the configured `{_plain(rerun.name)}` command already failed the "
+            "same way at the base commit.")
+
+
+def _done_why(why: str, ledger: Ledger | None, ci_unchecked: int = 0) -> str:
+    """The Done reason, worded for tests and checks only when a claimed action failed on the record or a CI claim was
+    never checked: neither moves the verdict, so the line must not say every final claim is backed."""
     failed = ledger.counts()[1] if ledger is not None else 0
-    if not failed:
+    notes = []
+    if ci_unchecked:
+        notes.append(f"{ci_unchecked} CI claim{'s' * (ci_unchecked != 1)} not checked")
+    if failed:
+        plural = "claimed action" if failed == 1 else "claimed actions"
+        notes.append(f"tests and checks only: {failed} {plural} failed on the record")
+    if not notes:
         return why
-    plural = "claimed action" if failed == 1 else "claimed actions"
-    tail = f" (tests and checks only: {failed} {plural} failed on the record)"
-    return why.replace("every final claim", "every test and check claim").rstrip(".") + tail + "."
+    return why.replace("every final claim", "every test and check claim").rstrip(".") + f" ({'; '.join(notes)})."
 
 
 # the prohibitions read from the person's own words (an instruction file can be written by the agent, so it is not one)

@@ -88,23 +88,32 @@ class _After:
         kinds = tuple(_Target(s, runner_topic(s.argv) or s.name) for s in self.steps)
         kinds += tuple(_Target(None, topic) for topic in TOPICS)
         last = self._last_change(claim.event_seq)
-        failed = None
+        seen = [r for r in self._runs(kinds, claim.event_seq) if r.event.seq >= last]
+        failures: list[_Run] = []
         unknown: dict[str | None, tuple[_Part, _Run]] = {}
-        for run in self._runs(kinds, claim.event_seq):
-            if run.event.seq < last:
-                continue
+        for run in seen:
             outcome, code = self._outcome(run, claim.event_seq)
             argv = _plain(self._commands(run.event)[run.index].argv, self.steps)
             if run.launcher_option and (hidden := launched(argv)) is not None:
                 argv = hidden[1]
             topic = next((t.topic for t in kinds if _narrowed(argv, t) is not None), None)
             if outcome == "fail":
-                failed = (Level.FAILED, self._result(run, code), "failed in session", run.event, ()), run
+                failures.append(run)
             elif outcome != "pass":
                 evidence = self._record(claim, run)[1]
                 unknown[topic] = (Level.CANT_TELL, evidence, "run after the last change unproven", run.event, ()), run
             elif not run.narrowed:
                 unknown.pop(topic, None)  # a later full pass of the same kind settles a run that proved nothing
+        failed = None
+        # a failure a later pass of the same command clears (the rule the `test` topic uses) is not a failure now
+        for run, cleared, why, detail in self._clearing(seen, claim.event_seq):
+            if cleared is not None:
+                continue
+            if why is None:
+                outcome, code = self._outcome(run, claim.event_seq)
+                failed = (Level.FAILED, self._result(run, code), "failed in session", run.event, ()), run
+            else:
+                failed = self._not_cleared(run, why, detail, seen[-1]), run
         return failed or max(unknown.values(), key=lambda u: u[1].event.seq, default=None)
 
     def _maybe_run(self, agent: str, bound: int) -> tuple[Event, SimpleCommand] | None:

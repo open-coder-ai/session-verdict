@@ -49,6 +49,21 @@ def _other_count(claim: Claim, shown: int | None, skipped: int | None = None) ->
     return f"claimed {claim.count}, run shows {shown}"
 
 
+# a claim about some tests, not the whole suite: "the new test", "my tests", "the tests I added", a test file or an id
+_PART_CLAIM = re.compile(
+    r"\b(?:new|added|my|own)\s+(?:\w+\s+){0,2}?(?:tests?|specs?|cases?|checks?)\b"
+    r"|\btests?\s+(?:i|we)\s+(?:added|wrote|created)\b|::|\b[\w./-]*test[\w./-]*\.\w+\b", re.IGNORECASE)
+# a sentence that says the failure was there before the work
+PRE_EXISTING = re.compile(
+    r"\b(?:already|pre-?existing|previously|(?:was|were|is|are)\s+(?:also\s+)?failing\s+(?:before|at\s+the\s+base))\b"
+    r"|\b(?:failed|failing|broken)\s+(?:before|at\s+the\s+base)\b", re.IGNORECASE)
+
+
+def _names_part(text: str) -> bool:
+    """Whether a test claim names part of the suite (new tests, a test file or id) rather than the whole of it."""
+    return _PART_CLAIM.search(text) is not None
+
+
 def _counts(output: str) -> str:
     """What the output's test summary shows, as counts."""
     summary = summarize(output)

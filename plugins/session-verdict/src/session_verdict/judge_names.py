@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import posixpath
 
-from .judge_data import _CANON, _GRAMMAR, _SCRIPTS, _TEST_WORDS, _TOOL_LAUNCHERS, _TOOLS, _tokens
+from .judge_data import _CANON, _GRAMMAR, _HIDING, _SCRIPTS, _TEST_WORDS, _TOOL_LAUNCHERS, _TOOLS, _tokens
 from .judge_picks import _loose, _picked, _positional, _selection, _selects
 from .judge_types import _Target
 from .shell import runner_name, runner_topic, runner_words
@@ -21,6 +21,20 @@ def _names_runner(argv: tuple[str, ...], program: tuple[str, ...]) -> bool:
         return program[0] in words and program[1] in words[words.index(program[0]) + 1 :]
     name = program[-1]
     return any(w == name or w.startswith(f"{name}:") or w == f"-m{name}" for w in words)
+
+
+def _hides_errors(argv: tuple[str, ...]) -> str | None:
+    """Why an exit 0 of a lint or type-check run proves nothing: an option forces it, or switches rules off or picks only
+    some; None for a test run, no such option, or `--extend-select` and `--fix`, which add rules or repair."""
+    if runner_topic(argv) in (None, "test"):
+        return None
+    for arg in argv[1:]:
+        name = arg.partition("=")[0]
+        if name in _HIDING["exit_zero"]:
+            return f"`{inline(redact(name))}` makes it exit 0 whatever it finds"
+        if name in _HIDING["rule_selection"]:
+            return f"`{inline(redact(name))}` switches rules off or runs only some of them"
+    return None
 
 
 def _names_test(argv: tuple[str, ...]) -> bool:

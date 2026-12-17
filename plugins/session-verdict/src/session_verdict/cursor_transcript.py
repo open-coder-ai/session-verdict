@@ -35,8 +35,7 @@ MALFORMED = "cursor_records_malformed"
 TERMINAL_UNREADABLE = "cursor_terminal_unreadable"
 REFUSED = "cursor_transcript_not_read"
 
-_SUCCEEDED = frozenset({"succeeded", "success", "completed", "done"})
-_FAILED = frozenset({"failed", "error", "errored"})
+_SUCCEEDED = frozenset({"succeeded", "success"})  # only the first is seen in a real log
 _TERMINAL_HEAD = 8192  # a terminal log is never read whole: its header is at the top and its trailer at the end
 _TERMINAL_TAIL = 8192
 _CUT = 2000
@@ -166,13 +165,15 @@ def _terminal(path: Path, name: str) -> _Terminal | None:
             command = None
     exit_code = None
     trailer = _TRAILER.search(_text(tail or head))
-    # the header says "running" until the command ends, and then how it ended: the trailer's code is taken only where it
-    # agrees with that (a succeeded command with 0, a failed one with a non-zero code); a status that says anything else
-    # (running, killed, aborted, none) gives no code, so a block printed as output cannot supply one
+    # the header says "running" until the command ends, and then how it ended. Exit 0 is taken only under a status that
+    # says it succeeded, so a block printed as output cannot make a failed or killed command look like a pass. A
+    # non-zero code is taken under any finished status (anything but running or none): a forged one can only lower the
+    # verdict. The only real log seen says `succeeded`; the word Cursor writes for a failure is unmeasured, so none is
+    # listed for it.
     if trailer:
         status = header.get("status", "").strip().lower()
         code = int(trailer.group(1))
-        if (status in _SUCCEEDED and code == 0) or (status in _FAILED and code != 0):
+        if status not in ("", "running") and (code != 0 or status in _SUCCEEDED):
             exit_code = code
     return _Terminal(name, command if isinstance(command, str) else None, exit_code)
 

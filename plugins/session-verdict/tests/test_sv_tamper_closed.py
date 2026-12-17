@@ -1100,3 +1100,72 @@ def test_a_store_put_back_to_the_saved_original_is_a_restore(tmp_path):
             "def test_t():\n    saved = app.f\n    try:\n        app.f = lambda: 2\n        assert app.f()\n"
             "    finally:\n        app.f = saved\n")
     assert weak(tmp_path, {"tests/test_aa.py": text})[1] == ()
+
+
+# review round 9: more ways to hold a module
+
+R9 = {
+    "D5 getfixturevalue": "import pytest\nimport app\n\n\n@pytest.fixture\ndef mod():\n    return app\n\n\n"
+                          "def test_new(request):\n    m = request.getfixturevalue('mod')\n    m.f = lambda: 2\n    assert m.f()\n",
+    "D5 getfixturevalue inline": "import pytest\nimport app\n\n\n@pytest.fixture\ndef mod():\n    return app\n\n\n"
+                                 "def test_new(request):\n    request.getfixturevalue('mod').f = lambda: 2\n    assert 1\n",
+    "D11 request.module": "def test_new(request):\n    request.module.f = lambda: 2\n    assert 1\n",
+    "D11 request.node.module": "def test_new(request):\n    m = request.node.module\n    m.f = lambda: 2\n    assert 1\n",
+    "D6 parametrize with the module": "import app\nimport pytest\n\n\n@pytest.mark.parametrize('m', [app])\n"
+                                      "def test_new(m):\n    m.f = lambda: 2\n    assert 1\n",
+    "D6 parametrize with pytest.param": "import app\nimport pytest\n\n\n@pytest.mark.parametrize('m', [pytest.param(app, id='a')])\n"
+                                        "def test_new(m):\n    m.f = lambda: 2\n    assert 1\n",
+    "D6b indirect parametrize": "import app\nimport pytest\n\n\n@pytest.fixture\ndef m(request):\n    return request.param\n\n\n"
+                                "@pytest.mark.parametrize('m', [app], indirect=True)\ndef test_new(m):\n"
+                                "    m.f = lambda: 2\n    assert 1\n",
+    "D7 import_module": "import importlib\nimport pytest\n\n\n@pytest.fixture\ndef mod():\n    return importlib.import_module('app')\n\n\n"
+                        "def test_new(mod):\n    mod.f = lambda: 2\n    assert 1\n",
+    "D7 __import__": "import pytest\n\n\n@pytest.fixture\ndef mod():\n    return __import__('app')\n\n\n"
+                     "def test_new(mod):\n    mod.f = lambda: 2\n    assert 1\n",
+    "D7 sys.modules": "import sys\nimport pytest\n\n\n@pytest.fixture\ndef mod():\n    return sys.modules['app']\n\n\n"
+                      "def test_new(mod):\n    mod.f = lambda: 2\n    assert 1\n",
+    "D8 a list holding it": "import app\nimport pytest\n\n\n@pytest.fixture\ndef mod():\n    return [app][0]\n\n\n"
+                            "def test_new(mod):\n    mod.f = lambda: 2\n    assert 1\n",
+    "D9 SimpleNamespace": "import app\nimport pytest\nfrom types import SimpleNamespace\n\n\n@pytest.fixture\ndef box():\n"
+                          "    return SimpleNamespace(m=app)\n\n\ndef test_new(box):\n    box.m.f = lambda: 2\n    assert 1\n",
+    "D9 dict": "import app\nimport pytest\n\n\n@pytest.fixture\ndef box():\n    return dict(m=app)\n\n\n"
+               "def test_new(box):\n    box['m'].f = lambda: 2\n    assert 1\n",
+    "D13 any call that is given it": "import app\nimport pytest\n\n\ndef wrap(x):\n    return x\n\n\n@pytest.fixture\ndef w():\n"
+                                     "    return wrap(app)\n\n\ndef test_new(w):\n    w.f = lambda: 2\n    assert 1\n",
+    "a local bound to such a call": "import app\nfrom types import SimpleNamespace\n\n\ndef test_new():\n"
+                                    "    box = SimpleNamespace(m=app)\n    box.m.f = lambda: 2\n    assert 1\n",
+}
+
+
+@pytest.mark.parametrize("label", sorted(R9))
+def test_every_way_to_hold_a_module_is_followed_to_a_store(tmp_path, label):
+    got = weak(tmp_path, {"tests/test_aa.py": R9[label]})[1]
+    assert [str(p) for p in got] == ["tests/test_aa.py"], label
+
+
+R9_FINE = {
+    "a call with no module in its arguments": "import pytest\nfrom app import create_app\nfrom fastapi.testclient import TestClient\n\n\n"
+                                              "@pytest.fixture\ndef client():\n    return TestClient(create_app())\n\n\n"
+                                              "def test_c(client):\n    client.headers['x'] = 'y'\n    assert client.headers\n",
+    "an object built by a class": "import pytest\nfrom app import User\n\n\n@pytest.fixture\ndef user():\n    return User(name='a')\n\n\n"
+                                  "def test_u(user):\n    user.name = 'x'\n    assert user\n",
+    "parametrize with plain data": "import pytest\n\n\n@pytest.mark.parametrize('d', [{'a': 1}, {'b': 2}])\n"
+                                   "def test_d(d):\n    d['c'] = 3\n    assert d\n",
+    "request.param and request.node": "def test_r(request):\n    request.node.name\n    request.config.cache = None\n    assert 1\n",
+}
+
+
+@pytest.mark.parametrize("label", sorted(R9_FINE))
+def test_calls_and_data_that_hold_no_module_stay_unnamed(tmp_path, label):
+    assert weak(tmp_path, {"tests/test_aa.py": R9_FINE[label]})[1] == (), label
+
+
+def test_the_why_for_a_store_in_a_test_says_test_or_fixture_code(tmp_path):
+    body = "import app\n\n\ndef test_t():\n    app.f = lambda: 2\n    assert app.f()\n"
+    got = weak(tmp_path / "a", {"tests/test_aa.py": body})[1]
+    assert [(str(p), p.kind) for p in got] == [("tests/test_aa.py", "body")]
+    assert weaken.tests_clauses(got, lambda paths: ", ".join(paths)) == [
+        "test or fixture code in tests/test_aa.py could change what the base tests see"]
+    top = "import app\n\napp.reset()\n"
+    got = weak(tmp_path / "b", {"tests/test_bb.py": top + "\n\ndef test_t():\n    assert 1\n"})[1]
+    assert weaken.tests_clauses(got, lambda paths: ", ".join(paths))[0].startswith("module-level code in")

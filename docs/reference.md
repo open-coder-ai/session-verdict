@@ -1276,8 +1276,16 @@ and so does every function in the file when import-level code introspects the mo
 `sys._getframe`, `dir()`). A parameter is resolved to its fixture, in the file and in the `conftest.py` files that apply to
 it: if that fixture returns or yields an import, a module-level name that is not a fresh literal, or an alias of one
 (`@pytest.fixture def mod(): return app`), a store rooted in the parameter is named; a fixture built by a call
-(`TestClient(create_app())`, `User()`) or returning a fresh literal stays exempt. Accepted limit: a parameter whose
-fixture is not found (a plugin, a pytest built-in) stays exempt.
+(`TestClient(create_app())`, `User()`) or returning a fresh literal stays exempt. A module also counts when it is reached through `request` (`request.module`, `request.node.module`,
+`request.getfixturevalue(...)`), when a `parametrize` decorator fills a parameter with one (directly, or `indirect`), and
+when a fixture or local returns or holds one: `importlib.import_module`, `__import__`, `sys.modules[...]`, a list or dict
+that holds it, or any call that is given it (`SimpleNamespace(m=app)`, `dict(m=app)`, `TestClient(app)`). A store in a test
+or fixture is reported as "test or fixture code in <file> could change what the base tests see".
+
+Accepted limits: a parameter whose fixture is not found (a plugin, a pytest built-in) stays exempt; and a leak across
+files that the reader cannot see (a test that changes shared state which a base test in another file reads, with nothing
+in either file naming it) is not found. Only a run of the base tests without the added files could tell, and that is
+not part of this check.
 
 Accepted costs, by design: `app.config["TESTING"]
 = True` and `os.environ[...] = ...` and `setdefault`, and a bare setup call at import are

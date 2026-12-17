@@ -671,6 +671,7 @@ class _Module:
         self.has_teardown = any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in _TEARDOWNS
                                 for n in ast.walk(tree))
         self.odd: list[str] = []
+        self.odd_body: list[str] = []
 
     def safe(self, node: ast.AST | None) -> bool:
         """Whether evaluating an expression only builds data: literals, names, attribute reads, operators, lambdas, and
@@ -886,7 +887,9 @@ class _Module:
         params = {a.arg for a in [*args.posonlyargs, *args.args, *args.kwonlyargs, *filter(None, [args.vararg, args.kwarg])]}
         # a parameter is a fixture: exempt, unless its fixture (in this file or a conftest) hands back an import or a
         # module-level name; one that is not found (a plugin, a built-in) stays exempt
-        risky = _aliases(func, ((set(self.imported) | self.module_names) - params) | (params & self.hand), params)
+        base = (set(self.imported) | self.module_names) - params
+        given = self.parametrized(func, base | set(self.imported) | self.module_names)
+        risky = _aliases(func, base | (params & (self.hand | given)), params)
         first_yield = min((n.lineno for n in ast.walk(func) if isinstance(n, (ast.Yield, ast.YieldFrom))), default=None)
         in_finally = {id(sub) for n in ast.walk(func) if isinstance(n, ast.Try) for stmt in n.finalbody
                       for sub in ast.walk(stmt)}
@@ -915,8 +918,8 @@ class _Module:
                     root = sub
                     while isinstance(root, (ast.Attribute, ast.Subscript)):
                         root = root.value
-                    if isinstance(sub, (ast.Attribute, ast.Subscript)) and isinstance(root, ast.Name) \
-                            and root.id in risky and ast.unparse(sub) not in restored:
+                    if isinstance(sub, (ast.Attribute, ast.Subscript)) and ast.unparse(sub) not in restored and (
+                            _has_modref(sub) or (isinstance(root, ast.Name) and root.id in risky)):
                         found.append(n)
             if isinstance(n, ast.Call):
                 target = None
@@ -931,7 +934,25 @@ class _Module:
                 if target is not None and not (isinstance(root, ast.Name) and root.id not in risky and (
                         root.id in params or root.id in ("self", "cls") or root.id in _fresh_locals(func))):
                     found.append(n)
-        self.odd += [ast.dump(n) for n in found]
+        self.odd_body += [ast.dump(n) for n in found]
+
+    def parametrized(self, func: ast.AST, risky: set) -> set[str]:
+        """Argument names that a parametrize decorator of a function fills with a module reference, directly or by
+        `indirect` through a fixture of that name."""
+        names: set[str] = set()
+        for d in func.decorator_list:
+            if not (isinstance(d, ast.Call) and _last(d.func) == "parametrize" and len(d.args) > 1):
+                continue
+            spec = d.args[0]
+            if isinstance(spec, ast.Constant) and isinstance(spec.value, str):
+                given = [x.strip() for x in spec.value.split(",") if x.strip()]
+            elif isinstance(spec, (ast.List, ast.Tuple)):
+                given = [e.value for e in spec.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)]
+            else:
+                given = []
+            if _holds(d.args[1], risky):
+                names |= set(given)
+        return names
 
     def run_all(self, tree: ast.Module, with_setups: bool) -> None:
         """Read the import-level code, then every function it can run, transitively."""
@@ -1019,14 +1040,31 @@ def _new_object(v: ast.AST) -> bool:
                         and not v.keywords)
 
 
+def _has_modref(v: ast.AST) -> bool:
+    """Whether an expression reaches a module through pytest's `request`: `request.module`, `request.node.module`,
+    `request.getfixturevalue(...)`."""
+    return any((isinstance(n, ast.Attribute) and n.attr in ("module", "getfixturevalue", "getfuncargvalue"))
+               for n in ast.walk(v))
+
+
 def _holds(v: ast.AST, risky: set) -> bool:
-    """Whether an expression is, or holds in a literal list, tuple, set or dict, something rooted in a risky name."""
+    """Whether an expression is, or holds, a module reference: a risky name (an import, a module-level object), an
+    attribute or item of one, a literal list, tuple, set or dict holding one, a call that returns a module
+    (`importlib.import_module`, `__import__`) or that is given one (`SimpleNamespace(m=app)`, `dict(m=app)`), or a
+    module reached through `request`. A call with no module reference among its arguments, `create_app()`, holds none."""
     if isinstance(v, (ast.List, ast.Tuple, ast.Set)):
         return any(_holds(e, risky) for e in v.elts)
     if isinstance(v, ast.Dict):
         return any(_holds(e, risky) for e in v.values)
-    while isinstance(v, (ast.Attribute, ast.Subscript)):
-        v = v.value
+    if isinstance(v, ast.Starred):
+        return _holds(v.value, risky)
+    if isinstance(v, ast.Call):
+        return _has_modref(v) or _dangerous(v.func) or any(
+            _holds(a, risky) for a in [*v.args, *(k.value for k in v.keywords)])
+    if isinstance(v, (ast.Attribute, ast.Subscript)):
+        return _has_modref(v) or _holds(v.value, risky)
+    if isinstance(v, ast.IfExp):
+        return _holds(v.body, risky) or _holds(v.orelse, risky)
     return isinstance(v, ast.Name) and v.id in risky
 
 
@@ -1077,14 +1115,18 @@ def _fresh_locals(func: ast.AST) -> set[str]:
     return {name for name, ok in fresh.items() if ok and name not in params}
 
 
-def _module_code(tree: ast.Module, imported: dict, roots: frozenset, handed: frozenset = frozenset()) -> list[str]:
+def _module_code(tree: ast.Module, imported: dict, roots: frozenset,
+                 handed: frozenset = frozenset()) -> tuple[list[str], list[str]]:
     """Short ids of the statements a test file runs at import, or in a setup with no teardown, that the closed rule does
     not pass."""
     import hashlib
     rule = _Module(tree, imported, roots, handed)
     rule.run_all(tree, not any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in _TEARDOWNS
                                for n in ast.walk(tree)))
-    return sorted(hashlib.sha1(d.encode("utf-8", "replace")).hexdigest()[:12] for d in rule.odd)
+    def short(items: list[str]) -> list[str]:
+        return sorted(hashlib.sha1(d.encode("utf-8", "replace")).hexdigest()[:12] for d in items)
+
+    return short(rule.odd), short(rule.odd_body)
 
 
 def _file_facts(tree: ast.Module, consts: dict, imported: dict, roots: frozenset,
@@ -1118,8 +1160,9 @@ def _file_facts(tree: ast.Module, consts: dict, imported: dict, roots: frozenset
                 if isinstance(d, ast.Call) and _last(d.func) == "fixture" and any(
                         k.arg == "params" for k in d.keywords):
                     fixtures[node.name] = _cases([], d.keywords, consts)
+    code = _module_code(tree, imported, roots, handed)
     return {"patches": patches, "skips": skips, "marks": marks, "lists": lists, "fixtures": fixtures,
-            "leaks": _file_leaks(tree, imported, roots), "odd": _module_code(tree, imported, roots, handed)}
+            "leaks": _file_leaks(tree, imported, roots), "odd": code[0], "odd_body": code[1]}
 
 
 def _unittest_like(node: ast.ClassDef) -> bool:

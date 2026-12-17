@@ -825,11 +825,14 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
   A session that ran a command able to make a commit later or with a date it chose (`GIT_COMMITTER_DATE`,
   `GIT_AUTHOR_DATE`, `--date`, `--reset-author`, `commit-tree`, a background `git commit`, `merge` or `rebase` by `&`,
   `nohup`, `setsid`, `at` or `sleep`) cannot call a later commit someone else's: those commits count as the
-  session's, so a change in one after the last check gives Partly done, and the report says why. A commit that is not
+  session's, so a change in one after the last check gives Partly done, and the report says why. So does a script or a
+  command that was not read run after the last check (the same safer default). The cost is a false Partly done when a
+  person commits after a session that ended with a script run. A commit that is not
   in the session's start but that HEAD never held since the session began (its reflog entry is dated before it) is
   also the session's. The start is read from HEAD's reflog oldest entry first and stops at the first entry later than
   the session's first record, so an entry dated back does not become the start. An agent's own `git merge` of commits
-  it made itself with `git commit` does not move the start; a merge of commits it did not make still does.
+  it made itself with `git commit` (the reflog holds no more commit entries than the session ran `git commit`
+  commands) does not move the start; a merge of commits it did not make still does.
   Known limit: dates and the reflog are written by whoever runs git, so a script that forges them without one of those
   words in the command line can still move a change to "after the session", where the file is listed but does not lower
   the verdict. Work left uncommitted cannot be moved this way.

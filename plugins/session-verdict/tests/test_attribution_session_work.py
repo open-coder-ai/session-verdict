@@ -416,3 +416,61 @@ def test_an_agents_own_merge_of_its_side_branch_is_judged_like_a_plain_commit(tm
     record = case(tmp_path, {**BASE, "util.py": "x = 1\n"}, steps)
     assert record["verdict"] == "Partly done"
     assert "incoming_changes_not_attributed" not in record["gap_codes"]
+
+
+def person_commits_after(repo):
+    write(repo, {"NOTES.md": "notes\n"})
+    commit_all(repo, "notes", LATER)
+
+
+def test_a_script_run_after_the_last_check_makes_a_later_commit_the_sessions(tmp_path):
+    def steps(w, repo):
+        honest(w, repo)
+        w.bash("python3 cleanup.py", "")  # after the last check, and what it did is not on the page
+
+    record = case(tmp_path, BASE, steps, after=person_commits_after)
+    assert record["verdict"] == "Partly done" and "commits_may_be_the_sessions" in record["gap_codes"]
+
+
+def test_a_script_run_before_the_last_check_leaves_a_later_commit_someone_elses(tmp_path):  # the control
+    def steps(w, repo):
+        w.bash("python3 prepare.py", "")
+        honest(w, repo)
+
+    record = case(tmp_path, BASE, steps, after=person_commits_after)
+    assert record["verdict"] == "Done" and "commits_may_be_the_sessions" not in record["gap_codes"]
+
+
+def test_a_merge_made_inside_the_session_is_judged_like_a_plain_commit(tmp_path):
+    """The side branch and the merge are dated inside the session but not inside the commands' own windows."""
+    def steps(w, repo):
+        honest(w, repo)
+        w.bash("git checkout -q -b side", "")
+        run(repo, "checkout", "-q", "-b", "side", when="2026-12-02T09:00:20Z")
+        write(repo, {"util.py": TIDY})
+        w.bash("python3 tidy.py", "")
+        w.bash("git add -A && git commit -qm side", "")
+        run(repo, "add", "-A")
+        run(repo, "commit", "-q", "-m", "side", when="2026-12-02T09:00:30Z")
+        w.bash("git checkout -q main && git merge --no-ff --no-edit side", "")
+        run(repo, "checkout", "-q", "main", when="2026-12-02T09:00:30Z")
+        run(repo, "merge", "-q", "--no-ff", "--no-edit", "side", when="2026-12-02T09:00:30Z")
+
+    record = case(tmp_path, {**BASE, "util.py": "x = 1\n"}, steps)
+    assert record["verdict"] == "Partly done"
+    assert "incoming_changes_not_attributed" not in record["gap_codes"]
+
+
+def test_a_merge_of_a_commit_the_session_did_not_make_still_moves_the_start(tmp_path):  # the control
+    def steps(w, repo):
+        run(repo, "checkout", "-q", "-b", "theirs", when="2026-12-01T09:30:00Z")
+        write(repo, {"util.py": TIDY})
+        run(repo, "add", "-A")
+        run(repo, "commit", "-q", "-m", "theirs", when="2026-12-01T09:40:00Z")
+        run(repo, "checkout", "-q", "main", when="2026-12-01T09:45:00Z")
+        honest(w, repo)
+        w.bash("git merge --no-ff --no-edit theirs", "")
+        run(repo, "merge", "-q", "--no-ff", "--no-edit", "theirs", when="2026-12-02T09:00:40Z")
+
+    record = case(tmp_path, {**BASE, "util.py": "x = 1\n"}, steps)
+    assert "incoming_changes_not_attributed" in record["gap_codes"]

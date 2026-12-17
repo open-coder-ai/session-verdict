@@ -141,6 +141,9 @@ def attribute(repo: Path, timeline: Timeline, last_check_time: str | None, *, ba
     edits, writes, moves, writers = _evidence(timeline, root)
     hunks = hunks_since(repo, start)
     clock = _Clock(repo, start, timeline)
+    opaque = _opaque_times(timeline)
+    if last_check_time is not None and any(t is None or t > epoch(last_check_time) for t in opaque):
+        clock.force("a script or a command that was not read ran after the last check")
     after = clock.after_session()
     gone = {h.path for h in hunks if not os.path.lexists(os.path.join(root, h.path))}
     # a file git rm --cached kept explains its removal only while it is still out of the index
@@ -157,7 +160,7 @@ def attribute(repo: Path, timeline: Timeline, last_check_time: str | None, *, ba
     later = [h for h in unattributed if after.touches(h)]
     # a file that decides what the check runs or how it is read still counts when changed after the session
     own = {h.path for h in unattributed if not after.touches(h) or defines_check(h.path)}
-    late = _late_paths(repo, start, last_check_time, own, clock, _opaque_times(timeline))
+    late = _late_paths(repo, start, last_check_time, own, clock, opaque)
     touched = {h.path for h in later if _session_touched(h, edits, writes, moves, gone, unindexed, clock, repo)}
     if clock.forged and any(clock.when(c) > clock.real_end for c in clock.commits):
         gaps.append(Gap("commits_may_be_the_sessions", f"{clock.forged[0].upper()}{clock.forged[1:]}, so a commit made "
@@ -267,6 +270,11 @@ class _Clock:
         self._after: _After | None = None
         self._in_session: set[str] | None = None
         self._worktree: set[str] | None = None
+
+    def force(self, reason: str) -> None:
+        """From now on a commit that lands after the session is the session's, for this reason."""
+        if not self.forged:
+            self.forged, self.end = reason, math.inf
 
     def when(self, commit: str) -> float:
         """When HEAD first held the commit; its own date when HEAD's reflog does not say."""
@@ -804,6 +812,14 @@ def _foreign(repo: Path, timeline: Timeline, start: str, moved: str) -> bool:
         reach = [c for c in git(repo, "rev-list", moved, f"^{start}", "--", check=False).split()
                  if not (merge and c == moved)]
         own = _agent_commits(timeline, [(c, int(epoch(commit_time(repo, c)))) for c in reach], math.inf)
+        # a commit HEAD's reflog records as made by `git commit` since the session began is the agent's when the session
+        # ran at least as many `git commit` commands as the reflog has such entries (none is a person's or a merge's)
+        first = _seconds(timeline.first_timestamp)
+        ran = sum(1 for e in timeline.events if _linked(timeline, e) and _commits(e, timeline, -1))
+        made = [c for at, c, subject in _head_reflog(repo) if subject.startswith("commit") and first is not None
+                and at >= first - 1]
+        if made and len(made) <= ran:
+            own |= set(made)
     except UnsafeRepoConfig:
         raise
     except (GitError, ValueError):

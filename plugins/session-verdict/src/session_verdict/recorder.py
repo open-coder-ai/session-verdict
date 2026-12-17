@@ -178,7 +178,8 @@ def _edited(spec: dict, inp: dict) -> list[str]:
 
 def _event_line(n: int, name: str, kind: str, sid: str, spec: dict, raw: dict, folder: str) -> bytes:
     """One events.jsonl line: fixed keys in sorted order, ASCII JSON, newline-ended. The raw tool response is never
-    written, only the text the adapter names, redacted and cut."""
+    written, only the text the adapter names, redacted and cut. `n` is the line count at the append, taken without a
+    lock, so hooks that run at once can write the same `n`: it orders a line roughly and is not a unique key."""
     inp = basefile._dig(raw, spec.get("input"))
     inp = inp if isinstance(inp, dict) else {}
     output, cut = _output(spec.get("output") or [], raw)

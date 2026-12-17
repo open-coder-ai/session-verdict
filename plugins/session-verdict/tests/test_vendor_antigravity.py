@@ -65,7 +65,7 @@ def test_pairing_by_order_within_a_planner_step_and_exit_from_the_text():
     result = _read(ENCODED)
     exit_three = _shell(result, "python -c \"import sys; sys.exit(3)\"")
     assert exit_three.detail["exit_code"] == 1  # the recorded text says 1; the code 3 is not in it
-    assert exit_three.detail["exit_evidence"] == "numeric"
+    assert exit_three.detail["exit_evidence"] == "derived"  # read from the result text
     assert exit_three.source.line == 10  # the result that follows the planner step's first call
 
 

@@ -177,7 +177,7 @@ def test_a_file_changed_between_calls_is_read_again(tmp_path):
     repo = untracked_repo(tmp_path, count=1)
     with untracked_budget():
         before = hunks_since(repo, "HEAD")[0]
-        (repo / "u0.py").write_text("z = 2\nz = 3\n", encoding="utf-8")
+        write(repo, {"u0.py": "z = 2\nz = 3\n"})
         after = hunks_since(repo, "HEAD")[0]
         assert before.added != after.added == ("z = 2", "z = 3")
 
@@ -245,6 +245,7 @@ def pin(repo, text=None):
     return path
 
 
+@pytest.mark.skipif(os.name == "nt", reason="on Windows only mtime is read (unmeasured)")
 def test_a_pin_with_its_modification_time_set_back_is_still_seen_as_changed(tmp_path):
     repo, _ = failing_base(tmp_path)
     path = pin(repo)
@@ -312,6 +313,7 @@ def test_a_writable_folder_is_not_refused(tmp_path):
 
 # -- SV-CLI N1: a session sub-folder's access list is vetted on Windows (a mock: real Windows is unmeasured) ---------
 
+@pytest.mark.skipif(os.name == "nt", reason="the mock opens a folder with os.open, which Windows cannot do")
 def test_a_windows_subfolder_open_by_descriptor_has_its_access_list_vetted(tmp_path, monkeypatch):
     from session_verdict import fsops, winfs
 

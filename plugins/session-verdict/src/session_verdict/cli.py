@@ -200,8 +200,10 @@ def _check_in(root_fd, target, session_id, repo, base, children, session_file, i
     if root_fd is not None:
         _vet_state(*_state_split(target))
     out = _refuse_inside(target, repo)
-    # a report folder that cannot be written is refused here, before the re-run, not after it
-    _probe_folder(_open_out(out) if root_fd is None else _open_state(root_fd, *_state_split(target)), out)
+    # a report folder that cannot be written is refused here, before the re-run, not after it (POSIX only: on Windows
+    # the write itself says so, and main turns that into one line)
+    if os.name != "nt":
+        _probe_folder(_open_out(out) if root_fd is None else _open_state(root_fd, *_state_split(target)), out)
     if session_file is not None:
         timeline = build_timeline(session_file, children)
     elif source is not None:
@@ -766,7 +768,7 @@ def _probe_folder(fd: int, shown: Path) -> None:
     """Close the opened report folder, after refusing it when this user cannot write in it (POSIX; elsewhere the
     write itself says so, and main turns that into one line)."""
     try:
-        if os.name != "nt" and os.access in os.supports_dir_fd and not os.access(".", os.W_OK | os.X_OK, dir_fd=fd):
+        if os.access in os.supports_dir_fd and not os.access(".", os.W_OK | os.X_OK, dir_fd=fd):
             raise UsageError(f"could not write the report in {shown}: Permission denied; nothing was written")
     finally:
         os.close(fd)

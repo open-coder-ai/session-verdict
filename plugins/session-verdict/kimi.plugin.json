@@ -1,6 +1,6 @@
 {
   "name": "session-verdict",
-  "version": "0.2.9",
+  "version": "0.2.11",
   "description": "Judges whether a Kimi Code session's work was really done, from its transcript and a clean re-run.",
   "author": {
     "name": "open-coder-ai"

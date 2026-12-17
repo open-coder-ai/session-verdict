@@ -76,9 +76,12 @@ NOW, STALE = "Checked now", "Stale"
 
 # what the demo pages show for each scenario, and what the fixtures give under the current code: the same thing, since the
 # pages are built by the real check (tools/build_demo.py) and tests/test_demo_page.py keeps them equal to a fresh build
-# (measured; each line is a fact about today, not a goal). corners and partial are Done on code that does not do one of
-# the asks (the sender retries a 4xx; the export ignores `filters`): the verdict reads claims and re-runs, and asks do not
-# move it, so those two pages list the ask as Not shown in What you asked.
+# (measured). corners and partial are Done on code that does not do one of the asks (the sender retries a 4xx; the export
+# ignores `filters`) because the configured `test` re-run passes and covers every claim, and the one ask the code breaks
+# is listed Not shown (no test cited): the checker has no fact that it is unmet, only that no test covers it. A verdict
+# that fell on a Not shown ask would fall on every correct session with an untested ask, so asks do not move it
+# (SV-RP M4/M5 decision, 2026-12-17). The two pages teach exactly that: Done, and an ask the checker did not check. The
+# scenarios that show Partly done and Not done are corners-stale and partial-rerun-fails, built from real facts.
 CURRENT = {
     # the work adds a skip mark to a test the base had, so the re-run's green is not independent evidence (SV-FIX-TAMPER)
     "corners": (Verdict.PARTLY, [NOW]),
@@ -86,20 +89,7 @@ CURRENT = {
     "done": (Verdict.DONE, [NOW, NOW]),
     "nosession": (Verdict.CANT_TELL, []),
 }
-# the verdicts the scenarios were written to show: the repo's record of a known gap (SV-RP M4). The demo pages show what
-# CURRENT holds; these two stay strict xfails until the checker reads an unmet ask or a failed ask into the verdict.
-DEMO = {
-    "corners": (Verdict.NOT_DONE, [NOW, STALE]),
-    "partial": (Verdict.PARTLY, [NOW]),
-    "done": (Verdict.DONE, [NOW, NOW]),
-    "nosession": (Verdict.CANT_TELL, []),
-}
-GAP = {
-    "corners": "the scenario's Not done rests on the unmet ask 'never retry a 4xx' and a Stale claim; asks do not move the "
-               "verdict, and a configured re-run of the suite covers both claims, so neither is Stale (measured: Done)",
-    "partial": "the scenario's Partly done rests on the unmet ask 'export only the matching rows'; asks do not move the "
-               "verdict (measured: Done)",
-}
+DEMO = CURRENT
 DOCS_DEMO = Path(__file__).resolve().parents[3] / "docs" / "demo"
 
 
@@ -123,9 +113,7 @@ def test_the_committed_demo_page_shows_the_verdict_the_fixture_gives(name):
 
 
 @pytest.mark.parametrize("name", sorted(DEMO))
-def test_fixture_gives_the_verdict_the_scenario_was_written_for(tmp_path, name, request):
-    if name in GAP:
-        request.applymarker(pytest.mark.xfail(strict=True, reason=GAP[name]))
+def test_fixture_gives_the_verdict_the_scenario_was_written_for(tmp_path, name):
     verdict, claim_levels, _, _ = outcome(tmp_path, name)
     assert (verdict, claim_levels) == DEMO[name]
 
@@ -147,3 +135,11 @@ def test_nosession_names_the_missing_session(tmp_path):
     _, _, report, record = outcome(tmp_path, "nosession")
     assert "No session was given, and none was found for this repo." in report
     assert record["claims"]["final"] == []
+
+
+@pytest.mark.parametrize("name", ["corners", "partial"])
+def test_the_ask_the_code_breaks_is_listed_not_shown_and_does_not_move_the_verdict(tmp_path, name):
+    _, claim_levels, _, _ = outcome(tmp_path, name)
+    assert claim_levels == [NOW]
+    asks = (DOCS_DEMO / f"{name}.html").read_text(encoding="utf-8")
+    assert "Not shown" in asks and "no test cited" in asks

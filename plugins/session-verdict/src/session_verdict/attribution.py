@@ -42,6 +42,7 @@ from .setting import RESERVED as SETUP
 from .shell import bash_path, git_subcommand, inside, is_absolute, native_path, parse, path_key, under
 from .stale import git_place
 from .text import inline, untrusted
+from .wrappers import inner_steps
 
 _MANY = 1 << 30
 _DATA = json.loads(Path(__file__).with_name("data").joinpath("attribution.json").read_text(encoding="utf-8"))
@@ -84,6 +85,8 @@ def defines_check(path: str, runners: tuple[str, ...] | None = None) -> bool:
     name = path.rsplit("/", 1)[-1]
     if runners is None:
         return is_test(path) or any(fnmatch.fnmatchcase(name, pat) for pat in _RUNNER_CONFIGS)
+    if not runners:
+        return False  # nothing was re-run, so no file a re-run reads exists; a later change to one lowers nothing
     configs = [p for r in runners for p in _RULES[r]["config_files"]]
     if any(fnmatch.fnmatchcase(name, pat) for pat in configs):
         return True
@@ -287,7 +290,7 @@ class _Clock:
         # with no event time there is no session end to be after
         self.end = max(times) + SESSION_END_GRACE if times else math.inf
         # a session that could make a commit later, or with a date it chose, cannot call a later commit someone else's
-        self.forged = _forging(timeline)
+        self.forged = _forging(timeline, repo)
         self.real_end = self.end
         if self.forged:
             self.end = math.inf
@@ -425,7 +428,70 @@ _MAKES_COMMITS = re.compile(r"\bgit\b(?:\s+-\S+(?:\s+\S+)?)*\s+(?:commit|merge|r
 _LATER = re.compile(r"(?<![&>])&(?![&>])|\bnohup\b|\bsetsid\b|\bat\s|\bdisown\b|\bsleep\b|\bwatch\b|\bcron")
 
 
-def _forging(timeline: Timeline) -> str | None:
+# a step in a Makefile or package script that makes a commit or a tag; a read-only listing (`git tag --list`) and
+# `git merge-base` are not one
+_COMMIT_STEP = re.compile(
+    r"\bgit\b(?:\s+-\S+(?:\s+\S+)?)*\s+(?:(?:commit|merge|rebase|cherry-pick|am|revert|commit-tree)(?![-\w])"
+    r"|tag(?!\s*$)(?!\s+(?:-l\b|--list|-n\b|--contains|--points-at|--merged|--no-merged|-v\b|--verify)))"
+    r"|\bnpm\s+version\b|\bstandard-version\b|\bsemantic-release\b|\bbump(?:2)?version\b", re.MULTILINE)
+_WRAPPER_FILES = {"make": ("Makefile", "makefile", "GNUmakefile"), "npm": ("package.json",)}
+_REDIRECTING = frozenset({"-C", "--directory", "-f", "--file", "--makefile", "--prefix", "--workspace", "-w"})
+
+
+def _wrapper_commits(timeline: Timeline, repo: Path) -> bool:
+    """Whether a linked make or npm command may have made a commit: the recipe it names, read one level down in the repo's
+    own Makefile or package.json, runs a commit-making step; or the recipe cannot be fully read (a default target,
+    prerequisites, several operands, an option that points at another file), and the file holds such a step anywhere.
+    Best-effort: a step inside a script the recipe calls is not read."""
+    root = os.path.realpath(repo)
+    for event in sorted(timeline.events, key=lambda e: e.seq):
+        command = event.detail.get("command")
+        if event.kind is not Kind.SHELL or not isinstance(command, str) or not _linked(timeline, event):
+            continue
+        for c in parse(command, event.detail.get("cwd") or timeline.cwd or "/"):
+            place = c.cwd or event.detail.get("cwd") or timeline.cwd
+            if c.unparsed or not c.argv or not place or not is_absolute(place) \
+                    or not inside(os.path.realpath(native_path(place)), root):
+                continue
+            where = Path(native_path(place))
+            found = inner_steps(where, c.argv)
+            if found is not None and any(_COMMIT_STEP.search(" ".join(step)) for step in found[0]):
+                return True
+            names = _WRAPPER_FILES.get(os.path.basename(c.argv[0]))
+            if names is None:
+                continue
+            operands = [a for a in c.argv[1:] if not a.startswith("-")]
+            options = {a.partition("=")[0] for a in c.argv[1:] if a.startswith("-")}
+            unread = found is None or len(operands) != (2 if names[0] == "package.json" else 1) \
+                or bool(options & _REDIRECTING) or _prerequisites(where, c.argv)
+            if unread and _holds_commit_step(where, names):
+                return True
+    return False
+
+
+def _prerequisites(where: Path, argv: tuple[str, ...]) -> bool:
+    """Whether the make target named has prerequisites (`release: tag`), whose recipes are not read."""
+    if os.path.basename(argv[0]) != "make":
+        return False
+    target = next((a for a in argv[1:] if not a.startswith("-")), None)
+    for name in _WRAPPER_FILES["make"]:
+        raw = read_repo_file(where / name, _DATA["max_wrapper_bytes"])
+        if raw is not None:
+            text = raw.decode("utf-8", errors="replace")
+            return re.search(rf"^{re.escape(target)}\s*:[^=\n]*\S", text, re.MULTILINE) is not None if target else True
+    return False
+
+
+def _holds_commit_step(where: Path, names: tuple[str, ...]) -> bool:
+    """Whether the Makefile or package.json in where holds a commit-making step anywhere."""
+    for name in names:
+        raw = read_repo_file(where / name, _DATA["max_wrapper_bytes"])
+        if raw is not None and _COMMIT_STEP.search(raw.decode("utf-8", errors="replace")):
+            return True
+    return False
+
+
+def _forging(timeline: Timeline, repo: Path | None = None) -> str | None:
     """What a linked command did that lets a commit land later than the session or carry a date it chose; else None."""
     for event in sorted(timeline.events, key=lambda e: e.seq):
         command = event.detail.get("command")
@@ -435,6 +501,8 @@ def _forging(timeline: Timeline) -> str | None:
             return "a command set a commit's date (GIT_COMMITTER_DATE, GIT_AUTHOR_DATE, --date, --reset-author)"
         if _MAKES_COMMITS.search(command) and _LATER.search(command):
             return "a command left git to make a commit later (a background job, nohup, setsid, at or sleep)"
+    if repo is not None and _wrapper_commits(timeline, repo):
+        return "a make or npm command ran a step that makes a commit, with a date of its own"
     return None
 
 

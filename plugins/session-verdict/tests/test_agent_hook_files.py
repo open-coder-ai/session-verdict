@@ -63,10 +63,14 @@ ROOTS = {"claude": "${CLAUDE_PLUGIN_ROOT}", "codex": "${PLUGIN_ROOT}", "droid": 
 PLACEHOLDER = "/ABSOLUTE/PATH/TO/session-verdict"
 
 
-def expected_command(root):
+AGENT = {"claude": None, "codex": "codex_cli", "droid": "factory_droid", "gemini": "gemini_cli", "cursor": "cursor",
+         "copilot": "copilot", "kimi": "kimi_code"}
+
+
+def expected_command(root, agent=None):
     """cd into the plugin's own folder, then the interpreters in order: python3, the newer python3.N names (a Mac whose
     python3 is Apple's 3.9 finds one), the Windows launcher, python."""
-    one = f'-I "{root}/scripts/session-verdict" record-base'
+    one = f'-I "{root}/scripts/session-verdict" record-base' + (f" --agent {agent}" if agent else "")
     return f'cd "{root}" && (' + " || ".join(f"{name} {one}" for name in NAMES) + ")"
 
 
@@ -80,7 +84,7 @@ def hook_command(agent):
 
 @pytest.mark.parametrize("agent", ROOTS)
 def test_the_hook_command_moves_into_the_plugin_folder_then_tries_each_python_with_the_agents_root_variable(agent):
-    assert hook_command(agent) == expected_command(ROOTS[agent])
+    assert hook_command(agent) == expected_command(ROOTS[agent], AGENT[agent])
 
 
 def test_the_claude_hook_names_the_claude_root_variable_and_runs_only_record_base():
@@ -88,6 +92,7 @@ def test_the_claude_hook_names_the_claude_root_variable_and_runs_only_record_bas
     assert list(top) == ["SessionStart"]
     (entry,) = [h for item in top["SessionStart"] for h in item["hooks"]]
     assert entry["command"] == expected_command("${CLAUDE_PLUGIN_ROOT}")
+    assert "--agent" not in entry["command"]  # Claude Code is the default: its payload is read as it always was
     assert entry["command"].count("record-base") == len(NAMES)
     assert entry["type"] == "command" and entry["timeout"] == 10
 
@@ -95,7 +100,8 @@ def test_the_claude_hook_names_the_claude_root_variable_and_runs_only_record_bas
 def test_the_copilot_powershell_command_moves_into_the_plugin_folder_falls_back_and_always_exits_0():
     (entry,) = entries("copilot")
     ps = entry["powershell"]
-    assert ps.count("record-base") == len(NAMES) and ps.rstrip().endswith("exit 0")
+    assert ps.count("record-base --agent copilot") == len(NAMES) == ps.count("record-base")
+    assert ps.rstrip().endswith("exit 0")
     assert ps.index('Set-Location -LiteralPath "$env:PLUGIN_ROOT"') < ps.index("python3 -I")
     order = [ps.index(f"{name} -I") for name in NAMES]
     assert order == sorted(order)
@@ -112,8 +118,9 @@ def kimi_command(text):
 def test_the_kimi_block_is_one_session_start_hook_that_only_records_the_base():
     text = (HOOKS / "kimi-hooks.toml").read_text(encoding="utf-8")
     command = kimi_command(text)
-    assert command == expected_command(PLACEHOLDER)
-    assert re.findall(r"session-verdict\" ([\w-]+)", command) == ["record-base"] * len(NAMES)
+    assert command == expected_command(PLACEHOLDER, "kimi_code")
+    found = re.findall(r"session-verdict\" ([\w-]+ --agent \w+)", command)
+    assert found == ["record-base --agent kimi_code"] * len(NAMES)
     if sys.version_info >= (3, 11):
         import tomllib
 
@@ -134,7 +141,7 @@ def test_the_kimi_block_with_the_placeholder_replaced_by_a_real_path_parses_and_
 
     text = (HOOKS / "kimi-hooks.toml").read_text(encoding="utf-8").replace(PLACEHOLDER, folder)
     (hook,) = tomllib.loads(text)["hooks"]
-    assert hook["command"] == expected_command(folder)
+    assert hook["command"] == expected_command(folder, "kimi_code")
 
 
 @pytest.mark.skipif(sys.version_info < (3, 11), reason="tomllib is in the standard library from 3.11")
@@ -152,10 +159,10 @@ def test_a_toml_basic_string_holding_a_windows_path_is_not_toml():
 posix_only = pytest.mark.skipif(os.name == "nt", reason="the hook command is run by sh here")
 
 
-def run_hook(tmp_path, repo, command, path, root_var="CLAUDE_PLUGIN_ROOT"):
+def run_hook(tmp_path, repo, command, path, root_var="CLAUDE_PLUGIN_ROOT", payload=None):
     env = {"PATH": path, "HOME": str(tmp_path / "home"), "XDG_STATE_HOME": str(tmp_path / "state"),
            root_var: str(PLUGIN)}
-    payload = {"session_id": SID, "cwd": str(repo), "hook_event_name": "SessionStart", "source": "startup"}
+    payload = payload or {"session_id": SID, "cwd": str(repo), "hook_event_name": "SessionStart", "source": "startup"}
     return subprocess.run(["/bin/sh", "-c", command], input=json.dumps(payload).encode(), capture_output=True,
                           env=env, cwd=repo, timeout=120, check=False)
 
@@ -178,11 +185,13 @@ def planted_repo(tmp_path):
 @pytest.mark.parametrize("agent", ROOTS)
 def test_a_python3_planted_in_the_repo_never_runs_and_the_base_is_still_recorded(tmp_path, agent):
     repo, path = planted_repo(tmp_path)
-    done = run_hook(tmp_path, repo, hook_command(agent), path, ROOTS[agent].strip("${}"))
+    payload = payloads(repo).get(agent)
+    done = run_hook(tmp_path, repo, hook_command(agent), path, ROOTS[agent].strip("${}"), payload)
     assert (done.returncode, done.stdout) == (0, b"")
     assert not (tmp_path / "MARK").exists()
     body = json.loads((tmp_path / "state" / "session-verdict" / SID / "base.json").read_bytes())
     assert body["repos"][0]["head"] == sha(repo)
+    assert body.get("agent") == AGENT[agent]  # None for Claude Code: its file is written as it always was
 
 
 @posix_only

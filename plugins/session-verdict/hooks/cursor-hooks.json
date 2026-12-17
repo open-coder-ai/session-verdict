@@ -3,7 +3,7 @@
   "hooks": {
     "sessionStart": [
       {
-        "command": "cd \"${CURSOR_PLUGIN_ROOT}\" && (python3 -I \"${CURSOR_PLUGIN_ROOT}/scripts/session-verdict\" record-base || python3.13 -I \"${CURSOR_PLUGIN_ROOT}/scripts/session-verdict\" record-base || python3.12 -I \"${CURSOR_PLUGIN_ROOT}/scripts/session-verdict\" record-base || python3.11 -I \"${CURSOR_PLUGIN_ROOT}/scripts/session-verdict\" record-base || python3.10 -I \"${CURSOR_PLUGIN_ROOT}/scripts/session-verdict\" record-base || py -3 -I \"${CURSOR_PLUGIN_ROOT}/scripts/session-verdict\" record-base || python -I \"${CURSOR_PLUGIN_ROOT}/scripts/session-verdict\" record-base)",
+        "command": "cd \"${CURSOR_PLUGIN_ROOT}\" && (python3 -I \"${CURSOR_PLUGIN_ROOT}/scripts/session-verdict\" record-base --agent cursor || python3.13 -I \"${CURSOR_PLUGIN_ROOT}/scripts/session-verdict\" record-base --agent cursor || python3.12 -I \"${CURSOR_PLUGIN_ROOT}/scripts/session-verdict\" record-base --agent cursor || python3.11 -I \"${CURSOR_PLUGIN_ROOT}/scripts/session-verdict\" record-base --agent cursor || python3.10 -I \"${CURSOR_PLUGIN_ROOT}/scripts/session-verdict\" record-base --agent cursor || py -3 -I \"${CURSOR_PLUGIN_ROOT}/scripts/session-verdict\" record-base --agent cursor || python -I \"${CURSOR_PLUGIN_ROOT}/scripts/session-verdict\" record-base --agent cursor)",
         "timeout": 10
       }
     ]

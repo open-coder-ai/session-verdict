@@ -250,3 +250,23 @@ def test_a_session_file_inside_the_repo_or_with_a_child_is_refused(tmp_path, cap
     assert main(["check", "--agent", "opencode", "--session", str(outside), "--repo", str(repo), "--base", sha(repo),
                  "--child", f"abcdefgh={outside}"]) == 2
     assert "takes none" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("agent", ["codex_cli", "factory_droid"])
+def test_a_claude_shaped_session_start_named_by_the_hook_is_found_by_that_client_and_not_by_another(
+        tmp_path, capsys, monkeypatch, agent):
+    """Codex and Droid send Claude Code's payload: only `record-base --agent NAME` labels the base as theirs."""
+    repo = repo_with(tmp_path)
+    monkeypatch.chdir(repo)
+    text = (FIXTURES / "session_start_startup.json").read_text(encoding="utf-8")
+    payload = json.loads(text.replace("@CWD@", json.dumps(str(repo))[1:-1]))
+    payload.pop("_provenance", None)
+    payload["session_id"] = SID
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(json.dumps(payload).encode("utf-8"))))
+    assert main(["record-base", "--agent", agent]) == 0
+    capsys.readouterr()
+    assert main(["asks-path", "--agent", agent]) == 0
+    assert capsys.readouterr().out.strip().endswith(SID)
+    other = "cursor" if agent != "cursor" else "devin"
+    assert main(["asks-path", "--agent", other]) == 2
+    assert f"cannot find a {other} session" in capsys.readouterr().err

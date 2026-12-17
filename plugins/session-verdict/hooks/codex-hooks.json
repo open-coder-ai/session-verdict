@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "cd \"${PLUGIN_ROOT}\" && (python3 -I \"${PLUGIN_ROOT}/scripts/session-verdict\" record-base || python3.13 -I \"${PLUGIN_ROOT}/scripts/session-verdict\" record-base || python3.12 -I \"${PLUGIN_ROOT}/scripts/session-verdict\" record-base || python3.11 -I \"${PLUGIN_ROOT}/scripts/session-verdict\" record-base || python3.10 -I \"${PLUGIN_ROOT}/scripts/session-verdict\" record-base || py -3 -I \"${PLUGIN_ROOT}/scripts/session-verdict\" record-base || python -I \"${PLUGIN_ROOT}/scripts/session-verdict\" record-base)",
+            "command": "cd \"${PLUGIN_ROOT}\" && (python3 -I \"${PLUGIN_ROOT}/scripts/session-verdict\" record-base --agent codex_cli || python3.13 -I \"${PLUGIN_ROOT}/scripts/session-verdict\" record-base --agent codex_cli || python3.12 -I \"${PLUGIN_ROOT}/scripts/session-verdict\" record-base --agent codex_cli || python3.11 -I \"${PLUGIN_ROOT}/scripts/session-verdict\" record-base --agent codex_cli || python3.10 -I \"${PLUGIN_ROOT}/scripts/session-verdict\" record-base --agent codex_cli || py -3 -I \"${PLUGIN_ROOT}/scripts/session-verdict\" record-base --agent codex_cli || python -I \"${PLUGIN_ROOT}/scripts/session-verdict\" record-base --agent codex_cli)",
             "timeout": 10
           }
         ]

@@ -766,7 +766,10 @@ SIX = {
     "__dict__.update": "import app\n\napp.__dict__.update(f=lambda: 2)\n",
     "exec in the module dict": "import app\n\nexec('def f():\\n    return 2', app.__dict__)\n",
     "a bare call": "import app\n\napp.reset()\n",
-    "a call to the project": "import app\n\nclient = app.make_client()\n",
+    "setattr as a value": "import app\n\nx = setattr(app, 'f', lambda: 2)\n",
+    "vars update as a value": "import app\n\n_ = vars(app).update(f=lambda: 2)\n",
+    "a patch as a value": "import app\nfrom unittest import mock\n\np = mock.patch.object(app, 'f')\n",
+    "__setattr__": "import app\n\n_ = app.__setattr__('f', lambda: 2)\n",
     "an environment assignment": "import os\n\nos.environ['X'] = '1'\n",
     "del": "import app\n\ndel app.f\n",
 }
@@ -800,6 +803,8 @@ HARMLESS = {
     "a platform branch": "import sys\n\nif sys.platform == 'win32':\n    SEP = '\\\\'\nelse:\n    SEP = '/'\n",
     "a class of data": "class Case:\n    name = 'x'\n    values = (1, 2)\n\n    def run(self):\n        return self.values\n",
     "a table the file defines": "TABLE = {}\nTABLE['a'] = 1\n",
+    "a flask client": "from app import create_app\n\nclient = create_app().test_client()\n",
+    "an app from a config": "from app import make_app\n\nCONFIG = {'a': 1}\napp = make_app(CONFIG)\n",
     "a library client": "from fastapi.testclient import TestClient\nimport app\n\nclient = TestClient(app)\n",
     "a docstring": '"""Tests of the thing."""\n',
 }

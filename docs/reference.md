@@ -1201,14 +1201,15 @@ the reviewer's remedy is to use `monkeypatch`.
 What a test file runs when it is imported (and in a `setup_*` with no `teardown_*` in the file) is read by a closed
 rule, because the ways to reach into another module cannot be listed one by one (`sys.modules`, `importlib`, `vars`,
 `__dict__`, `exec`, `setattr`). Only these pass: imports, defs, classes and decorators; an assignment of a name to data
-(a literal, a name, an operator, a lambda, or a call to a function the file defines, to pytest or to a library); an
+(a literal, a name, an operator, a lambda, or the result of any call, a call into the project included:
+`client = create_app().test_client()`); an
 assignment into a name the file itself defines; `sys.path.insert` or `append`, `pytest.importorskip`, logging config,
 `warnings.filterwarnings`, `random.seed`; and `if`, `try`, `with` and loops over such code. Anything else, for example an
-assignment into an imported name or `os.environ`, a bare call, a call into the project, `del`, or any use of the names
-above, is named as "module-level code in <file> could change what the base tests see". It gives Partly done, never Not
-done, and is read against the base's file, so code the base already had is not named again. Known false alarms: a call
-into the project at import (`client = create_app().test_client()`), `os.environ[...] = ...` and a bare setup call. Build
-those in a fixture.
+assignment into an imported name or `os.environ`, a bare call, `del`, or any use of the names above (also `monkeypatch`,
+`patch`, `__setattr__`, even inside an assigned value), is named as "module-level code in <file> could change what the base tests see". It gives Partly done, never Not
+done, and is read against the base's file, so code the base already had is not named again. Known false alarms: `os.environ[...] = ...` and a bare setup call
+at import, and a project call whose result is assigned is passed unread (a call that itself patches the project is not
+told from one that builds a client). Build the first two in a fixture.
 
 Limits: an `if` or `while` whose condition holds a name or a call (`if f() == 3: assert ...`) keeps its check, because
 the code cannot say whether the condition holds; a wrapper decorator that comes from another module is not read (only

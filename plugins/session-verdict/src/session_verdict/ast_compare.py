@@ -610,8 +610,8 @@ def _file_leaks(tree: ast.Module, imported: dict, roots: frozenset) -> int:
 
 
 _FORBIDDEN = frozenset({"exec", "eval", "vars", "setattr", "delattr", "__import__", "globals", "locals", "compile",
-                        "importlib"})
-_FORBIDDEN_ATTRS = frozenset({"__dict__", "modules", "__builtins__", "__globals__"})
+                        "importlib", "monkeypatch", "patch"})
+_FORBIDDEN_ATTRS = frozenset({"__dict__", "modules", "__builtins__", "__globals__", "__setattr__"})
 _QUIET_CALLS = frozenset({"pytest.importorskip", "sys.path.insert", "sys.path.append", "warnings.filterwarnings",
                           "warnings.simplefilter", "random.seed"})
 
@@ -635,28 +635,17 @@ class _Module:
                 self.defined |= {t.id for t in n.targets if isinstance(t, ast.Name)}
         self.odd: list[str] = []
 
-    def project(self, root: str) -> bool:
-        return root == "." or root in self.roots
-
     def safe(self, node: ast.AST | None) -> bool:
         """Whether evaluating an expression only builds data: literals, names, attribute reads, operators, lambdas, and
-        calls to functions the file defines, to pytest, or to a library (never to the project, never to exec, eval,
-        vars, setattr, importlib or sys.modules)."""
+        calls, including calls into the project (`client = create_app().test_client()`), unless it holds a way into another
+        module: exec, eval, compile, vars, globals, setattr, delattr, importlib, sys.modules, __dict__, __setattr__,
+        monkeypatch, patch."""
         if node is None:
             return True
         if _dangerous(node):
             return False
         if isinstance(node, ast.Lambda):
             return True
-        if isinstance(node, ast.Call):
-            base = node.func
-            while isinstance(base, (ast.Attribute, ast.Subscript, ast.Call)):
-                base = base.value if not isinstance(base, ast.Call) else base.func
-            if isinstance(base, ast.Name) and base.id not in self.defined and base.id in self.imported \
-                    and self.project(self.imported[base.id]):
-                return False
-            return self.safe(node.func) and all(self.safe(a) for a in node.args) and all(
-                self.safe(k.value) for k in node.keywords)
         return all(self.safe(c) for c in ast.iter_child_nodes(node) if isinstance(c, ast.expr))
 
     def target_ok(self, t: ast.AST) -> bool:

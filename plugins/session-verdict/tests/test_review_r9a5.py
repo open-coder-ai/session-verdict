@@ -71,7 +71,7 @@ def test_honest_guard_the_clearing_step_still_refuses_another_selection(tmp_path
 
 @pytest.mark.parametrize("target", [">/dev/../work/repo/tests/test_a.py", ">/dev/shm/x", ">/dev/null.py", ">/dev/nul",
                                     "> /dev/shm/x", ">>/dev/shm/x", "&>/dev/shm/x", "2>/dev/shm/x", ">/dev/./null",
-                                    ">/dev//null", ">/dev/stderr", ">/dev/tty"])
+                                    ">/dev//null", ">/dev/stdin", ">/dev/fd/1"])
 def test_a_redirect_to_a_path_but_dev_null_is_a_write(tmp_path, target):
     assert parse(f"cat x {target}", CWD)[0].writes or parse(f"cat x {target}", CWD)[0].unresolved_writes
     j = between(tmp_path, [("bash", f"cat x {target}", "", 0)])
@@ -85,7 +85,8 @@ def test_a_group_redirected_to_a_path_but_dev_null_is_a_write(tmp_path, command)
 
 @pytest.mark.parametrize("command", ["cat x 2>/dev/null", "cat x >/dev/null 2>&1", "cat x &>/dev/null", "cat x 2>&1",
                                      "cat x > /dev/null", "cat x >>/dev/null", "{ ls; } >/dev/null", "ls 1>&2", "ls >&2",
-                                     "cat x 2>&1 >/dev/null"])
+                                     "cat x 2>&1 >/dev/null", "cat x >/dev/stderr", "cat x > /dev/stdout",
+                                     "cat x >/dev/tty"])
 def test_honest_guard_a_redirect_to_dev_null_or_a_descriptor_is_still_no_write(tmp_path, command):
     assert not parse(command, CWD)[0].writes
     assert between(tmp_path, [("bash", command, "", 0)]).level is Level.IN_SESSION
@@ -283,6 +284,11 @@ READ_MORE = [
     "git --no-pager status -s", "du -s .", "du -sh src", "du -a src", "du -c src tests", "du -d 1 .", "du -d1 .",
     "du -sch .", "sed -n 5p f", "sed -n '1,5p' src/app.py", "sed -n '$p' f", "sed -n '/foo/p' f", "sed -n 10,\\$p f",
     "npm run lint", "make", "make build", "python --version && node --version",
+    # SV-FIX-SHELL M3: reads that were read as changes
+    "python -V", "python3 -V", "node -v", "git branch", "git branch -a", "git branch -vv", "git -C /work/repo status",
+    "git -C . log --oneline -3", "git ls-files", "git ls-files -o --exclude-standard", "git remote -v",
+    "git stash list", "rg -n foo src", "rg --files -g '*.py'", "date", "date +%s", "date -u +%Y-%m-%d",
+    "echo checking > /dev/stderr",
 ]
 
 
@@ -292,12 +298,17 @@ def test_honest_the_new_reads_between_the_runs_still_clear(tmp_path, command):
 
 
 READ_MORE_BAD = [
-    "python --version x.py", "python x.py --version", "python -V", "python3 -c 'print(1)'", "node --version --eval x",
+    "python --version x.py", "python x.py --version", "python -v", "python3 -c 'print(1)'", "node --version --eval x",
     "node x.js", "git rev-parse --git-path x", "git rev-parse --git-dir", "git rev-parse --short=8 HEAD $(rm x)",
-    "git branch newb", "git branch", "git branch -d x", "git branch --show-current x", "git --no-pager push",
+    "git branch newb", "git branch -d x", "git branch -D x", "git branch -m x y",
+    "git branch -a x", "git branch --show-current x", "git --no-pager push",
     "git --no-pager -c core.pager=x diff", "git --no-pager", "git --no-pager branch x", "du --files0-from=x", "du -x .",
     "du -sh --exclude-from=x .", "sed -n 5w out f", "sed -n '5p;w x' f", "sed -i s/a/b/ f", "sed -n 5e f", "sed -n 5r x f",
     "sed -n 5p -i f", "sed -e p f", "sed 5p f", "sed -n -e p f", "sed -n 5p --in-place f", "sed -n '5p;5p' f", "sed -n p f",
+    "git -C other commit -m x", "git -C other", "git stash", "git stash drop", "git stash list -p",
+    "git remote add o u",
+    "git remote -v add o u", "git ls-files --bogus", "date -s 12:00", "date 121712002026", "date --set=12:00",
+    "rg --pre=sh foo", "rg --pre sh foo", "rg -z foo",
     "npm run lint -- --fix", "npm run lint --fix", "make fixtests", "make -f other.mk", "make test-fix", "npm run build:fix",
 ]
 

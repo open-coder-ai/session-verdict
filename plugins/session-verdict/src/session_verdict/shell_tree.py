@@ -25,8 +25,11 @@ class SimpleCommand:
     env: tuple[str, ...] = ()
 
 
-def _tree(toks, i, closer):
-    """Build (pipeline stages, operator after them) pairs; a stage is a command or a group. Returns (chains, i)."""
+def _tree(toks, i, closer, depth=0):
+    """Build (pipeline stages, operator after them) pairs; a stage is a command or a group. Returns (chains, i).
+    Groups nested past max_group_depth are left unparsed (_TooBig), so the recursion stays inside Python's limit."""
+    if depth > _LIMITS["max_group_depth"]:
+        raise _TooBig("groups are nested too deeply")
     chains, chain, stage = [], [], {"words": [], "redirs": [], "group": None}
 
     def end_stage():
@@ -51,12 +54,12 @@ def _tree(toks, i, closer):
                     if closer == "}":
                         break
                     continue
-                inner, i = _tree(toks, i, "}")
+                inner, i = _tree(toks, i, "}", depth + 1)
                 stage["group"] = ("{", inner)
             elif not stage["group"]:
                 stage["words"].append(val)
         elif val == "(" and not stage["words"] and not stage["group"]:
-            inner, i = _tree(toks, i, ")")
+            inner, i = _tree(toks, i, ")", depth + 1)
             stage["group"] = ("(", inner)
         elif val == ")" and closer == ")":
             break

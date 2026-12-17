@@ -4,7 +4,7 @@ import os
 import posixpath
 from dataclasses import replace
 
-from .shell_data import _ASSIGN, _ENV_MAY_SET, _ENV_SETTERS, _LIMITS, _NULL, _SED_IN_PLACE
+from .shell_data import _ASSIGN, _ENV_MAY_SET, _ENV_SETTERS, _LIMITS, _NO_WRITE, _SED_IN_PLACE
 from .shell_lex import _lex, _TooBig
 from .shell_paths import bash_path
 from .shell_tree import SimpleCommand, _flatten, _set_exports, _tree, _unwrap
@@ -98,7 +98,7 @@ def _parse(command, cwd, groups=(), depth=0):
         if seg[0] == "pop":
             outer, start, _ = saved.pop()
             cur = outer if seg[1] == "(" else cur
-            targets = [r[2] for r in seg[2] if r[1] and r[2][0] != _NULL]
+            targets = [r[2] for r in seg[2] if r[1] and r[2][0] not in _NO_WRITE]
             paths = [_resolve(t, cur) for t in targets]
             if len(result) > start and targets:
                 last = result[-1]
@@ -129,7 +129,7 @@ def _parse(command, cwd, groups=(), depth=0):
                 shell_env.append("export=?")
         elif head in _ENV_MAY_SET or (head == "set" and _set_exports(words[1:])):
             shell_env.append(f"{head}=?")
-        targets = [r[2] for r in redirs if r[1] and r[2][0] != _NULL] + _write_targets(words)
+        targets = [r[2] for r in redirs if r[1] and r[2][0] not in _NO_WRITE] + _write_targets(words)
         paths = [_resolve(t, cur) for t in targets]
         writes = tuple(p for p in paths if p is not None)
         # a ~ target is not resolved here (the session's home may not be this one), but kept as written
@@ -162,7 +162,7 @@ def assigned_only(command: str) -> list[str]:
     try:
         return [w for seg in _flatten(_tree(_lex(command), 0, "")[0]) if seg[0] not in ("push", "pop")
                 and seg[0] and all(_ASSIGN.match(t) for t, _ in seg[0]) for w, _ in seg[0]]
-    except (ValueError, _TooBig):
+    except (ValueError, RecursionError):
         return []
 
 
@@ -171,7 +171,8 @@ def parse(command: str, cwd: str) -> list[SimpleCommand]:
     names it (`C:\\a` is `/c/a`), and every path of the result is in that spelling: see `native_path`."""
     try:
         return _parse(command, bash_path(cwd))
-    except _TooBig:
+    except (_TooBig, RecursionError):
         return [SimpleCommand((), None, (), 1, 0, 1, unparsed=True)]
     except Exception:  # noqa: BLE001 - the parser's contract is to never raise
-        return [SimpleCommand(tuple(str(command).split()), cwd, (), 0, 0, 1)]
+        # the words are a guess from a whitespace split, so the line is marked as not read
+        return [SimpleCommand(tuple(str(command).split()), cwd, (), 0, 0, 1, unparsed=True)]

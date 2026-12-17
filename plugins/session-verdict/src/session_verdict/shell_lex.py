@@ -7,6 +7,19 @@ class _TooBig(ValueError):
     """The command is over a size cap in data/shell_limits.json; it is left unparsed, never read slowly."""
 
 
+class _NotRead(ValueError):
+    """The text has a construct this reader cannot read as bash (its message says which); it is left unread."""
+
+
+def _tick(s, i):
+    """Return the index just past the backtick substitution whose opening backtick is at s[i]. An unclosed one, and
+    one that opens on a line break (a PowerShell continuation, never a bash command), is not read."""
+    j = s.find("`", i + 1)
+    if j < 0 or s[i + 1 : i + 2] == "\n":
+        raise _NotRead("a backtick that is unclosed or ends a line (PowerShell, not bash) is not read")
+    return j + 1
+
+
 def _group(s, i):
     """Return the index just past the bracketed group whose opener is at s[i]; unterminated runs to the end."""
     depth = 0
@@ -16,6 +29,58 @@ def _group(s, i):
         if depth == 0:
             break
     return i
+
+
+def _square(s, i):
+    """Return the index just past the `$[ ... ]` arithmetic whose `[` is at s[i]; unterminated runs to the end."""
+    depth = 0
+    while i < len(s):
+        depth += {"[": 1, "]": -1}.get(s[i], 0)
+        i += 1
+        if depth == 0:
+            break
+    return i
+
+
+def _brace(s, i):
+    """Return the index just past the `${ ... }` expansion whose `{` is at s[i]; quotes inside are skipped,
+    unterminated runs to the end."""
+    depth, n = 0, len(s)
+    while i < n:
+        c = s[i]
+        if c == "\\":
+            i += 2
+            continue
+        if c in "'\"" and (j := s.find(c, i + 1)) >= 0:
+            i = j + 1
+            continue
+        depth += {"{": 1, "}": -1}.get(c, 0)
+        i += 1
+        if depth == 0:
+            break
+    return i
+
+
+def _arith_end(s, i):
+    """The index just past the `))` that closes the arithmetic command whose `((` is at s[i], or None when bash
+    would read the `((` as two subshells: the first `)` that closes the outer paren must be followed by another."""
+    depth, i, n = 0, i + 2, len(s)
+    while i < n:
+        c = s[i]
+        if c in "'\"" and (j := s.find(c, i + 1)) >= 0:
+            i = j + 1
+            continue
+        if c == "\\":
+            i += 2
+            continue
+        if c == "(":
+            depth += 1
+        elif c == ")":
+            if depth == 0:
+                return i + 2 if s[i + 1 : i + 2] == ")" else None
+            depth -= 1
+        i += 1
+    return None
 
 
 def _read_word(s, i):
@@ -62,9 +127,16 @@ def _read_word(s, i):
             j = _group(s, i + 1)
             out.append(s[i:j])
             dyn, i = True, j
+        elif c == "$" and s[i + 1 : i + 2] == "[":
+            j = _square(s, i + 1)
+            out.append(s[i:j])
+            dyn, i = True, j
+        elif c == "$" and s[i + 1 : i + 2] == "{":
+            j = _brace(s, i + 1)
+            out.append(s[i:j])
+            dyn, i = True, j
         elif c == "`":
-            j = s.find("`", i + 1)
-            j = n if j < 0 else j + 1
+            j = _tick(s, i)
             out.append(s[i:j])
             dyn, i = True, j
         else:
@@ -72,6 +144,17 @@ def _read_word(s, i):
             out.append(c)
             i += 1
     return "".join(out), dyn, quoted, i
+
+
+# a word after which a command starts, so `((` opens an arithmetic command
+_STARTERS = frozenset({"for", "while", "until", "if", "elif", "then", "do", "else", "!", "{", "}", "time"})
+
+
+def _arith_start(s, i, toks):
+    """Whether the `((` at s[i] opens an arithmetic command or loop: at the start of a command, `))` closes it."""
+    prev = toks[-1] if toks else None
+    return s.startswith("((", i) and (prev is None or (prev[0] == "op" and prev[1] != ")")
+                                       or (prev[0] == "w" and prev[1][0] in _STARTERS and not prev[1][1]))
 
 
 def _lex(s):
@@ -97,6 +180,12 @@ def _lex(s):
             heredocs = []
         elif c.isspace():
             i += 1
+        elif c == "\\" and s[i + 1 : i + 2] == "\n":
+            i += 2  # a line continuation between words is nothing at all, whatever follows it
+        elif c == "(" and _arith_start(s, i, toks) and (end := _arith_end(s, i)) is not None:
+            # `(( a << 2 ))`, `for ((;;))`: one word, so a `<<` inside it is no here-document
+            toks.append(("w", (s[i:end], "$" in s[i:end] or "`" in s[i:end])))
+            i = end
         elif c == "#":
             j = s.find("\n", i)
             i = n if j < 0 else j
@@ -135,7 +224,7 @@ def _lex(s):
                 j = i + 1
             elif text.isdigit() and not quoted and s[j : j + 1] in ("<", ">"):
                 pass
-            else:
+            elif text or quoted or dyn:  # never an empty unquoted word
                 toks.append(("w", (text, dyn)))
             i = j
     return toks
@@ -143,8 +232,8 @@ def _lex(s):
 
 def _redir(s, i, toks, is_write, dup=False):
     """Read a redirection target at s[i] and append its token; return the next index."""
-    while s[i : i + 1] in (" ", "\t"):
-        i += 1
+    while s[i : i + 1] in (" ", "\t") or s[i : i + 2] == "\\\n":
+        i += 1 if s[i] != "\\" else 2
     target = None
     if i < len(s) and s[i] not in "\n;|&()<>":
         text, dyn, _, i = _read_word(s, i)

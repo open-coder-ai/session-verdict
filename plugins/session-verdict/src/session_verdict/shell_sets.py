@@ -3,7 +3,7 @@
 import os
 
 from .shell_data import _ASSIGN, _HIDERS, _KEYWORDS, _LAUNCHERS, _LIMITS, _REDEFINERS, _SET_COMMANDS, _SHELLS
-from .shell_lex import _group, _lex, _TooBig
+from .shell_lex import _group, _lex
 from .shell_tree import _flatten, _tree
 
 
@@ -37,7 +37,7 @@ def command_sets(command: str, depth: int = 0) -> list[str] | None:
     try:
         toks = _lex(command)
         segs = list(_flatten(_tree(toks, 0, "")[0]))
-    except (ValueError, _TooBig):
+    except (ValueError, RecursionError):
         return None
     found: list[str] = []
     for seg in segs:
@@ -116,15 +116,16 @@ def function_names(command: str) -> tuple[str, ...]:
     """The names a command line defines or exports as shell functions (`f()`, `function f`, `declare -f f`); never raises."""
     try:
         return tuple(dict.fromkeys(n for _, n in _definitions(_lex(command))))
-    except (ValueError, _TooBig):
+    except (ValueError, RecursionError):
         return ()
 
 
-def used_words(command: str) -> frozenset[str]:
-    """Every word of a command line as written, launchers and prefixes included, except the names a function definition gives."""
+def all_words(command: str) -> frozenset[str]:
+    """Every word of a command line as written, launchers and prefixes included, except the names a function
+    definition gives; empty when the text cannot be lexed."""
     try:
         toks = _lex(command)
-    except (ValueError, _TooBig):
+    except (ValueError, RecursionError):
         return frozenset()
     named = {i for i, _ in _definitions(toks)}
     return frozenset(t[1][0] for i, t in enumerate(toks) if t[0] == "w" and i not in named)

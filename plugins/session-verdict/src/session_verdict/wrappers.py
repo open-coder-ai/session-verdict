@@ -8,6 +8,7 @@ import shlex
 from pathlib import Path
 
 from .records import read_repo_file
+from .shell import parse
 
 _DATA = json.loads(Path(__file__).with_name("data").joinpath("wrappers.json").read_text(encoding="utf-8"))
 _TARGET = re.compile(r"^([^\s#:=][^:=#]*?)::?(?!=)")
@@ -46,7 +47,18 @@ def _make(repo: Path, args: tuple[str, ...]) -> tuple[tuple[tuple[str, ...], ...
     redirect = _DATA["make_redirect_options"]
     if any(a == o or a.startswith(o + "=") or (len(o) == 2 and a.startswith(o)) for a in args for o in redirect):
         return None
-    operands = [a for a in args if not a.startswith("-") and "=" not in a]
+    # a bundle of short options (`-sC sub`, `-kf other.mk`) that holds a directory or file option is a redirect too
+    if any(a.startswith("-") and not a.startswith("--") and any(o[1] in a[1:] for o in redirect if len(o) == 2)
+           for a in args):
+        return None
+    operands, skip = [], False
+    for a in args:
+        if skip:
+            skip = False
+        elif a in _DATA["make_value_options"]:
+            skip = True  # `-j 4 test`: the 4 is the option's value, not the target
+        elif not a.startswith("-") and "=" not in a:
+            operands.append(a)
     text = _read(repo / "Makefile")
     if not operands or text is None:
         return None
@@ -73,6 +85,11 @@ def _make(repo: Path, args: tuple[str, ...]) -> tuple[tuple[tuple[str, ...], ...
         match = _TARGET.match(line)
         in_rule = match is not None and target in match.group(1).split()
         found = found or in_rule
+        if in_rule:
+            # `target: deps ; recipe`: a recipe written on the rule line itself
+            deps, semi, recipe = line[match.end():].partition(";")
+            if semi and "$(" not in deps and recipe.strip(" \t@-"):
+                steps.append(_words(recipe.strip().lstrip(_DATA["recipe_prefix_chars"])))
     return (tuple(steps), "Makefile") if found else None
 
 
@@ -95,5 +112,14 @@ def _npm(repo: Path, args: tuple[str, ...]) -> tuple[tuple[tuple[str, ...], ...]
     script = scripts.get(name) if isinstance(scripts, dict) else None
     if not isinstance(script, str):
         return None
-    parts = (p.strip() for p in script.split("&&"))
-    return tuple(_words(p) for p in parts if p), "package.json"
+    # the same reader as the session's own commands: `;`, `||` and `&&` split it, quotes and `X=1` prefixes are read
+    commands = parse(script, "/")
+    if len(script) > _DATA["max_split_chars"] or any(c.unparsed for c in commands):
+        return tuple(_words(p) for p in (q.strip() for q in script.split("&&")) if p), "package.json"
+    # what follows an `||` runs only when the command before it failed, so it is no step the session must have run
+    steps, after_or = [], False
+    for c in commands:
+        if c.argv and not after_or:
+            steps.append(c.argv)
+        after_or = c.connector == "||" or (after_or and c.connector == "&&")
+    return tuple(steps), "package.json"

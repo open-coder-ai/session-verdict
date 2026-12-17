@@ -7,6 +7,8 @@
     "--file",
     "--makefile"
   ],
+  "make_value_options": ["-j", "-l", "-o", "-W", "-I", "--jobs", "--load-average", "--max-load", "--old-file",
+                         "--assume-old", "--what-if", "--new-file", "--assume-new", "--include-dir"],
   "npm_program": "npm",
   "npm_script_verbs": [
     "run",

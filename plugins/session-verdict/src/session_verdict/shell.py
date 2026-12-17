@@ -12,6 +12,7 @@ from .shell_data import (  # noqa: F401
     _LAUNCHERS,
     _LIMITS,
     _MAKE,
+    _NO_WRITE,
     _NULL,
     _OPS,
     _PREFIXES,
@@ -77,9 +78,9 @@ from .shell_sets import (  # noqa: F401
     _FN_OPENERS,
     _definitions,
     _inner,
+    all_words,
     command_sets,
     function_names,
-    used_words,
 )
 from .shell_tree import (  # noqa: F401
     SimpleCommand,
@@ -98,4 +99,5 @@ from .shell_unwrap import (  # noqa: F401
     _shell_text,
     _xargs_command,
     unwrapped,
+    used_words,
 )

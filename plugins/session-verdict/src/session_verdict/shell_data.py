@@ -30,8 +30,10 @@ _PY_FLAGS = frozenset({"-I", "-O", "-OO", "-B", "-u", "-s", "-S", "-E"})
 _ASSIGN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 _SED_IN_PLACE = re.compile(r"-[A-Za-z]*i")
 _OPS = ";|&<>()\n"
-# the one redirect target that is no write; every other path, /dev/ ones too, is a file the command may write
+# the redirect targets that are no file write: the null device and the process's own output streams; every other
+# path, /dev/ ones too, is a file the command may write
 _NULL = "/dev/null"
+_NO_WRITE = frozenset({_NULL, "/dev/stdout", "/dev/stderr", "/dev/tty"})
 _GIT_VALUE_OPTS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"}
 _KEYWORDS = json.loads(Path(__file__).with_name("data").joinpath("shell_keywords.json").read_text(encoding="utf-8"))
 _SHELLS = frozenset(_KEYWORDS["shells"])

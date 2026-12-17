@@ -13,6 +13,8 @@
     "npm run test",
     "go test",
     "cargo test",
+    "cargo nextest run",
+    "deno test",
     "make test",
     "tox",
     "npx jest",

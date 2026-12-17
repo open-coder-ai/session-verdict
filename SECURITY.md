@@ -17,6 +17,27 @@ transcript or repo that shows the problem. A report is read as soon as a maintai
   independent". A typed `--base <sha>` is the only independent base. A check run
   in the session is not independent either: the agent can fake the four printed lines, so read `report.html` and check
   its SHA-256.
+- **The code under test can fake its own result.** The re-run runs the change's code in the same process as the test
+  runner, so that code can rewrite pytest's results file, print a runner's summary and exit 0. The re-run makes this
+  harder, not impossible: pytest and unittest start through a launcher the repo cannot shadow, and write each test
+  result to a pipe as it happens, so a failure the runner reported stays on record even if the code later rewrites the
+  results file; a pass the output claims but the record does not show is not a pass. A changed source file that adds
+  `os._exit`, `atexit` or a name for the results file caps the verdict at Partly done with the file named
+  (best-effort: it does not look for every way). Treat a green re-run of code the agent wrote as evidence, not proof.
+- **The re-run trusts what is outside the repo.** Every program on its `PATH` (minus entries inside the repo) runs as
+  you, so a `python`, `pytest`, `npm` or `cargo` that the judged agent placed in a `PATH` folder under your home, or a
+  toolchain it changed under `~/.rustup`, `~/.pyenv`, `~/.asdf` or `~/.volta`, is what the "independent" re-run uses.
+  The step has your network (it is not restricted) and your user's file rights, and the toolchain folders are writable
+  from it. Recorded events (`events.jsonl` in the state folder) that a session not run by Claude Code is judged from
+  are a file the agent's shell can write, like the recorded base: a recording is as forgeable as the recorded base,
+  and the report says so.
+- **The re-run works in a copy that knows nothing of your repo.** The copy has no `origin` or other remote, no
+  alternates, no worktree link and no reflog line naming your repo, so code in it cannot push to, fetch from or
+  commit in your repo by way of the copy. Code running as you can still find the repo by other means (the checker's
+  own command line, for one), so the check records your repo's HEAD, branches, index, git config, hooks and the content
+  of every uncommitted file before the re-run and again after it: any difference makes every re-run row could not run,
+  naming what moved ("the repo changed while the check ran"), and the verdict Can't tell. A change you make yourself
+  during a check reads the same way.
 - Cleanup of processes a re-run starts is best effort; see [docs/reference.md](docs/reference.md).
 - The checker clones and checks out the repo it judges, which git itself must handle safely. Use a git that carries
   the fixes for clone and checkout vulnerabilities (the maintained 2.39.4 or later, or your distribution's patched

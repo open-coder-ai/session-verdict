@@ -25,7 +25,7 @@ own state folder. The commands to re-run come from the first of these that appli
 
    | The repo has, at its top | It re-runs |
    | --- | --- |
-   | `pytest.ini`, `pyproject.toml`, `setup.cfg` or `tox.ini`; or a `test_*.py` or `*_test.py` at the top, or in `tests/` or `test/` | `python -m pytest -q` |
+   | `pytest.ini`, `pyproject.toml`, `setup.cfg` or `tox.ini`; or a `test_*.py` or `*_test.py` at the top, or in `tests/` or `test/`; or, with a `setup.py` or a `requirements*.txt` at the top, one in a folder below `tests/` or `test/` (`tests/unit/`) or in `src/<package>/tests/` | `python -m pytest -q` |
    | `package.json` with a `scripts.test` that is not npm's "no test specified" placeholder | `npm test` |
    | `go.mod` | `go test ./...` |
    | `Cargo.toml` | `cargo test` |
@@ -39,7 +39,10 @@ own state folder. The commands to re-run come from the first of these that appli
    folder that is a package (it and every folder above it hold an `__init__.py`): unittest refuses `-t .` for any
    other folder, and `discover -s tests` finds nothing below a folder that is not a package, so a plain layout such as
    `tests/unit`, `tests/invariants`, `tests/e2e` is one run for each folder, as a CI that runs `discover -s tests/unit`
-   does. A unittest run is judged by its own summary: exit 0 with no `Ran N tests` line, with parsed failures, or with
+   does. A unittest project that sits in a package folder below the top (`pkg/` with an `__init__.py` and `pkg/tests/`)
+   is run from the repo's top with `-s pkg/tests -t .`, since `-t .` inside the package could not import it by name. A
+   test file counts as pytest's only where it imports pytest, calls `pytest.` something or defines a bare `def test_`:
+   the word "pytest" in a comment does not. A unittest run is judged by its own summary: exit 0 with no `Ran N tests` line, with parsed failures, or with
    no test that passed is not a pass. Workflow files are never read for commands.
 
    Every rule gives a fixed argument list, never a shell string. The files are read **at the base commit** when the
@@ -68,6 +71,14 @@ How a re-run reads what happened:
 - **A collection error is a failure when the code does not load**: a `SyntaxError`, `IndentationError` or `TabError`, a
   name the repo's own module does not define, or a missing submodule of a package at the top of the repo. A module that
   is not installed, and a package that needs installing first (a `src/` layout), is could not run.
+- **The runner starts through a launcher the repo cannot shadow.** `python -m pytest` and `python -m unittest` run as
+  `python -I launch.py <runner> ...`: the runner and its own modules are imported before the repo's folder joins
+  `sys.path`, so a `pytest.py`, `unittest.py`, `pluggy.py` or `_pytest/` in the repo cannot take its place; the tests
+  still import the repo's modules as they do under `python -m`. The launcher also writes each test result to a pipe
+  as it happens. A step that exits 0 with a failure in that record is failed, and one whose record does not end with the
+  exit the step reported, or counts the tests differently from pytest's results file, could not run. That record is
+  evidence, not proof: the code under test shares the process (see [SECURITY.md](../SECURITY.md)). On Windows the
+  launcher is used without the record (unmeasured).
 - **Python is found.** A step that starts with `python` or `python3` and finds none on its `PATH` runs with the other
   name, then `py -3`, then the Python that runs session-verdict, and the report row says which ran.
 - **Plugins stay as the user has them.** A pytest step runs first with plugin autoload off, which gives the trusted
@@ -80,9 +91,20 @@ How a re-run reads what happened:
 - **A failure the base already had.** When a command fails and the base commit is known, the command is run once at the
   base commit. If the failing tests there include every failing test now, the row says so and the verdict is Partly done,
   not Not done. This needs per-test results, so it applies to pytest.
-- **Limits.** At most 20 steps and 2 hours in all; a step past either could not run ("limit"). A SIGTERM or SIGINT stops the
+- **Limits.** At most 20 steps and 2 hours in all, counted from one deadline that every run keeps, a second pytest run
+  and the run at the base included; a step past either could not run ("limit"). A step's output keeps its first and last
+  characters and the rest is dropped as it is written, so a step that prints without end cannot fill the disk (POSIX). A SIGTERM or SIGINT stops the
   running step's process group, deletes the copy, and ends the re-run with every unfinished step marked interrupted, so a
   partial report is still written.
+- **Files the runners read are config.** Besides each runner's own config files, a change to (or a new) `.pytest.ini`,
+  `.npmrc`, `.yarnrc`, `.pnpmfile.cjs`, `.cargo/config.toml`, `rust-toolchain(.toml)`, `.mvn/maven.config`,
+  `gradle.properties`, `init.d/*`, `Directory.Build.targets`, `*.runsettings`, `global.json` or `go.work` (the exact list
+  is `strict_config_files` in `data/detect.json`) caps a passing re-run at Partly done, whichever way the commands
+  were found: such a file can change the shell a script runs in or the program a test runs through, with no line to
+  read for a skip.
+- **The base run has its own folder.** The run at the base commit gets a new folder (new `HOME`, `TMPDIR` and copy)
+  whose name the changed code could not have known while it ran, so nothing it left in its own `HOME` reaches the base
+  run.
 - **Build output is not work.** `__pycache__/`, `*.pyc`, `node_modules/`, `target/` and `.DS_Store` are laid into the
   copy like any file but are not counted as uncommitted or as changes with no agent record.
 
@@ -571,7 +593,17 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
 - **A re-run executes the change's own code.** The command comes from the base branch, but what it runs is the
   change: its tests, its test configuration, its build scripts. That is the same trust as running the suite by hand.
   The re-run gets a minimal environment (`PATH`, `LANG`, and a temporary `HOME` and `TMPDIR`). That narrows what the
-  code sees; **it is not a sandbox.**
+  code sees; **it is not a sandbox.** It trusts every program on its `PATH` (minus entries inside the repo) and the
+  toolchain folders it passes on (`RUSTUP_HOME`, `PYENV_ROOT`, `ASDF_DATA_DIR`, `VOLTA_HOME`, writable from the step),
+  it has your network and your user's file rights, and the code under test can fake its own result by rewriting the
+  results file or printing a summary and exiting 0: the live per-test record and the Partly done cap on code that adds
+  `os._exit`, `atexit` or a name for the results file are best-effort, not a guarantee. Recorded events and the recorded
+  base are files the agent's shell can write. [SECURITY.md](../SECURITY.md) lists these.
+- **The copy knows nothing of your repo, and the check compares your repo before and after.** The copy has no remote
+  (`origin` is removed after the clone), no alternates or worktree link and no reflog line naming your repo. Code that
+  finds your repo some other way can still write to it, so HEAD, branches and tags, the index, git config, hooks and
+  info files and every uncommitted file's content are fingerprinted before and after the re-run; any change makes every
+  row could not run ("the repo changed while the check ran", naming what moved), so the verdict is Can't tell.
 - **Cleanup of what a re-run starts is best effort.** Each step runs in its own session and process group; after it,
   the group is killed, anything with the run's `HOME` in its environment is killed, and the checker (a child subreaper
   while the step runs) kills the processes it adopted, even from `env -i setsid ...`. That needs Linux, `/proc` and

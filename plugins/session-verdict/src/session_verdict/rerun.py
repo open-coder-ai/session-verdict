@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import ctypes
 import dataclasses
+import hashlib
 import json
 import os
 import re
+import select
 import shutil
 import signal as signals
 import stat
@@ -17,7 +19,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import fsops
+from . import fsops, stream
 from .detect import _DATA as _DETECT
 from .detect import WORDS, default_ignored
 from .gitrepo import (
@@ -90,6 +92,12 @@ class RawRun:
     timeout: int | None = None
     error: str | None = None
     ran: tuple[str, ...] = ()
+    record: stream.Facts | None = None  # the runner's live record (launch.py), when it gave one
+
+
+class RepoChanged(GitError):
+    """The real repo is not as it was before the re-run (HEAD, a branch or tag, the index, git's config, a hook or an
+    uncommitted file); a GitError, so the check ends as Can't tell with the message."""
 
 
 class CopyError(Exception):
@@ -341,6 +349,7 @@ def prepare_copy(repo: Path, dest: Path, commit: str | None = None) -> CopyInfo:
         raise CloneTimeout(str(exc)) from exc
     no_hooks.mkdir()
     git(dest, "checkout", "-q", "-f", "--detach", commit or facts.head, also=(top,))
+    _cut_ties(dest, top)
     if commit is not None:
         return CopyInfo(commit, (), ())
     laid, used, skipped = [], 0, []
@@ -351,6 +360,19 @@ def prepare_copy(repo: Path, dest: Path, commit: str | None = None) -> CopyInfo:
             if not default_ignored(path):
                 laid.append(path)
     return CopyInfo(facts.head, tuple(laid), tuple(sorted({*_outside_links(dest), *skipped})), _ignored_here(top))
+
+
+def _cut_ties(dest: Path, top: Path) -> None:
+    """Make the copy a repo that knows nothing of the real one: no remote (the clone names the real repo as `origin`, so
+    code run in the copy could `git push`, `git fetch` or read its path), no reflog line saying where it was cloned
+    from, no alternates or worktree link. A tie that is left after this is a refusal, never a run."""
+    git(dest, "remote", "remove", "origin", also=(top,))
+    shutil.rmtree(dest / ".git" / "logs", ignore_errors=True)
+    left = [name for name in ("objects/info/alternates", "objects/info/http-alternates", "commondir")
+            if os.path.lexists(dest / ".git" / name)]
+    remotes = git(dest, "remote", also=(top,)).strip()
+    if not os.path.isdir(dest / ".git") or os.path.islink(dest / ".git") or left or remotes:
+        raise CopyError("the copy still points at the real repo" + (f" ({', '.join(left)})" if left else ""))
 
 
 def _ignored_here(top: Path) -> tuple[str, ...]:
@@ -451,6 +473,93 @@ def shim_reason(found: str) -> str | None:
     if suffix in _ENV["shim_suffixes"]:
         return _SHIM.format(program=os.path.basename(found), suffix=suffix)
     return None
+
+
+_LAUNCH = Path(__file__).with_name("launch.py")
+_RUNNERS = ("pytest", "unittest")
+_VALUE_OPTIONS = ("-W", "-X")
+
+
+def launcher_argv(argv: tuple[str, ...], fd: str = "-") -> tuple[str, ...] | None:
+    """`python [options] -m pytest|unittest ...` as the launcher's argument list (launch.py), which imports the runner
+    before the repo's folder joins sys.path; None for any other command. The options before -m are kept."""
+    if not argv or not _is_python(argv[0]):
+        return None
+    for i in range(1, len(argv)):
+        if argv[i] == "-m":
+            if i + 1 < len(argv) and argv[i + 1] in _RUNNERS:
+                return (*argv[:i], "-I", str(_LAUNCH), argv[i + 1], fd, *argv[i + 2:])
+            return None
+        if not argv[i].startswith("-") and argv[i - 1] not in _VALUE_OPTIONS:
+            return None  # a script or a program argument comes first: not `python -m <runner>`
+    return None
+
+
+class _Capture:
+    """A step's output on POSIX: a pipe a thread reads, keeping the first and last bytes and dropping the middle, so a
+    step that prints without end cannot fill the disk."""
+
+    def __init__(self):
+        """Open the pipe and start reading it."""
+        self._r, self._w = os.pipe()
+        self._head, self._tail, self._whole = bytearray(), bytearray(), True
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._read, daemon=True)
+        self._thread.start()
+
+    def fileno(self) -> int:
+        """The end the step writes to."""
+        return self._w
+
+    def release(self) -> None:
+        """Close this process's copy of the write end, so the reader sees the end once the step's processes are gone."""
+        if self._w >= 0:
+            os.close(self._w)
+            self._w = -1
+
+    def _read(self) -> None:
+        """Read until the end of the pipe or until stopped."""
+        while not self._stop.is_set():
+            try:
+                if not select.select([self._r], [], [], 0.2)[0]:
+                    continue
+                chunk = os.read(self._r, 1 << 16)
+            except (OSError, ValueError):
+                return
+            if not chunk:
+                return
+            if self._whole:
+                self._head += chunk
+                if len(self._head) > 8 * _KEEP:
+                    self._tail, self._whole = bytearray(self._head[-4 * _KEEP:]), False
+                    del self._head[4 * _KEEP:]
+            else:
+                self._tail += chunk
+                del self._tail[:-4 * _KEEP]
+
+    def kept(self) -> str:
+        """The output as text, keeping only its first and last _KEEP characters; stops the reader."""
+        self.release()
+        self._thread.join(_KILL_GRACE / 2)
+        self._stop.set()
+        self._thread.join(1.0)
+        if self._r >= 0:
+            os.close(self._r)
+            self._r = -1
+        if self._whole:
+            text = self._head.decode("utf-8", errors="replace")
+            if len(text) <= 2 * _KEEP:
+                return text
+            head, tail = text[:_KEEP], text[-_KEEP:]
+        else:
+            head = self._head.decode("utf-8", errors="replace")[:_KEEP]
+            tail = self._tail.decode("utf-8", errors="replace")[-_KEEP:]
+        return f"{head}\n[... output cut ...]\n{tail}"
+
+
+def _kept(out) -> str:
+    """The text a step wrote to its output sink: a pipe reader on POSIX, a file on Windows."""
+    return out.kept() if isinstance(out, _Capture) else _read_kept(out)
 
 
 def _kill_group(pgid: int) -> None:
@@ -614,31 +723,36 @@ def _run_nt(step: Step, workdir: Path, env: dict[str, str], out) -> RawRun:
         job.close()
 
 
-def _run_in(step: Step, workdir: Path, env: dict[str, str], out) -> RawRun:
-    """Start the step in its own session writing to out; wait up to its timeout, then kill whatever it left behind."""
+def _run_in(step: Step, workdir: Path, env: dict[str, str], out, keep: tuple[int, ...] = ()) -> RawRun:
+    """Start the step in its own session writing to out; wait up to its timeout, then kill whatever it left behind.
+    `keep` are descriptors the step inherits."""
     if _NT:
         return _run_nt(step, workdir, env, out)
     before = {c for c in _process_tree().get(os.getpid(), [])} if os.path.isdir("/proc") else set()
     earlier = _subreaper(True)
     try:
-        return _run_started(step, workdir, env, out, before)
+        return _run_started(step, workdir, env, out, before, keep)
     finally:
         if earlier is not None:
             _reap_orphans(before)
             _subreaper(earlier)
 
 
-def _run_started(step: Step, workdir: Path, env: dict[str, str], out, before: set[int]) -> RawRun:
+def _run_started(step: Step, workdir: Path, env: dict[str, str], out, before: set[int],
+                 keep: tuple[int, ...] = ()) -> RawRun:
     """Popen the step, wait, killpg its group, sweep by HOME, then wait a bounded time for the step itself."""
     try:
         proc = subprocess.Popen(
             list(step.argv), cwd=workdir, env=env, stdin=subprocess.DEVNULL, stdout=out,
-            stderr=subprocess.STDOUT, shell=False, start_new_session=True,
+            stderr=subprocess.STDOUT, shell=False, start_new_session=True, pass_fds=keep,
         )
     except OSError as exc:
         if exc.filename != step.argv[0]:
             return _not_started(step, exc.strerror or str(exc))
         return RawRun(127 if isinstance(exc, FileNotFoundError) else 126, None, False, str(exc), step.timeout)
+    finally:
+        if isinstance(out, _Capture):
+            out.release()
     timed_out = False
     try:
         proc.wait(timeout=step.timeout)
@@ -650,8 +764,8 @@ def _run_started(step: Step, workdir: Path, env: dict[str, str], out, before: se
     try:
         code = proc.wait(timeout=_KILL_GRACE)
     except subprocess.TimeoutExpired:
-        return RawRun(None, None, True, _read_kept(out), step.timeout, "the step did not end after it was killed")
-    output = _read_kept(out)
+        return RawRun(None, None, True, _kept(out), step.timeout, "the step did not end after it was killed")
+    output = _kept(out)
     if code < 0:
         return RawRun(None, -code, timed_out, output, step.timeout)
     return RawRun(code, None, timed_out, output, step.timeout)
@@ -686,9 +800,24 @@ def run_step(step: Step, workdir: Path, run_root: Path, repo: Path | None = None
     try:
         env = _env(run_root, repo, extra_env)
         ran, note = python_fallback(step, env, workdir)
-        # The output goes to the checker's own temp dir, which no step is told about.
-        with tempfile.TemporaryFile() as out:
-            raw = _run_in(ran, workdir, env, out)
+        rec = stream.open_record() if launcher_argv(ran.argv) is not None else None
+        # `python -m pytest` and `python -m unittest` start through launch.py: the repo cannot shadow the runner
+        argv = launcher_argv(ran.argv, "-" if rec is None else str(rec.write_fd))
+        launched = ran if argv is None else dataclasses.replace(ran, argv=argv)
+        try:
+            if _NT:
+                # The output goes to the checker's own temp dir, which no step is told about.
+                with tempfile.TemporaryFile() as out:
+                    raw = _run_in(launched, workdir, env, out)
+            else:
+                cap = _Capture()
+                try:
+                    raw = _run_in(launched, workdir, env, cap, () if rec is None else (rec.write_fd,))
+                finally:
+                    cap.kept()  # a no-op when the run already read it; else it closes the pipe
+        finally:
+            facts = rec.finish() if rec is not None else None
+        raw = dataclasses.replace(raw, record=facts)
         return dataclasses.replace(raw, ran=ran.argv) if note else raw
     except OSError as exc:
         return _not_started(step, exc.strerror or str(exc))
@@ -832,9 +961,87 @@ def _delete_nt(run_root: Path) -> None:
     shutil.rmtree(run_root, onerror=lambda func, path, _exc: _retry(func, path, quietly=True))
 
 
-def _setup(setting: Setting, tree: Path, run_root: Path, checked: str, repo: Path | None = None) -> RerunResult:
+def _digest(path: Path) -> str:
+    """A fingerprint of one file as it stands: its content (or a link's target), never followed through a link."""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return "gone"
+    if stat.S_ISLNK(st.st_mode):
+        try:
+            return "link " + os.readlink(path)
+        except OSError:
+            return "gone"
+    if not stat.S_ISREG(st.st_mode):
+        return "not a file"
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0))
+    except OSError:
+        return "unreadable"
+    with os.fdopen(fd, "rb") as f:
+        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            return "not a file"
+        digest = hashlib.sha256()
+        while chunk := f.read(1 << 20):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _hash(text: str) -> str:
+    """The SHA-256 of a text."""
+    return hashlib.sha256(text.encode("utf-8", errors="surrogateescape")).hexdigest()
+
+
+def _git_dir_files(top: Path, name: str) -> str:
+    """A fingerprint of the files under one of the repo's own git folders (`hooks`, `info`): what a planted hook is."""
+    # `--git-path hooks` follows core.hooksPath, which every git call here overrides: ask for the common git dir instead
+    found = git(top, "rev-parse", "--git-common-dir").strip()
+    root = (Path(found) if os.path.isabs(found) else top / found) / name
+    entries = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames.sort()
+        for file in sorted(filenames):
+            path = os.path.join(dirpath, file)
+            entries.append(f"{os.path.relpath(path, root)} {_digest(Path(path))}")
+    return _hash("\n".join(entries))
+
+
+def repo_state(top: Path) -> dict[str, str]:
+    """What a re-run must leave as it found it in the real repo, as a name for each part and a fingerprint of it: HEAD,
+    the branches and tags, which files differ and how (the index), git's config, its hooks and info files, and the
+    content of every uncommitted file. The checker only reads the repo; code run in the copy has no reason to change
+    any of it."""
+    state = {
+        "HEAD": git(top, "rev-parse", "HEAD").strip(),
+        "branches and tags": _hash(git(top, "for-each-ref") + git(top, "symbolic-ref", "-q", "HEAD", check=False)),
+        "the index": _hash(git(top, "status", "--porcelain=v2", "-z", "--untracked-files=all",
+                               "--ignore-submodules=dirty")),
+        "git config": _hash(git(top, "config", "--local", "-z", "--list", check=False)),
+        "git hooks": _git_dir_files(top, "hooks"),
+        "git info files": _git_dir_files(top, "info"),
+    }
+    for _letter, path in uncommitted(top):
+        parts = _parts(path)
+        state[f"file {_shown(path)}"] = _digest(top.joinpath(*parts)) if parts else "skipped"
+    return state
+
+
+def repo_moved(before: dict[str, str], after: dict[str, str]) -> str | None:
+    """Naming what differs between two repo_state results (at most 5 names), or None when nothing does."""
+    names = [name for name in dict.fromkeys([*before, *after]) if before.get(name) != after.get(name)]
+    if not names:
+        return None
+    return ", ".join(names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "")
+
+
+def _setup(setting: Setting, tree: Path, run_root: Path, checked: str, repo: Path | None = None,
+           deadline: float | None = None) -> RerunResult:
     """Run the setup steps in order, stopping at the first that does not pass; one row named setup for them all."""
     for step in setting.setup:
+        step = _clipped(step, deadline)
+        if step.timeout <= 0:
+            return RerunResult(SETUP, step.argv, "could_not_run", f"{step.name} {_late()}", None, None, None, None,
+                               checked)
         raw = run_step(step, tree, run_root, repo)
         outcome, reason = classify(raw, is_setup=True, setup_configured=True)
         if outcome != "pass":
@@ -879,13 +1086,18 @@ def _release_signals() -> None:
     _earlier.clear()
 
 
+def _results_counts(xml: Path | None) -> tuple[int, int, int] | None:
+    """(failed, passed, skipped) from a pytest results file, or None when there is none or it cannot be read."""
+    data = None if xml is None else read_repo_file(xml, _RESULTS_CAP)
+    return None if data is None else junit_counts(data)
+
+
 def _results_check(xml: Path | None) -> tuple[str, str] | None:
     """For a pytest step that exited 0: None when its results file shows a clean run, else the outcome and reason that
     replace the pass. A missing or unreadable file, a failure it records, or no test that passed is not a pass."""
     if xml is None:
         return None
-    data = read_repo_file(xml, _RESULTS_CAP)
-    counts = None if data is None else junit_counts(data)
+    counts = _results_counts(xml)
     if counts is None:
         return "could_not_run", "pytest exited 0 but wrote no readable results file, so the pass cannot be confirmed"
     failed, passed, skipped = counts
@@ -912,14 +1124,20 @@ def _unittest_check(output: str) -> tuple[str, str] | None:
     return None
 
 
-def _judge(raw: RawRun, step: Step, tree: Path, xml: Path | None, setup_configured: bool) -> tuple[str, str]:
-    """The outcome and reason of one command's run, from its exit, its output and (pytest) its results file."""
+def _judge(raw: RawRun, step: Step, tree: Path, xml: Path | None, setup_configured: bool,
+           compare: bool = True) -> tuple[str, str]:
+    """The outcome and reason of one command's run, from its exit, its output, (pytest) its results file and the
+    runner's live record. `compare` says the results file is read with the live record's counts (a pytest run with its
+    plugins off); a run with the user's plugins keeps only the record's failures and its end."""
     outcome, reason = classify(raw, is_setup=False, setup_configured=setup_configured, tree=tree)
     if outcome == "pass":
         if (checked := _results_check(xml) or (_unittest_check(raw.output) if _is_unittest(raw.ran or step.argv) else None)) is not None:
             outcome, reason = checked
         elif raw.ran:
             reason = f"ran with {_label(raw.ran, step.argv)}: {step.argv[0]} was not found"
+        if outcome == "pass" and (live := stream.contradiction(
+                raw.record, raw.exit_code, _results_counts(xml) if compare else None)) is not None:
+            outcome, reason = live
     if xml is not None and outcome == "failed" and raw.exit_code in _NO_PLUGIN_CODES and \
             not summarize(raw.output).collection_error:
         outcome, reason = "could_not_run", NEEDS_PLUGIN
@@ -961,6 +1179,7 @@ def rerun_all(repo: Path, setting: Setting, base: str | None = None) -> tuple[tu
         try:
             try:
                 info = prepare_copy(repo, run_root / "tree")
+                before = repo_state(repo)
             except (UnsafeRepoConfig, CloneTimeout):
                 # a copy that did not finish in time is not a verdict on the work: the caller reports it as git not run
                 raise
@@ -975,10 +1194,11 @@ def rerun_all(repo: Path, setting: Setting, base: str | None = None) -> tuple[tu
                              for s in names), None
             tree, checked = run_root / "tree", _code_checked(info)
             started = time.monotonic()
+            deadline = started + _MAX_SECONDS
             setup = None
             if setting.setup:
                 running = names[0]
-                setup = _setup(setting, tree, run_root, checked, repo)
+                setup = _setup(setting, tree, run_root, checked, repo, deadline)
                 results.append(setup)
             stopped = f"setup failed: {setup.reason}" if setup is not None and setup.outcome != "pass" else None
             for step in setting.commands:
@@ -988,12 +1208,17 @@ def rerun_all(repo: Path, setting: Setting, base: str | None = None) -> tuple[tu
                     results.append(RerunResult(step.name, step.argv, "could_not_run", stopped or limit, None, None, None,
                                                None, checked))
                     continue
-                step = dataclasses.replace(step, timeout=min(step.timeout, max(1, int(_MAX_SECONDS - (time.monotonic() - started)))))
-                results.append(_command(step, tree, run_root, repo, len(results), bool(setting.setup), checked))
+                step = dataclasses.replace(step, timeout=min(step.timeout, max(1, int(deadline - time.monotonic()))))
+                results.append(_command(step, tree, run_root, repo, len(results), bool(setting.setup), checked,
+                                        deadline))
                 running = None
             if base is not None and any(r.outcome == "failed" for r in results):
                 running = Step("base", (), 0)
-                results = _at_base(repo, setting, results, base, run_root, started)
+                results = _at_base(repo, setting, results, base, run_root, started, deadline)
+            moved = repo_moved(before, repo_state(repo))
+            if moved is not None:
+                # the re-run ran the change's own code; whatever it did to the real repo, no result of it can be trusted
+                raise RepoChanged(f"the repo changed while the check ran ({moved})")
             return tuple(results), info
         except Interrupted as stop:
             note = str(stop)
@@ -1017,12 +1242,15 @@ def _failing(result: RerunResult) -> set[str]:
 
 
 def _at_base(repo: Path, setting: Setting, results: list[RerunResult], base: str, run_root: Path,
-             started: float) -> list[RerunResult]:
+             started: float, deadline: float | None = None) -> list[RerunResult]:
     """Run each failed command once at the base commit; a row whose failing tests all fail there too is marked, since
     the session did not break them. A base that cannot be checked out, or a command with no per-test results, leaves
     the row as it was."""
+    # the base run has a folder of its own, with a name the changed code could not know while it ran: no HOME, TMPDIR
+    # or file the head run left behind can steer it
+    own = Path(tempfile.mkdtemp(prefix="base-", dir=run_root))
     try:
-        prepare_copy(repo, run_root / "base-tree", base)
+        prepare_copy(repo, own / "tree", base)
     except UnsafeRepoConfig:
         raise
     except (GitError, OSError):
@@ -1034,7 +1262,11 @@ def _at_base(repo: Path, setting: Setting, results: list[RerunResult], base: str
         if result.outcome != "failed" or step is None or not (here := _failing(result)) or _limit(n + 1, started):
             out.append(result)
             continue
-        there = _command(step, run_root / "base-tree", run_root, repo, n + 100, bool(setting.setup), "")
+        step = _clipped(step, deadline)
+        if step.timeout <= 0:
+            out.append(result)  # no time is left for the base run: the row stays as it was
+            continue
+        there = _command(step, own / "tree", own, repo, n + 100, bool(setting.setup), "", deadline)
         out.append(dataclasses.replace(result, fails_at_base=there.outcome == "failed" and here <= _failing(there)))
     return out
 
@@ -1048,16 +1280,31 @@ def _below(tree: Path, folder: str) -> Path:
     return inside if parts and os.path.isdir(inside) and os.path.realpath(inside).startswith(os.path.realpath(tree)) else tree
 
 
+def _late() -> str:
+    """The reason for a step the time cap leaves no time to start."""
+    if _MAX_SECONDS >= 3600:
+        return f"limit: the re-run steps together took more than {_MAX_SECONDS // 3600} hours"
+    return f"limit: the re-run steps together took more than {_MAX_SECONDS} s"
+
+
+def _clipped(step: Step, deadline: float | None) -> Step:
+    """The step with its timeout cut to the time left before the deadline (0 when none is left); no deadline, no cut."""
+    if deadline is None:
+        return step
+    return dataclasses.replace(step, timeout=min(step.timeout, max(0, int(deadline - time.monotonic()))))
+
+
 def _limit(position: int, started: float) -> str | None:
     """Why a step must not start: too many steps or too much time spent already; None when it may start."""
     if position > _MAX_STEPS:
         return f"limit: more than {_MAX_STEPS} re-run steps"
     if time.monotonic() - started >= _MAX_SECONDS:
-        return f"limit: the re-run steps together took more than {_MAX_SECONDS // 3600} hours"
+        return _late()
     return None
 
 
-def _command(step: Step, tree: Path, run_root: Path, repo: Path, n: int, setup_configured: bool, checked: str) -> RerunResult:
+def _command(step: Step, tree: Path, run_root: Path, repo: Path, n: int, setup_configured: bool, checked: str,
+             deadline: float | None = None) -> RerunResult:
     """One command's row. A pytest step runs with plugin autoload off first, which gives trusted per-test results; one
     that does not pass that way runs again as the user has it, and that run decides."""
     tree = _below(tree, step.cwd)
@@ -1067,9 +1314,12 @@ def _command(step: Step, tree: Path, run_root: Path, repo: Path, n: int, setup_c
     outcome, reason = _judge(raw, step, tree, xml, setup_configured)
     plugins = False
     if strict and (outcome == "failed" or (outcome == "could_not_run" and raw.exit_code in _NO_PLUGIN_CODES)):
-        run, xml = _with_results(step, run_root, n + 1000)
+        run, xml = _with_results(_clipped(step, deadline), run_root, n + 1000)
+        if run.timeout <= 0:
+            return RerunResult(step.name, step.argv, "could_not_run", _late(), raw.exit_code, raw.signal, None, None,
+                               checked)
         raw = run_step(run, tree, run_root, repo, None)
-        outcome, reason = _judge(raw, step, tree, xml, setup_configured)
+        outcome, reason = _judge(raw, step, tree, xml, setup_configured, compare=False)
         plugins = outcome == "pass"
         reason = PLUGIN_RUN if plugins else reason
     summary = summarize(raw.output)

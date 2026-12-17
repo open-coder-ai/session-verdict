@@ -139,9 +139,13 @@ def test_a_base_that_is_a_tree_id_is_not_printed_with_at_none(tmp_path):
     assert "| base none (from `--base`, not used) |" in report and "@ none" not in report
 
 
-def test_a_hex_looking_branch_name_is_shown_by_its_name(tmp_path):
+def test_a_hex_looking_branch_name_is_refused_not_read_as_a_ref(tmp_path):
+    """SV-FIX-BASE: a branch named like the commit's own short id is a name the agent could have made, so the id is
+    never read through it: the base is refused with the ref named, and the full id still works."""
     work, base, _ = clone(tmp_path)
     name = base[:7]  # a branch named like the commit's own short id
     run(work, "branch", name, base)
     got = resolve_base(work, name, None)
-    assert got.ref == name and got.commit == base
+    assert got.commit is None and not got.independent and f"refs/heads/{name}" in got.problems[0]
+    full = resolve_base(work, base, None)
+    assert full.commit == base and full.independent

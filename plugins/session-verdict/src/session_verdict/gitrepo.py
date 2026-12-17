@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import atexit
+import contextvars
 import errno
 import json
 import math
@@ -12,6 +13,7 @@ import stat
 import subprocess
 import tempfile
 import threading
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -571,12 +573,17 @@ def _env(file_transport: bool = False) -> dict:
     env.update(
         GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0", LC_ALL="C", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
         GIT_NO_LAZY_FETCH="1",
+        # a graft file changes a commit's parents under its id, as a planted refs/replace entry changes its content
+        GIT_GRAFT_FILE=os.devnull,
     )
     # command-line config outranks the repo's own, so a planted key cannot undo these; no protocol means no lazy fetch
     # log.showSignature and merge.verifySignatures would make log, show and merge start gpg on a gpgsig header
     fixed = [("core.fsmonitor", "false"), ("log.showSignature", "false"), ("merge.verifySignatures", "false"),
              ("core.hooksPath", no_hooks_dir()), ("protocol.allow", "never"),
-             ("protocol.ext.allow", "never"), ("protocol.file.allow", "user" if file_transport else "never")]
+             ("protocol.ext.allow", "never"),
+             # a graft file is never read, so git's hint about it must not stand in for the real cause of an error;
+             # a commit-graph file is a cache whose parents are not checked against the commits
+             ("advice.graftFileDeprecated", "false"), ("core.commitGraph", "false"), ("protocol.file.allow", "user" if file_transport else "never")]
     excludes = global_ignore().excludes
     if excludes:
         # the one key read from the global config, which is otherwise left out (GIT_CONFIG_GLOBAL=/dev/null)
@@ -649,6 +656,54 @@ def _run(argv: list[str], cwd: Path, env: dict, timeout: int | None = None) -> s
     return subprocess.CompletedProcess(argv, proc.returncode, bytes(out), bytes(err))
 
 
+_SHALLOW: dict[tuple, bool] = {}
+
+
+def _shallow_planted(repo: Path, also: tuple[Path, ...]) -> bool:
+    """Whether the repo's shallow file cuts history that is in fact present, so it was written to hide commits.
+
+    A real shallow clone lists commits whose parents are missing from the object store. A file whose every commit has
+    its parents (or names nothing that exists) cuts nothing real; git would still stop the walk there, so the file is
+    ignored for history. Asked once per file state.
+    """
+    try:
+        files = [Path(d, "shallow") for d in _gitdirs(Path(repo).resolve()) if os.path.lexists(Path(d, "shallow"))]
+    except (OSError, ValueError, IndexError, _Bad):
+        return False
+    if not files:
+        return False  # the usual case: no file, and no process is started
+    path = files[-1]
+    env = _env()
+    env["PATH"] = absolute_path(repo, also)
+    env["GIT_SHALLOW_FILE"] = os.devnull
+    exe = git_exe(repo, also)
+
+    def ask(*args: str) -> subprocess.CompletedProcess:
+        return _run([exe, "--no-replace-objects", *args], repo, env)
+
+    try:
+        st = os.lstat(path)
+        key = (str(repo), str(path), st.st_mtime_ns, st.st_size)
+        if key in _SHALLOW:
+            return _SHALLOW[key]
+        if not stat.S_ISREG(st.st_mode) or st.st_size > 1 << 20:
+            return False  # not a plain small file: left to git, which reads it as it does today
+        ids = [w for w in path.read_text(encoding="ascii", errors="replace").split() if _FULL_ID.fullmatch(w)]
+        cut = False
+        for oid in ids[:_MAX_SHALLOW_IDS]:
+            body = ask("cat-file", "commit", oid)
+            if body.returncode != 0:
+                continue
+            for line in body.stdout.split(b"\n\n", 1)[0].decode("utf-8", errors="replace").splitlines():
+                parent = line.removeprefix("parent ").strip() if line.startswith("parent ") else None
+                if parent and ask("cat-file", "-e", parent).returncode != 0:
+                    cut = True
+        _SHALLOW[key] = not cut
+        return not cut
+    except (OSError, subprocess.TimeoutExpired, GitOutputTooLarge):
+        return False
+
+
 def _git(repo: Path, args: tuple[str, ...], check: bool, file_transport: bool = False,
          also: tuple[Path, ...] = (), timeout: int | None = None) -> subprocess.CompletedProcess:
     """Guard repo on every call, then run git under the fixed config; raise GitError on failure when check.
@@ -666,6 +721,8 @@ def _git(repo: Path, args: tuple[str, ...], check: bool, file_transport: bool = 
         argv = [git_exe(repo, also), "--no-replace-objects", *args]
         env = _env(file_transport)
         env["PATH"] = absolute_path(repo, also)
+        if _shallow_planted(repo, also):
+            env["GIT_SHALLOW_FILE"] = os.devnull
         done = _run(argv, repo, env) if timeout is None else _run(argv, repo, env, timeout)
     except subprocess.TimeoutExpired as exc:
         raise GitTimeout(f"git {sub} timed out after {_TIMEOUT if timeout is None else timeout} s") from exc
@@ -734,9 +791,49 @@ def _commit(repo: Path, rev: str) -> str | None:
     return _ok(repo, "rev-parse", "--verify", "-q", f"{rev}^{{commit}}")
 
 
+_HEX_ID = re.compile(r"[0-9a-fA-F]{4,64}")
+_PEELED_ID = re.compile(r"([0-9a-fA-F]{4,64})(?:\^\{commit\}|\^0|~0)")
+_FULL_ID = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
+_MAX_ID_MATCHES = 16
+_MAX_SHALLOW_IDS = 64
+
+
+def _object_commits(repo: Path, hexid: str) -> list[str]:
+    """The full ids of the commits whose id starts with hexid, found among objects only, never through a ref.
+
+    `git rev-parse <hex>` prefers a ref of that name, and a ref is a name the judged agent can create, so the id is
+    resolved with --disambiguate, which prints object ids and reads no ref. At most _MAX_ID_MATCHES are looked at.
+    """
+    out = _ok(repo, "rev-parse", f"--disambiguate={hexid.lower()}") or ""
+    found = [line for line in out.splitlines() if _FULL_ID.fullmatch(line)][:_MAX_ID_MATCHES]
+    return [oid for oid in found if _ok(repo, "cat-file", "-t", oid) == "commit"]
+
+
+def _typed_id(repo: Path, text: str) -> BaseInfo:
+    """A typed hex id as a base: an object, never a ref. Refused when it matches no commit or more than one, or when
+    an abbreviated id has a ref of the same name (git would read the ref, which the agent can move)."""
+    shown = untrusted(text)
+    commits = _object_commits(repo, text)
+    if not commits:
+        return BaseInfo(text, None, (f"base {shown} was not found in this repo as a commit id",))
+    if len(commits) > 1:
+        return BaseInfo(text, None, (f"base {shown} matches more than one commit; pass more digits or the full id",))
+    if not _FULL_ID.fullmatch(text.lower()):
+        ref = _ok(repo, "rev-parse", "--symbolic-full-name", text)
+        if ref:
+            why = (f"base {shown} is a commit id and also the name of the ref {untrusted(ref)}, which the agent could "
+                   "have made; pass the full commit id, or rename the ref")
+            return BaseInfo(text, None, (why,))
+    return BaseInfo(None, commits[0], (), independent=True)
+
+
 def repo_facts(repo: Path) -> RepoFacts:
     """Whether repo is a git repo with commits, its branch, head and tree, and what stands in the way."""
     if _ok(repo, "rev-parse", "--is-inside-work-tree") != "true":
+        if os.path.lexists(Path(repo, ".git")) and not os.access(Path(repo, ".git"), os.R_OK | os.X_OK):
+            # a .git entry is there but this user cannot read it: not the same as a folder with none
+            why = "git could not read the .git entry here (permission denied), so this is not known to be a git repository"
+            return RepoFacts(False, False, None, None, None, (why,))
         return RepoFacts(False, False, None, None, None, ("not a git repository (or not inside its working tree)",))
     head = _commit(repo, "HEAD")
     branch = _ok(repo, "symbolic-ref", "-q", "--short", "HEAD")
@@ -796,8 +893,9 @@ def _recorded_base(repo: Path, rec) -> BaseInfo | str:
     whether the hook wrote it (an older ancestor and a commit made in the session pass, and are labelled).
     """
     head = rec.head or ""
-    commit = _commit(repo, head)
-    if commit is None or commit != head:
+    # the recorded id is read as an object only: a ref of the same name must not stand in for it
+    commit = head if _FULL_ID.fullmatch(head) and _ok(repo, "cat-file", "-t", head) == "commit" else None
+    if commit is None:
         return f"the recorded base `{untrusted(head[:12])}` is not a commit in this repo"
     if _git(repo, ("merge-base", "--is-ancestor", commit, "HEAD"), False).returncode != 0:
         return f"the recorded base `{untrusted(head[:12])}` is not an ancestor of HEAD"
@@ -825,20 +923,19 @@ def _default_base(repo: Path, explicit: str | None, session_start: str | None) -
     if explicit is not None:
         if explicit.startswith("-"):
             return BaseInfo(explicit, None, (f"base {untrusted(explicit)} is not a ref name",))
+        peeled = _PEELED_ID.fullmatch(explicit)
+        if _HEX_ID.fullmatch(explicit) or peeled:
+            # `<hex>^{commit}`, `<hex>^0` and `<hex>~0` name the same commit as `<hex>`: read from objects the same way
+            return _typed_id(repo, peeled.group(1) if peeled else explicit)
         commit = _commit(repo, explicit)
         if commit is None:
             return BaseInfo(explicit, None, (f"base {untrusted(explicit)} was not found in this repo",))
         full = _ok(repo, "rev-parse", "--symbolic-full-name", explicit) or ""
-        named = bool(full)
         if full.startswith("refs/heads/"):
             branch = full.removeprefix("refs/heads/")
             full = _ok(repo, "rev-parse", "--symbolic-full-name", f"{branch}@{{upstream}}") or ""
-        # a commit id given as the base has no ref name to show
-        shown = None if not named and re.fullmatch(r"[0-9a-fA-F]{4,40}", explicit) and commit.startswith(
-            explicit.lower()) else explicit
-        # only a commit id the user typed is independent: any name is a ref, and the judged agent can move a ref
-        typed = not named and re.fullmatch(r"[0-9a-fA-F]{4,40}", explicit) is not None and commit.startswith(explicit.lower())
-        return BaseInfo(shown, commit, _behind(repo, explicit, full, session_start), independent=typed)
+        # any name is a ref, and the judged agent can move a ref, so it is never independent
+        return BaseInfo(explicit, commit, _behind(repo, explicit, full, session_start))
     full = _ok(repo, "symbolic-ref", "-q", "refs/remotes/origin/HEAD")
     if full is None:
         return BaseInfo(None, None, ("origin/HEAD is not set in this repo, so there is no default base",), unset=True)
@@ -1127,19 +1224,68 @@ def _parse_diff(text: str) -> list[Hunk]:
     return hunks
 
 
-def _untracked_hunk(top: Path, path: str) -> Hunk | None:
-    """An untracked file as one whole-file addition; a symlink is its target, never followed."""
+class _Untracked:
+    """What the untracked-file reads of one check have used: bytes read, files left unread, and each file's hunk."""
+
+    def __init__(self) -> None:
+        self.spent = 0
+        self.skipped = 0
+        self.seen: dict[tuple[str, str], tuple[tuple[int, int, int], Hunk]] = {}
+
+
+_UNTRACKED: contextvars.ContextVar[_Untracked | None] = contextvars.ContextVar("untracked_reads", default=None)
+
+
+@contextmanager
+def untracked_budget():
+    """One byte budget for every untracked file read inside the block (one check), not one per call to hunks_since.
+
+    A file read once is kept under its size, time and inode, so a second call does not read it or spend more of the
+    budget. Outside the block each call has a budget of its own.
+    """
+    token = _UNTRACKED.set(_Untracked())
+    try:
+        yield
+    finally:
+        _UNTRACKED.reset(token)
+
+
+def untracked_unread() -> int:
+    """How many untracked files this check counted as changed without reading them, for the budget was spent."""
+    scope = _UNTRACKED.get()
+    return 0 if scope is None else scope.skipped
+
+
+def _untracked_hunk(top: Path, path: str, scope: _Untracked) -> Hunk | None:
+    """An untracked file as one whole-file addition; a symlink is its target, never followed.
+
+    A file that would take the check past `max_untracked_total_bytes` is a changed path with no lines."""
     full = top / path
     st = os.lstat(full)
     if stat.S_ISLNK(st.st_mode):
         lines = [os.readlink(full)]
     elif stat.S_ISREG(st.st_mode):
+        sig = (st.st_size, st.st_mtime_ns, st.st_ino)
+        key = (str(top), path)
+        kept = scope.seen.get(key)
+        if kept is not None and kept[0] == sig:
+            return kept[1]
+        if scope.spent + st.st_size > _LIMITS["max_untracked_total_bytes"]:
+            scope.skipped += 1
+            hunk = Hunk(path, 0, 0, 0, 0, (), ())
+            scope.seen[key] = (sig, hunk)
+            return hunk
         data = read_repo_file(full)
+        scope.spent += len(data) if data is not None else 0
         if data is None or b"\0" in data[:8000] or not data:  # unreadable or over the cap: seen as changed, no lines
-            return Hunk(path, 0, 0, 0, 0, (), ())
-        lines = data.decode("utf-8", errors="replace").split("\n")
-        if lines[-1] == "":
-            lines.pop()
+            hunk = Hunk(path, 0, 0, 0, 0, (), ())
+        else:
+            lines = data.decode("utf-8", errors="replace").split("\n")
+            if lines[-1] == "":
+                lines.pop()
+            hunk = Hunk(path, 0, 0, 1, len(lines), (), tuple(lines))
+        scope.seen[key] = (sig, hunk)
+        return hunk
     else:
         return None
     return Hunk(path, 0, 0, 1, len(lines), (), tuple(lines))
@@ -1159,8 +1305,9 @@ def hunks_since(repo: Path, start: str) -> list[Hunk]:
     others = others.decode("utf-8", errors="surrogateescape")
     from .detect import default_ignored
 
+    scope = _UNTRACKED.get() or _Untracked()
     for path in sorted(p for p in others.split("\0") if p and not default_ignored(p)):
-        hunk = _untracked_hunk(top, path)
+        hunk = _untracked_hunk(top, path, scope)
         if hunk is not None:
             hunks.append(hunk)
     return hunks

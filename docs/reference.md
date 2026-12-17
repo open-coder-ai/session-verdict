@@ -1268,8 +1268,8 @@ bare call, a lambda or call-at-import decorator, and any `getattr` whose name is
 output is "module-level code in <file> could change what the base tests see", Partly done, never Not done. It is read
 against the base's file, so code the base already had is not named again. Test and fixture bodies get a narrower rule, so that fixtures do not false-alarm: a store (or `setattr`, `delattr`,
 `__setattr__` call) whose root is an imported name, a module-level name of the file that is not a fresh literal, or a local
-bound to one of those (`m = app`, `mods = [app]`) is named, unless the function restores it (stores to it again after a
-`yield` or in a `finally`). A store into a parameter (a fixture object: `user.name = "x"`, `client.headers["A"] = "b"`), a
+bound to one of those (`m = app`, `mods = [app]`) is named, unless the function puts back the value it saved before
+(`old = app.f`, then `app.f = old` after the `yield` or in a `finally`; storing anything else is not a restore). A store into a parameter (a fixture object: `user.name = "x"`, `client.headers["A"] = "b"`), a
 fresh local, `self`, `cls` or a module-level name bound only to a literal (`TABLE = {}`) is not named, nor are
 `monkeypatch` and `mock.patch`, which undo themselves. Module-level `__getattr__` and `__dir__` count as import-time code,
 and so does every function in the file when import-level code introspects the module (`inspect.getmembers`,

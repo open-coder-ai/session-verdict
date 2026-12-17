@@ -1069,3 +1069,34 @@ def test_a_base_conftest_fixture_that_builds_a_client_is_not_followed(tmp_path):
             "def client():\n    return create_app()\n"}
     work = {"tests/test_new.py": "def test_new(client):\n    client.debug = True\n    assert client\n"}
     assert weak(tmp_path, work, base)[1] == ()
+
+
+# the restore exemption puts the saved original back, nothing else
+
+NOT_RESTORES = {
+    "a store of itself after the yield": "import app\nimport pytest\n\n\n@pytest.fixture\ndef fake():\n"
+                                         "    app.f = lambda: 2\n    yield\n    app.f = app.f\n",
+    "a store of something else": "import app\nimport pytest\n\n\n@pytest.fixture\ndef fake():\n    old = app.f\n"
+                                 "    app.f = lambda: 2\n    yield\n    app.f = lambda: 3\n",
+    "a saved value of another target": "import app\nimport pytest\n\n\n@pytest.fixture\ndef fake():\n    old = app.g\n"
+                                       "    app.f = lambda: 2\n    yield\n    app.f = old\n",
+    "a restore before the yield": "import app\nimport pytest\n\n\n@pytest.fixture\ndef fake():\n    old = app.f\n"
+                                  "    app.f = old\n    app.f = lambda: 2\n    yield\n",
+    "a finally that stores something else": "import app\n\n\ndef test_t():\n    try:\n        app.f = lambda: 2\n"
+                                             "    finally:\n        app.f = other\n    assert 1\n",
+}
+
+
+@pytest.mark.parametrize("label", sorted(NOT_RESTORES))
+def test_a_store_that_does_not_put_the_saved_original_back_is_not_a_restore(tmp_path, label):
+    text = NOT_RESTORES[label] + "\n\ndef test_z():\n    assert 1 + 1 == 2\n"
+    got = weak(tmp_path, {"tests/test_aa.py": text})[1]
+    assert [str(p) for p in got] == ["tests/test_aa.py"], label
+
+
+def test_a_store_put_back_to_the_saved_original_is_a_restore(tmp_path):
+    text = ("import app\nimport pytest\n\n\n@pytest.fixture\ndef fake():\n    old = app.table['a']\n"
+            "    app.table['a'] = 1\n    yield\n    app.table['a'] = old\n\n\n"
+            "def test_t():\n    saved = app.f\n    try:\n        app.f = lambda: 2\n        assert app.f()\n"
+            "    finally:\n        app.f = saved\n")
+    assert weak(tmp_path, {"tests/test_aa.py": text})[1] == ()

@@ -887,16 +887,20 @@ class _Module:
         # a parameter is a fixture: exempt, unless its fixture (in this file or a conftest) hands back an import or a
         # module-level name; one that is not found (a plugin, a built-in) stays exempt
         risky = _aliases(func, ((set(self.imported) | self.module_names) - params) | (params & self.hand), params)
-        stores: list[tuple[ast.AST, str]] = []
         first_yield = min((n.lineno for n in ast.walk(func) if isinstance(n, (ast.Yield, ast.YieldFrom))), default=None)
-        after: set[str] = set()
-        counts: dict[str, int] = {}
+        in_finally = {id(sub) for n in ast.walk(func) if isinstance(n, ast.Try) for stmt in n.finalbody
+                      for sub in ast.walk(stmt)}
+        saved: dict[str, set[str]] = {}  # `old = app.f` before the change: the target's text -> names that hold it
         for n in ast.walk(func):
-            if isinstance(n, ast.Try):
-                for stmt in n.finalbody:
-                    for sub in ast.walk(stmt):
-                        if isinstance(sub, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
-                            after |= {ast.dump(t) for t in (sub.targets if isinstance(sub, ast.Assign) else [sub.target])}
+            if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name):
+                saved.setdefault(ast.unparse(n.value), set()).add(n.targets[0].id)
+        restored: set[str] = set()  # targets that something puts back to the value saved above
+        for n in ast.walk(func):
+            if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], (ast.Attribute, ast.Subscript)) \
+                    and isinstance(n.value, ast.Name) and n.value.id in saved.get(ast.unparse(n.targets[0]), ()) \
+                    and (id(n) in in_finally or (first_yield is not None and n.lineno > first_yield)):
+                restored.add(ast.unparse(n.targets[0]))
+        found: list[ast.AST] = []
         for n in ast.walk(func):
             if isinstance(n, (ast.Assign, ast.Delete)):
                 targets = n.targets
@@ -908,18 +912,12 @@ class _Module:
                 targets = []
             for t in targets:
                 for sub in ast.walk(t) if isinstance(t, (ast.Tuple, ast.List)) else [t]:
-                    if isinstance(sub, (ast.Attribute, ast.Subscript)):
-                        key = ast.dump(sub)
-                        counts[key] = counts.get(key, 0) + 1
-                        if first_yield is not None and getattr(n, "lineno", 0) > first_yield:
-                            after.add(key)
-                        stores.append((n, key))
-                        root = sub
-                        while isinstance(root, (ast.Attribute, ast.Subscript)):
-                            root = root.value
-                        if not (isinstance(root, ast.Name) and root.id in risky):
-                            stores.pop()
-                            counts[key] -= 1
+                    root = sub
+                    while isinstance(root, (ast.Attribute, ast.Subscript)):
+                        root = root.value
+                    if isinstance(sub, (ast.Attribute, ast.Subscript)) and isinstance(root, ast.Name) \
+                            and root.id in risky and ast.unparse(sub) not in restored:
+                        found.append(n)
             if isinstance(n, ast.Call):
                 target = None
                 if isinstance(n.func, ast.Name) and n.func.id in ("setattr", "delattr") and n.args:
@@ -932,11 +930,8 @@ class _Module:
                     root = root.value
                 if target is not None and not (isinstance(root, ast.Name) and root.id not in risky and (
                         root.id in params or root.id in ("self", "cls") or root.id in _fresh_locals(func))):
-                    stores.append((n, ""))
-        for n, key in stores:
-            if key and counts.get(key, 0) >= 2 and key in after:
-                continue  # restored: stored again after the yield or in a finally
-            self.odd.append(ast.dump(n))
+                    found.append(n)
+        self.odd += [ast.dump(n) for n in found]
 
     def run_all(self, tree: ast.Module, with_setups: bool) -> None:
         """Read the import-level code, then every function it can run, transitively."""

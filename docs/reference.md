@@ -16,7 +16,8 @@ own state folder. The commands to re-run come from the first of these that appli
    so the file is **never read when you pass `--base <sha>`** (an independent base wins, and the report says the file was
    not used); when it is used, the report says "Commands from the per-repo file in session-verdict's state folder, a
    file the agent could have written (so the re-run is not independent)", gives its hash and time, and a file changed
-   after the session began caps the verdict at Partly done. Command names are 1 to 40 letters, digits, `_`, `.` or `-`
+   after the session began (its modification time, or on Linux and macOS its inode change time, whichever is later: a
+   shell can set a file's modification time back, not its change time) caps the verdict at Partly done. Command names are 1 to 40 letters, digits, `_`, `.` or `-`
    (at most 32 commands).
 2. **A `.session-verdict.json` that already exists at the base commit.** It is still read when it is there (same shape,
    below), and no document, skill or message asks for one. The report says "Commands from .session-verdict.json on the
@@ -136,7 +137,10 @@ The shape of the per-repo file and of a `.session-verdict.json` at the base:
   the default timeout is 600 seconds. `setup` is optional and runs first, in order.
 - A `.session-verdict.json` and the detection are read **only from a base commit when one is trusted**, taken in this
   order: (1) a commit id you pass as `--base <sha>` (4 to 40 hex characters naming a commit, taken before the session:
-  `--base $(git rev-parse origin/main)`), which is the only **independent** base and always wins; else (2) the commit
+  `--base $(git rev-parse origin/main)`), which is the only **independent** base and always wins. A hex id is
+  resolved among the repo's objects only, never through a ref: an abbreviated id that is also the name of a branch or
+  tag is refused with a plain line (pass the full 40-character id), and an id that matches no commit or more than one
+  is refused too; else (2) the commit
   the plugin's SessionStart hook recorded for this session and this repo (`base.json`, see "The recorded base" below),
   labelled **"recorded by the hook, not independent"**; else (3) no trusted base.
 - With no typed `--base` and no usable record, the base is the default one (`origin/HEAD`), used for the diff only, and
@@ -481,8 +485,7 @@ Each flag can only move a verdict down, except `settled_ask_done`, which can rai
 
 The plugin's `SessionStart` hook is meant to run `session-verdict record-base`. The command reads the hook's JSON from
 stdin and writes into the session's state folder, the one the check writes its report to
-(`$XDG_STATE_HOME/session-verdict/<session-id>/`). **Nothing reads these files yet: `check` ignores them and leaves
-them alone.** The command prints nothing, because a hook's stdout enters the model's context, and exits 0 on every
+(`$XDG_STATE_HOME/session-verdict/<session-id>/`). The command prints nothing, because a hook's stdout enters the model's context, and exits 0 on every
 path, because a failing `SessionStart` hook is only a non-blocking error: that holds for a bad argument, a damaged
 `data/limits.json` and a package that cannot be imported too, and in those cases nothing is written. The one exception
 is a Python older than 3.10: the launcher writes `session-verdict: needs Python 3.10 or later; this is 3.9` to stderr
@@ -992,6 +995,13 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
 - **A file of the repo is read only when it is a regular file, no link, up to 16 MiB.** A link, FIFO, device or larger
   file is unreadable: an untracked one is a changed file with no lines, an unreadable `.git/config` gives Can't tell, and a
   formatter's change to one is not compared (Can't tell, naming the file), never read as an empty file.
+  Untracked files share one budget of 16 MiB per check (`max_untracked_total_bytes`): a file past it is a changed
+  file with no lines, and "What I could not see" says how many were not read.
+- **A graft file is not read, and a shallow file that cuts nothing real is not trusted.** git runs with
+  `GIT_GRAFT_FILE` set to the null device. A `shallow` file whose commits all have their parents present is ignored for
+  history; a real shallow clone, whose boundary commits miss their parents, keeps its cut.
+- **A file-system error is one line and exit 2.** An unwritable report folder is refused before the re-run; any other
+  `OSError` from a write ends with `session-verdict: a file operation failed: ...`, never a traceback.
   Only the final path component is checked when a file is read; a folder on the way that is a link is followed. The
   formatter comparison (`_text_strict`) also refuses a link on the way (`dirlink/o.py`) and a folder that cannot be
   searched (mode 000: `lstat` is refused): both are not compared (Can't tell), and only a file or folder that is

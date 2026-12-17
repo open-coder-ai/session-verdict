@@ -42,10 +42,15 @@ def _hides_errors(argv: tuple[str, ...]) -> str | None:
         return None
     tool = next((w for w in (os.path.basename(a).removesuffix(".exe") for a in argv[:5]) if w in _HIDING), None)
     options = _HIDING[tool] if tool is not None else _HIDING_DEFAULT
-    for arg in argv[1:]:
+    for k, arg in enumerate(argv[1:], 1):
         if arg == "--":
             break
         name = arg.partition("=")[0]
+        if name in options.get("outside_config", ()):
+            # a configuration file the repo does not hold (`/dev/null`, an absolute or parent path) can switch rules off
+            value = arg.partition("=")[2] if "=" in arg else (argv[k + 1] if k + 1 < len(argv) else "")
+            if re.match(r"(?:[/\\~$]|\.\.|[A-Za-z]:)", value) or not value:
+                return f"`{inline(redact(name))}` reads rules from a file the repo does not hold"
         # a bundle of short flags (`-eq`) holds each of its letters
         letters = {f"-{c}" for c in arg[1:]} if re.fullmatch(r"-[A-Za-z]+", arg) else set()
         if name in options["exit_zero"] or letters & options["exit_zero"]:

@@ -18,7 +18,7 @@ from session_verdict.verdict import Decision
 
 SID = "6d1e5a6f-0000-4000-8000-000000000018"
 WHEN = "2026-12-01T09:00:00Z"
-AFTER = "2026-12-14T09:00:00Z"
+AFTER = "2026-12-13T14:32:30Z"  # 20 s after the rollout's last record: the session's own commit, inside the end grace
 AT = "2026-12-13T14:32:10.000Z"
 PY = sys.executable
 PASS = "3 passed in 0.10s"

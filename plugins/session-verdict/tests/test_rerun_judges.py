@@ -179,14 +179,32 @@ PLUGIN = {
 }
 
 
+def installed_plugin(tmp_path, files):
+    """The plugin installed where a user has it: in the site-packages of a Python of its own (which still sees pytest).
+    A plugin kept in the repo is not loaded: the repo's folder joins sys.path only after the plugins are."""
+    venv = tmp_path / "venv"
+    subprocess.run([PY, "-m", "venv", "--system-site-packages", str(venv)], check=True, capture_output=True)
+    python = str(venv / ("Scripts" if os.name == "nt" else "bin") / "python")
+    site_dir = subprocess.run([python, "-c", "import site; print(site.getsitepackages()[0])"], check=True,
+                              capture_output=True, text=True).stdout.strip()
+    for name, text in files.items():
+        target = Path(site_dir, name)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+    return (python, "-m", "pytest", "-q")
+
+
 def test_a_suite_that_needs_an_autoloaded_plugin_passes_and_shows_no_per_test_result(tmp_path):
-    row = one(tmp_path, PLUGIN)
+    plugin = {k: v for k, v in PLUGIN.items() if not k.startswith("tests/")}
+    row = one(tmp_path, {"tests/test_plug.py": PLUGIN["tests/test_plug.py"]}, argv=installed_plugin(tmp_path, plugin))
     assert row.outcome == "pass" and row.reason == rerun.PLUGIN_RUN
     assert row.per_test == () and row.exit_code == 0 and row.passed == 1
 
 
 def test_a_suite_that_really_fails_still_fails_with_its_per_test_results(tmp_path):
-    row = one(tmp_path, {**PLUGIN, "tests/test_plug.py": "def test_plug(plug_value):\n    assert plug_value == 8\n"})
+    plugin = {k: v for k, v in PLUGIN.items() if not k.startswith("tests/")}
+    row = one(tmp_path, {"tests/test_plug.py": "def test_plug(plug_value):\n    assert plug_value == 8\n"},
+              argv=installed_plugin(tmp_path, plugin))
     assert row.outcome == "failed" and row.failed == 1
     assert [s for _, s in row.per_test] == ["fail"]
 

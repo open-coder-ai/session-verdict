@@ -300,8 +300,8 @@ def _cap_reason(side: _Side) -> str | None:
     if head and changed and not tests:
         return detect_mod.WORDS["capped"].format(files=_shown_paths(changed))
     if head and changed:
-        return (detect_mod.WORDS["capped"].format(files=_shown_paths(changed))
-                + f"; the session also removed tests or checks from {_shown_paths(tests)}")
+        also = ", and ".join(weaken.tests_clauses(tests, _shown_paths)).replace("the session", "the session also", 1)
+        return detect_mod.WORDS["capped"].format(files=_shown_paths(changed)) + "; " + also
     return weaken.reason(() if head else changed, tests, _shown_paths) if changed or tests else None
 
 

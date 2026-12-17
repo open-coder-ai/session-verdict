@@ -4,28 +4,33 @@ A re-run whose commands come from the base is only independent evidence while th
 and what it checks are the files the base had. This module names, from the diff since the base:
 
 * the runner-config files the session changed in a way that can change what the re-run runs or skips (config_weakened);
-* the Python test files that lost test functions or checks (tests_weakened), counted by AST in the same bounded child
-  process the formatter comparison uses.
+* the Python test files that lost test functions or checks, or kept a test that can now pass without checking
+  (tests_weakened), read by AST in the same bounded child process the formatter comparison uses.
 
-Both are best-effort: a file that is too big, does not parse or cannot be compared is not counted, and a runner other
-than pytest and npm is read only for lines that skip, ignore, exclude or disable. Nothing here runs anything from the
-repo. Adding tests, adding checks, editing source and changing dependencies trip nothing.
+Both are best-effort and say so: what is named is what could not be ruled out, never what the session meant. A test
+file that cannot be read (too big, past the file limit, out of time) is named too, never skipped. A runner other than
+pytest and npm is read only for lines that skip, ignore, exclude or disable. Nothing here runs anything from the
+repo. Adding tests, adding checks, editing source, changing dependencies, and the equal rewrites (a moved or renamed
+test, parametrized or folded tests, a shared helper, `raises` in call form) trip nothing.
 """
 from __future__ import annotations
 
 import fnmatch
 import json
+import math
 import re
 from pathlib import Path, PurePosixPath
 
 from . import detect as detect_mod
-from .attribution import MAX_COMPARE_BYTES, MAX_COMPARE_FILES, MAX_COMPARE_TOTAL_BYTES, _child
+from .attribution import MAX_COMPARE_BYTES, _child
 from .gitrepo import Hunk, show_file
-from .records import read_repo_file
+from .records import MAX_REPO_FILE_BYTES, read_repo_file
 from .risk import is_test
 from .setting import Setting, Step
 
-MAX_TEST_FILES = min(MAX_COMPARE_FILES, 200)
+MAX_TEST_FILES = 200  # test files read for removed or switched-off tests; a changed file past it is named, not skipped
+MAX_TEST_BYTES = MAX_REPO_FILE_BYTES  # one test file: it is only parsed, so far more than the formatter compare reads
+MAX_TEST_TOTAL_BYTES = 2 * MAX_REPO_FILE_BYTES
 _DATA = json.loads(Path(__file__).with_name("data").joinpath("weaken.json").read_text(encoding="utf-8"))
 # a changed line that turns tests off, in a runner's config or a conftest
 _SUPPRESS = re.compile("|".join(_DATA["other_lines"]), re.IGNORECASE)
@@ -88,7 +93,27 @@ def _scripts(text: str | None):
     return data.get("scripts") if isinstance(data, dict) else None
 
 
-def _changed(top: Path, base: str, path: str, hunks: list[Hunk]) -> bool:
+def _conftest_new(top: Path, base: str, answers: dict[str, str], path: str) -> bool:
+    """Whether a changed conftest.py gained or changed a pytest hook, a hookimpl, an autouse fixture or module-level
+    code, by AST in the bounded child; True when it could not be read or the child could not tell (fails closed)."""
+    return answers.get(path, "skip") in ("new", "skip")
+
+
+def _conftest_answers(top: Path, base: str, paths: list[str], hunks: list[Hunk]) -> dict[str, str]:
+    """The child's reading of each changed conftest.py: new, same, bad (the new text does not parse), or skip."""
+    pairs, names, out = [], [], {}
+    for index, path in enumerate(paths):
+        both = _read_pair(top, base, path, hunks) if index < MAX_TEST_FILES else None
+        if both is None:
+            out[path] = "skip"
+        else:
+            pairs.append(["conftest", *both])
+            names.append(path)
+    out.update(zip(names, _child(pairs) if pairs else []))
+    return out
+
+
+def _changed(top: Path, base: str, path: str, hunks: list[Hunk], conftest: dict[str, str]) -> bool:
     """Whether the changes to one runner-config file can change what the re-run runs or skips."""
     name = PurePosixPath(path).name
     if name == "package.json":
@@ -100,7 +125,8 @@ def _changed(top: Path, base: str, path: str, hunks: list[Hunk]) -> bool:
     if name in _SECTIONED:
         return _pytest_lines_changed(top, base, path, hunks)
     if name == "conftest.py":
-        return any(h.removed or any(_SUPPRESS.search(line) for line in h.added) for h in hunks)
+        return any(h.removed or any(_SUPPRESS.search(line) for line in h.added) for h in hunks) or \
+            _conftest_new(top, base, conftest, path)
     if name == "go.mod":
         return False
     return any(_SUPPRESS.search(line) for h in hunks for line in (*h.removed, *h.added))
@@ -122,50 +148,218 @@ def config_weakened(top: Path, base: str, setting: Setting, hunks: list[Hunk]) -
         candidates += [h.path for h in hunks if any(fnmatch.fnmatchcase(PurePosixPath(h.path).name, g)
                                                     for g in _MAKEFILES)]
     found = []
-    for path in dict.fromkeys(candidates):
-        if _changed(top, base, path, [h for h in hunks if h.path == path]):
+    unique = list(dict.fromkeys(candidates))
+    conftest = _conftest_answers(top, base, [p for p in unique if PurePosixPath(p).name == "conftest.py"], hunks)
+    for path in unique:
+        if _changed(top, base, path, [h for h in hunks if h.path == path], conftest):
             found.append(path)
     return tuple(found)
 
 
-def tests_weakened(top: Path, base: str, hunks: list[Hunk]) -> tuple[str, ...]:
-    """The changed Python test files that lost test functions or checks since the base, in path order. A check is an
-    assert that can fail, an assert* or fail() call, or a raises or warns block. A file counts when a test it keeps has
-    fewer checks, or when it has fewer tests or checks and the changed test files together have fewer than before (so
-    tests moved between files are not counted). Files that are too big or do not parse are not compared."""
-    paths = sorted({h.path for h in hunks if h.path.endswith(".py") and is_test(h.path)})[:MAX_TEST_FILES]
-    pairs, names, spent = [], [], 0
-    for path in paths:
-        old, new = _old(top, base, path), _new(top, path)
-        if new is None and (top / path).exists():
-            continue  # a file that is there but cannot be read is not compared
-        old, new = old or "", new or ""
-        if len(old) > MAX_COMPARE_BYTES or len(new) > MAX_COMPARE_BYTES or spent + len(old) + len(new) > \
-                MAX_COMPARE_TOTAL_BYTES:
+class Named(str):
+    """A path, with why it is named: `removed` (tests or checks it had are gone), `off` (a test it keeps can no longer
+    fail or may not run), or `unchecked` (it could not be read, so what it holds is not known)."""
+
+    kind: str
+
+    def __new__(cls, path: str, kind: str):
+        self = super().__new__(cls, path)
+        self.kind = kind
+        return self
+
+
+def _collected(path: str) -> bool:
+    """Whether pytest collects a file by its name (test_*.py, *_test.py); a helper under tests/ is not collected."""
+    name = PurePosixPath(path).name
+    return fnmatch.fnmatchcase(name, "test_*.py") or fnmatch.fnmatchcase(name, "*_test.py")
+
+
+def _switched_off(old: dict, new: dict) -> bool:
+    """Whether a test the base had, kept under its name, can now pass without checking what it did: a skip, xfail or
+    patch it did not have, an early return, raise or skip before a check it did not have, a looser approx."""
+    gained = list(new["off"])
+    for mark in old["off"]:
+        if mark in gained:
+            gained.remove(mark)
+    return bool(gained) or new["exits"] > old["exits"] or new["loose"] > old["loose"]
+
+
+def _cut(old: dict, new: dict) -> bool:
+    """Whether a test the base had, kept under its name, checks less: fewer checks that can run and fail, or fewer
+    different parametrize cases (a list that is not a literal and changed is read as fewer)."""
+    if new["checks"] < old["checks"]:
+        return True
+    return _fewer_cases(old["params"], new["params"])
+
+
+def _fewer_cases(old: list, new: list) -> bool:
+    """Whether parametrize lists read as fewer runs: the product of the literal counts is lower, a list that could not
+    be counted changed or went, or a counted list became one that cannot be counted."""
+    old_n = [p for p in old if isinstance(p, int)]
+    new_n = [p for p in new if isinstance(p, int)]
+    old_o = [p for p in old if not isinstance(p, int)]
+    new_o = [p for p in new if not isinstance(p, int)]
+    if any(p not in new_o for p in old_o) or (old_n and any(p not in old_o for p in new_o)):
+        return True
+    return math.prod(new_n) < math.prod(old_n)
+
+
+def _file_cut(old: dict, new: dict) -> str | None:
+    """"off" or "removed" when the file-level facts got worse: a module-level patch or skip that is new, a list of
+    cases or fixture params that holds fewer different cases."""
+    if new["patches"] > old["patches"] or new["skips"] > old["skips"]:
+        return "off"
+    for name, count in old["lists"].items():
+        if name in new["lists"] and new["lists"][name] < count:
+            return "removed"
+    for name, count in old["fixtures"].items():
+        after = new["fixtures"].get(name)
+        if after is not None and after != count and not (isinstance(count, int) and isinstance(after, int)
+                                                         and after >= count):
+            return "removed"
+    return None
+
+
+def _weight(info: dict) -> int:
+    """The runs of checks a test makes: its checks times its different literal cases."""
+    cases = 1
+    for p in info["params"]:
+        cases *= p if isinstance(p, int) else 1
+    return max(info["checks"], 0) * cases
+
+
+def judge_tests(files: dict[str, tuple[dict | str, dict | str]]) -> dict[str, str]:
+    """Given, for each changed test file, what was read at the base and now (the child's sides: a dict, or "bad" for
+    text that does not parse), the files to name and why. A test is lost when its name is gone; the loss is excused
+    only by the same name, or the same body under another name, in a changed file pytest collects (a test moved or
+    renamed), or by parametrized tests that between them run at least as many checks (tests folded into one). A test
+    kept under its name is named when it checks less or can no longer fail. Linear in the number of tests."""
+    named: dict[str, str] = {}
+    lost: list[tuple[str, str, dict]] = []
+    added: list[tuple[str, str, dict]] = []
+    for path, (old, new) in files.items():
+        if new == "bad":
+            continue  # a test file that does not parse cannot run, so the re-run fails and shows it
+        old_tests = old["tests"] if old != "bad" else {}
+        new_tests = new["tests"]
+        if old != "bad":
+            fact = _file_cut(old["file"], new["file"])
+            if fact:
+                named.setdefault(path, fact)
+        elif new["file"]["patches"] or new["file"]["skips"]:
+            named.setdefault(path, "off")
+        for name, info in old_tests.items():
+            if name in new_tests:
+                if _switched_off(info, new_tests[name]):
+                    named.setdefault(path, "off")
+                if _cut(info, new_tests[name]):
+                    named[path] = "removed"
+            else:
+                lost.append((path, name, info))
+        if _collected(path):
+            added += [(path, name, info) for name, info in new_tests.items() if name not in old_tests]
+    by_name: dict[str, list] = {}
+    by_body: dict[str, list] = {}
+    for entry in added:
+        by_name.setdefault(entry[1], []).append(entry)
+        by_body.setdefault(entry[2]["body"], []).append(entry)
+    used: set[int] = set()
+    left = []
+    for path, name, info in lost:
+        match = next((e for e in by_name.get(name, []) if id(e) not in used), None) or \
+            next((e for e in by_body.get(info["body"], []) if id(e) not in used and e[2]["params"] == info["params"]),
+                 None)
+        if match is None:
+            left.append((path, name, info))
             continue
-        spent += len(old) + len(new)
-        pairs.append(["tests", old, new])
+        used.add(id(match))
+        if _cut(info, match[2]):
+            named[path] = "removed"
+        elif _switched_off(info, match[2]):
+            named.setdefault(path, "off")
+    spare = sum(_weight(e[2]) for e in added if id(e) not in used and any(isinstance(p, int) and p > 1
+                                                                          for p in e[2]["params"]))
+    for path, _name, info in sorted(left, key=lambda e: e[0]):
+        weight = _weight(info)
+        if weight <= spare and weight > 0:
+            spare -= weight
+        else:
+            named[path] = "removed"
+    return named
+
+
+def _read_pair(top: Path, base: str, path: str, hunks: list[Hunk]) -> tuple[str, str] | None:
+    """The base's and the working tree's text of a test file; None when either cannot be read or is over the limit (a
+    file the base had is told from one it did not by the hunks: a new file has no old line)."""
+    old = show_file(top, base, path)
+    existed = any(h.old_lines for h in hunks if h.path == path)
+    if old is None and existed:
+        return None
+    exists = (top / path).exists() or (top / path).is_symlink()
+    new = read_repo_file(top / path, MAX_TEST_BYTES) if exists else b""
+    if new is None or len(old or b"") > MAX_TEST_BYTES:
+        return None
+    return (old or b"").decode("utf-8", errors="replace"), new.decode("utf-8", errors="replace")
+
+
+def tests_weakened(top: Path, base: str, hunks: list[Hunk]) -> tuple[Named, ...]:
+    """The changed Python test files to name, in path order, each a `Named` path (kind removed, off or unchecked).
+
+    removed: a test the base had is gone (and not moved, renamed or folded into parametrized tests), or a test it kept
+    has fewer checks that can run and fail, or fewer different parametrize cases.
+    off: a kept test gained a skip, xfail or patch mark, an early return, raise or skip before a check, a looser
+    approx, or its file gained a module-level patch of an imported module or a module-level skip.
+    unchecked: the file could not be read, was over the size limit, did not finish in the time, or came after the file
+    limit. Nothing is ruled out for it, so it is named too (a cap that cannot be applied fails closed).
+
+    A check is an assert that can fail (not `assert True`, a tuple, `x or True`, `x == x`), an assert* or fail() call,
+    or a raises or warns block or call. Best-effort: Python only, by AST, in the same bounded child as the formatter
+    comparison; helpers are read one module deep."""
+    paths = sorted({h.path for h in hunks if h.path.endswith(".py") and is_test(h.path)})
+    named: dict[str, str] = {}
+    pairs, names, spent = [], [], 0
+    for index, path in enumerate(paths):
+        both = _read_pair(top, base, path, hunks) if index < MAX_TEST_FILES else None
+        if both is not None:
+            spent += len(both[0]) + len(both[1])
+        if both is None or spent > MAX_TEST_TOTAL_BYTES:
+            named[path] = "unchecked"
+            continue
+        pairs.append(["tests", *both])
         names.append(path)
-    if not pairs:
-        return ()
-    counts = []
-    for answer in _child(pairs):
-        parts = answer.split(":")
-        counts.append(tuple(int(p) for p in parts) if len(parts) == 5 and all(p.isdigit() for p in parts) else None)
-    seen = [(n, c) for n, c in zip(names, counts) if c is not None]
-    tests_before = sum(c[0] for _, c in seen)
-    tests_after = sum(c[2] for _, c in seen)
-    checks_before = sum(c[1] for _, c in seen)
-    checks_after = sum(c[3] for _, c in seen)
-    fewer_overall = tests_after < tests_before or checks_after < checks_before
-    return tuple(n for n, c in seen if c[4] or (fewer_overall and (c[2] < c[0] or c[3] < c[1])))
+    files: dict[str, tuple] = {}
+    for path, answer in zip(names, _child(pairs) if pairs else []):
+        try:
+            data = json.loads(answer) if answer != "skip" else None
+            sides = (data["old"], data["new"]) if isinstance(data, dict) else None
+        except (ValueError, KeyError, TypeError):
+            sides = None
+        if sides is None:
+            named[path] = "unchecked"
+        else:
+            files[path] = sides
+    for path, kind in judge_tests(files).items():
+        named[path] = kind
+    return tuple(Named(path, named[path]) for path in sorted(named))
 
 
-def reason(config: tuple[str, ...], tests: tuple[str, ...], shown) -> str:
+def reason(config: tuple[str, ...], tests: tuple[Named, ...], shown) -> str:
     """The Partly done sentence for changed runner config and weakened tests; `shown` formats a list of paths."""
     parts = []
     if config:
         parts.append(f"the session changed {shown(config)}, which sets what the re-run runs or skips")
-    if tests:
-        parts.append(f"the session removed tests or checks from {shown(tests)}")
+    parts.extend(tests_clauses(tests, shown))
     return "nothing failed, but " + ", and ".join(parts) + ", so a green re-run is not independent evidence"
+
+
+def tests_clauses(tests: tuple[Named, ...], shown) -> list[str]:
+    """One clause for each kind of reason the test files are named, as it is said in the verdict's Why line. None of
+    them says what the session meant: it says what could not be ruled out."""
+    said = []
+    for kind, words in (("removed", "the session removed tests or checks from {}"),
+                        ("off", "the session changed {}, where a test may now pass without checking or may not run"),
+                        ("unchecked", "{} could not be checked for removed tests")):
+        paths = tuple(t for t in tests if getattr(t, "kind", "removed") == kind)
+        if paths:
+            said.append(words.format(shown(paths)))
+    return said

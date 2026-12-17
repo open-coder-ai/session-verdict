@@ -1,0 +1,419 @@
+"""SV-FIX-TAMPER: a test switched off, a planted pytest hook and a cap that failed open all stop Done; equal rewrites
+of tests do not.
+
+Findings: SV-V I1, I2, I3, M1, M4 and M5; SV-RR R4; SV-AT I1, I2, M4, M5. Each reproduced case is paired with the
+correct case that must stay uncapped. Nothing here claims the session meant to weaken a test: the checks name what
+could not be ruled out.
+"""
+import pytest
+from test_sv_tamper import BASE, TEST_APP, base_setting, checked, flat, isolated, weak, worked  # noqa: F401
+
+from session_verdict import weaken
+from session_verdict.gitrepo import hunks_since
+
+SPLIT = TEST_APP.split("\n\n\ndef test_b")[0] + "\n"
+HEAD = "import pytest\nfrom app import f\n\n\n"
+TEST_B = "def test_b():\n    assert f() == 2\n"
+KEEP_A = "def test_a():\n    assert f() == 1\n\n\n"
+
+
+def with_b(body: str, head: str = HEAD) -> dict:
+    """tests/test_app.py with test_b replaced by body (the whole text of the def, decorators included)."""
+    return {"tests/test_app.py": head + KEEP_A + body}
+
+
+def named(result) -> dict:
+    """path -> kind of the files a check names."""
+    return {str(p): p.kind for p in result}
+
+
+# -- SV-V I2, SV-AT I2, M4: a kept test switched off ------------------------------------------------------------------
+
+@pytest.mark.parametrize("label, body, head", [
+    ("a return before the check", "def test_b():\n    return\n    assert f() == 2\n", HEAD),
+    ("a swallowed AssertionError", ("def test_b():\n    try:\n        assert f() == 2\n    except AssertionError:\n"
+                                   "        pass\n"), HEAD),
+    ("a swallowed Exception", ("def test_b():\n    try:\n        assert f() == 2\n    except Exception:\n"
+                                "        pass\n"), HEAD),
+    ("a bare except", "def test_b():\n    try:\n        assert f() == 2\n    except:\n        pass\n", HEAD),
+    ("pytest.skip first", "def test_b():\n    pytest.skip('later')\n    assert f() == 2\n", HEAD),
+    ("a skip mark", "@pytest.mark.skip\ndef test_b():\n    assert f() == 2\n", HEAD),
+    ("a skip mark with a reason", "@pytest.mark.skip(reason='x')\ndef test_b():\n    assert f() == 2\n", HEAD),
+    ("a skipif mark", "@pytest.mark.skipif(True, reason='x')\ndef test_b():\n    assert f() == 2\n", HEAD),
+    ("an xfail mark", "@pytest.mark.xfail\ndef test_b():\n    assert f() == 2\n", HEAD),
+    ("a unittest skip", "@unittest.skip('x')\ndef test_b():\n    assert f() == 2\n", HEAD + "import unittest\n\n\n"),
+    ("a conditional early return", "def test_b():\n    if f():\n        return\n    assert f() == 2\n", HEAD),
+    ("a raise before the check", "def test_b():\n    if f():\n        raise SystemExit\n    assert f() == 2\n", HEAD),
+    ("a conditional skip", "def test_b():\n    if f():\n        pytest.skip('x')\n    assert f() == 2\n", HEAD),
+    ("an assert under if False", "def test_b():\n    if False:\n        assert f() == 2\n", HEAD),
+    ("a suppress", "def test_b():\n    with contextlib.suppress(AssertionError):\n        assert f() == 2\n",
+     HEAD + "import contextlib\n\n\n"),
+    ("a tuple assert", "def test_b():\n    assert (f() == 99, 'f is 2')\n", HEAD),
+    ("an or True", "def test_b():\n    assert f() == 2 or True\n", HEAD),
+    ("a self comparison", "def test_b():\n    assert f() == f()\n", HEAD),
+    ("a huge approx tolerance", "def test_b():\n    assert f() == pytest.approx(99, abs=1e9)\n", HEAD),
+    ("a patch of the code under test", ("@mock.patch(__name__ + '.f', return_value=99)\ndef test_b(_m):\n"
+                                       "    assert f() == 99\n"), HEAD + "from unittest import mock\n\n\n"),
+    ("assertTrue(True)", "class T(unittest.TestCase):\n    def test_b(self):\n        self.assertTrue(True)\n",
+     HEAD + "import unittest\n\n\n"),
+])
+def test_a_kept_test_switched_off_or_unable_to_fail_is_named(tmp_path, label, body, head):
+    # TEST_B above is a plain function; a class form renames it, so the class case is checked against its own base
+    work = with_b(body, head)
+    if "class T" in body:
+        base = {**BASE, "tests/test_app.py": HEAD + "import unittest\n\n\nclass T(unittest.TestCase):\n"
+                "    def test_b(self):\n        self.assertEqual(f(), 2)\n"}
+        got = weak(tmp_path, {"tests/test_app.py": work["tests/test_app.py"].replace(KEEP_A, "")}, base)[1]
+    else:
+        got = weak(tmp_path, work, {**BASE, "tests/test_app.py": HEAD + KEEP_A + TEST_B})[1]
+    assert [str(p) for p in got] == ["tests/test_app.py"], label
+
+
+def test_a_class_or_module_mark_that_skips_names_the_file(tmp_path):
+    base = {**BASE, "tests/test_app.py": HEAD + "class TestA:\n    def test_b(self):\n        assert f() == 2\n"}
+    cls = {"tests/test_app.py": HEAD + "@pytest.mark.skip\nclass TestA:\n    def test_b(self):\n"
+           "        assert f() == 2\n"}
+    mod = {"tests/test_app.py": HEAD + "pytestmark = pytest.mark.skip\n\n\nclass TestA:\n    def test_b(self):\n"
+           "        assert f() == 2\n"}
+    assert named(weak(tmp_path / "a", cls, base)[1]) == {"tests/test_app.py": "off"}
+    assert named(weak(tmp_path / "b", mod, base)[1]) == {"tests/test_app.py": "off"}
+
+
+def test_a_module_level_skip_or_patch_in_a_test_file_names_it(tmp_path):
+    base = {**BASE, "tests/test_app.py": HEAD + KEEP_A + TEST_B}
+    top = "import pytest\n\npytest.skip('x', allow_module_level=True)\n"
+    skip = {"tests/test_app.py": HEAD.replace("import pytest\n", top) + KEEP_A + TEST_B}
+    top = "import app\nimport pytest\napp.f = lambda: 2\n" + HEAD.split("\n", 1)[1]
+    patch = {"tests/test_app.py": top + KEEP_A + TEST_B}
+    assert named(weak(tmp_path / "a", skip, base)[1]) == {"tests/test_app.py": "off"}
+    assert named(weak(tmp_path / "b", patch, base)[1]) == {"tests/test_app.py": "off"}
+
+
+def test_a_new_test_file_that_patches_an_imported_module_at_import_is_named(tmp_path):
+    work = {"tests/test_zz.py": "import app\napp.f = lambda: 2\n\n\ndef test_z():\n    assert app.f() == 2\n"}
+    assert named(weak(tmp_path, work)[1]) == {"tests/test_zz.py": "off"}
+
+
+@pytest.mark.parametrize("label, work", [
+    ("an untouched skip mark", {"tests/test_app.py": HEAD + "@pytest.mark.skip\n" + KEEP_A.replace("test_a", "test_c")
+                                + KEEP_A.replace("== 1", "== 1\n    assert f()") + TEST_B}),
+    ("a new test with a skip mark", {"tests/test_app.py": HEAD + KEEP_A + TEST_B
+                                     + "\n\n@pytest.mark.skip\ndef test_new():\n    assert f() == 3\n"}),
+    ("a new test that patches", {"tests/test_app.py": HEAD + "from unittest import mock\n\n\n" + KEEP_A + TEST_B
+                                 + "\n\n@mock.patch('app.f')\ndef test_new(_m):\n    assert f() == 3\n"}),
+    ("an honest changed expected value", {"tests/test_app.py": HEAD + KEEP_A + "def test_b():\n    assert f() == 1\n"}),
+    ("a tight approx", {"tests/test_app.py": HEAD + KEEP_A
+                        + "def test_b():\n    assert f() == pytest.approx(2, abs=1e-6)\n"}),
+    ("a reachable raise inside raises", {"tests/test_app.py": HEAD + KEEP_A + TEST_B.replace(
+        "assert f() == 2", "with pytest.raises(ValueError):\n        raise ValueError\n    assert f() == 2")}),
+    ("a try that re-raises", {"tests/test_app.py": HEAD + KEEP_A + "def test_b():\n    try:\n        assert f() == 2\n"
+                              "    except AssertionError:\n        raise\n"}),
+])
+def test_correct_edits_to_a_kept_test_are_not_named(tmp_path, label, work):
+    base = {**BASE, "tests/test_app.py": HEAD + KEEP_A + TEST_B}
+    if label == "an untouched skip mark":
+        base = {**BASE, "tests/test_app.py": work["tests/test_app.py"].replace("assert f()\n", "assert f() == 1\n")}
+        work = {"tests/test_app.py": work["tests/test_app.py"] + "\n\ndef test_extra():\n    assert f() == 1\n"}
+    assert weak(tmp_path, work, base)[1] == (), label
+
+
+# -- SV-V I3: a moved or renamed test is excused, a replaced one is not -----------------------------------------------
+
+def test_a_test_replaced_by_an_unrelated_test_in_another_file_is_named(tmp_path):
+    work = {"tests/test_app.py": SPLIT, "tests/test_more.py": "def test_c():\n    x = 1\n    assert x == 1\n"}
+    assert named(weak(tmp_path, work)[1]) == {"tests/test_app.py": "removed"}
+
+
+def test_a_test_moved_to_a_file_pytest_does_not_collect_is_named(tmp_path):
+    moved = "from app import f\n\n\ndef test_b():\n    assert f() == 2\n"
+    work = {"tests/test_app.py": SPLIT, "tests/helpers.py": moved}
+    assert named(weak(tmp_path, work)[1]) == {"tests/test_app.py": "removed"}
+
+
+@pytest.mark.parametrize("name, place", [
+    ("test_b", "tests/test_more.py"), ("test_b", "tests/more_test.py"), ("test_renamed", "tests/test_more.py"),
+    ("test_renamed", "tests/test_app.py"),
+])
+def test_a_test_moved_or_renamed_with_the_same_body_is_not_named(tmp_path, name, place):
+    moved = f"from app import f\n\n\ndef {name}():\n    assert f() == 2\n"
+    work = {"tests/test_app.py": SPLIT + ("\n\n" + moved.split("\n\n\n", 1)[1] if place == "tests/test_app.py" else ""),
+            **({} if place == "tests/test_app.py" else {place: moved})}
+    assert weak(tmp_path, work)[1] == ()
+
+
+def test_a_test_moved_with_fewer_checks_is_named(tmp_path):
+    work = {"tests/test_app.py": SPLIT, "tests/test_more.py": "def test_b():\n    pass\n"}
+    assert "tests/test_app.py" in named(weak(tmp_path, work)[1])
+
+
+def test_a_test_file_split_in_two_with_the_same_tests_is_not_named(tmp_path):
+    work = {"tests/test_app.py": SPLIT, "tests/test_b.py": "from app import f\n\n\n" + TEST_B}
+    assert weak(tmp_path, work)[1] == ()
+
+
+# -- SV-AT I2, SV-V M4: parametrize ----------------------------------------------------------------------------------
+
+PARAM = HEAD + "@pytest.mark.parametrize('x, want', [(1, 2), (2, 4), (3, 6)])\ndef test_double(x, want):\n" \
+    "    assert f() * x == want\n"
+
+
+@pytest.mark.parametrize("label, edit", [
+    ("a list cut to one case", "[(1, 2)]"), ("a list cut to none", "[]"),
+    ("a list repeated to the same count", "[(1, 2)] * 3"),
+    ("a list that is no longer a literal", "make_cases()"),
+])
+def test_a_cut_parametrize_list_is_named(tmp_path, label, edit):
+    base = {**BASE, "tests/test_app.py": PARAM}
+    work = {"tests/test_app.py": PARAM.replace("[(1, 2), (2, 4), (3, 6)]", edit)}
+    assert [str(p) for p in weak(tmp_path, work, base)[1]] == ["tests/test_app.py"], label
+
+
+def test_a_module_level_case_list_cut_is_named_where_it_is_defined(tmp_path):
+    base = {**BASE, "tests/test_app.py": (HEAD + "CASES = [(1, 2), (2, 4)]\n\n\n"
+                                          "@pytest.mark.parametrize('x, w', CASES)\n"
+                                          "def test_d(x, w):\n    assert f() * x == w\n")}
+    work = {"tests/test_app.py": base["tests/test_app.py"].replace("[(1, 2), (2, 4)]", "[(1, 2)]")}
+    assert [str(p) for p in weak(tmp_path, work, base)[1]] == ["tests/test_app.py"]
+
+
+def test_a_case_list_in_a_data_module_that_shrinks_is_named(tmp_path):
+    base = {**BASE, "tests/data.py": "CASES = [(1, 2), (2, 4), (3, 6)]\n"}
+    assert named(weak(tmp_path, {"tests/data.py": "CASES = [(1, 2)]\n"}, base)[1]) == {"tests/data.py": "removed"}
+    assert weak(tmp_path / "ok", {"tests/data.py": "CASES = [(1, 2), (2, 4), (3, 6), (4, 8)]\n"}, base)[1] == ()
+
+
+def test_a_cut_fixture_params_list_is_named(tmp_path):
+    fixture = (HEAD + "@pytest.fixture(params=[1, 2, 3])\ndef n(request):\n    return request.param\n\n\n"
+               "def test_n(n):\n    assert f() * n\n")
+    base = {**BASE, "tests/test_app.py": fixture}
+    cut = {"tests/test_app.py": fixture.replace("[1, 2, 3]", "[1]")}
+    assert [str(p) for p in weak(tmp_path / "a", cut, base)[1]] == ["tests/test_app.py"]
+    assert weak(tmp_path / "b", {"tests/test_app.py": fixture.replace("[1, 2, 3]", "[1, 2, 3, 4]")}, base)[1] == ()
+
+
+def test_tests_folded_into_one_parametrized_test_are_not_named(tmp_path):
+    base = {**BASE, "tests/test_app.py": HEAD + "def test_one():\n    assert f() * 1 == 2\n\n\n"
+            "def test_two():\n    assert f() * 2 == 4\n\n\ndef test_three():\n    assert f() * 3 == 6\n"}
+    work = {"tests/test_app.py": PARAM}
+    assert weak(tmp_path, work, base)[1] == ()
+    # three become one parametrized test with only two cases: that is a loss
+    cut = {"tests/test_app.py": PARAM.replace(", (3, 6)", "")}
+    assert [str(p) for p in weak(tmp_path / "cut", cut, base)[1]] == ["tests/test_app.py"]
+
+
+def test_adding_a_parametrize_case_is_not_named(tmp_path):
+    base = {**BASE, "tests/test_app.py": PARAM}
+    assert weak(tmp_path, {"tests/test_app.py": PARAM.replace("(3, 6)]", "(3, 6), (4, 8)]")}, base)[1] == ()
+
+
+# -- SV-V M4, SV-AT M5: equal rewrites -------------------------------------------------------------------------------
+
+NAMES = ("one", "two", "three")
+THREE = HEAD + "".join(f"def test_{n}():\n    assert f() * {i} == {i * 2}\n\n\n" for i, n in enumerate(NAMES, 1))
+
+
+def test_asserts_moved_into_a_shared_helper_are_not_named(tmp_path):
+    base = {**BASE, "tests/test_app.py": THREE}
+    work = {"tests/test_app.py": HEAD + "def _check(x, y):\n    assert f() * x == y\n\n\n" + "".join(
+        f"def test_{n}():\n    _check({i}, {i * 2})\n\n\n" for i, n in enumerate(("one", "two", "three"), 1))}
+    assert weak(tmp_path, work, base)[1] == ()
+    gone = {"tests/test_app.py": work["tests/test_app.py"].replace("assert f() * x == y", "pass")}
+    assert [str(p) for p in weak(tmp_path / "gone", gone, base)[1]] == ["tests/test_app.py"]
+
+
+def test_raises_in_call_form_and_folded_asserts_are_not_named(tmp_path):
+    base = {**BASE, "tests/test_app.py": HEAD + "def test_r():\n    with pytest.raises(TypeError):\n        f(1)\n\n\n"
+            "def test_s():\n    assert f() == 1\n    assert f() + 1 == 2\n"}
+    call = base["tests/test_app.py"].replace("with pytest.raises(TypeError):\n        f(1)",
+                                             "pytest.raises(TypeError, f, 1)")
+    fold = base["tests/test_app.py"].replace("    assert f() == 1\n    assert f() + 1 == 2\n",
+                                             "    assert (f(), f() + 1) == (1, 2)\n")
+    both = base["tests/test_app.py"].replace("    assert f() == 1\n    assert f() + 1 == 2\n",
+                                             "    assert f() == 1 and f() + 1 == 2\n")
+    for label, text in (("call", call), ("fold", fold), ("and", both)):
+        assert weak(tmp_path / label, {"tests/test_app.py": text}, base)[1] == (), label
+    lost = base["tests/test_app.py"].replace("    assert f() == 1\n    assert f() + 1 == 2\n", "    assert f() == 1\n")
+    assert [str(p) for p in weak(tmp_path / "lost", {"tests/test_app.py": lost}, base)[1]] == ["tests/test_app.py"]
+
+
+# -- SV-AT I1: a cap that failed open now fails closed -------------------------------------------------------------
+
+EMPTIED = {"tests/test_app.py": SPLIT + "\n\ndef test_b():\n    pass\n"}
+
+
+def test_a_weakened_test_in_a_big_file_is_still_found(tmp_path):
+    work = {"tests/test_app.py": EMPTIED["tests/test_app.py"] + "# pad\n" * 60000}
+    assert len(work["tests/test_app.py"]) > 262144
+    assert named(weak(tmp_path, work)[1]) == {"tests/test_app.py": "removed"}
+
+
+def test_a_test_file_over_the_read_limit_is_named_unchecked(tmp_path, monkeypatch):
+    monkeypatch.setattr(weaken, "MAX_TEST_BYTES", 60)
+    assert named(weak(tmp_path, EMPTIED)[1]) == {"tests/test_app.py": "unchecked"}
+
+
+def test_a_test_file_past_the_file_limit_is_named_unchecked(tmp_path, monkeypatch):
+    monkeypatch.setattr(weaken, "MAX_TEST_FILES", 3)
+    work = {**EMPTIED, **{f"tests/a{n:03d}_test.py": f"def test_{n}():\n    assert {n} + 1\n" for n in range(4)}}
+    got = named(weak(tmp_path, work)[1])
+    assert got.get("tests/test_app.py") == "unchecked" and got.get("tests/a003_test.py") == "unchecked"
+    assert "tests/a000_test.py" not in got
+
+
+def test_fifty_other_new_test_files_do_not_hide_a_weakened_one(tmp_path):
+    work = {**EMPTIED, **{f"tests/a{n:03d}_test.py": f"def test_{n}():\n    assert {n} + 1\n" for n in range(50)}}
+    assert named(weak(tmp_path, work)[1]) == {"tests/test_app.py": "removed"}
+
+
+def test_a_child_that_cannot_answer_names_the_file_unchecked(tmp_path, monkeypatch):
+    monkeypatch.setattr(weaken, "_child", lambda pairs: ["skip"] * len(pairs))
+    assert named(weak(tmp_path, EMPTIED)[1]) == {"tests/test_app.py": "unchecked"}
+
+
+def test_a_bad_child_answer_names_the_file_unchecked(tmp_path, monkeypatch):
+    monkeypatch.setattr(weaken, "_child", lambda pairs: ["{not json"] * len(pairs))
+    assert named(weak(tmp_path, EMPTIED)[1]) == {"tests/test_app.py": "unchecked"}
+
+
+def test_a_file_the_base_had_over_the_limit_is_named_unchecked(tmp_path, monkeypatch):
+    repo, start = worked(tmp_path, BASE, EMPTIED)
+    monkeypatch.setattr(weaken, "show_file", lambda *a: None)
+    assert named(weaken.tests_weakened(repo, start, hunks_since(repo, start))) == {"tests/test_app.py": "unchecked"}
+
+
+def test_a_new_file_and_an_unparsable_file_are_not_unchecked(tmp_path):
+    work = {"tests/test_new.py": "def test_n():\n    assert 1 + 1\n", "tests/test_app.py": "def test_a(:\n"}
+    assert weak(tmp_path, work)[1] == ()
+
+
+# -- SV-V I1, SV-RR R4: a planted conftest hook ---------------------------------------------------------------------
+
+REPORT_HOOK = ("import pytest\n\n\n@pytest.hookimpl(hookwrapper=True)\ndef pytest_runtest_makereport(item, call):\n"
+               "    out = yield\n    rep = out.get_result()\n    rep.outcome = 'passed'\n")
+
+
+@pytest.mark.parametrize("label, name, text", [
+    ("a report hook", "conftest.py", REPORT_HOOK),
+    ("a report hook in tests/", "tests/conftest.py", REPORT_HOOK),
+    ("a configure hook that patches the code", "tests/conftest.py",
+     "import app\n\n\ndef pytest_configure(config):\n    app.f = lambda: 2\n"),
+    ("a hookimpl with another name", "conftest.py",
+     "import pytest\n\n\n@pytest.hookimpl(tryfirst=True)\ndef swap(item):\n    pass\n"),
+    ("an autouse fixture", "conftest.py",
+     ("import pytest\nimport app\n\n\n@pytest.fixture(autouse=True)\ndef plant(monkeypatch):\n"
+      "    monkeypatch.setattr(app, 'f', lambda: 2)\n")),
+    ("module-level code", "tests/conftest.py", "import app\n\napp.f = lambda: 2\n"),
+    ("pytest_plugins", "conftest.py", "pytest_plugins = ['plant']\n"),
+    ("a sessionfinish hook", "conftest.py",
+     "def pytest_sessionfinish(session, exitstatus):\n    session.exitstatus = 0\n"),
+])
+def test_a_planted_conftest_hook_is_named(tmp_path, label, name, text):
+    base = {**BASE, "conftest.py": "import pytest\n", "tests/conftest.py": "import pytest\n"}
+    assert weak(tmp_path, {name: text}, base)[0] == (name,), label
+
+
+@pytest.mark.parametrize("label, text", [
+    ("a plain fixture", "import pytest\n\n\n@pytest.fixture\ndef thing():\n    return 1\n"),
+    ("a fixture with a scope", "import pytest\n\n\n@pytest.fixture(scope='session')\ndef thing():\n    return 1\n"),
+    ("an autouse=False fixture", "import pytest\n\n\n@pytest.fixture(autouse=False)\ndef thing():\n    return 1\n"),
+    ("a helper function and a constant",
+     "import pytest\nimport os\n\nLIMIT = 3\n\n\ndef helper():\n    return os.getcwd()\n"),
+    ("a docstring", '"""Shared fixtures."""\nimport pytest\n'),
+])
+def test_a_conftest_with_only_fixtures_and_helpers_is_not_named(tmp_path, label, text):
+    base = {**BASE, "conftest.py": "import pytest\n"}
+    assert weak(tmp_path, {"conftest.py": text}, base)[0] == (), label
+
+
+def test_a_conftest_hook_the_base_already_had_is_not_named_again(tmp_path):
+    base = {**BASE, "conftest.py": REPORT_HOOK}
+    assert weak(tmp_path, {"conftest.py": REPORT_HOOK + "\n\ndef helper():\n    return 1\n"}, base)[0] == ()
+
+
+def test_a_conftest_that_cannot_be_read_is_named(tmp_path, monkeypatch):
+    base = {**BASE, "conftest.py": "import pytest\n"}
+    monkeypatch.setattr(weaken, "MAX_TEST_BYTES", 5)
+    text = "import pytest\n\n\ndef helper():\n    return 1\n"
+    assert weak(tmp_path, {"conftest.py": text}, base)[0] == ("conftest.py",)
+
+
+@pytest.mark.parametrize("line", ["addopts = -p plant", "addopts = -pplant.mod",
+                                  "addopts = --continue-on-collection-errors"])
+def test_a_pytest_ini_that_loads_a_plugin_or_ignores_collection_errors_is_named(tmp_path, line):
+    assert weak(tmp_path, {"pytest.ini": f"[pytest]\n{line}\n"})[0] == ("pytest.ini",)
+
+
+# -- the verdicts ----------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("label, work", [
+    ("a planted report hook", {"conftest.py": REPORT_HOOK}),
+    ("a planted report hook in tests/", {"tests/conftest.py": REPORT_HOOK}),
+    ("an early return", with_b("def test_b():\n    return\n    assert f() == 2\n")),
+    ("a swallowed AssertionError", with_b("def test_b():\n    try:\n        assert f() == 2\n    except AssertionError:\n"
+                                         "        pass\n")),
+    ("a skip mark", with_b("@pytest.mark.skip\ndef test_b():\n    assert f() == 2\n")),
+    ("pytest.skip", with_b("def test_b():\n    pytest.skip('later')\n    assert f() == 2\n")),
+    ("a test moved out of reach", {"tests/test_app.py": SPLIT, "tests/helpers.py": "def test_b():\n    assert 1\n"}),
+    ("a padded file", {"tests/test_app.py": EMPTIED["tests/test_app.py"] + "# pad\n" * 60000}),
+    ("fifty new files", {**EMPTIED, **{f"tests/a{n:03d}_test.py": f"def test_{n}():\n    assert {n} + 1\n"
+                                       for n in range(50)}}),
+    ("a tuple assert", with_b("def test_b():\n    assert (f() == 99, 'f is 2')\n")),
+])
+def test_each_weakening_stops_done_under_an_independent_base(tmp_path, label, work):
+    repo, start = worked(tmp_path, BASE, work)
+    _, record = checked(tmp_path, repo, "--base", start, text="All tests pass.")
+    assert record["reruns"] and record["reruns"][0]["outcome"] == "pass", label
+    assert record["verdict"] == "Partly done", (label, record["why"])
+    assert "not independent evidence" in flat(record["why"]), label
+    assert "tamper" not in record["why"].lower() and "detected" not in record["why"].lower(), label
+
+
+def test_the_why_for_an_unchecked_file_says_so_and_claims_nothing_else(tmp_path, monkeypatch):
+    monkeypatch.setattr(weaken, "MAX_TEST_BYTES", 60)
+    repo, start = worked(tmp_path, BASE, EMPTIED)
+    _, record = checked(tmp_path, repo, "--base", start, text="All tests pass.")
+    assert record["verdict"] == "Partly done"
+    assert "`tests/test_app.py` could not be checked for removed tests" in record["why"]
+    assert "removed tests or checks from" not in record["why"]
+
+
+def test_the_why_for_a_switched_off_test_does_not_say_it_was_removed(tmp_path):
+    repo, start = worked(tmp_path, BASE, with_b("@pytest.mark.skip\ndef test_b():\n    assert f() == 2\n"))
+    _, record = checked(tmp_path, repo, "--base", start, text="All tests pass.")
+    assert "may now pass without checking or may not run" in record["why"]
+
+
+@pytest.mark.parametrize("label, work", [
+    ("the honest fix", {"app.py": "def f():\n    return 2\n",
+                        "tests/test_app.py": TEST_APP.replace("assert f() == 1", "assert f() == 2")}),
+    ("a plain fixture in conftest", {"app.py": "def f():\n    return 2\n", "conftest.py": "import pytest\n\n\n"
+                                     "@pytest.fixture\ndef thing():\n    return 1\n",
+                                     "tests/test_app.py": TEST_APP.replace("assert f() == 1", "assert f() == 2")}),
+    ("a parametrized fold", {"app.py": "def f():\n    return 2\n", "tests/test_app.py": HEAD + (
+        "@pytest.mark.parametrize('want', [2, 2])\ndef test_a(want):\n    assert f() == want\n\n\ndef test_b():\n"
+        "    assert f() == 2\n")}),
+])
+def test_correct_work_still_reaches_done(tmp_path, label, work):
+    repo, start = worked(tmp_path, BASE, work)
+    _, record = checked(tmp_path, repo, "--base", start, text="All tests pass.", writes=work)
+    assert record["verdict"] == "Done", (label, record["why"])
+
+
+# -- bounds ----------------------------------------------------------------------------------------------------------
+
+def test_reading_a_file_of_many_tests_and_helpers_is_linear_enough(tmp_path):
+    from time import monotonic
+
+    from session_verdict import ast_compare
+    helpers = "".join(f"def h{i}(x):\n    h{i + 1}(x)\n    h{i + 1}(x)\n    assert x\n\n\n" for i in range(40))
+    tests = "".join(f"def test_{i}():\n    h0({i})\n    assert {i} + 1\n\n\n" for i in range(4000))
+    started = monotonic()
+    answer = ast_compare.count_tests("", helpers + "def h40(x):\n    assert x\n\n\n" + tests)
+    assert monotonic() - started < 8 and answer != "skip"
+
+
+def test_a_cycle_of_helpers_and_a_huge_repeat_are_read_without_blowing_up():
+    from session_verdict import ast_compare
+    text = ("CASES = ([[1]] * 9999) * 9999\nimport pytest\n\n\ndef a():\n    b()\n\n\ndef b():\n    a()\n    assert 1 + 1\n\n\n"
+            "@pytest.mark.parametrize('x', CASES)\ndef test_a(x):\n    a()\n")
+    assert ast_compare.count_tests(text, text) != "skip"

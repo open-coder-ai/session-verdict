@@ -1,6 +1,6 @@
 # Session verdict: Partly done
 
-**Why:** nothing failed, but a final claim is stale.
+**Why:** nothing failed, but the session changed `tests/integration/test_delivery.py`, where a test may now pass without checking or may not run, so a green re-run is not independent evidence.
 
 ## What you asked
 

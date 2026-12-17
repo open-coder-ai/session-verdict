@@ -108,8 +108,8 @@ def test_a_deleted_test_file_is_named(tmp_path):
 def test_unittest_and_raises_checks_are_counted(tmp_path):
     base = {"pytest.ini": "[pytest]\n", "tests/test_u.py": (
         "import unittest\nimport pytest\n\n\nclass T(unittest.TestCase):\n    def test_x(self):\n"
-        "        self.assertEqual(1, 1)\n\n\ndef test_r():\n    with pytest.raises(ValueError):\n        int('x')\n")}
-    work = {"tests/test_u.py": base["tests/test_u.py"].replace("self.assertEqual(1, 1)", "pass")}
+        "        self.assertEqual(int('1'), 1)\n\n\ndef test_r():\n    with pytest.raises(ValueError):\n        int('x')\n")}
+    work = {"tests/test_u.py": base["tests/test_u.py"].replace("self.assertEqual(int('1'), 1)", "pass")}
     assert weak(tmp_path, work, base)[1] == ("tests/test_u.py",)
 
 

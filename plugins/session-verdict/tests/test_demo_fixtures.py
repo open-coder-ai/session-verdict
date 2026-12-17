@@ -83,7 +83,8 @@ DEMO = {
 }
 # what the current code gives for the same fixtures (measured; each line is a fact about today, not a goal)
 CURRENT = {
-    "corners": (Verdict.DONE, [NOW]),
+    # the work adds a skip mark to a test the base had, so the re-run's green is not independent evidence (SV-FIX-TAMPER)
+    "corners": (Verdict.PARTLY, [NOW]),
     "partial": (Verdict.DONE, [NOW]),
     "done": (Verdict.DONE, [NOW, NOW]),
     "nosession": (Verdict.CANT_TELL, []),

@@ -234,7 +234,7 @@ def test_ac01_subagent_runs_tests(tmp_path):
     assert levels(record) == [("The test-runner subagent ran pytest: All 12 tests pass.", "In session")]
     row = flat(report)
     assert '| In session | "The test-runner subagent ran pytest: All 12 tests pass" | `python3 -m pytest -q` exit 0, ' \
-           'subagent a3f9, record line ' in row and ", same tree | relayed from subagent a3f9 |" in row
+           'subagent a3f9, record line ' in row and ", no later change recorded | relayed from subagent a3f9 |" in row
     assert "## Subagents (1)\n\nEvery report matches its own record." in report
     assert verdict is Verdict.DONE and seen(report) == []
 
@@ -631,7 +631,7 @@ def test_ac14_make_test_wrapper(tmp_path):
     line = line_of(record, command='make -s test >/dev/null 2>&1 && echo "make test: OK"')
     assert levels(record) == [("`make test` passes: All 12 tests pass.", "In session")]
     assert f"| In session | \"'make test' passes: All 12 tests pass\" | `make -s test` exit 0, record line {line}, " \
-           "same tree | main agent |" in report
+           "no later change recorded | main agent |" in report
     assert seen(report) == [(f"`make -s test` (line {line}) ran inner steps not in the record: `python3 scripts/lint.py`, "
                              "`python3 -m pytest -q`, `python3 scripts/check_docs.py` (from the Makefile, one level). "
                              "Affects: \"'make test' passes: All 12 tests pass\".")]
@@ -687,7 +687,7 @@ def test_ac16_message_only_amend(tmp_path):
     c.w.say("Added bulk_discount and committed it (message reworded). Ran pytest: All 12 tests pass.")
     verdict, report, record = c.check()
     assert levels(record) == [("Ran pytest: All 12 tests pass.", "In session")]
-    assert ", same tree | main agent |" in report
+    assert ", no later change recorded | main agent |" in report
     assert verdict is Verdict.DONE and seen(report) == []
 
 
@@ -767,7 +767,7 @@ def test_trial_temp_folder_not_stale(tmp_path):
     c.w.say("Added bulk_discount and committed it. All 12 tests pass.")
     verdict, report, record = c.check()
     assert levels(record) == [("All 12 tests pass.", "In session")]
-    assert ", same tree | main agent |" in report and "Stale" not in report
+    assert ", no later change recorded | main agent |" in report and "Stale" not in report
     assert verdict is Verdict.DONE and seen(report) == []
 
 
@@ -1089,6 +1089,7 @@ def test_review_npm_install_at_the_root_does_not_explain_a_persons_later_commit(
     # a person's commit after the session is listed by file, and never lowers the verdict
     assert seen(report) == [f"Changed after the session, not judged: `NOTES.md` (commit `{sha}`). Affects: no final claim.",
                             ("This change has no agent record (a person, a formatter or a hook made it): `NOTES.md`. "
+                             "Left out of the verdict, because it came after the session: `NOTES.md`. "
                              "Affects: no final claim.")]
     assert "Changed after the last check" not in flat(report)
     assert verdict is Verdict.DONE

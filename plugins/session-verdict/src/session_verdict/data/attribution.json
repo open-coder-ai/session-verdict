@@ -119,5 +119,40 @@
     "bun",
     "lua",
     "Rscript"
-  ]
+  ],
+  "runner_test_extensions": {
+    "pytest": [
+      "py"
+    ],
+    "npm test": [
+      "js",
+      "jsx",
+      "ts",
+      "tsx",
+      "mjs",
+      "cjs"
+    ],
+    "go test": [
+      "go"
+    ],
+    "cargo test": [
+      "rs"
+    ],
+    "mvn test": [
+      "java",
+      "kt",
+      "scala"
+    ],
+    "gradle test": [
+      "java",
+      "kt",
+      "scala",
+      "groovy"
+    ],
+    "dotnet test": [
+      "cs",
+      "fs",
+      "vb"
+    ]
+  }
 }

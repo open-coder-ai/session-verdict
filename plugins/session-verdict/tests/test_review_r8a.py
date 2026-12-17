@@ -159,7 +159,7 @@ def test_sv12_expiring_only_the_origin_head_reflog_does_not_change_the_verdict(t
     fetched(work, T1)
     if expire:
         run(work, "reflog", "expire", "--expire=all", "refs/remotes/origin/HEAD")
-    assert check_report(tmp_path, work).splitlines()[0] == "# Session verdict: Done"
+    assert check_report(tmp_path, work).splitlines()[0] == "# Session verdict: Partly done"
 
 
 def test_sv12_the_reflog_is_a_footer_hint_on_a_marker_clone(tmp_path):

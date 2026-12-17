@@ -753,7 +753,9 @@
                "rule_selection": ["--select", "--ignore", "--extend-ignore", "--per-file-ignores", "--ignore-noqa"]},
       "flake8": {"exit_zero": ["--exit-zero"],
                  "rule_selection": ["--select", "--ignore", "--extend-ignore", "--per-file-ignores", "--disable-noqa"]},
-      "pylint": {"exit_zero": ["--exit-zero"], "rule_selection": ["--disable", "-d", "--ignore", "--ignore-paths"]},
+      "pylint": {"exit_zero": ["--exit-zero", "--fail-under"],
+                 "rule_selection": ["--disable", "-d", "--ignore", "--ignore-paths", "--errors-only", "-E"],
+                 "outside_config": ["--rcfile"]},
       "mypy": {"exit_zero": [], "rule_selection": ["--disable-error-code", "--ignore-missing-imports",
                                                    "--follow-imports"]},
       "eslint": {"exit_zero": [], "rule_selection": ["--rule", "--no-inline-config", "--no-eslintrc"]}

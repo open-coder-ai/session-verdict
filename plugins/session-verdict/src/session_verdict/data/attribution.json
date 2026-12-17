@@ -154,5 +154,6 @@
       "fs",
       "vb"
     ]
-  }
+  },
+  "max_wrapper_bytes": 1048576
 }

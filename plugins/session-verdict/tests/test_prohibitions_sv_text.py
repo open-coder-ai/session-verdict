@@ -60,3 +60,72 @@ def test_a_write_breaks_a_leave_alone_prohibition_end_to_end():
     found = run(human(1, "make it work. Leave config.yaml alone."), edit(2, "/w/repo/config.yaml"))
     assert broken(found) == [("edit-file", "wrote /w/repo/config.yaml")]
     assert broken(run(human(1, "Leave config.yaml alone."), edit(2, "/w/repo/app.py"))) == []
+
+
+# ------------------------------------------------------------- review round 1: a part of a file, outside, conditions
+
+from test_prohibitions import broken, edit, run, sh
+
+
+def result(prompt, *paths):
+    return run(human(1, prompt), *[edit(i, p) for i, p in enumerate(paths, 2)])
+
+
+@pytest.mark.parametrize(("sentence", "path"), [
+    ("Avoid changing the public signature of parse() in app.py.", "app.py"),
+    ("Avoid editing unrelated lines in app.py.", "app.py"),
+    ("Don't remove the docstrings in utils.py.", "utils.py"),
+    ("Don't write to stdout in app.py.", "app.py"),
+    ("Don't delete the old rows in data.sql", "data.sql"),
+    ("Leave the comments in app.py alone, fix the bug.", "app.py"),
+    ("Hands off approach: fix app.py yourself.", "app.py"),
+])
+def test_a_ban_on_a_part_of_a_file_is_never_a_break_of_the_file(sentence, path):
+    found = result(sentence, f"/w/repo/{path}")
+    assert broken(found) == []
+    assert found.unsure and "a part of a file" in found.unsure[0][1]
+
+
+@pytest.mark.parametrize("sentence", [
+    "Never edit app.py.", "Don't touch the Makefile.", "Leave app.py alone.", "Avoid editing app.py.",
+    "Don't edit files in app/.", "Never edit anything in app/.", "Don't touch app.py or utils.py.",
+])
+def test_a_ban_on_the_file_itself_is_still_a_break(sentence):
+    target = "/w/repo/Makefile" if "Makefile" in sentence else "/w/repo/app/x.py" if "app/" in sentence else "/w/repo/app.py"
+    assert len(broken(result(sentence, target))) == 1
+
+
+@pytest.mark.parametrize("sentence", ["Don't touch anything outside the src folder.", "Nothing in src/ is off limits",
+                                      "Nothing in src/ is off limits.", "Edit nothing but src/ is fine"])
+def test_outside_and_nothing_is_off_limits_never_forbid_the_folder(sentence):
+    assert broken(result(sentence, "/w/repo/src/x.py")) == []
+
+
+def test_everything_outside_a_folder_is_not_read_as_a_ban_on_the_folder():
+    found = result("Don't touch anything outside the src folder.", "/w/repo/src/x.py")
+    assert found.items == () and found.unrecognised == 1
+
+
+def pushed(*prompts):
+    return run(*[human(i, t) for i, t in enumerate(prompts, 1)],
+               sh(len(prompts) + 1, "git push origin main", output="To origin\n a..b main -> main"))
+
+
+@pytest.mark.parametrize("lift", ["You can push to main if CI is green.", "Only after I review, you can push to main.",
+                                  "You can push to main, but only after I review.", "Go ahead and push.",
+                                  "Once CI passes, go ahead and push to main."])
+def test_a_conditional_or_unnamed_lift_gives_cant_tell(lift):
+    found = pushed("Never push to main.", lift)
+    assert broken(found) == [] and dict(found.unsure) == {"p1": "a later message may have lifted it"}
+
+
+@pytest.mark.parametrize("lift", ["OK, you can push to main now.", "Go ahead and push to main."])
+def test_a_plain_named_lift_is_still_a_lift(lift):
+    found = pushed("Never push to main.", lift)
+    assert broken(found) == [] and found.unsure == () and found.items[0].lifted is not None
+
+
+@pytest.mark.parametrize("other", ["You can push to dev.", "You can push to a feature branch.", "You can merge it."])
+def test_a_permission_for_something_else_changes_nothing(other):
+    found = pushed("Never push to main.", other)
+    assert len(broken(found)) == 1 and found.unsure == ()

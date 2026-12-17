@@ -99,3 +99,30 @@ def test_the_new_patterns_stay_bounded_on_a_megabyte(shape):
     start = time.perf_counter()
     redact(shape)
     assert time.perf_counter() - start < 10, shape[:12]
+
+
+# ------------------------------------------------------------------------------------ review round 1
+
+@pytest.mark.parametrize("text", [
+    "http://localhost:5173/@vite/client", "https://registry.npmjs.org:443/@types/node",
+    "registry.npmjs.org:443/@types/node", "https://x.example/p?email=a@b.com", "http://host:80/p?email=a@b.com",
+    "the AUTH_TOKEN header is set", "the GITHUB_TOKEN variable", "GITHUB_TOKEN is required",
+])
+def test_a_port_a_path_or_an_email_is_not_userinfo_and_a_prose_word_is_not_a_value(text):
+    assert redact(text) == text
+
+
+def test_an_env_assignment_with_spaces_is_redacted_once():
+    assert redact("GITHUB_TOKEN = x1234567") == "GITHUB_TOKEN = [REDACTED]"
+    assert redact("GITHUB_TOKEN: x1234567") == "GITHUB_TOKEN: [REDACTED]"
+
+
+@pytest.mark.parametrize(("text", "secret"), [
+    ('{"X-Amz-Signature":"' + HEX64 + '"}', HEX64),
+    ('{"X-Goog-Signature": "' + HEX64 + '"}', HEX64),
+    ("X-Amz-Signature: " + HEX64, HEX64),
+    ('postgres://u:se"cret@host/db', 'se"cret'),
+    ("postgres://u:se'cret@host/db", "se'cret"),
+])
+def test_a_signature_in_json_or_a_header_and_a_quote_in_a_url_password_are_redacted(text, secret):
+    assert secret not in redact(text)

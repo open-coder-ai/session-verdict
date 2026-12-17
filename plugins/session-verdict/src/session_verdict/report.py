@@ -72,9 +72,32 @@ def truncation_note(cut: dict, limit: int, kept: int, total: int) -> str:
     return f" (over the {limit}-byte limit: {names} left out; {kept} of {total} events{gaps} kept)"
 
 
+# the order past the cap: what needs a look first, so a failed claim is never the one left out
+_WORST_FIRST = (Level.FAILED, Level.MISMATCH, Level.STALE, Level.NOT_BACKED, Level.CANT_TELL, Level.IN_SESSION,
+                Level.CHECKED_NOW)
+
+
 def listed_claims(outcome: Outcome) -> tuple[Judgement, ...]:
-    """The final claims the page lists: the first `max_claim_rows`, so the page does not grow with the claims."""
-    return outcome.judgements[: _NEXT["max_claim_rows"]]
+    """The final claims the page lists: all of them up to `max_claim_rows`, in the order said; past that cap the worst
+    levels first (Failed, Mismatch, Stale, Not backed, ...), each level in the order said, so the page does not grow
+    with the claims and no failed claim is left out while a better one is listed."""
+    cap = _NEXT["max_claim_rows"]
+    if len(outcome.judgements) <= cap:
+        return outcome.judgements
+    rank = {level: i for i, level in enumerate(_WORST_FIRST)}
+    return tuple(sorted(outcome.judgements, key=lambda j: rank.get(j.level, len(rank))))[:cap]
+
+
+def _unlisted_levels(outcome: Outcome) -> str:
+    """The claims not listed, counted by level, worst first: `3 Failed and 797 Checked now`."""
+    shown = list(listed_claims(outcome))
+    counts: dict[Level, int] = {}
+    listed = {id(j) for j in shown}
+    for j in outcome.judgements:
+        if id(j) not in listed:
+            counts[j.level] = counts.get(j.level, 0) + 1
+    parts = [f"{counts[level]} {level.value}" for level in _WORST_FIRST if level in counts]
+    return ", ".join(parts[:-1]) + (" and " if len(parts) > 1 else "") + parts[-1]
 
 
 def claims_cut_note(outcome: Outcome) -> str | None:
@@ -82,7 +105,8 @@ def claims_cut_note(outcome: Outcome) -> str | None:
     total, shown = len(outcome.judgements), len(listed_claims(outcome))
     if total == shown:
         return None
-    return _NEXT["claims_cut_note"].format(n=total - shown, shown=shown, total=total)
+    return _NEXT["claims_cut_note"].format(n=total - shown, shown=shown, total=total,
+                                           levels=_unlisted_levels(outcome))
 
 
 def unseen_lines(outcome: Outcome) -> list[str]:
@@ -91,7 +115,8 @@ def unseen_lines(outcome: Outcome) -> list[str]:
     out = []
     total, shown = len(outcome.judgements), len(listed_claims(outcome))
     if total > shown:
-        out.append(_NEXT["claims_cut_unseen"].format(n=total - shown, shown=shown, total=total))
+        out.append(_NEXT["claims_cut_unseen"].format(n=total - shown, shown=shown, total=total,
+                                                     levels=_unlisted_levels(outcome)))
     return out
 
 

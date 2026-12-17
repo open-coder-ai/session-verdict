@@ -92,7 +92,7 @@
     },
     {
       "name": "url_userinfo",
-      "pattern": "(://[^\\s:/@\\\"'<>]*:)(?:(?!://)[^\\s\\\"'<>])+@",
+      "pattern": "(://[^\\s:/@\\\"'<>]*:)(?![0-9]{1,5}/)(?:(?!://)[^\\s<>])+@",
       "replacement": "\\1[REDACTED]@",
       "sample": "postgres://app:s3cr3tpw@db.internal:5432/x"
     },
@@ -613,13 +613,13 @@
     },
     {
       "name": "signed_url_signature",
-      "pattern": "(?i)((?:\\bX-(?:Amz|Goog)-Signature|[?&;]Signature)=)[^\\s&\"']+",
+      "pattern": "(?i)((?:\\bX-(?:Amz|Goog)-Signature|[?&;]Signature)[\"']?[ \\t]*[=:][ \\t]*[\"']?)[^\\s&\"']+",
       "replacement": "\\1[REDACTED]",
       "sample": "https://h.example/o?X-Goog-Signature=0123456789abcdef0123456789abcdef"
     },
     {
       "name": "env_name_then_value",
-      "pattern": "((?<![A-Za-z0-9_])[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_(?:PASSWORD|PASSWD|SECRET|TOKEN|CREDENTIALS?)[ \\t]+)(?!\\[REDACTED\\])(?!(?i:(?:is|are|was|were|not|and|or|the|a|an|to|in|on|of|for|from|must|should|will|can|has|have|set|unset|missing|required|empty|env|var|variable|value|here|file|name)\\b))(?:\"[^\"]*\"|'[^']*'|[^\\s\"']+)",
+      "pattern": "((?<![A-Za-z0-9_])[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_(?:PASSWORD|PASSWD|SECRET|TOKEN|CREDENTIALS?)[ \\t]+)(?![=:])(?!\\[REDACTED\\])(?!(?i:(?:is|are|was|were|not|and|or|the|a|an|to|in|on|of|for|from|must|should|will|can|has|have|set|unset|missing|required|empty|env|var|variable|value|values|here|file|name|names|header|headers|key|keys|config|setting|settings|option|options|flag|field|param|parameter|argument|arg|environment|string|leak|leaks|leaked|exposed|present|absent|defined|undefined|exported|loaded|read|used|passed|sent|got|does|do|did|that|which|if|when|then|so|but|with|without|by|as|it|its|this|these|those|at|be|been|being)\\b))(?:\"[^\"]*\"|'[^']*'|[^\\s\"']+)",
       "replacement": "\\1[REDACTED]",
       "sample": "DB_PASSWORD hunter2secret"
     },

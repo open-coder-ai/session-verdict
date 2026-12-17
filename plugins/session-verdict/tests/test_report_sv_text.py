@@ -25,8 +25,9 @@ def section(page, title):
 def test_claim_rows_are_capped_and_the_page_says_so():
     page = render_html(many(1000))
     assert page.count('class="trow"') < 260
-    assert "800 more final claims are not listed here: only the first 200 of 1000 are shown." in page
-    assert "Only the first 200 of 1000 final claims are listed in this report; the other 800 are not shown." in section(
+    assert "800 more final claims are not listed here: only the first 200 of 1000 are shown" in page
+    assert "Not listed: 800 Checked now." in page
+    assert "Only the first 200 of 1000 final claims are listed in this report; the other 800 are not shown (800 Checked now)." in section(
         page, "What I could not see")
     assert len(page) < 150_000
 
@@ -193,3 +194,30 @@ def test_the_footer_of_a_run_that_lost_its_claims_says_so(tmp_path, monkeypatch,
             assert "left out;" in note and "claims" in note and f"over the {cap}-byte limit: " in note
             return
     raise AssertionError("no cap dropped a section")
+
+
+# ------------------------------------------------------------------------------------ review round 1: the claim cap
+
+
+def mixed(good, bad):
+    rows = tuple(judgement(f"g{i}", f"The tests in tests/test_{i}.py pass.", Level.CHECKED_NOW, "ok") for i in range(good))
+    rows += tuple(judgement(f"f{i}", f"The failing claim {i} passes.", Level.FAILED, "`test` exit 1") for i in range(bad))
+    return replace(EXAMPLES[1], judgements=rows)
+
+
+def test_failed_claims_past_the_cap_are_listed_first_and_the_rest_counted_by_level():
+    page = render_html(mixed(300, 5))
+    for i in range(5):
+        assert f"failing claim {i} passes" in page
+    assert "Not listed: 105 Checked now." in page and "(105 Checked now)" in page
+
+
+def test_failed_claims_beyond_the_row_cap_are_counted_by_level():
+    page = render_html(mixed(10, 250))
+    assert "Not listed: 50 Failed and 10 Checked now." in page
+    assert page.count('class="tg g-failed"') == 200
+
+
+def test_under_the_cap_the_order_is_the_order_said():
+    page = render_html(mixed(2, 2))
+    assert page.index("test_0.py") < page.index("failing claim 0")

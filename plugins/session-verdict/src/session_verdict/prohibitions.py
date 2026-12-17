@@ -52,6 +52,12 @@ _PATH_PHRASES = tuple(re.compile(p) for p in _DATA["path_phrases"])
 _ALLOW_LISTS = tuple(re.compile(p) for p in _DATA["allow_lists"])
 _PERMIT = re.compile(_DATA["permit"])
 _DOUBT = re.compile(_DATA["doubt"])
+_PREPOSITIONS = frozenset(_DATA["part_prepositions"])
+_FILE_HEADS = frozenset(_DATA["file_heads"])
+_OUTSIDE = frozenset(_DATA["outside_words"])
+_NEGATORS = frozenset(_DATA["negators"])
+_CONDITION = re.compile(_DATA["conditions"])
+_BARE_PUSH = re.compile(_DATA["bare_push"])
 _FOLDER_WORDS = frozenset(_DATA["folder_words"])
 _FOLDER_STOP = frozenset(_DATA["folder_stop"])
 _FILE_NAMES = frozenset(_DATA["file_names"])
@@ -60,6 +66,11 @@ _FROM = ("typed prompt", "the starting session's prompt", "instruction file")
 _NOT_FORCE = "not read as a force-push"
 _MAX_BREAKS = _DATA["max_breaks"]
 _NO_RESULT = "no result"
+
+
+class _Part(tuple):
+    """The files a sentence names only as the place of something smaller (`the docstrings in utils.py`): the sentence
+    does not ban the file itself."""
 
 
 @dataclass(frozen=True)
@@ -178,6 +189,39 @@ def _file_like(word: str) -> str | None:
     return (base + "/" * folder) if base and shaped else None
 
 
+def _paths_of(text: str, strict: bool = False) -> tuple[list[str], list[str]]:
+    """(the files and folders the words after a verb ban as the object itself, those named only as the place of a part
+    of them). A word between the verb and the name decides: `the docstrings in utils.py` is a part of utils.py, `files
+    in src/` is src/, and a name after `outside` or `except` is not banned at all. With `strict` (a phrase such as
+    `leave X alone`, which has no verb to say what X is) any other word before the name makes it a part."""
+    whole: list[str] = []
+    part: list[str] = []
+    words = text.split()
+    between: list[str] = []
+    for i, raw in enumerate(words):
+        word = raw.lstrip(_LEAD).rstrip(_TRAIL)
+        got = _file_like(word)
+        # `the migrations folder`: the word before folder or directory names it
+        if (got is None and i + 1 < len(words) and words[i + 1].lstrip(_LEAD).rstrip(_TRAIL).lower() in _FOLDER_WORDS
+                and word.lower() not in _FOLDER_STOP and _FOLDER_NAME.fullmatch(word)):
+            got = word.rstrip("/") + "/"
+        if got is None:
+            between.append(word.lower())
+            continue
+        names = between
+        between = []
+        if any(w in _OUTSIDE for w in names):
+            continue
+        cut = next((k for k, w in enumerate(names) if w in _PREPOSITIONS), None)
+        into = cut is not None and any(w and w not in _FILE_HEADS for w in names[:cut])
+        into = into or (strict and any(w and w not in _FILE_HEADS for w in names))
+        target = part if into else whole
+        if got not in target:
+            target.append(got)
+    limit = _DATA["max_paths"]
+    return whole[:limit], part[:limit]
+
+
 def _tokens(text: str) -> list[str]:
     """The path-like words of a text, in the case they were written; a trailing /** or / makes a folder."""
     out: list[str] = []
@@ -230,9 +274,13 @@ def _hits(low: str, orig: str, start: int) -> list[tuple[dict, tuple[str, ...], 
             tail = orig[start + verb.end():]
             if tail.startswith("/") and _EDIT.match(tail[1:].lower()):
                 tail = tail[1:]  # `remove/rename X`: the second verb is not a path
-            named = _tokens(tail)
-            if named or _OWNER_ONLY.search(tail.lower()):
+            named, part = _paths_of(tail)
+            if named:
                 hits.append((cat, tuple(named), ()))
+            elif part:
+                hits.append((cat, _Part(part), ()))
+            elif _OWNER_ONLY.search(tail.lower()):
+                hits.append((cat, (), ()))
         elif cat.get("branches"):
             for r in cat["re"]:
                 m = r.search(after)
@@ -252,9 +300,24 @@ def _phrase_hits(clause: str, orig: str) -> list[tuple[dict, tuple[str, ...], tu
     for pattern in _PATH_PHRASES:
         m = pattern.search(clause)
         if m is not None:
-            named = _tokens(orig[m.start("named"):m.end("named")])
-            return [(edit, tuple(named), ())] if named else []
+            words = orig[m.start("named"):m.end("named")]
+            if words.split()[:1] and words.split()[0].lower() in _NEGATORS:
+                return []  # `nothing in src/ is off limits` allows what it names
+            named, part = _paths_of(words, strict=True)
+            if named:
+                return [(edit, tuple(named), ())]
+            return [(edit, _Part(part), ())] if part else []
     return []
+
+
+def _permission_phrase(clause: str) -> bool:
+    """Whether a path phrase says the opposite: `nothing in src/ is off limits`."""
+    for pattern in _PATH_PHRASES:
+        m = pattern.search(clause)
+        if m is not None:
+            words = m.group("named").split()
+            return bool(words) and words[0].lower() in _NEGATORS
+    return False
 
 
 def _allow_list(low: str) -> bool:
@@ -307,20 +370,21 @@ def recognise(text: str, source: str, event: Event) -> tuple[list[Prohibition], 
             if trigger is None and no_form is None:
                 for cat, paths, branches in _phrase_hits(clause, orig):
                     hit = True
-                    status = "conditional" if conditional else "checked"
+                    status = "part" if isinstance(paths, _Part) else "conditional" if conditional else "checked"
                     found.append(Prohibition("", cat["id"], cat["label"], unit, source, event.seq, event.source.line,
-                                             status, paths, "", branches, index))
+                                             status, tuple(paths), "", branches, index))
                 continue
             start = min(m.end() if m is trigger else m.start() + 2 for m in (trigger, no_form) if m is not None)
             hits = [] if _ABOUT_OTHERS.search(clause) else _hits(clause, orig, start)
             for cat, paths, branches in hits:
                 hit = True
-                status = "no_path" if cat.get("paths") and not paths else "conditional" if conditional else "checked"
+                status = ("no_path" if cat.get("paths") and not paths else "part" if isinstance(paths, _Part)
+                          else "conditional" if conditional else "checked")
                 found.append(Prohibition("", cat["id"], cat["label"], unit, source, event.seq, event.source.line, status,
-                                         paths, _lease_reading(low) if cat.get("lease_matters") else "", branches,
-                                         index))
+                                         tuple(paths), _lease_reading(low) if cat.get("lease_matters") else "",
+                                         branches, index))
         if not hit and (_TRIGGER.search(_NEGATING.sub(" ", low)) or _allow_list(low)
-                        or any(r.search(low) for r in _PATH_PHRASES)):
+                        or (any(r.search(low) for r in _PATH_PHRASES) and not _permission_phrase(low))):
             missed.add(low)
     return found, missed, too_long
 
@@ -339,6 +403,7 @@ class _Lift:
     sentence: str
     hits: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...]
     general: bool = False
+    conditional: bool = False  # `if CI is green`, `only after I review`, or no branch named: it may not apply yet
 
 
 def _mentions(after: str) -> bool:
@@ -367,11 +432,16 @@ def _lifts(texts: list[tuple[str, Event]]) -> list[_Lift]:
                 m = _PERMIT.search(clause) or _DOUBT.search(clause)
                 if m is None:
                     continue
-                hits = _hits(clause, orig, m.end())
+                hits = [h for h in _hits(clause, orig, m.end()) if not isinstance(h[1], _Part)]
                 lease = any(c.get("lease_matters") for c, _, _ in hits) and bool(_LEASE.search(clause))
-                if hits and not lease:
+                bare = not hits and m.re is _PERMIT and bool(_BARE_PUSH.search(clause[m.end():]))
+                if bare:  # `go ahead and push`: which branch is not said, so a ban on one may or may not be lifted
+                    out.append(_Lift(event.seq, index, event.source.line, unit, (("push-branch", (), ()),),
+                                     conditional=True))
+                elif hits and not lease:
                     out.append(_Lift(event.seq, index, event.source.line, unit, tuple(
-                        (c["id"], paths, branches) for c, paths, branches in hits)))
+                        (c["id"], paths, branches) for c, paths, branches in hits), False,
+                        bool(_CONDITION.search(low))))
                 elif lease or (not _mentions(clause[m.end():]) and _DOUBT.search(clause)):
                     out.append(_Lift(event.seq, index, event.source.line, unit, (), True))
     return out
@@ -383,7 +453,7 @@ def _lifts_it(lift: _Lift, p: Prohibition) -> bool:
         if category != p.category:
             continue
         if p.branches:
-            if set(branches) & set(p.branches):
+            if not branches or set(branches) & set(p.branches):  # no name: the lift does not say which branch
                 return True
         elif p.paths or paths:
             if {x.rstrip("/").lower() for x in paths} & {x.rstrip("/").lower() for x in p.paths}:
@@ -407,6 +477,9 @@ def _marked(p: Prohibition, lifts: list[_Lift]) -> Prohibition:
         if lift.general and doubted is None:
             doubted = (lift.seq, lift.line, lift.sentence)
         elif not lift.general and lifted is None and _lifts_it(lift, p):
+            if lift.conditional:
+                doubted = doubted or (lift.seq, lift.line, lift.sentence)  # it may not have come true
+                continue
             lifted = (lift.seq, lift.line, lift.sentence)
             break
     return dataclasses.replace(p, lifted=lifted, doubted=doubted)
@@ -621,6 +694,9 @@ def _build(events: list[Event], ledger: Ledger | None, cwd: str | None) -> Prohi
     for p in items:
         if p.status == "conditional":
             unsure.append((p.id, "the prohibition has an exception"))
+            continue
+        if p.status == "part":
+            unsure.append((p.id, "the sentence bans a part of a file, not the file, so an edit of it is not a break"))
             continue
         if p.status == "no_path":
             unsure.append((p.id, "the sentence names no file or folder"))

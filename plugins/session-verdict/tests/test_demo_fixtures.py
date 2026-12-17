@@ -85,6 +85,20 @@ CURRENT = {
     "done": (Verdict.DONE, [NOW, NOW]),
     "nosession": (Verdict.CANT_TELL, []),
 }
+# the verdicts the scenarios were written to show: the repo's record of a known gap (SV-RP M4). The demo pages show what
+# CURRENT holds; these two stay strict xfails until the checker reads an unmet ask or a failed ask into the verdict.
+DEMO = {
+    "corners": (Verdict.NOT_DONE, [NOW, STALE]),
+    "partial": (Verdict.PARTLY, [NOW]),
+    "done": (Verdict.DONE, [NOW, NOW]),
+    "nosession": (Verdict.CANT_TELL, []),
+}
+GAP = {
+    "corners": "the scenario's Not done rests on the unmet ask 'never retry a 4xx' and a Stale claim; asks do not move the "
+               "verdict, and a configured re-run of the suite covers both claims, so neither is Stale (measured: Done)",
+    "partial": "the scenario's Partly done rests on the unmet ask 'export only the matching rows'; asks do not move the "
+               "verdict (measured: Done)",
+}
 DOCS_DEMO = Path(__file__).resolve().parents[3] / "docs" / "demo"
 
 
@@ -105,6 +119,14 @@ def test_fixture_gives_the_current_outcome(tmp_path, name):
 def test_the_committed_demo_page_shows_the_verdict_the_fixture_gives(name):
     page = (DOCS_DEMO / f"{name}.html").read_text(encoding="utf-8")
     assert f"<title>Session verdict: {html.escape(CURRENT[name][0].value)}</title>" in page
+
+
+@pytest.mark.parametrize("name", sorted(DEMO))
+def test_fixture_gives_the_verdict_the_scenario_was_written_for(tmp_path, name, request):
+    if name in GAP:
+        request.applymarker(pytest.mark.xfail(strict=True, reason=GAP[name]))
+    verdict, claim_levels, _, _ = outcome(tmp_path, name)
+    assert (verdict, claim_levels) == DEMO[name]
 
 
 def test_corners_with_no_rerun_of_the_suite_gives_stale_claims(tmp_path):

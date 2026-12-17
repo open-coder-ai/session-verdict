@@ -297,6 +297,8 @@ def source_line(setting: Setting | None) -> str | None:
 
 
 _PYTHON_PROGRAM = re.compile(r"python[0-9]{0,2}")
+# runners that need a target to run at all (mypy and eslint print usage with none)
+_TARGETS = {("mypy",): (".",), ("eslint",): (".",), ("npx", "eslint"): (".",)}
 
 
 def _canonical(argv: tuple[str, ...], rules: list[dict]) -> list[str] | None:
@@ -313,7 +315,7 @@ def _canonical(argv: tuple[str, ...], rules: list[dict]) -> list[str] | None:
             # the interpreter the agent named (python3) when it is a bare name, else the one detection names
             program = argv[0] if python and _PYTHON_PROGRAM.fullmatch(argv[0]) else words[0]
             return [program, *words[1:]]
-    return list(prefix)
+    return [*prefix, *_TARGETS.get(prefix, ())]
 
 
 def suggest(events: list[Event]) -> str | None:

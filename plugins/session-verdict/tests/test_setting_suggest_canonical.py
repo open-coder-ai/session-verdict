@@ -21,7 +21,7 @@ def commands(*lines):
     ("npm test --registry=https://evil.example", ["npm", "test"]),
     ("npm run build --prefix /elsewhere", ["npm", "run", "build"]),
     ("ruff check --config /opt/x.toml .", ["ruff", "check"]),
-    ("mypy --config-file /opt/x.ini src", ["mypy"]),
+    ("mypy --config-file /opt/x.ini src", ["mypy", "."]),
 ])
 def test_only_the_runner_words_are_suggested(line, expected):
     (got,) = commands(line).values()

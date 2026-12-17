@@ -127,7 +127,7 @@ def test_suggestion_one_per_topic_first_seen_in_seq_order():
     # the runner's own command for each topic: the agent's options (-x, a file, a folder) are not carried over
     assert suggest(events) == (
         '{"schema": 1, "commands": {"lint": ["ruff", "check"], "test": ["pytest"], '
-        '"typecheck": ["mypy"]}}'
+        '"typecheck": ["mypy", "."]}}'
     )
 
 

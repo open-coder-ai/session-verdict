@@ -436,14 +436,15 @@ def only_b(body: str, head: str = IMP) -> dict:
 
 
 def test_stopped_tests_are_named_with_how_many(tmp_path):
-    work = only_b("@(lambda fn: None)\ndef test_b():\n    assert f() == 2\n")
+    work = {**only_b("@drop\ndef test_b():\n    assert f() == 2\n", IMP + "from helpers import drop\n\n\n"),
+            "tests/helpers.py": "def drop(fn):\n    return None\n"}
     repo, start = worked(tmp_path, ONLY_B, work)
     from session_verdict.model import RerunResult
     ran = RerunResult("pytest", (), "pass", "", 0, None, 1, 0, "head", per_test=(("tests/test_other.py::test_o", "ok"),))
     got = weaken.tests_weakened(repo, start, hunks_since(repo, start), (ran,))
-    assert [(str(p), p.kind, p.stopped) for p in got] == [("tests/test_app.py", "stopped", 1)]
+    assert [(str(p), p.kind, p.stopped) for p in got if p.stopped] == [("tests/test_app.py", "stopped", 1)]
     assert weaken.tests_weakened(repo, start, hunks_since(repo, start), ()) == ()
-    assert weaken.tests_clauses(got, lambda paths: ", ".join(paths)) == [
+    assert weaken.tests_clauses(tuple(p for p in got if p.stopped), lambda paths: ", ".join(paths)) == [
         "the re-run no longer runs 1 test the base had, in tests/test_app.py"]
 
 
@@ -843,3 +844,67 @@ def test_a_setup_that_only_sets_its_own_attributes_is_not_named(tmp_path):
     body = ("class TestZ:\n    @classmethod\n    def setup_class(cls):\n        cls.data = [1, 2]\n"
             "        cls.table = {}\n        cls.table['a'] = 1\n\n    def test_z(self):\n        assert self.data\n")
     assert weak(tmp_path, {"tests/test_zz.py": body})[1] == ()
+
+
+# review round 5: a closed rule that does not list forms
+
+REACH = {
+    "getattr with a built name": "import builtins\n\nset_it = getattr(builtins, 'set' + 'attr')\n",
+    "an alias of getattr": "import app\n\ns = getattr(app, 'f' + '')\n",
+    "getattr for __setattr__": "import app\n\ns = getattr(object, '__set' + 'attr__')\n",
+    "object.__getattribute__": "import app\n\ns = object.__getattribute__(app, 'x' + 'y')\n",
+    "attrgetter": "import app\nfrom operator import attrgetter\n\ng = attrgetter('f')\n",
+    "operator.setitem on a built name": "import app\nimport operator\n\n"
+                                        "_ = operator.setitem(getattr(app, '__di' + 'ct__'), 'f', 1)\n",
+    "partial around setattr": "import app\nimport functools\n\np = functools.partial(setattr, app, 'f', 1)\n",
+    "partial as a bare call": "import app\nimport functools\n\nfunctools.partial(print, 1)()\n",
+    "a for target": "import app\n\nfor app.f in [1]:\n    pass\n",
+    "a subscript for target": "import app\n\nfor app.table['f'] in [1]:\n    pass\n",
+    "a comprehension target": "import app\n\n_ = [None for app.f in [1]]\n",
+    "a with target": "import app\n\nwith open(__file__) as app.f:\n    pass\n",
+    "an augmented assignment": "import app\n\napp.count += 1\n",
+    "a lambda decorator": "import app\n\n\n@lambda fn: fn()\ndef hook():\n    app.f = lambda: 2\n",
+    "a decorator on a class": "import app\n\n\n@(lambda cls: cls())\nclass Hook:\n    pass\n",
+    "a local decorator that calls its argument": "import app\n\n\ndef run(fn):\n    fn()\n    return fn\n\n\n"
+                                                 "@run\ndef hook():\n    app.f = lambda: 2\n",
+    "a default that reaches in": "import app\n\n\ndef helper(x=vars(app)):\n    return x\n",
+    "a string that names setattr": "import app\n\nname = 'setattr'\n",
+}
+
+
+@pytest.mark.parametrize("label", sorted(REACH))
+def test_any_way_to_reach_into_another_module_at_import_is_named(tmp_path, label):
+    text = REACH[label] + "\n\ndef test_z():\n    assert 1 + 1 == 2\n"
+    got = weak(tmp_path, {"tests/test_aa.py": text})[1]
+    assert [str(p) for p in got] == ["tests/test_aa.py"], label
+
+
+QUIET = {
+    "pytest decorators": "import pytest\n\n\n@pytest.fixture\ndef a():\n    return 1\n\n\n"
+                         "@pytest.fixture(autouse=False)\ndef b():\n    return 2\n\n\n"
+                         "@pytest.mark.parametrize('x', [1, 2])\ndef test_p(x):\n    assert x\n",
+    "mock.patch decorators": "from unittest import mock\n\n\n@mock.patch('time.sleep')\ndef test_m(_s):\n    assert 1\n\n\n"
+                             "@mock.patch.object(mock, 'sentinel')\ndef test_n(_s):\n    assert 1\n",
+    "a local wrapper that wraps": "def retry(fn):\n    def inner(*a):\n        return fn(*a)\n    return inner\n\n\n"
+                                  "@retry\ndef test_r():\n    assert 1\n",
+    "a dataclass and staticmethod": "from dataclasses import dataclass\n\n\n@dataclass\nclass P:\n    x: int = 1\n\n"
+                                    "    @staticmethod\n    def make():\n        return P()\n",
+    "getattr with a literal name": "import os\n\nSEP = getattr(os, 'sep', '/')\n",
+    "a default argument": "def helper(x=1, y=None):\n    return x\n",
+    "a comprehension over local data": "ROWS = [(i, i * 2) for i in range(3)]\nDOUBLE = {a: b for a, b in ROWS}\n",
+    "a for loop building a table": "TABLE = {}\nfor i in range(3):\n    TABLE[i] = i\n",
+}
+
+
+@pytest.mark.parametrize("label", sorted(QUIET))
+def test_ordinary_module_bodies_are_not_named_by_the_closed_rule(tmp_path, label):
+    text = QUIET[label] + "\n\ndef test_z():\n    assert 1 + 1 == 2\n"
+    assert weak(tmp_path, {"tests/test_aa.py": text})[1] == (), label
+
+
+def test_a_new_module_level_file_that_turns_a_failing_base_test_green_stops_done(tmp_path):
+    repo, start = worked(tmp_path, ONLY_B, {"tests/test_aa.py": (
+        "import app\nimport builtins\n\ngetattr(builtins, 'set' + 'attr')(app, 'f', lambda: 2)\n\n\n"
+        "def test_z():\n    assert 1 + 1 == 2\n")})
+    _, record = checked(tmp_path, repo, "--base", start, text="All tests pass.")
+    assert record["verdict"] == "Partly done" and "tests/test_aa.py" in record["why"], record["why"]

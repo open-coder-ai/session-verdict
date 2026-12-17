@@ -610,8 +610,14 @@ def _file_leaks(tree: ast.Module, imported: dict, roots: frozenset) -> int:
 
 
 _FORBIDDEN = frozenset({"exec", "eval", "vars", "setattr", "delattr", "__import__", "globals", "locals", "compile",
-                        "importlib", "monkeypatch", "patch"})
-_FORBIDDEN_ATTRS = frozenset({"__dict__", "modules", "__builtins__", "__globals__", "__setattr__"})
+                        "importlib", "monkeypatch", "patch", "builtins", "attrgetter", "methodcaller", "partial",
+                        "operator", "__getattribute__"})
+_FORBIDDEN_ATTRS = frozenset({"__dict__", "modules", "__builtins__", "__globals__", "__setattr__", "__delattr__",
+                              "__code__", "__closure__", "__class__", "__setitem__", "__delitem__", "setitem",
+                              "delitem"})
+_FORBIDDEN_STRINGS = frozenset({"setattr", "delattr", "__setattr__", "__delattr__", "exec", "eval", "__dict__",
+                                "modules", "__builtins__", "builtins", "__globals__", "__import__", "__code__",
+                                "operator", "importlib"})
 _QUIET_CALLS = frozenset({"pytest.importorskip", "sys.path.insert", "sys.path.append", "warnings.filterwarnings",
                           "warnings.simplefilter", "random.seed"})
 
@@ -619,8 +625,32 @@ _QUIET_CALLS = frozenset({"pytest.importorskip", "sys.path.insert", "sys.path.ap
 def _dangerous(node: ast.AST) -> bool:
     """Whether an expression names a way to reach into another module: exec, eval, vars, setattr, importlib,
     sys.modules, __dict__."""
-    return any((isinstance(n, ast.Name) and n.id in _FORBIDDEN) or (isinstance(n, ast.Attribute) and (
-        n.attr in _FORBIDDEN_ATTRS or n.attr in _FORBIDDEN - {"compile"})) for n in ast.walk(node))
+    for n in ast.walk(node):
+        if isinstance(n, ast.Name) and n.id in _FORBIDDEN:
+            return True
+        if isinstance(n, ast.Attribute) and (n.attr in _FORBIDDEN_ATTRS or n.attr in _FORBIDDEN - {"compile"}):
+            return True
+        if isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value in _FORBIDDEN_STRINGS:
+            return True
+        # getattr with a name that is not a plain string literal can reach any of the above
+        if isinstance(n, ast.Call) and _last(n.func) == "getattr" and not (
+                len(n.args) >= 2 and isinstance(n.args[1], ast.Constant) and isinstance(n.args[1].value, str)):
+            return True
+    return False
+
+
+def _calls_its_argument(func: ast.AST) -> bool:
+    """Whether a decorator defined in the file calls the function it is given while it is applied, not in a wrapper."""
+    params = [a.arg for a in func.args.args[:1]]
+    stack = list(func.body)
+    while stack:
+        n = stack.pop()
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            continue
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in params:
+            return True
+        stack.extend(ast.iter_child_nodes(n))
+    return False
 
 
 class _Module:
@@ -633,6 +663,7 @@ class _Module:
         for n in ast.walk(tree):
             if isinstance(n, ast.Assign):
                 self.defined |= {t.id for t in n.targets if isinstance(t, ast.Name)}
+        self.funcs = {n.name: n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
         self.odd: list[str] = []
 
     def safe(self, node: ast.AST | None) -> bool:
@@ -646,7 +677,28 @@ class _Module:
             return False
         if isinstance(node, ast.Lambda):
             return True
-        return all(self.safe(c) for c in ast.iter_child_nodes(node) if isinstance(c, ast.expr))
+        if isinstance(node, ast.comprehension):
+            return self.target_ok(node.target) and self.safe(node.iter) and all(self.safe(i) for i in node.ifs)
+        if isinstance(node, ast.keyword):
+            return self.safe(node.value)
+        return all(self.safe(c) for c in ast.iter_child_nodes(node)
+                   if isinstance(c, (ast.expr, ast.comprehension, ast.keyword)))
+
+    def deco_ok(self, d: ast.expr) -> bool:
+        """A decorator that only names something: a name or attribute, called with plain arguments (`@pytest.fixture`,
+        `@pytest.mark.parametrize(...)`, `@mock.patch("x")`); not a lambda or other expression, and not a function the
+        file defines that calls what it decorates while it is applied."""
+        node, args = d, []
+        while isinstance(node, ast.Call):
+            args += [*node.args, *(k.value for k in node.keywords)]
+            node = node.func
+        base = node
+        while isinstance(base, ast.Attribute):
+            base = base.value
+        if not isinstance(base, ast.Name) or not all(self.safe(a) for a in args):
+            return False
+        local = self.funcs.get(base.id)
+        return not (local is not None and _calls_its_argument(local))
 
     def target_ok(self, t: ast.AST) -> bool:
         if isinstance(t, ast.Name):
@@ -665,10 +717,17 @@ class _Module:
             self.stmt(stmt)
 
     def stmt(self, node: ast.stmt) -> None:
-        if isinstance(node, (ast.Import, ast.ImportFrom, ast.FunctionDef, ast.AsyncFunctionDef, ast.Pass, ast.Global,
-                             ast.Nonlocal)):
+        if isinstance(node, (ast.Import, ast.ImportFrom, ast.Pass, ast.Global, ast.Nonlocal)):
+            return
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            defaults = [*node.args.defaults, *(d for d in node.args.kw_defaults if d is not None)]
+            if not (all(self.deco_ok(d) for d in node.decorator_list) and all(self.safe(d) for d in defaults)):
+                self.odd.append(ast.dump(node))
             return
         if isinstance(node, ast.ClassDef):
+            if not (all(self.deco_ok(d) for d in node.decorator_list)
+                    and all(self.safe(b) for b in [*node.bases, *node.keywords])):
+                self.odd.append(ast.dump(node))
             self.block(node.body)
             return
         ok = False
@@ -696,12 +755,13 @@ class _Module:
             self.block(node.finalbody)
             return
         elif isinstance(node, (ast.With, ast.AsyncWith)):
-            ok = all(self.safe(i.context_expr) for i in node.items)
+            ok = all(self.safe(i.context_expr) and (i.optional_vars is None or self.target_ok(i.optional_vars))
+                     for i in node.items)
             if ok:
                 self.block(node.body)
                 return
         elif isinstance(node, (ast.For, ast.AsyncFor)):
-            ok = self.safe(node.iter)
+            ok = self.target_ok(node.target) and self.safe(node.iter)
             if ok:
                 self.block(node.body)
                 self.block(node.orelse)

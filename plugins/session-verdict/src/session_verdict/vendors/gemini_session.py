@@ -146,13 +146,16 @@ class _Builder:
                 self.messages[message["id"]] = (line, message)
 
     def _rewind(self, message_id: str) -> None:
-        """Drop that message and every one after it; every message when it is not there."""
-        ids = list(self.messages)
+        """Drop that message and every one after it; every message when it is not there. The cost is the number of
+        messages dropped, so a file of many rewinds is read in time that follows its size."""
         if message_id not in self.messages:
             self.messages.clear()
             return
-        for dropped in ids[ids.index(message_id):]:
+        while True:
+            dropped = next(reversed(self.messages))
             del self.messages[dropped]
+            if dropped == message_id:
+                return
 
     def _patch(self, patch: dict) -> None:
         if isinstance(patch.get("id"), str):
@@ -164,9 +167,11 @@ class _Builder:
             if isinstance(removed, str):
                 self.messages.pop(removed, None)
         if isinstance(patch.get("orderIds"), list):
-            ordered = {i: self.messages[i] for i in patch["orderIds"] if isinstance(i, str) and i in self.messages}
-            rest = {i: m for i, m in self.messages.items() if i not in ordered}
-            self.messages = {**rest, **ordered}
+            # each named message moves to the end, in the order the list first names it; the cost is the ids named,
+            # not the size of the table, so a file of many patches is read in time that follows its size
+            for named in dict.fromkeys(i for i in patch["orderIds"] if isinstance(i, str)):
+                if named in self.messages:
+                    self.messages[named] = self.messages.pop(named)
 
     def _apply(self, patch: dict) -> None:
         """A content patch and the result patches of a gemini message's tool calls."""

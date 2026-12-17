@@ -21,7 +21,13 @@ transcript or repo that shows the problem. A report is read as soon as a maintai
 - The checker clones and checks out the repo it judges, which git itself must handle safely. Use a git that carries
   the fixes for clone and checkout vulnerabilities (the maintained 2.39.4 or later, or your distribution's patched
   package); the checker's own floor (2.32, for `GIT_CONFIG_GLOBAL`) only says the git is new enough to run it.
+- The transcript a check reads (Claude Code's under `~/.claude/projects`, and Cursor's and Antigravity's stores) is
+  the judged agent's own record, in a file its shell can rewrite. It is read as written: the checks on its id chain
+  and timestamps do not survive an in-place rewrite that keeps them. Only the re-run is independent of it. What a
+  transcript holds that the agent wrote (a Bash description, a subagent's report, a command's output) is read as
+  text and never as the harness's own fields, such as an exit code.
 - What the hooks record (`record-event`, `--raw` included) has secret-shaped text replaced before it is written. That
-  is best effort, as in the report; old session folders under the state folder are not deleted for you.
+  is best effort, as in the report; old session folders under the state folder are not deleted for you. The `n` of a
+  recorded line is not unique when hooks run at the same moment.
 
 These are guardrails, not guarantees. Behaviour that contradicts this list is in scope for a report.

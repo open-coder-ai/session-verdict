@@ -45,14 +45,22 @@ _CUT_MARK = "\n...\n"
 _SEED = "claude_code_mcp_seed"
 _KEY_CHARS = 200
 
-_EXIT_PREFIX = re.compile(r"Exit code (-?\d+)")
-_EXIT_ANYWHERE = re.compile(r"exit code (-?\d+)", re.IGNORECASE)
+# an exit code is at most nine digits: a longer number is no code (int() of a huge digit string raises ValueError)
+_EXIT_PREFIX = re.compile(r"Exit code (-?[0-9]{1,9})(?![0-9])")
+_EXIT_ANYWHERE = re.compile(r"exit code (-?[0-9]{1,9})(?![0-9])", re.IGNORECASE)
+# a background run's summary ends with the harness's own `(exit code N)`; the quoted description the agent wrote
+# comes before it, so only a code at the very end is the harness's
+_EXIT_AT_END = re.compile(r"exit code (-?[0-9]{1,9})\)?\s*\Z", re.IGNORECASE)
+# the single-line fields the harness writes at the head of a notification, before any agent-written text
+_NOTE_FIELD = re.compile(r"\s*<([a-z][a-z-]*)>([^<\n]*)</\1>")
+_NOTE_BODY = frozenset({"summary", "result"})
+_SUMMARY_THEN_RESULT = re.compile(r"</summary>\s*<result>")
 _PREVIEW = re.compile(r"(?:Exit code -?\d+\n)?<persisted-output>")
 _SAVED_TO = re.compile(r"Full output saved to: ([^\n]+)")
 _BACKGROUND_ID = re.compile(r"background with ID: ([A-Za-z0-9_-]+)")
 # the harness's own line, which repeats the id in its SendMessage hint; a report may quote other agentId lines
 _AGENT_ID = re.compile(r"^agentId: ([A-Za-z0-9_-]+) \([^\n]*SendMessage with to: '\1'", re.MULTILINE)
-_NOTIFICATION = re.compile(r"<task-notification>(.*?)(?:</task-notification>|\Z)", re.DOTALL)
+_NOTE_OPEN, _NOTE_CLOSE = "<task-notification>", "</task-notification>"
 _CROSS_SESSION = re.compile(r'<cross-session-message from-session="([^"]*)">(.*?)(?:</cross-session-message>|\Z)',
                             re.DOTALL)
 _AGENT_MESSAGE = re.compile(r'<agent-message from="([^"]*)">(.*?)(?:</agent-message>|\Z)', re.DOTALL)
@@ -97,6 +105,7 @@ class _Reader:
         self.slots: list[list[Event]] = []
         self.pending: dict[str, tuple[int, RawRecord, dict]] = {}
         self.spawn_ids: set[str] = set()
+        self.shell_ids: set[str] = set()
         self.reports: list[tuple[int, Event]] = []
         self.gaps: list[Gap] = []
         self.removed = 0
@@ -111,10 +120,17 @@ class _Reader:
         chain: list[tuple[int, str, str | None]] = []
         handlers = {"assistant": self._assistant, "user": self._user, "system": self._system,
                     "attachment": self._attachment, "derived-from": self._derived}
+        sidechain: list[int] = []
         for record in read.records:
             data = record.data
             if version is None and isinstance(data.get("version"), str):
                 version = self._clean(data["version"])
+            if data.get("isSidechain") is True and self.actor is not Actor.SUBAGENT:
+                # a subagent's record in a session's own file: its text and calls are not the main agent's
+                sidechain.append(record.line)
+                if isinstance(data.get("uuid"), str):
+                    seen.add(data["uuid"])
+                continue
             self._check_chain(record, seen, logical)
             record_type = data.get("type") if isinstance(data.get("type"), str) else ""
             if record_type in _CHAIN and isinstance(data.get("uuid"), str):
@@ -126,6 +142,13 @@ class _Reader:
                 unknown[self._clean(record_type)] += 1  # derived-from is read below and still counted here (D5)
             if record_type in handlers:
                 handlers[record_type](record)
+        if sidechain:
+            many = len(sidechain)
+            self._gap("sidechain_in_main", f"{untrusted(self.source_name)}: {many} record{'s' if many != 1 else ''} "
+                                           f"marked as a subagent's sidechain sit{'s' if many == 1 else ''} in this "
+                                           f"file, the first at line {sidechain[0]}; "
+                                           f"{'it was' if many == 1 else 'they were'} not read as this agent's own.",
+                      ("every",))
         running = _trailing(chain)
         for tool_use_id, (slot, record, use) in self.pending.items():
             self.slots[slot].extend(self._tool_events(record, use, None, None))
@@ -168,15 +191,15 @@ class _Reader:
         stamp = _parse_time(record.data.get("timestamp"))
         if stamp is None:
             return previous
-        if previous is not None and stamp < previous - _CLOCK_TOLERANCE:
+        if previous is not None and previous - stamp > _CLOCK_TOLERANCE:  # a difference, so no year-1 overflow
             self._gap("consistency_break", f"{untrusted(self.source_name)} line {record.line}: timestamp "
                                            f"{untrusted(record.data['timestamp'])} is more than a second earlier "
                                            "than the record before.")
         return stamp
 
-    def _gap(self, code: str, text: str) -> None:
+    def _gap(self, code: str, text: str, affects: tuple[str, ...] = ()) -> None:
         """Add a gap; callers count what they quote that no event holds, so this scrub is not counted again."""
-        self.gaps.append(Gap(code, plain(scrub(text)[0]), (), None))
+        self.gaps.append(Gap(code, plain(scrub(text)[0]), affects, None))
 
     def _clean(self, value):
         """Scrub every string in value, counting what was removed."""
@@ -225,6 +248,8 @@ class _Reader:
                 self.slots.append([])
                 if isinstance(block.get("name"), str) and _TOOL_KIND.get(block["name"]) is Kind.SPAWN:
                     self.spawn_ids.add(block["id"])
+                elif isinstance(block.get("name"), str) and _TOOL_KIND.get(block["name"]) is Kind.SHELL:
+                    self.shell_ids.add(block["id"])
 
     def _user(self, record: RawRecord) -> None:
         """Tool results, human turns, notifications, hand-backs and the compaction summary; nothing else."""
@@ -327,21 +352,54 @@ class _Reader:
         return True
 
     def _notifications(self, record: RawRecord, text: str) -> None:
-        """Each <task-notification>: an agent's report, or the end of a background run."""
-        for block in _NOTIFICATION.findall(text):
-            task_id, tool_use_id = _tag(block, "task-id"), _tag(block, "tool-use-id")
-            result = _tag(block, "result", last=True)
-            if task_id is not None and result is not None:
-                self._add(self._report(record, task_id, result.strip(), "notification", tool_use_id))
-            elif tool_use_id is not None and tool_use_id not in self.spawn_ids:
-                self._add(self._background_done(record, block, task_id, tool_use_id))
+        """The record's one <task-notification>: an agent's report, or the end of a background run.
 
-    def _background_done(self, record: RawRecord, block: str, task_id: str | None,
+        A record holds one notification, from the first opening tag to the last closing tag. A notification carries
+        text the agent wrote (a Bash or Agent description in the summary, a subagent's report in the result), so a
+        tag inside that text is text: it never opens a second notification or closes the summary early.
+        """
+        start = text.find(_NOTE_OPEN)
+        if start < 0:
+            return
+        start += len(_NOTE_OPEN)
+        end = text.rfind(_NOTE_CLOSE)
+        body = text[start:end if end >= start else len(text)]
+        fields: dict[str, str] = {}
+        at = 0
+        while (field := _NOTE_FIELD.match(body, at)) and field.group(1) not in _NOTE_BODY \
+                and field.group(1) not in fields:
+            fields[field.group(1)] = field.group(2).strip()
+            at = field.end()
+        task_id, tool_use_id = fields.get("task-id"), fields.get("tool-use-id")
+        rest = body[at:].lstrip()
+        summary, after = "", rest
+        if rest.startswith("<summary>"):
+            rest = rest[len("<summary>"):]
+            ends = list(_SUMMARY_THEN_RESULT.finditer(rest)) if tool_use_id not in self.shell_ids else []
+            close = ends[-1].start() if ends else rest.rfind("</summary>")
+            summary, after = (rest[:close], rest[close + len("</summary>"):]) if close >= 0 else (rest, "")
+        result = after.lstrip()
+        result = _tag(result, "result", last=True) if result.startswith("<result>") else None
+        if tool_use_id in self.shell_ids:
+            result = None  # a shell call's notification has no report; a <result> there is the agent's own text
+        if task_id is not None and result is not None:
+            self._add(self._report(record, task_id, result.strip(), "notification", tool_use_id))
+        elif tool_use_id is not None and tool_use_id not in self.spawn_ids:
+            self._add(self._background_done(record, fields, summary, task_id, tool_use_id))
+
+    def _background_done(self, record: RawRecord, fields: dict[str, str], summary: str, task_id: str | None,
                          tool_use_id: str | None) -> Event:
-        """The MARKER for a finished background run; the exit code comes from the summary."""
-        match = _EXIT_ANYWHERE.search(_tag(block, "summary") or "")
+        """The MARKER for a finished background run; the exit code is the one that ends the summary, if any.
+
+        Nothing the agent wrote can supply it: the description it gave the call sits inside the quotes before the
+        harness's own `(exit code N)`. A status that says the run did not complete, with a code of 0, is a
+        conflict, so the code is not taken.
+        """
+        match = _EXIT_AT_END.search(summary)
         exit_code = int(match.group(1)) if match else None
-        word = (_tag(block, "status") or "").strip()
+        word = fields.get("status", "")
+        if exit_code == 0 and word not in ("", "completed"):
+            exit_code = None
         if exit_code is not None:
             status = Status.COMPLETED if exit_code == 0 else Status.FAILED
         elif word == "completed":

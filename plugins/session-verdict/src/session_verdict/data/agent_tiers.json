@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "note": "the evidence tier of each agent's session reader, as the README's table states it; none of them is Witnessed",
+  "tiers": {
+    "antigravity": "Sample-tested",
+    "codex_cli": "Sample-tested",
+    "copilot": "Sample-tested",
+    "cursor": "Sample-tested",
+    "devin": "Sample-tested",
+    "gemini_cli": "Docs-only",
+    "goose": "Docs-only",
+    "kimi_code": "Docs-only",
+    "opencode": "Sample-tested",
+    "openhands": "Docs-only"
+  }
+}

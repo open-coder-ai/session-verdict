@@ -34,7 +34,8 @@ UNREADABLE = "antigravity_lines_unreadable"
 UNPAIRED = "antigravity_unpaired_calls"
 NOT_READ = "antigravity_not_read"
 UNKNOWN_EXIT = "unknown"
-NUMERIC_EXIT = "numeric"
+DERIVED_EXIT = "derived"  # the number is read from the result's text, which holds no typed exit field
+_OUTPUT_MARK = "\nCommand output:"
 
 
 @dataclass
@@ -78,6 +79,11 @@ def read(source, *, session_id: str, agent_id: str, parent_agent_id: str | None,
         gap = Gap(NOT_READ, f"The Antigravity transcript was not read: {found.refused}.", ("every",), None, None)
         return FileEvents(events=[], version=None, gaps=[gap], unknown_types={}, invisible_removed=0, read=found)
     return _Pass(session_id, agent_id, parent_agent_id, actor, source_name).run(found)
+
+
+def _head(text: str) -> str:
+    """A result's own lines: what comes before the command's output, which is the command's text and not the tool's."""
+    return text.partition(_OUTPUT_MARK)[0]
 
 
 def _arg(value):
@@ -204,7 +210,10 @@ class _Pass:
             self.unknown["GENERIC"] += 1
             return
         call = self.waiting.pop(0)
-        started = _START.search(text)
+        head = _head(text)
+        # a result that names an exit code is a finished call; a background start names none, and its line is among
+        # the tool's own lines, so a command's output that prints one decides nothing
+        started = None if _EXIT.search(head) else _START.search(head)
         if started:
             call.background_id = self._clean(started.group(1))
             self.background[call.background_id] = call
@@ -262,12 +271,12 @@ class _Pass:
         text = ended.text if ended is not None else None
         number = None
         if text is not None:
-            named = _EXIT.search(text)
+            named = _EXIT.search(_head(text))
             number = int(named.group(1)) if named else None
         if number is None:
             status, evidence = Status.NO_RESULT, UNKNOWN_EXIT
         else:
-            status, evidence = (Status.COMPLETED if number == 0 else Status.FAILED), NUMERIC_EXIT
+            status, evidence = (Status.COMPLETED if number == 0 else Status.FAILED), DERIVED_EXIT
         detail = {"command": self._input(call, "command") or "", "cwd": None, "exit_code": number,
                   "output": text or "", "background": call.background_id is not None,
                   "background_task_id": call.background_id, "persisted_path": None, "full_output_available": False,

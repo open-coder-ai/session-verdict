@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -26,6 +27,13 @@ _IGNORED_PREFIXES = tuple(_DATA["ignored_prefixes"])
 _SHELL_TOOL = "powershell"  # file writes are made inside PowerShell, so they arrive as shell commands
 _VIEW_TOOL = "view"
 _GUARD = "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }"
+# text only PowerShell gives a meaning to: a line continuation, a sub-expression, an array or hash, a variable, a
+# cmdlet (Verb-Noun), a comparison operator. The checker reads a shell call as a plain command, so a call that holds
+# any of these is not read: a backtick, for one, joins lines in PowerShell and the plain reader would drop the rest
+_POWERSHELL = re.compile(
+    r"`|\$[\w{(?]|@[({]|(?<![\w.-])[A-Z][a-z]+-[A-Z][A-Za-z]+\b"
+    r"|\s-(?:eq|ne|gt|ge|lt|le|like|notlike|match|notmatch|contains|and|or|not)\b"
+    r"|(?:^|[;|(\s])&(?!&)\s*[\"'(\w$]")
 _HALF = 4000
 _CUT_MARK = "\n...\n"
 _LISTED = 20  # line numbers quoted in one gap
@@ -36,6 +44,7 @@ ORPHAN = "copilot_unmatched_result"
 NOTE_COMPOUND = "unknown — compound command"
 NOTE_NO_EXIT = "unknown — no exit code"
 NOTE_NO_RESULT = "unknown — no result"
+POWERSHELL = "copilot_powershell_not_read"
 
 
 @dataclass
@@ -74,6 +83,11 @@ def _compound(command: str) -> bool:
     return len(parts) > 1 and any(parts[i] != _GUARD and parts[i + 1] != _GUARD for i in range(len(parts) - 1))
 
 
+def _powershell(command: str) -> bool:
+    """Whether a command holds PowerShell syntax, apart from the exit guard the agent adds after each command."""
+    return _POWERSHELL.search(command.replace(_GUARD, "")) is not None
+
+
 def _cut(text: str) -> tuple[str, bool]:
     """Head and tail of long output with a marker between them, and whether anything was cut."""
     if len(text) <= 2 * _HALF:
@@ -105,6 +119,7 @@ class _Reader:
         self.removed = 0
         self.bad: list[int] = []
         self.orphans: list[int] = []
+        self.powershell: list[int] = []
 
     def run(self, result: ReadResult) -> FileEvents:
         """Walk the records once, then build the calls and the gaps."""
@@ -124,6 +139,11 @@ class _Reader:
         if self.orphans:
             gaps.append(Gap(ORPHAN, plain(scrub(_listed("tool results have no call before them and were not used",
                                                         self.orphans))[0]), ("every",), None, None))
+        if self.powershell:
+            gaps.append(Gap(POWERSHELL, plain(scrub(_listed(
+                "Copilot shell calls use PowerShell syntax, which is not read: the checker reads a shell call as a "
+                "plain command, so what such a call does beyond that is not seen; its recorded exit code is kept",
+                self.powershell))[0]), ("every",), None, None))
         return FileEvents(events=events, version=None, gaps=gaps, unknown_types=dict(self.unknown),
                           invisible_removed=self.removed, read=result)
 
@@ -194,10 +214,13 @@ class _Reader:
         if call.name == _SHELL_TOOL:
             command = call.arguments.get("command") if isinstance(call.arguments.get("command"), str) else ""
             code, note, status = _exit(call, command)
+            not_read = _powershell(command)
+            if not_read:
+                self.powershell.append(line)
             detail = {"command": self._clean(command), "cwd": self.cwd, "exit_code": code, "output": output,
                       "background": False, "background_task_id": None, "persisted_path": None,
                       "full_output_available": False, "exit_evidence": "numeric" if code is not None else "none",
-                      "exit_note": note}
+                      "exit_note": note, "shell": "powershell", "command_read": not not_read}
             kind = Kind.SHELL
         elif call.name == _VIEW_TOOL:
             path = call.arguments.get("path") if isinstance(call.arguments.get("path"), str) else ""

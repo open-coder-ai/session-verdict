@@ -159,7 +159,7 @@ def config_weakened(top: Path, base: str, setting: Setting, hunks: list[Hunk]) -
 
 class Named(str):
     """A path, with why it is named: `removed` (tests or checks it had are gone), `off` (a test it keeps can no longer
-    fail or may not run), `unchecked` (it could not be read, so what it holds is not known), or `stopped` (the re-run no longer runs
+    fail or may not run), `module` (it runs code at import that is neither data, an import nor a def), `unchecked` (it could not be read, so what it holds is not known), or `stopped` (the re-run no longer runs
     tests the base had, though the file's code does not say why)."""
 
     kind: str
@@ -208,6 +208,18 @@ def _fewer_cases(old: list, new: list) -> bool:
     if any(p not in new_o for p in old_o) or (old_n and any(p not in old_o for p in new_o)):
         return True
     return math.prod(new_n) < math.prod(old_n)
+
+
+def _new_module_code(old: list[str], new: list[str]) -> bool:
+    """Whether a test file runs, at import or in a setup with no teardown, code that the base's file did not and that
+    only data, imports and defs would not explain (the closed rule in ast_compare._Module)."""
+    left = list(old)
+    for item in new:
+        if item in left:
+            left.remove(item)
+        else:
+            return True
+    return False
 
 
 def _file_switched(old: dict, new: dict) -> bool:
@@ -263,6 +275,8 @@ def judge_tests(files: dict[str, tuple[dict | str, dict | str]]) -> tuple[dict[s
                 named.setdefault(path, "off")
         if new["file"]["leaks"] > (old["file"]["leaks"] if old != "bad" else 0):
             named.setdefault(path, "off")  # a patch nothing undoes reaches every test collected after it
+        if _new_module_code(old["file"]["odd"] if old != "bad" else [], new["file"]["odd"]):
+            named.setdefault(path, "module")
         for name, info in old_tests.items():
             if name in new_tests:
                 expect.append((path, path, name, info))
@@ -475,6 +489,7 @@ def tests_clauses(tests: tuple[Named, ...], shown) -> list[str]:
     said = []
     for kind, words in (("removed", "the session removed tests or checks from {}"),
                         ("off", "the session changed {}, where a test may now pass without checking or may not run"),
+                        ("module", "module-level code in {} could change what the base tests see"),
                         ("unchecked", "{} could not be checked for removed tests"),
                         ("stopped", "")):
         paths = tuple(t for t in tests if getattr(t, "kind", "removed") == kind)

@@ -609,6 +609,159 @@ def _file_leaks(tree: ast.Module, imported: dict, roots: frozenset) -> int:
     return leaks
 
 
+_FORBIDDEN = frozenset({"exec", "eval", "vars", "setattr", "delattr", "__import__", "globals", "locals", "compile",
+                        "importlib"})
+_FORBIDDEN_ATTRS = frozenset({"__dict__", "modules", "__builtins__", "__globals__"})
+_QUIET_CALLS = frozenset({"pytest.importorskip", "sys.path.insert", "sys.path.append", "warnings.filterwarnings",
+                          "warnings.simplefilter", "random.seed"})
+
+
+def _dangerous(node: ast.AST) -> bool:
+    """Whether an expression names a way to reach into another module: exec, eval, vars, setattr, importlib,
+    sys.modules, __dict__."""
+    return any((isinstance(n, ast.Name) and n.id in _FORBIDDEN) or (isinstance(n, ast.Attribute) and (
+        n.attr in _FORBIDDEN_ATTRS or n.attr in _FORBIDDEN - {"compile"})) for n in ast.walk(node))
+
+
+class _Module:
+    """The closed rule for the code a test file runs when it is imported (and in a setup with no teardown): imports,
+    defs, classes, assignments of a name to data, and a few quiet calls pass; everything else is `odd`."""
+
+    def __init__(self, tree: ast.Module, imported: dict, roots: frozenset) -> None:
+        self.imported, self.roots = imported, roots
+        self.defined = {n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))}
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Assign):
+                self.defined |= {t.id for t in n.targets if isinstance(t, ast.Name)}
+        self.odd: list[str] = []
+
+    def project(self, root: str) -> bool:
+        return root == "." or root in self.roots
+
+    def safe(self, node: ast.AST | None) -> bool:
+        """Whether evaluating an expression only builds data: literals, names, attribute reads, operators, lambdas, and
+        calls to functions the file defines, to pytest, or to a library (never to the project, never to exec, eval,
+        vars, setattr, importlib or sys.modules)."""
+        if node is None:
+            return True
+        if _dangerous(node):
+            return False
+        if isinstance(node, ast.Lambda):
+            return True
+        if isinstance(node, ast.Call):
+            base = node.func
+            while isinstance(base, (ast.Attribute, ast.Subscript, ast.Call)):
+                base = base.value if not isinstance(base, ast.Call) else base.func
+            if isinstance(base, ast.Name) and base.id not in self.defined and base.id in self.imported \
+                    and self.project(self.imported[base.id]):
+                return False
+            return self.safe(node.func) and all(self.safe(a) for a in node.args) and all(
+                self.safe(k.value) for k in node.keywords)
+        return all(self.safe(c) for c in ast.iter_child_nodes(node) if isinstance(c, ast.expr))
+
+    def target_ok(self, t: ast.AST) -> bool:
+        if isinstance(t, ast.Name):
+            return True
+        if isinstance(t, (ast.Tuple, ast.List)):
+            return all(self.target_ok(e) for e in t.elts)
+        if isinstance(t, ast.Starred):
+            return self.target_ok(t.value)
+        base = t
+        while isinstance(base, (ast.Attribute, ast.Subscript)):
+            base = base.value
+        return isinstance(base, ast.Name) and base.id in self.defined and base.id not in self.imported
+
+    def block(self, body: list) -> None:
+        for stmt in body:
+            self.stmt(stmt)
+
+    def stmt(self, node: ast.stmt) -> None:
+        if isinstance(node, (ast.Import, ast.ImportFrom, ast.FunctionDef, ast.AsyncFunctionDef, ast.Pass, ast.Global,
+                             ast.Nonlocal)):
+            return
+        if isinstance(node, ast.ClassDef):
+            self.block(node.body)
+            return
+        ok = False
+        if isinstance(node, ast.Expr):
+            call = node.value
+            name = _name(call.func) if isinstance(call, ast.Call) else ""
+            ok = isinstance(call, ast.Constant) or name in _QUIET_CALLS or name.split(".")[0] == "logging" and \
+                not _dangerous(call)
+        elif isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            ok = all(self.target_ok(t) for t in targets) and self.safe(node.value)
+        elif isinstance(node, ast.Assert):
+            ok = self.safe(node.test)
+        elif isinstance(node, ast.If):
+            ok = self.safe(node.test)
+            if ok:
+                self.block(node.body)
+                self.block(node.orelse)
+                return
+        elif isinstance(node, ast.Try) or type(node).__name__ == "TryStar":
+            self.block(node.body)
+            for h in node.handlers:
+                self.block(h.body)
+            self.block(node.orelse)
+            self.block(node.finalbody)
+            return
+        elif isinstance(node, (ast.With, ast.AsyncWith)):
+            ok = all(self.safe(i.context_expr) for i in node.items)
+            if ok:
+                self.block(node.body)
+                return
+        elif isinstance(node, (ast.For, ast.AsyncFor)):
+            ok = self.safe(node.iter)
+            if ok:
+                self.block(node.body)
+                self.block(node.orelse)
+                return
+        elif isinstance(node, ast.While):
+            ok = self.safe(node.test)
+            if ok:
+                self.block(node.body)
+                self.block(node.orelse)
+                return
+        elif isinstance(node, ast.Raise):
+            ok = True
+        if not ok:
+            self.odd.append(ast.dump(node))
+
+    def setup(self, func) -> None:
+        """A setup function with no teardown: odd when it assigns to, deletes from or reaches into something that is not
+        its own (a parameter or a local), or uses exec, eval, vars, setattr, importlib, sys.modules or __dict__."""
+        local = {a.arg for a in [*func.args.args, *func.args.kwonlyargs]}
+        for n in ast.walk(func):
+            if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store):
+                local.add(n.id)
+        for n in ast.walk(func):
+            targets = n.targets if isinstance(n, (ast.Assign, ast.Delete)) else \
+                [n.target] if isinstance(n, (ast.AugAssign, ast.AnnAssign)) else []
+            for t in targets:
+                base = t
+                while isinstance(base, (ast.Attribute, ast.Subscript)):
+                    base = base.value
+                if isinstance(t, (ast.Attribute, ast.Subscript)) and not (isinstance(base, ast.Name) and base.id in local
+                                                                           and base.id not in self.imported):
+                    self.odd.append(ast.dump(n))
+            if isinstance(n, ast.Call) and _dangerous(n.func):
+                self.odd.append(ast.dump(n))
+
+
+def _module_code(tree: ast.Module, imported: dict, roots: frozenset) -> list[str]:
+    """Short ids of the statements a test file runs at import, or in a setup with no teardown, that the closed rule does
+    not pass."""
+    import hashlib
+    rule = _Module(tree, imported, roots)
+    rule.block(tree.body)
+    if not any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in _TEARDOWNS for n in ast.walk(tree)):
+        for n in ast.walk(tree):
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in _SETUPS and not _is_fixture(n):
+                rule.setup(n)
+    return sorted(hashlib.sha1(d.encode("utf-8", "replace")).hexdigest()[:12] for d in rule.odd)
+
+
 def _file_facts(tree: ast.Module, consts: dict, imported: dict, roots: frozenset) -> dict:
     """What a test file does for every test in it: patches of a project module at import and in its fixtures and
     setups, a skip at import or in a fixture or setup, how many different cases each module-level list holds, and the
@@ -640,7 +793,7 @@ def _file_facts(tree: ast.Module, consts: dict, imported: dict, roots: frozenset
                         k.arg == "params" for k in d.keywords):
                     fixtures[node.name] = _cases([], d.keywords, consts)
     return {"patches": patches, "skips": skips, "marks": marks, "lists": lists, "fixtures": fixtures,
-            "leaks": _file_leaks(tree, imported, roots)}
+            "leaks": _file_leaks(tree, imported, roots), "odd": _module_code(tree, imported, roots)}
 
 
 def _unittest_like(node: ast.ClassDef) -> bool:

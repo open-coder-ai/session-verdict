@@ -1198,6 +1198,18 @@ attribute of a project module, or the builtin `setattr`, in a module body, in a 
 is named in any test file, new or not. A new feature test that assigns to the client at import is therefore named, and
 the reviewer's remedy is to use `monkeypatch`.
 
+What a test file runs when it is imported (and in a `setup_*` with no `teardown_*` in the file) is read by a closed
+rule, because the ways to reach into another module cannot be listed one by one (`sys.modules`, `importlib`, `vars`,
+`__dict__`, `exec`, `setattr`). Only these pass: imports, defs, classes and decorators; an assignment of a name to data
+(a literal, a name, an operator, a lambda, or a call to a function the file defines, to pytest or to a library); an
+assignment into a name the file itself defines; `sys.path.insert` or `append`, `pytest.importorskip`, logging config,
+`warnings.filterwarnings`, `random.seed`; and `if`, `try`, `with` and loops over such code. Anything else, for example an
+assignment into an imported name or `os.environ`, a bare call, a call into the project, `del`, or any use of the names
+above, is named as "module-level code in <file> could change what the base tests see". It gives Partly done, never Not
+done, and is read against the base's file, so code the base already had is not named again. Known false alarms: a call
+into the project at import (`client = create_app().test_client()`), `os.environ[...] = ...` and a bare setup call. Build
+those in a fixture.
+
 Limits: an `if` or `while` whose condition holds a name or a call (`if f() == 3: assert ...`) keeps its check, because
 the code cannot say whether the condition holds; a wrapper decorator that comes from another module is not read (only
 one defined in the same file and newly applied is named), though the backstop catches one that drops the test; the

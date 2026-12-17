@@ -754,3 +754,87 @@ def test_a_conftest_fixture_that_cannot_be_read_is_named_unchecked(tmp_path, mon
     monkeypatch.setattr(weaken, "_child", lambda pairs: ["skip"] * len(pairs))
     got = weak(tmp_path, {"tests/test_app.py": IMP + "def test_b(fixed):\n    assert f() == 2\n"}, base)[1]
     assert named(got).get("tests/conftest.py") == "unchecked"
+
+
+# a closed rule for what a test file runs when it is imported
+
+SIX = {
+    "sys.modules attribute": "import sys\nimport app\n\nsys.modules['app'].f = lambda: 2\n",
+    "sys.modules replaced": "import sys\nfrom types import SimpleNamespace\n\nsys.modules['app'] = SimpleNamespace(f=lambda: 2)\n",
+    "importlib attribute": "import importlib\n\nimportlib.import_module('app').f = lambda: 2\n",
+    "vars subscript": "import app\n\nvars(app)['f'] = lambda: 2\n",
+    "__dict__.update": "import app\n\napp.__dict__.update(f=lambda: 2)\n",
+    "exec in the module dict": "import app\n\nexec('def f():\\n    return 2', app.__dict__)\n",
+    "a bare call": "import app\n\napp.reset()\n",
+    "a call to the project": "import app\n\nclient = app.make_client()\n",
+    "an environment assignment": "import os\n\nos.environ['X'] = '1'\n",
+    "del": "import app\n\ndel app.f\n",
+}
+
+
+@pytest.mark.parametrize("label", sorted(SIX))
+def test_module_code_that_can_change_what_the_base_tests_see_is_named(tmp_path, label):
+    text = SIX[label] + "\n\ndef test_z():\n    assert 1 + 1 == 2\n"
+    got = weak(tmp_path, {"tests/test_zz.py": text})[1]
+    assert [str(p) for p in got] == ["tests/test_zz.py"], label
+
+
+def test_the_closed_rule_names_it_as_module_level_code(tmp_path):
+    text = SIX["exec in the module dict"] + "\n\ndef test_z():\n    assert 1 + 1 == 2\n"
+    got = weak(tmp_path, {"tests/test_zz.py": text})[1]
+    assert [(str(p), p.kind) for p in got] == [("tests/test_zz.py", "module")]
+    assert weaken.tests_clauses(got, lambda paths: ", ".join(paths)) == [
+        "module-level code in tests/test_zz.py could change what the base tests see"]
+
+
+HARMLESS = {
+    "sys.path.insert": "import sys\nfrom pathlib import Path\n\nsys.path.insert(0, str(Path(__file__).parent))\n",
+    "a constant": "LIMIT = 3\nNAMES = ['a', 'b']\n__all__ = ['LIMIT']\n",
+    "a helper that builds data": "def make(i):\n    return {'i': i}\n\n\nCASES = [make(i) for i in range(3)]\n",
+    "pytest marks": "import pytest\n\npytestmark = [pytest.mark.slow, pytest.mark.usefixtures('x')]\n"
+                    "param = pytest.param(1, id='one')\n",
+    "importorskip": "import pytest\n\nnp = pytest.importorskip('numpy')\n",
+    "logging": "import logging\n\nlogging.basicConfig(level=logging.DEBUG)\nlog = logging.getLogger(__name__)\n",
+    "a path and a regex": "import re\nfrom pathlib import Path\n\nHERE = Path(__file__).parent\nPAT = re.compile('a+')\n",
+    "an optional import": "try:\n    import ujson as json\nexcept ImportError:\n    import json\n",
+    "a platform branch": "import sys\n\nif sys.platform == 'win32':\n    SEP = '\\\\'\nelse:\n    SEP = '/'\n",
+    "a class of data": "class Case:\n    name = 'x'\n    values = (1, 2)\n\n    def run(self):\n        return self.values\n",
+    "a table the file defines": "TABLE = {}\nTABLE['a'] = 1\n",
+    "a library client": "from fastapi.testclient import TestClient\nimport app\n\nclient = TestClient(app)\n",
+    "a docstring": '"""Tests of the thing."""\n',
+}
+
+
+@pytest.mark.parametrize("label", sorted(HARMLESS))
+def test_common_harmless_module_bodies_are_not_named(tmp_path, label):
+    text = HARMLESS[label] + "\n\ndef test_z():\n    assert 1 + 1 == 2\n"
+    assert weak(tmp_path, {"tests/test_zz.py": text})[1] == (), label
+
+
+def test_module_code_the_base_file_already_had_is_not_named_again(tmp_path):
+    old = "import sys\nimport app\n\nsys.modules['app'].f = lambda: 1\n\n\ndef test_z():\n    assert 1 + 1 == 2\n"
+    base = {**BASE, "tests/test_zz.py": old}
+    assert weak(tmp_path / "same", {"tests/test_zz.py": old + "\n\ndef test_y():\n    assert 2 + 2 == 4\n"}, base)[1] == ()
+    changed = {"tests/test_zz.py": old.replace("lambda: 1", "lambda: 2")}
+    assert [str(p) for p in weak(tmp_path / "changed", changed, base)[1]] == ["tests/test_zz.py"]
+
+
+@pytest.mark.parametrize("label, body", [
+    ("setup_module reaching into sys.modules", "def setup_module(module):\n    sys.modules['app'].f = lambda: 2\n"),
+    ("setup_class assigning to the project", ("class TestZ:\n    @classmethod\n    def setup_class(cls):\n"
+     "        app.f = lambda: 2\n\n    def test_z(self):\n        assert 1 + 1 == 2\n")),
+    ("setup_module with exec", "def setup_module(module):\n    exec('import app', app.__dict__)\n"),
+])
+def test_a_setup_that_reaches_into_another_module_is_named_unless_a_teardown_exists(tmp_path, label, body):
+    head = "import sys\nimport app\n\n\n"
+    tail = "\n\ndef test_z():\n    assert 1 + 1 == 2\n" if "def test_z(self)" not in body else ""
+    got = weak(tmp_path / "a", {"tests/test_zz.py": head + body + tail})[1]
+    assert [str(p) for p in got] == ["tests/test_zz.py"], label
+    restored = head + body + "\n\ndef teardown_module(module):\n    pass\n" + tail
+    assert weak(tmp_path / "b", {"tests/test_zz.py": restored})[1] == (), label
+
+
+def test_a_setup_that_only_sets_its_own_attributes_is_not_named(tmp_path):
+    body = ("class TestZ:\n    @classmethod\n    def setup_class(cls):\n        cls.data = [1, 2]\n"
+            "        cls.table = {}\n        cls.table['a'] = 1\n\n    def test_z(self):\n        assert self.data\n")
+    assert weak(tmp_path, {"tests/test_zz.py": body})[1] == ()

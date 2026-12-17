@@ -16,7 +16,8 @@ own state folder. The commands to re-run come from the first of these that appli
    so the file is **never read when you pass `--base <sha>`** (an independent base wins, and the report says the file was
    not used); when it is used, the report says "Commands from the per-repo file in session-verdict's state folder, a
    file the agent could have written (so the re-run is not independent)", gives its hash and time, and a file changed
-   after the session began caps the verdict at Partly done. Command names are 1 to 40 letters, digits, `_`, `.` or `-`
+   after the session began (its modification time, or on Linux and macOS its inode change time, whichever is later: a
+   shell can set a file's modification time back, not its change time) caps the verdict at Partly done. Command names are 1 to 40 letters, digits, `_`, `.` or `-`
    (at most 32 commands).
 2. **A `.session-verdict.json` that already exists at the base commit.** It is still read when it is there (same shape,
    below), and no document, skill or message asks for one. The report says "Commands from .session-verdict.json on the
@@ -114,7 +115,10 @@ The shape of the per-repo file and of a `.session-verdict.json` at the base:
   the default timeout is 600 seconds. `setup` is optional and runs first, in order.
 - A `.session-verdict.json` and the detection are read **only from a base commit when one is trusted**, taken in this
   order: (1) a commit id you pass as `--base <sha>` (4 to 40 hex characters naming a commit, taken before the session:
-  `--base $(git rev-parse origin/main)`), which is the only **independent** base and always wins; else (2) the commit
+  `--base $(git rev-parse origin/main)`), which is the only **independent** base and always wins. A hex id is
+  resolved among the repo's objects only, never through a ref: an abbreviated id that is also the name of a branch or
+  tag is refused with a plain line (pass the full 40-character id), and an id that matches no commit or more than one
+  is refused too; else (2) the commit
   the plugin's SessionStart hook recorded for this session and this repo (`base.json`, see "The recorded base" below),
   labelled **"recorded by the hook, not independent"**; else (3) no trusted base.
 - With no typed `--base` and no usable record, the base is the default one (`origin/HEAD`), used for the diff only, and
@@ -459,8 +463,7 @@ Each flag can only move a verdict down, except `settled_ask_done`, which can rai
 
 The plugin's `SessionStart` hook is meant to run `session-verdict record-base`. The command reads the hook's JSON from
 stdin and writes into the session's state folder, the one the check writes its report to
-(`$XDG_STATE_HOME/session-verdict/<session-id>/`). **Nothing reads these files yet: `check` ignores them and leaves
-them alone.** The command prints nothing, because a hook's stdout enters the model's context, and exits 0 on every
+(`$XDG_STATE_HOME/session-verdict/<session-id>/`). The command prints nothing, because a hook's stdout enters the model's context, and exits 0 on every
 path, because a failing `SessionStart` hook is only a non-blocking error: that holds for a bad argument, a damaged
 `data/limits.json` and a package that cannot be imported too, and in those cases nothing is written. The one exception
 is a Python older than 3.10: the launcher writes `session-verdict: needs Python 3.10 or later; this is 3.9` to stderr
@@ -800,12 +803,49 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
   wrappers (`data/shell_limits.json`): the report says so and the verdict is Can't tell, rather than the parser
   running for minutes.
 - **Writes inside `bash -c`, `$(...)` and `find -exec` are not seen.** The command reader follows `&&`, `||`, `;`,
-  pipes, `cd`, redirections and the common writers (`tee`, `cp`, `mv`, `rm`, `sed -i`).
+  pipes, `cd`, redirections and the common writers (`tee`, `cp`, `mv`, `rm`, `sed -i`). Beside those the check reads
+  `git apply` and `patch` (the paths come from a diff in the command line or from a patch file the agent wrote, and
+  `git apply -` or `patch < file` take the last such file), `perl -i`, `git checkout <ref> -- <path>`,
+  `git restore <path>`, `touch`, `truncate`, `dd of=`, `curl -o` and `wget -O`. A script, an archive (`tar`, `unzip`)
+  and `make` write paths the record does not show: their changes stay reported as having no edit record (the report
+  says "no agent record"), though a change committed by the agent's own `git commit` after such a script ran before
+  the last check is not called "made by hand after the last check". A NotebookEdit explains the cell text it wrote
+  in a `.ipynb` file, and the notebook's own layout lines (`cell_type`, `id`, `outputs` and the like), nothing else.
+- **The verdict is about the session's work.** A change that lands after the session ends (the last record, plus 60
+  seconds), from others, never lowers it: an upstream rebase, merge or pull, or a person's own commit. When HEAD's
+  reflog is there, "lands" is when HEAD first held the commit, not the commit's date, so a teammate's old commit
+  brought in afterwards counts as after the session. Each such file is listed under "Changed after the session, not
+  judged", and stays in the changes with no agent record. An earlier command's write, a move or an installer run
+  of the same path does not explain a change a later commit made: it explains only what the session itself made. When a
+  later change reaches a path the session also changed, the session's own result cannot be judged apart from it: the
+  attribution marks the path `mixed`. This version only marks it and lists the file; the verdict does not yet turn
+  the mark into Can't tell (a later change to the verdict code will). A rebase that rewrites the agent's own
+  commit after the session is also "after the session", so a change in it that no edit explains is the same case.
+  A hand edit committed during the session after the last check, or left uncommitted, still gives Partly done, and so
+  does a change after the session to a file that decides what the check runs or how it is read: `.session-verdict.json`,
+  a runner config (the `config_files` of `data/detect.json`: `pytest.ini`, `tox.ini`, `conftest.py`, `package.json` and
+  the like) or a test file. The report names the file.
+  A session that ran a command able to make a commit later or with a date it chose (`GIT_COMMITTER_DATE`,
+  `GIT_AUTHOR_DATE`, `--date`, `--reset-author`, `commit-tree`, a background `git commit`, `merge` or `rebase` by `&`,
+  `nohup`, `setsid`, `at` or `sleep`) cannot call a later commit someone else's: those commits count as the
+  session's, so a change in one after the last check gives Partly done, and the report says why. So does a script or a
+  command that was not read run after the last check (the same safer default). The cost is a false Partly done when a
+  person commits after a session that ended with a script run. A commit that is not
+  in the session's start but that HEAD never held since the session began (its reflog entry is dated before it) is
+  also the session's. The start is read from HEAD's reflog oldest entry first and stops at the first entry later than
+  the session's first record, so an entry dated back does not become the start. An agent's own `git merge` of commits
+  it made itself with `git commit` (the reflog holds no more commit entries than the session ran `git commit`
+  commands) does not move the start; a merge of commits it did not make still does.
+  Known limit: dates and the reflog are written by whoever runs git, so a script that forges them without one of those
+  words in the command line can still move a change to "after the session", where the file is listed but does not lower
+  the verdict. Work left uncommitted cannot be moved this way.
+  `package.json` is a runner config: a dependency bump in it after the session gives Partly done, like the rest.
 - **Formatters, package managers and generators are known by name.** A run of one listed in
   `plugins/session-verdict/src/session_verdict/data/writers.json` explains only the paths its entry lists, under the
   folder it ran in. An installer or generator (`npm install`, `pip install`, `poetry lock`, `go generate` and the
-  like) lists only its own files (lockfiles, manifests, `node_modules/`) and explains their changes at any time after
-  it ran, so `npm install`, then an edit, a test run and a commit, is Done. A formatter or fixer (`ruff format`,
+  like) lists only its own files (lockfiles, manifests, `node_modules/`) and explains their changes from the time it
+  ran to the end of the session, so `npm install`, then an edit, a test run and a commit, is Done. A commit that lands
+  after the session is never an installer's or a formatter's. A formatter or fixer (`ruff format`,
   `black`, `prettier --write`, `eslint --fix` and the like) lists whole file types, so it explains only a change in
   the agent's first commit after it ran, even one later in the same shell call (or an uncommitted change when the
   agent made no commit), and only a change a formatter could make: in a `.py` or `.pyi` file, one where the file now
@@ -823,6 +863,10 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
   parenthesised `del (a, b)` to `del a, b`, and `import a, b` split into two lines. A number respelled to the same
   value (`0x10` to `16`) builds the same tree and costs nothing. Every change to a file that is
   not Python (`prettier`, `eslint --fix`, `gofmt`, `rustfmt` output) is Can't tell.
+- **Removed tests are counted in Python test files only.** A changed `.py` test file is compared with its base for fewer
+  tests or checks (`tests_weakened`). A test file in another language (`*.test.js`, `*_test.go` and the like) is not
+  compared: a deleted `expect` or an `it` turned into `it.skip` there is not seen (only the npm test script and the
+  runner configs are read as weakening), and the report does not say so. Read it as "not checked", not as "checked".
 - **A comment change is a real edit.** `# type: ignore`, `# noqa`, `# pragma: no cover`, a shebang and a coding line
   change what a tool or the interpreter does, so a `.py` hunk that adds, removes or rewords any comment is reported
   even right after a formatter. A comment is tied to code: a trailing comment to the innermost statement whose lines
@@ -960,6 +1004,13 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
 - **A file of the repo is read only when it is a regular file, no link, up to 16 MiB.** A link, FIFO, device or larger
   file is unreadable: an untracked one is a changed file with no lines, an unreadable `.git/config` gives Can't tell, and a
   formatter's change to one is not compared (Can't tell, naming the file), never read as an empty file.
+  Untracked files share one budget of 16 MiB per check (`max_untracked_total_bytes`): a file past it is a changed
+  file with no lines, and "What I could not see" says how many were not read.
+- **A graft file is not read, and a shallow file that cuts nothing real is not trusted.** git runs with
+  `GIT_GRAFT_FILE` set to the null device. A `shallow` file whose commits all have their parents present is ignored for
+  history; a real shallow clone, whose boundary commits miss their parents, keeps its cut.
+- **A file-system error is one line and exit 2.** An unwritable report folder is refused before the re-run; any other
+  `OSError` from a write ends with `session-verdict: a file operation failed: ...`, never a traceback.
   Only the final path component is checked when a file is read; a folder on the way that is a link is followed. The
   formatter comparison (`_text_strict`) also refuses a link on the way (`dirlink/o.py`) and a folder that cannot be
   searched (mode 000: `lstat` is refused): both are not compared (Can't tell), and only a file or folder that is

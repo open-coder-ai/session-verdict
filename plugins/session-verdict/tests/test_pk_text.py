@@ -56,7 +56,8 @@ def test_the_skill_does_not_list_a_non_repo_folder_among_the_no_report_lines_and
     assert "not a git repo" not in sentence
     plain = tmp_path / "plain"
     plain.mkdir()
-    env = {**os.environ, "CLAUDE_CODE_SESSION_ID": "7b1e5a6f-0000-4000-8000-0000000000f3", "HOME": str(tmp_path / "home"),
+    env = {**os.environ, "CLAUDE_CODE_SESSION_ID": "7b1e5a6f-0000-4000-8000-0000000000f3",
+           "HOME": str(tmp_path / "home"),
            "USERPROFILE": str(tmp_path / "home"), "XDG_STATE_HOME": str(tmp_path / "state"), "PATH": PATH}
     write_session(tmp_path, plain, "7b1e5a6f-0000-4000-8000-0000000000f3")
     done = subprocess.run([sys.executable, "-I", str(BIN), "check", "--in-session"], cwd=plain, env=env,
@@ -71,7 +72,8 @@ def test_a_git_repo_still_prints_a_verdict(tmp_path):
     make_repo(repo, {"app.py": "x = 1\n"}, when="2026-12-01T09:00:00Z")
     (tmp_path / "home").mkdir()
     write_session(tmp_path, repo, "7b1e5a6f-0000-4000-8000-0000000000f4")
-    env = {**os.environ, "CLAUDE_CODE_SESSION_ID": "7b1e5a6f-0000-4000-8000-0000000000f4", "HOME": str(tmp_path / "home"),
+    env = {**os.environ, "CLAUDE_CODE_SESSION_ID": "7b1e5a6f-0000-4000-8000-0000000000f4",
+           "HOME": str(tmp_path / "home"),
            "USERPROFILE": str(tmp_path / "home"), "XDG_STATE_HOME": str(tmp_path / "state"), "PATH": PATH}
     done = subprocess.run([sys.executable, "-I", str(BIN), "check", "--in-session"], cwd=repo, env=env,
                           capture_output=True, text=True, timeout=120, check=False)

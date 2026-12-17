@@ -50,7 +50,7 @@ Send the agent a fix message. After the check, write it with the skill's Next st
 
 ## What I could not see
 
-Nothing.
+- 3 asks were not checked (Not shown or Can't tell): "Retry with exponential backoff", "At most 5 attempts", "Never retry a 4xx". Affects: no final claim.
 
 ---
 Earlier claims: 0.

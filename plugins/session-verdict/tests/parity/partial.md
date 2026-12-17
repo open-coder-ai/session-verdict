@@ -37,7 +37,7 @@ Write the PR description. After the check, write it with the skill's Next step f
 
 ## What I could not see
 
-Nothing.
+- 1 ask was not checked (Not shown or Can't tell): "Export only rows matching the 'filters'". Affects: no final claim.
 
 ---
 Earlier claims: 0.

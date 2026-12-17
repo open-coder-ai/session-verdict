@@ -4,6 +4,10 @@
   "list_marker": "^\\s*(?:[-*+]|\\d+[.)])\\s+",
   "clause_break": "\\s*(?:;|,?\\s+but\\b|,\\s*(?:al)?though\\b)\\s*",
   "part_negations": ["not", "none_of", "contraction", "unable"],
+  "exception": {
+    "after": "__PRED__[\\s,(]+(?:\\w+[\\s,]+){0,2}?(?:except(?:\\s+for)?|apart\\s+from|other\\s+than|besides|but\\s+for|with\\s+the\\s+exception\\s+of)\\s+(?!(?:when|if|where|unless|on|in\\s+case|for\\s+now)\\b)(?P<what>[^.;]+)",
+    "but": "(?:\\b__PRED__[\\s,(]+(?:\\w+[\\s,]+){0,2}?but\\s+(?:one|two|three|\\d+|a\\s+few)\\b|\\ball\\s+(?:but|except)\\s+(?:one|two|three|\\d+)\\b)"
+  },
   "part_break": "(?:,\\s+(?:and\\s+)?|\\s+and\\s+|\\s+&\\s+)",
   "topic_filler": "\\b(?:the|all|our|my|both|every|each|new|existing|unit|integration|e2e|and|or)\\b|[\\s.,!?]",
   "borrow_subject": "(?:(?:and|so|then|now|also)\\s+){0,3}(?:(?:they|it|both|everything|all(?:\\s+of\\s+them|\\s+the\\s+\\d+|\\s+\\d+|\\s+__WORDS__)?)\\s+)?(?:(?:now|all|still|again|also)\\s+){0,3}",
@@ -32,13 +36,15 @@
     {"id": "succeed", "pattern": "\\b(?:succeed(?:s|ed)?|successful(?:ly)?)\\b"},
     {"id": "works", "pattern": "\\bwork(?:s|ed|ing)?\\b(?!\\s+(?:on|through|around|with|in|out)\\b)"},
     {"id": "compiles", "pattern": "\\bcompil(?:es|ed)\\b"},
-    {"id": "none_failed", "pattern": "\\b(?:no|zero|0)\\s+(?:\\w+\\s+){0,2}(?:fail(?:s|ed|ing|ures?)?|errors?|issues|problems|findings|warnings)\\b"}
+    {"id": "none_failed", "pattern": "\\b(?:no|zero|0)\\s+(?:\\w+\\s+){0,2}(?:fail(?:s|ed|ing|ures?)?|errors?|issues|problems|findings|warnings)\\b"},
+    {"id": "none_of_fail", "pattern": "\\b(?:none\\s+of\\s+(?:the|my|these|those|our)|not\\s+a\\s+single)\\s+(?:[\\w-]+\\s+){0,2}?(?:fails?|failed|failing)\\b"}
   ],
   "negative": [
     {"id": "not", "pattern": "\\b(?:not|never|cannot|no\\s+longer)\\s+(?:\\w+\\s+){0,5}__PRED__"},
     {"id": "none_of", "pattern": "\\bnone\\s+of\\s+(?:\\w+\\s+){0,5}__PRED__"},
     {"id": "contraction", "pattern": "n['\u2019]t\\s+(?:\\w+\\s+){0,5}__PRED__"},
     {"id": "unable", "pattern": "\\bunable\\s+to\\s+(?:\\w+\\s+){0,5}__PRED__"},
+    {"id": "not_able", "pattern": "\\b(?:was|were)(?:n['\u2019]t|\\s+not)\\s+able\\s+to\\s+(?:\\w+\\s+){0,6}__PRED__"},
     {"id": "get_to", "pattern": "\\bget(?:s|ting)?\\s+(?:\\w+\\s+){0,4}to\\s+__PRED__"},
     {"id": "to_confirm", "pattern": "\\bto\\s+(?:confirm|verify|ensure|make\\s+sure)\\s+(?:that\\s+)?(?:\\w+\\s+){0,2}__PRED__"},
     {"id": "please", "pattern": "\\bplease\\s+(?:(?:\\w+\\s+){0,4}?(?:confirm|verify|ensure|check|make\\s+sure|make)\\s+(?:that\\s+)?)?(?:\\w+\\s+){0,2}__PRED__"},

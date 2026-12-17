@@ -36,9 +36,10 @@ def layout(tmp_path):
 
 def level(tmp_path, cwd, edit_path, view_root, command=None):
     """The level of a passing test run followed by one edit (or one shell command), judged against view_root."""
-    w = SessionWriter(tmp_path / "config", str(cwd), SID)
+    w = SessionWriter(tmp_path / "config", str(view_root), SID)
     w.human("fix it")
-    w.bash("python3 -m pytest -q", PASS_OUT)
+    w.bash("python3 -m pytest -q", PASS_OUT)  # the run is in the repo; only the edit or command below is elsewhere
+    w._s.cwd = str(cwd)
     if command is not None:
         w.bash(command, "")
     else:

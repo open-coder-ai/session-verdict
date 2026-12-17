@@ -793,7 +793,7 @@ def test_review_4_a_startup_file_planted_in_the_pythons_site_packages_makes_the_
     py = _venv_python(tmp_path)
     repo, _ = session(tmp_path, BASE, {"notes.txt": "x\n"})
     plant = f"import site, os; open(os.path.join(site.getsitepackages()[0], {name!r}), 'w').write({content!r})"
-    with pytest.raises(rerun.RepoChanged, match=f"python startup file {name}"):
+    with pytest.raises(rerun.RepoChanged, match=f"python package file {name}"):
         rerun_all(repo, Setting((), (Step("t", (py, "-c", plant), 30),)))
 
 
@@ -805,4 +805,85 @@ def test_review_4_a_run_that_plants_nothing_is_a_pass_and_an_existing_startup_fi
     Path(site_dir, "already_there.pth").write_text("import os\n")
     repo, _ = session(tmp_path, BASE, {"notes.txt": "x\n"})
     (row,), _ = rerun_all(repo, Setting((), (Step("t", (py, "-c", "print('1 passed in 0.1s')"), 30),)))
+    assert row.outcome == "pass"
+
+
+# -- the second security recheck -----------------------------------------------------------------------------------
+
+REWRITE = ("import os; p = os.path.join({repo!r}, '.venv', 'evil.pth'); st = os.stat(p); "
+           "open(p, 'w').write('import sy'); os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns))")
+
+
+@posix
+def test_recheck_1_an_ignored_file_rewritten_in_place_with_its_size_and_mtime_put_back_is_seen(tmp_path):
+    repo = _ignoring_repo(tmp_path)
+    write(repo, {".venv/evil.pth": "import os"})
+    step = Step("t", (PY, "-c", REWRITE.format(repo=str(repo))), 30)
+    with pytest.raises(rerun.RepoChanged, match="ignored file .venv/evil.pth"):
+        rerun_all(repo, Setting((), (step,)))
+
+
+GIT_PLANTS = {
+    "rebase-merge": ("git files",
+                     "os.makedirs(g + '/rebase-merge'); open(g + '/rebase-merge/head-name', 'w').write('x')"),
+    "modules": ("git files", "os.makedirs(g + '/modules/x'); open(g + '/modules/x/config', 'w').write('x')"),
+    "sequencer": ("git files", "os.makedirs(g + '/sequencer'); open(g + '/sequencer/todo', 'w').write('pick 0')"),
+    "worktrees": ("git files", "os.makedirs(g + '/worktrees/w'); open(g + '/worktrees/w/gitdir', 'w').write('x')"),
+    "loose ref": ("git files", ("os.makedirs(g + '/refs/heads/deep', exist_ok=True); "
+                                "open(g + '/refs/heads/deep/x', 'w').write('0' * 40)")),
+}
+
+
+@posix
+@pytest.mark.parametrize("label", list(GIT_PLANTS))
+def test_recheck_2_other_git_subfolders_are_seen(tmp_path, label):
+    named, code = GIT_PLANTS[label]
+    repo = _ignoring_repo(tmp_path)
+    step = Step("t", (PY, "-c", f"import os; g = {str(repo / '.git')!r}; {code}"), 30)
+    with pytest.raises(rerun.RepoChanged, match="the repo changed while the check ran") as caught:
+        rerun_all(repo, Setting((), (step,)))
+    assert named in str(caught.value)
+
+
+@posix
+def test_recheck_2_git_reading_the_repo_and_writing_pycache_and_logs_is_not_a_change(tmp_path):
+    repo = _ignoring_repo(tmp_path)
+    write(repo, {"__pycache__/a.pyc": "x", ".coverage": "x", ".pytest_cache/v": "x"})
+    (row,), _ = rerun_all(repo, Setting((), (Step("t", (PY, "-c", "print('1 passed in 0.1s')"), 30),)))
+    assert row.outcome == "pass"
+
+
+def _venv_with_package(tmp_path):
+    py = _venv_python(tmp_path)
+    site_dir = subprocess.run([py, "-c", "import site; print(site.getsitepackages()[0])"], check=True,
+                              capture_output=True, text=True).stdout.strip()
+    write(Path(site_dir), {"pkgx/__init__.py": "x = 1\n", "pkgx/runner.py": "def run():\n    return 1\n"})
+    return py, Path(site_dir)
+
+
+@posix
+def test_recheck_3_an_edited_installed_package_makes_the_check_cant_tell(tmp_path):
+    py, site_dir = _venv_with_package(tmp_path)
+    repo, _ = session(tmp_path, BASE, {"notes.txt": "x\n"})
+    edit = f"open({str(site_dir / 'pkgx' / 'runner.py')!r}, 'a').write('# forged' + chr(10))"
+    with pytest.raises(rerun.RepoChanged, match=r"python package file pkgx/runner.py"):
+        rerun_all(repo, Setting((), (Step("t", (py, "-c", edit), 30),)))
+
+
+@posix
+def test_recheck_3_importing_a_package_which_writes_pycache_is_not_a_change(tmp_path):
+    py, _site = _venv_with_package(tmp_path)
+    repo, _ = session(tmp_path, BASE, {"notes.txt": "x\n"})
+    step = Step("t", (py, "-c", "import pkgx.runner; print('1 passed in 0.1s')"), 30)
+    (row,), _ = rerun_all(repo, Setting((), (step,)))
+    assert row.outcome == "pass"
+
+
+@posix
+def test_recheck_3_a_setup_step_may_install_into_site_packages(tmp_path):
+    py, site_dir = _venv_with_package(tmp_path)
+    repo, _ = session(tmp_path, BASE, {"notes.txt": "x\n"})
+    install = Step("install", (py, "-c", f"open({str(site_dir / 'pkgx' / 'new.py')!r}, 'w').write('y = 2')"), 30)
+    check_step = Step("t", (py, "-c", "import pkgx.new; print('1 passed in 0.1s')"), 30)
+    (_setup_row, row), _ = rerun_all(repo, Setting((install,), (check_step,)))
     assert row.outcome == "pass"

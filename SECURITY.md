@@ -39,16 +39,20 @@ transcript or repo that shows the problem. A report is read as soon as a maintai
   commit in your repo by way of the copy. Code running as you can still find the repo by other means (the checker's
   own command line, or `/proc/<ancestor>/cwd`), so the check records your repo's HEAD, branches, index, git config, every
   file at the top of `.git` and under `.git/hooks`, `.git/info` and `.git/objects/info`, the content of every uncommitted
-  file, and the size, change time and inode of every ignored file (`.venv/`, build output) before the re-run and again
-  after it. Any difference ends the check as Can't tell, naming what moved ("the repo changed while the check ran");
+  file, every other file in `.git` except `objects/` and `logs/` (`rebase-merge/`, `sequencer/`, `modules/`,
+  `worktrees/`, `refs/`), and the size, modification time, status-change time and inode of every ignored file
+  (`.venv/`, build output) before the re-run and again after it. Any difference ends the check as Can't tell, naming what moved ("the repo changed while the check ran");
   more than 200,000 ignored files is also Can't tell ("could not check all files"). A change you make yourself during
   a check reads the same way. **Writes outside the repo cannot be seen** (`../outside.txt`, your home, `/tmp`): the
   re-run runs the project's code with your own permissions, and that is the trust you give it.
-- **The Python's startup files and the toolchain folders are shared.** Before and after the re-run the checker lists the
-  `*.pth` files, `sitecustomize.py` and `usercustomize.py` in the site-packages of each Python the steps start (at most
-  3); a new or changed one is Can't tell. It does not look at the rest of what the steps can write and later runs reuse:
-  `RUSTUP_HOME`, `PYENV_ROOT`, `ASDF_DATA_DIR` and `VOLTA_HOME` (a planted shim or toolchain there is used by the base
-  run too), the other site-packages files, and anything else on your `PATH`.
+- **The Python's site-packages and the toolchain folders are shared.** After any setup steps and again after the
+  re-run, the checker records the path, size, modification time and status-change time of every file under the
+  site-packages of each Python the steps start (at most 3; `__pycache__` left out; about 0.3 s each time for 30,000
+  files, measured). A new, edited or removed file (a `.pth`, `sitecustomize.py`, an installed package's `runner.py`) is
+  Can't tell, naming it. Setup steps may install there, so the look starts after them. **It does not see:** a 4th
+  Python and up; Pythons the tests start themselves; writes outside the repo and these folders; `RUSTUP_HOME`,
+  `PYENV_ROOT`, `ASDF_DATA_DIR` and `VOLTA_HOME` (a planted shim or toolchain there is used by the base run too);
+  anything else on your `PATH`; and the forged result of R2 above.
 - Cleanup of processes a re-run starts is best effort; see [docs/reference.md](docs/reference.md).
 - The checker clones and checks out the repo it judges, which git itself must handle safely. Use a git that carries
   the fixes for clone and checkout vulnerabilities (the maintained 2.39.4 or later, or your distribution's patched

@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import ctypes
 import dataclasses
-import fnmatch
 import hashlib
 import json
 import os
@@ -1016,20 +1015,25 @@ def _git_dir_files(top: Path, name: str) -> str:
     return _hash("\n".join(entries))
 
 
-def _git_top_files(top: Path) -> str:
-    """A fingerprint of every file directly in the git dir (HEAD, MERGE_HEAD, shallow, config, packed-refs and the
-    like), the index apart."""
+def _git_dir_walk(top: Path) -> str:
+    """A fingerprint of every file in the git dir except the object store and the reflogs (`objects/`, `logs/`, at any
+    depth) and the index: HEAD, MERGE_HEAD, shallow, config, packed-refs, refs/, rebase-merge/, rebase-apply/,
+    sequencer/, worktrees/, modules/ and the like. `objects/info` is read by _git_dir_files."""
     root = _common_dir(top)
-    try:
-        names = sorted(e.name for e in os.scandir(root) if e.is_file(follow_symlinks=False) and e.name not in _TOP_SKIP)
-    except OSError:
-        return "unreadable"
-    return _hash("\n".join(f"{name} {_digest(root / name)}" for name in names))
+    entries = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if d not in ("objects", "logs", "hooks", "info"))
+        for file in sorted(filenames):
+            if dirpath == str(root) and file in _TOP_SKIP:
+                continue
+            path = os.path.join(dirpath, file)
+            entries.append(f"{os.path.relpath(path, root)} {_digest(Path(path))}")
+    return _hash("\n".join(entries))
 
 
 def _ignored_files(top: Path) -> dict[str, str]:
-    """Every ignored file in the work tree (build output, environments, `.venv/x.pth`) as its size, change time and
-    inode; more than _IGNORED_CAP of them is a refusal, since a change among files not looked at could not be seen."""
+    """Every ignored file in the work tree (build output, environments, `.venv/x.pth`) as its size, modification time,
+    status-change time (st_ctime_ns, which code cannot set back after a rewrite) and inode; more than _IGNORED_CAP of them is a refusal, since a change among files not looked at could not be seen."""
     raw = git(top, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--full-name")
     found: dict[str, str] = {}
     for rel in (e for e in raw.split("\0") if e):
@@ -1040,7 +1044,7 @@ def _ignored_files(top: Path) -> dict[str, str]:
         except OSError:
             found[f"ignored file {_shown(rel)}"] = "gone"
             continue
-        found[f"ignored file {_shown(rel)}"] = f"{st.st_size}:{st.st_mtime_ns}:{st.st_ino}"
+        found[f"ignored file {_shown(rel)}"] = f"{st.st_size}:{st.st_mtime_ns}:{st.st_ctime_ns}:{st.st_ino}"
     return found
 
 
@@ -1058,7 +1062,7 @@ def repo_state(top: Path) -> dict[str, str]:
         "git hooks": _git_dir_files(top, "hooks"),
         "git info files": _git_dir_files(top, "info"),
         "git object info files": _git_dir_files(top, "objects/info"),
-        "git files (HEAD, MERGE_HEAD, shallow, ...)": _git_top_files(top),
+        "git files (HEAD, MERGE_HEAD, shallow, rebase-merge, modules, refs, ...)": _git_dir_walk(top),
     }
     state.update(_ignored_files(top))
     for _letter, path in uncommitted(top):
@@ -1067,15 +1071,17 @@ def repo_state(top: Path) -> dict[str, str]:
     return state
 
 
-_STARTUP = ("*.pth", "sitecustomize.py", "usercustomize.py")
 _SITE_CODE = ("import json, site, sysconfig; print(json.dumps([*site.getsitepackages(), "
               "sysconfig.get_path('purelib'), sysconfig.get_path('platlib')]))")
+_SITE_CAP = 500_000
 
 
 def startup_state(setting: Setting, env: dict[str, str]) -> dict[str, str]:
-    """The Python startup files (`*.pth`, `sitecustomize.py`, `usercustomize.py`) in the site-packages of each Python
-    the steps start (at most 3), as a fingerprint of each. Every run and the run at the base share these folders, and a
-    file planted there in one run runs in every later Python. Best-effort: a Python that cannot be asked is skipped."""
+    """Every file under the site-packages of each Python the steps start (at most 3) as its size, modification time and
+    status-change time (stat only, no hashing; `__pycache__` and `.pyc` left out, since a Python writes them on import).
+    Every run and the run at the base share these folders: a `.pth`, `sitecustomize.py` or an edited installed package
+    (`_pytest/runner.py`) changed in one run runs in every later one. Best-effort: a Python that cannot be asked is
+    skipped, and a 4th Python and up, or one a test starts itself, is not looked at."""
     seen: dict[str, str] = {}
     steps = (*setting.setup, *setting.commands)
     programs = list(dict.fromkeys(s.argv[0] for s in steps if s.argv and _is_python(s.argv[0])))
@@ -1085,20 +1091,26 @@ def startup_state(setting: Setting, env: dict[str, str]) -> dict[str, str]:
             continue
         try:
             done = subprocess.run([found, "-I", "-c", _SITE_CODE], cwd=tempfile.gettempdir(), env=env,
-                                  stdin=subprocess.DEVNULL,
-                                  capture_output=True, timeout=30, check=False)
+                                  stdin=subprocess.DEVNULL, capture_output=True, timeout=30, check=False)
             folders = json.loads(done.stdout.decode("utf-8", errors="replace") or "[]")
         except (OSError, ValueError, subprocess.SubprocessError):
             continue
+        label = f"in {os.path.basename(found)}'s site-packages"
         for folder in dict.fromkeys(f for f in folders if isinstance(f, str) and os.path.isdir(f)):
-            try:
-                names = sorted(e.name for e in os.scandir(folder)
-                               if any(fnmatch.fnmatchcase(e.name, p) for p in _STARTUP))
-            except OSError:
-                continue
-            for name in names:
-                seen[f"python startup file {name} (in {os.path.basename(folder)} of {os.path.basename(found)})"] = \
-                    _digest(Path(folder, name))
+            for dirpath, dirnames, filenames in os.walk(folder):
+                dirnames[:] = [d for d in dirnames if d != "__pycache__"]
+                for name in filenames:
+                    if name.endswith((".pyc", ".pyo")):
+                        continue
+                    if len(seen) >= _SITE_CAP:
+                        raise RepoChanged(f"could not check all files: more than {_SITE_CAP} files in {label}")
+                    path = os.path.join(dirpath, name)
+                    try:
+                        st = os.lstat(path)
+                    except OSError:
+                        continue
+                    seen[f"python package file {os.path.relpath(path, folder)} ({label})"] = \
+                        f"{st.st_size}:{st.st_mtime_ns}:{st.st_ctime_ns}"
     return seen
 
 
@@ -1256,7 +1268,7 @@ def rerun_all(repo: Path, setting: Setting, base: str | None = None) -> tuple[tu
             try:
                 info = prepare_copy(repo, run_root / "tree")
                 site_env = _env(run_root, repo)
-                before = {**repo_state(repo), **startup_state(setting, site_env)}
+                before = repo_state(repo)
             except (UnsafeRepoConfig, CloneTimeout, RepoChanged):
                 # a copy that did not finish in time is not a verdict on the work: the caller reports it as git not run
                 raise
@@ -1277,6 +1289,8 @@ def rerun_all(repo: Path, setting: Setting, base: str | None = None) -> tuple[tu
                 running = names[0]
                 setup = _setup(setting, tree, run_root, checked, repo, deadline)
                 results.append(setup)
+            # setup steps may install into a Python's site-packages: the look at those folders starts after them
+            site_before = startup_state(setting, site_env)
             stopped = f"setup failed: {setup.reason}" if setup is not None and setup.outcome != "pass" else None
             for step in setting.commands:
                 running = step
@@ -1292,7 +1306,7 @@ def rerun_all(repo: Path, setting: Setting, base: str | None = None) -> tuple[tu
             if base is not None and any(r.outcome == "failed" for r in results):
                 running = Step("base", (), 0)
                 results = _at_base(repo, setting, results, base, run_root, started, deadline)
-            moved = repo_moved(before, {**repo_state(repo), **startup_state(setting, site_env)})
+            moved = repo_moved({**before, **site_before}, {**repo_state(repo), **startup_state(setting, site_env)})
             if moved is not None:
                 # the re-run ran the change's own code; whatever it did to the real repo, no result of it can be trusted
                 raise RepoChanged(f"the repo changed while the check ran ({moved})")

@@ -609,8 +609,9 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
   (`origin` is removed after the clone), no alternates or worktree link and no reflog line naming your repo. Code that
   finds your repo some other way can still write to it, so HEAD, branches and tags, the index, git config, hooks and
   info files, every file at the top of `.git` and under `.git/objects/info`, every uncommitted file's content and every
-  ignored file's size, change time and inode are fingerprinted before and after the re-run (as are the Python startup
-  files `*.pth`, `sitecustomize.py` and `usercustomize.py` in the site-packages of each Python the steps start); any
+  ignored file's size, modification time, status-change time and inode, and every other file in `.git` but `objects/` and
+  `logs/`, are fingerprinted before and after the re-run (as is every file under the site-packages of each Python the
+  steps start, at most 3, after any setup steps); any
   change ends the check as Can't tell ("the repo changed while the check ran", naming what moved). More than 200,000
   ignored files is Can't tell too ("could not check all files"). Writes outside the repo cannot be seen: the re-run runs
   the project's code with your own permissions.

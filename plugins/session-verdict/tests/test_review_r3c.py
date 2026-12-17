@@ -1,7 +1,7 @@
 """PR 11 review round 3, R3c: a base ref with no reflog of its own is accepted only when it equals the oldest pre-session entry."""
 import json
 
-from basemoved import DONE, PARTLY, UNSHOWN, assert_report
+from basemoved import PARTLY, UNSHOWN, assert_report
 from gitfix import fetched, run
 from test_cli import SETTING
 from test_review_b_base import START, T1, clone, evil_clone, isolated  # noqa: F401
@@ -18,7 +18,7 @@ def own_log(work, ref=REF):
     return work / ".git" / "logs" / ref
 
 
-def test_a_fresh_clone_with_no_fetch_is_not_flagged_and_can_give_done(tmp_path):
+def test_a_fresh_clone_with_no_fetch_is_not_flagged_and_can_give_partly_done(tmp_path):
     work, base_commit, _ = clone(tmp_path, files=GOOD)
     assert not own_log(work).exists()
     base = resolve_base(work, None, START)
@@ -27,7 +27,7 @@ def test_a_fresh_clone_with_no_fetch_is_not_flagged_and_can_give_done(tmp_path):
     setting, gap = load_setting(work, base)
     assert setting is None and gap.code == "no_setting"
     report = check_report(tmp_path, work)
-    assert report.startswith("# Session verdict: Done\n") and "not independent" in report
+    assert report.startswith("# Session verdict: Partly done\n") and "not independent" in report
     assert "could not be shown unchanged" not in report
 
 
@@ -55,12 +55,12 @@ def test_the_same_with_the_reflog_deleted_afterwards_gives_partly_done_and_runs_
     assert not marker.exists()
 
 
-def test_a_clone_whose_origin_head_log_is_missing_gives_done_with_the_unshown_hint(tmp_path):
+def test_a_clone_whose_origin_head_log_is_missing_gives_partly_done_with_the_unshown_hint(tmp_path):
     work, base_commit, _ = clone(tmp_path, files=GOOD)
     own_log(work, "refs/remotes/origin/HEAD").unlink()
     base = resolve_base(work, None, START)
     assert base.commit == base_commit and base.unshown is True
-    assert_report(check_report(tmp_path, work), DONE, UNSHOWN)
+    assert_report(check_report(tmp_path, work), PARTLY, UNSHOWN)
 
 
 def test_a_clone_plus_a_fetch_before_the_session_is_still_not_flagged(tmp_path):
@@ -68,7 +68,7 @@ def test_a_clone_plus_a_fetch_before_the_session_is_still_not_flagged(tmp_path):
     fetched(work, T1)
     base = resolve_base(work, None, START)
     assert base.commit == base_commit and base.moved is False and base.unshown is False
-    assert check_report(tmp_path, work).startswith("# Session verdict: Done\n")
+    assert check_report(tmp_path, work).startswith("# Session verdict: Partly done\n")
 
 
 def test_a_no_log_ref_moved_to_another_commit_that_the_logs_do_not_name_is_refused(tmp_path):

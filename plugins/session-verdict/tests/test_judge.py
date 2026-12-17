@@ -75,7 +75,7 @@ def test_subagent_run_backs_claim_and_names_it(tmp_path):  # ac01
     w.say("The subagent reports all 12 tests pass.")
     j = only(judged(w))
     assert (j.level, j.said_by) == (Level.IN_SESSION, "relayed from subagent a1b2")
-    assert "subagent a1b2" in j.evidence and "same tree" in j.evidence
+    assert "subagent a1b2" in j.evidence and "no later change recorded" in j.evidence
 
 
 def test_subagent_file_removed_is_not_backed_relayed(tmp_path):  # ac01 row 2

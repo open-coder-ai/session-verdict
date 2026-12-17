@@ -11,6 +11,9 @@ from .model import Actor, Capture, Claim, Level
 from .testout import summarize
 from .text import inline, plain, redact, short_id
 
+# SV-J N2: the record shows no write after the run; a write the record cannot show (a script, a tool) is not seen here
+_NO_LATER_CHANGE = "no later change recorded"
+
 
 class _Clear:
     def _clearing(self, runs: list[_Run], bound: int) -> list[tuple[_Run, _Run | None, str | None, str]]:
@@ -180,4 +183,4 @@ class _Clear:
             return Level.STALE, f"{shown}; then {staler}", "changed after the run", event, ()
         if not self.repo.readable:
             return Level.IN_SESSION, f"{shown}; the tree could not be read", reason, event, ()
-        return Level.IN_SESSION, f"{shown}, same tree", reason, event, ()
+        return Level.IN_SESSION, f"{shown}, {_NO_LATER_CHANGE}", reason, event, ()

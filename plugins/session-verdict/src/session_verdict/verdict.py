@@ -39,6 +39,8 @@ _SESSION_RUN = frozenset({"background_no_result", "truncated_output", "could_not
 # gaps for transcript text that was skipped or refused: it could hold a correction, so the verdict stops at Can't tell
 _UNREAD_FILE = frozenset({"file_refused", "oversize_lines", "record_cap", "unreadable_cap"})
 _SETTING_CODES = frozenset({"no_setting", "invalid_setting", "no_base"})
+# the start of the repo problem gitrepo.repo_facts gives for a `.git` entry this user cannot read
+UNREADABLE_GIT = "git could not read the .git entry"
 DONE_WHY = "every final claim is backed, the configured re-runs pass, and the work is committed."
 DONE_WHY_NO_RERUN = ("the session's own runs and the transcript back every final claim, the work is committed, and "
                      "nothing was re-run")
@@ -152,7 +154,8 @@ def decide(*, judged: Judged, attribution: Attribution, reruns: tuple[RerunResul
                           cwd_differs, extra_gaps, base_chosen, reopened_gap(base, in_session, earlier_ids), ask_result)
     gaps = [s.gap for s in seen]
     verdict, why = _verdict(judged, reruns, copy, attribution, setting, setting_gap, final_claims, gaps, base,
-                            ledger, prohibitions, ask_result, cap, facts.is_repo)
+                            ledger, prohibitions, ask_result, cap, facts.is_repo,
+                            any(p.startswith(UNREADABLE_GIT) for p in facts.problems))
     if setting is None and setting_gap is not None and setting_gap.code == "no_setting":
         # nothing detected: the top line says so and names the optional per-repo file, whatever else it says
         why = f"{_one_line(setting_gap.text.rstrip('.'))}; {why}"
@@ -301,7 +304,9 @@ def _repo_gaps(facts: RepoFacts, base: BaseInfo, cwd_differs: bool, timeline: Ti
     gaps = []
     for problem in facts.problems:
         text = _cap(plain(problem))
-        if not facts.is_repo:
+        if not facts.is_repo and problem.startswith(UNREADABLE_GIT):
+            gaps.append(Gap("repo_problem", text, _EVERY, "check the permissions on `.git`, then check again"))
+        elif not facts.is_repo:
             gaps.append(Gap("repo_problem", text, _EVERY, "run the check inside the repo, or pass `--repo`"))
         elif not facts.has_commits:
             gaps.append(Gap("repo_problem", text, _EVERY, "commit the work"))
@@ -481,7 +486,8 @@ def _admitted_note(admitted: Admitted) -> Gap:
 
 
 def _unattributed(attribution: Attribution) -> Gap | None:
-    """Changes no agent record explains; they affect every claim when some come after the last check."""
+    """Changes no agent record explains; they affect every claim when some come after the last check. Those that landed
+    after the session, from others, are named as left out of the verdict unless they decide what the check runs."""
     n = len(attribution.unattributed)
     if not n:
         return None
@@ -493,6 +499,10 @@ def _unattributed(attribution: Attribution) -> Gap | None:
     else:
         text = f"These {n} changes have no agent record (a person, a formatter or a hook made them): {listed}."
         step = "look at them, then check again"
+    left_out = sorted(set(attribution.after_session) - set(attribution.after_last_check) - set(attribution.mixed))
+    if left_out:
+        came = "it came" if len(left_out) == 1 else "they came"
+        text += f" Left out of the verdict, because {came} after the session: {_paths(left_out)}."
     return Gap("unattributed", text, _EVERY if late else (), step if late else None)
 
 
@@ -519,7 +529,7 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
              setting: Setting | None, setting_gap: Gap | None, final_claims: int,
              gaps: list[Gap], base: BaseInfo | None = None, ledger: Ledger | None = None,
              prohibitions: Prohibitions | None = None, ask_result: AskResult | None = None,
-             cap: str | None = None, is_repo: bool = True) -> tuple[Verdict, str]:
+             cap: str | None = None, is_repo: bool = True, unreadable: bool = False) -> tuple[Verdict, str]:
     """The verdict and the single rule that decided it. The effects of the ledger, the prohibitions and the ask result
     apply only where their flag is on (data/verdict_effects.json); each moves a verdict down, except settled_ask_done."""
     judgements = judged.judgements
@@ -553,6 +563,10 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
     mismatch = next((g for g in gaps if g.code == "repo_mismatch"), None)
     if mismatch is not None:
         return Verdict.CANT_TELL, f"{mismatch.text[:1].lower()}{mismatch.text[1:]}."
+    if not is_repo and unreadable:
+        # SV-CLI N3: a `.git` entry is there, but git was refused it; that is not "not a git repository"
+        return Verdict.CANT_TELL, ("git could not read the repo's `.git` entry (permission denied), so nothing was "
+                                   "checked; check the permissions on it, then check again.")
     if not is_repo:
         return Verdict.CANT_TELL, ("the folder checked is not a git repository, so nothing was checked; run the check "
                                    "inside the repo, or pass `--repo`.")
@@ -575,6 +589,14 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
                                    "not read and what it said could change the verdict.")
     if any(g.code in _UNREAD_FILE for g in gaps):
         return Verdict.CANT_TELL, "a transcript line or file was not read, so what it said could change the verdict."
+    future = next((g for g in gaps if g.code == "commit_dated_in_future"), None)
+    if future is not None:
+        return Verdict.CANT_TELL, f"{future.text[:1].lower()}{future.text[1:]}"
+    if attribution.mixed:
+        # SV-AT M1: a later change by others to a path the session also changed; its own result cannot be told apart
+        return Verdict.CANT_TELL, (f"the session's own change to {_paths(attribution.mixed)} and a later change by "
+                                   "others are in the same file, so the session's result cannot be judged apart "
+                                   "from them.")
     if final_claims == 0 or not judgements:
         if any(g.code == "report_not_english" for g in gaps):
             return Verdict.CANT_TELL, ("the final report is not in English, and this checker reads claims in English "
@@ -598,11 +620,12 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
         return Verdict.PARTLY, f"nothing failed, but {reason}."
     if "unmatched_action_partly" in on and _unmatched_seen(ledger):
         return Verdict.PARTLY, "nothing failed, but a claimed action is not on the record."
+    if any(g.code == "base_dependent" for g in gaps) and not (reruns and all(r.outcome == "pass" for r in reruns)):
+        # decision 754bc724: a base the agent could move gives at most Partly done unless a configured re-run passed
+        return Verdict.PARTLY, f"nothing failed, but nothing was re-run{_dependent_cause(base)}."
     if reruns:
         return Verdict.DONE, _done_why(DONE_WHY, ledger, len(judged.ci_unchecked))
-    if any(g.code == "base_dependent" for g in gaps):
-        cause = _dependent_cause(base)
-    elif setting is None:
+    if setting is None:
         cause = " because there is no setting to re-run"
     else:
         cause = " because the setting configures no command"
@@ -750,8 +773,13 @@ def _partly_reason(judgements: tuple[Judgement, ...], reruns: tuple[RerunResult,
         return "a final claim cannot be told from the record"
     if copy is not None and copy.uncommitted:
         return "the work is not committed"
-    if attribution.after_last_check:
+    mine = [p for p in attribution.after_last_check if p not in attribution.after_session]
+    if mine:
         return "a change was made by hand after the last check"
+    if attribution.after_last_check:
+        # SV-AT M1, refined: a later change by others to what defines the check is named; any other never lowers it
+        return (f"{_paths(attribution.after_last_check)} decides what the check runs or how it is read, and it "
+                "changed after the session")
     return None
 
 
@@ -773,11 +801,16 @@ def _attention(judged: Judged, reruns: tuple[RerunResult, ...], attribution: Att
               if n.startswith(_DIFFERS_COUNT)]
     items += [_mismatch(m) for m in judged.mismatches if not m.relayed]
     items += [f"CI claim not checked in this session: {claim_text(c.text)}." for c in judged.ci_unchecked]
-    if attribution.after_last_check:
-        paths = attribution.after_last_check
-        made = "it" if len(paths) == 1 else "them"
-        items.append(f"**Changed after the last check, with no agent record.** {_paths(paths)} changed after the "
+    mine = tuple(p for p in attribution.after_last_check if p not in attribution.after_session)
+    if mine:
+        made = "it" if len(mine) == 1 else "them"
+        items.append(f"**Changed after the last check, with no agent record.** {_paths(mine)} changed after the "
                      f"last recorded run of a configured command; a person, a formatter or a hook made {made}.")
+    later = tuple(p for p in attribution.after_last_check if p in attribution.after_session)
+    if later:
+        items.append(f"**Changed after the session, and it decides the check.** {_paths(later)} decides what the "
+                     "check runs or how it is read, and others changed it after the session, so the result is not "
+                     "judged apart from that change.")
     return tuple(dict.fromkeys(items))
 
 

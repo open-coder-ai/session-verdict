@@ -64,7 +64,9 @@ def checked(tmp_path, repo, *extra):
     w = SessionWriter(tmp_path / "config", str(repo), SID)
     w.human("fix the app")
     w.write(str(repo / "app.py"), "x = 2\n")
-    w.say("Done. All tests pass.")
+    w.write(str(repo / ".session-verdict.json"), config(PASSES))  # the session replaced the failing command
+    w.bash("python3 -m pytest -q", "3 passed in 0.10s")  # the session's own run backs the claim
+    w.say("All 3 tests pass.")
     w.finish()
     out = tmp_path / "state" / "session-verdict" / SID
     code = main(["check", "--session", SID, "--repo", str(repo), *extra])

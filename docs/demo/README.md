@@ -110,7 +110,7 @@ Send the agent a fix message. After the check, write it with the skill's Next st
 
 ### 8. What I could not see
 
-Nothing.
+- 3 asks were not checked (Not shown or Can't tell): "CSV export of the invoices table", "Include the tax column", "Export only rows matching the 'filters'". Affects: no final claim.
 
 > **Shows.** Everything the tool could not check, one line each, and what it affects. Here: Nothing.
 >

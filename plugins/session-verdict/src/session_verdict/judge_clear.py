@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from .judge_data import _NEVER_RAN, PART_OF_FAILED_RUN
-from .judge_names import _ambiguous, _folders, _holds, _identity, _named, _program, _reach
+from .judge_names import _ambiguous, _folders, _hides_errors, _holds, _identity, _named, _program, _reach
 from .judge_picks import _config
 from .judge_text import _other_count, _passes, _short_count, _shown_passes, _skipped_count
 from .judge_types import _Part, _Run
@@ -92,6 +92,9 @@ class _Clear:
         event = run.event
         outcome, code = self._outcome(run, claim.event_seq)
         command, where = self._shown(run)
+        if run.outside:
+            why = "ran outside the repo or in a folder the record does not show, so it is not known to be a run of its tree"
+            return Level.CANT_TELL, f"{command}{where} {why}", "ran outside the repo", event, ()
         if outcome == "no_result":
             return Level.NOT_BACKED, f"{command} ran in the background{where}, and no result was recorded", \
                 "no_result", event, ()
@@ -106,7 +109,9 @@ class _Clear:
             why = f"the launcher option `{option}` may change what runs, so the result is unproven"
             return Level.CANT_TELL, f"{command}{where}: {why}", "unproven", event, ()
         if outcome == "unproven":
-            if event.capture is Capture.TRUNCATED:
+            if self._stopped_by_timeout(event, event.detail.get("exit_code")):
+                why = "the run was stopped by `timeout` before it finished"
+            elif event.capture is Capture.TRUNCATED:
                 why = "the output was cut and no exit code was kept"
             elif event.detail.get("background"):
                 why = "its output is not in the record and the exit code is not its own"
@@ -131,6 +136,9 @@ class _Clear:
                 names = ", ".join(f"`{inline(redact(n))}`" for n in odd)
                 level, why = Level.CANT_TELL, f"it ran with {names} set, which can change which tests run"
             return level, f"{command}{where}: {why}, so the result is unproven", "unproven", event, ()
+        if outcome == "pass" and (hides := _hides_errors(self._argv(run))) is not None:
+            return Level.CANT_TELL, f"{command} exit 0{where}; {hides}, so the pass is not the repo's own result", \
+                "options hide errors", event, ()
         shown = self._result(run, code)
         reason = "passed in session"
         if outcome == "fail":

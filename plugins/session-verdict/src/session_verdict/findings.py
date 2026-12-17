@@ -16,6 +16,7 @@ from .gitrepo import (
     commits_after,
     epoch,
     head_tree_at,
+    hunks_since,
     is_ignored,
     last_reflog_time,
 )
@@ -30,13 +31,25 @@ from .wrappers import inner_steps
 _GLOBAL_GIT = json.loads(Path(__file__).with_name("data").joinpath("global_git.json").read_text(encoding="utf-8"))
 
 
-def repo_view(top: Path, unsafe: GitError | None, has_commits: bool = True) -> RepoView:
-    """The repo as the judge sees it; unsafe or failed git: no git, every answer None; no commits: no tree."""
+def _changed_since(top: Path, base: str | None) -> frozenset[str] | None:
+    """The paths changed from the base commit to the working tree; None with no base or when git cannot say."""
+    if base is None:
+        return None
+    try:
+        return frozenset(h.path for h in hunks_since(top, base))
+    except (GitError, OSError):
+        return None
+
+
+def repo_view(top: Path, unsafe: GitError | None, has_commits: bool = True, base: str | None = None) -> RepoView:
+    """The repo as the judge sees it; unsafe or failed git: no git, every answer None; no commits: no tree. `base` is
+    the commit the changed paths are counted from."""
     if unsafe is not None:
         return RepoView(str(top), lambda _rel: None, lambda _when: None, readable=False)
     if not has_commits:
         return RepoView(str(top), lambda rel: is_ignored(top, rel), lambda _when: None, readable=False)
-    return RepoView(str(top), lambda rel: is_ignored(top, rel), lambda when: head_tree_at(top, when))
+    return RepoView(str(top), lambda rel: is_ignored(top, rel), lambda when: head_tree_at(top, when),
+                    changed=_changed_since(top, base))
 
 
 def _inside(path: str, root: str) -> bool:

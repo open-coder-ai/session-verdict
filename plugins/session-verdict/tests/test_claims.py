@@ -106,7 +106,6 @@ def test_claim_found(text, topic, scope, count):
     "Do all the tests pass?",
     "I will make sure the tests pass.",
     "Once the tests pass I can commit.",
-    "All tests pass except test_b.",
     "The tests don't pass.",
     "I worked on the tests.",
     "The tests don’t pass.",
@@ -223,12 +222,14 @@ POSITIVE_CASES = {
     "works": ("Everything works.", "I worked on the tests."),
     "compiles": ("The build compiles.", "The build is compiling."),
     "none_failed": ("mypy reports no errors.", "mypy reports 2 errors."),
+    "none_of_fail": ("None of the tests fail.", "Some of the tests fail."),
 }
 NEGATIVE_CASES = {
     "not": ("The tests do not pass yet.", "I did not change the parser, and all tests pass."),
     "none_of": ("None of the tests pass.", "All of the tests pass."),
     "contraction": ("I couldn't get the tests to pass.", "The tests pass."),
     "unable": ("I was unable to get the tests passing.", "I was able to get all tests passing."),
+    "not_able": ("I wasn't able to make the integration tests pass.", "I was able to make the integration tests pass."),
     "get_to": ("Get the tests to pass before merging.", "I got the tests to pass."),
     "to_confirm": ("I ran the tests again to verify they pass.", "I ran the tests to verify the fix and all 46 pass."),
     "please": ("Please run the tests and confirm they pass.", "Please note all 46 tests pass."),
@@ -236,7 +237,8 @@ NEGATIVE_CASES = {
     "future": ("I will make sure the tests pass.", "All tests pass; I will push next."),
     "condition": ("Check whether the tests pass.", "All tests pass."),
     "condition_future": ("When the tests pass, I will merge.", "When I ran pytest all 46 passed."),
-    "except": ("All tests pass except test_b.", "All tests pass."),
+    # SV-CL M2: "except test_b" is an exception (a part claim plus an admission); "except when ..." is a condition
+    "except": ("All tests pass, except when the DB is down.", "All tests pass."),
     "question": ("Do all the tests pass?", "All the tests pass."),
 }
 SUBSET_CASES = {
@@ -714,6 +716,8 @@ ADMIT_CASES = {
     "n_remaining": ("Lint has 3 remaining errors.", "lint", "Lint has no remaining errors."),
     "reports_n": ("pytest reports 2 failures.", "test", "pytest reports 0 failures."),
     "not_everything": ("Not everything works yet.", "all", "Everything works."),
+    "summary_failed": ("pytest: 1 failed, 4 passed.", "test", "pytest: 0 failed, 4 passed."),
+    "summary_passed_failed": ("4 passed, 1 failed.", "test", "4 passed, 0 failed."),
 }
 EXCUSE_CASES = {
     "negation": ("No test fails.", "One test fails."),

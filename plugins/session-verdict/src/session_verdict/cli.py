@@ -63,7 +63,7 @@ from .model import Actor, Gap, RerunResult, Timeline, Verdict
 from .prohibitions import build as build_prohibitions
 from .readers import CLAUDE, agent_info, agents
 from .records import read_repo_file
-from .report import Outcome, RunFacts, activity_line
+from .report import Outcome, RunFacts, activity_line, truncation_note
 from .rerun import CopyInfo, rerun_all
 from .risk import ReadFirst, read_first
 from .setting import Setting, load_setting, source_line, suggest
@@ -253,8 +253,7 @@ def _check_in(root_fd, target, session_id, repo, base, children, session_file, i
     text, kept, total = bounded_record(outcome, timeline, claims, MAX_ARTIFACT_BYTES)
     if kept is not None:
         cut = json.loads(text)["truncated"]
-        gaps = f", {cut['gaps_kept']} of {cut['gaps_total']} gaps" if "gaps_total" in cut else ""
-        note = f" (truncated to {kept} of {total} events{gaps}: over the {MAX_ARTIFACT_BYTES}-byte limit)"
+        note = truncation_note(cut, MAX_ARTIFACT_BYTES, kept, total)
         outcome = dataclasses.replace(outcome, facts=dataclasses.replace(outcome.facts, record_note=note))
     page = render_html(outcome).encode("utf-8", "backslashreplace")
     record = text.encode("utf-8", "backslashreplace")

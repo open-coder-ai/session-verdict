@@ -451,11 +451,17 @@ def test_the_page_section_is_drawn_from_the_rows_of_report_py(tmp_path, capsys):
     assert rows == [] and tail[0].startswith("Prohibitions: 0 recognised")
 
 
-def test_the_page_has_no_section_when_no_prohibition_is_recognised(tmp_path, capsys):
-    """With none recognised the page is the page it was, also when a sentence had a trigger word and no category."""
+def test_the_page_has_no_section_when_no_prohibition_is_recognised_and_no_sentence_was_missed(tmp_path, capsys):
+    """With none recognised and no sentence with a trigger word, the page is the page it was."""
     _, page = _page(tmp_path, capsys, SID, "fix the app", "git status -sb")
+    assert "Prohibitions (" not in page
+
+
+def test_a_sentence_with_a_trigger_word_and_no_category_is_counted_on_the_page(tmp_path, capsys):
+    """The count of sentences no rule read is shown (SV-RP review, SV-CL M4), also with no prohibition recognised."""
     _, other = _page(tmp_path, capsys, SID2, "fix the app. Exit codes must not change.", "git status -sb")
-    assert "Prohibitions (" not in page and "Prohibitions (" not in other
+    assert '<h2 class="th">Prohibitions (0)</h2>' in other
+    assert "1 sentence with a trigger word in those texts no rule recognised, so it was not checked." in other
 
 
 # ---------------------------------------------------------------------------------- no verdict effect, end to end

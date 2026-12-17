@@ -1467,3 +1467,15 @@ def test_a_pair_of_edit_lines_against_a_big_hunk_takes_linear_time():  # M6: 8.8
     took = time.monotonic() - started
     assert done is False  # the added lines are not the edits' own
     assert took < 2.0, f"{took:.1f} s"
+
+
+def test_a_setting_file_changed_after_the_session_still_counts_as_after_the_last_check(repo):  # it decides what runs
+    write(repo, {"shop/pricing.py": "a = 1\nb = 3\n"})
+    commit_all(repo, "session", T2)
+    write(repo, {".session-verdict.json": "{}\n", "README.md": "docs\n"})
+    commit_all(repo, "person, after the session", T4)
+    events = [edit(1, repo / "shop/pricing.py", "b = 2", "b = 3", when=T2),
+              shell(2, "python -m pytest -q", repo, when=T3)]
+    a = attribute(repo, timeline(repo, events), T3)
+    assert a.after_last_check == (".session-verdict.json",)
+    assert a.after_session == (".session-verdict.json", "README.md")

@@ -36,6 +36,7 @@ from .gitrepo import (
 )
 from .model import RECORD_ONLY, Event, Gap, Kind, Status, Timeline
 from .records import read_repo_file
+from .setting import FILE as SETTING_FILE
 from .shell import bash_path, git_subcommand, inside, is_absolute, native_path, parse, path_key, under
 from .stale import git_place
 from .text import inline, untrusted
@@ -144,7 +145,8 @@ def attribute(repo: Path, timeline: Timeline, last_check_time: str | None, *, ba
         left = [h for h in left if not _covering(h, writers, lines, edits, (repo, start, root), uncompared, compare)]
     unattributed = tuple(left)
     later = [h for h in unattributed if after.touches(h)]
-    own = {h.path for h in unattributed if not after.touches(h)}
+    # the setting decides what the check runs: a change to it after the session still counts as made after the check
+    own = {h.path for h in unattributed if not after.touches(h) or h.path == SETTING_FILE}
     late = _late_paths(repo, start, last_check_time, own, clock, _opaque_times(timeline))
     touched = {h.path for h in later if _session_touched(h, edits, writes, moves, gone, unindexed, clock, repo)}
     gaps = [*gaps, *_after_gaps(after, {h.path for h in later}, clock, timeline),
@@ -1154,7 +1156,7 @@ def _late_paths(repo: Path, start: str, last_check: str | None, paths: set[str],
     no check ran.
 
     Lateness follows the session's events, not a commit's date. A commit that landed after the session ended is not the
-    session's, whoever made it. A change in a commit a linked agent's `git commit` made, with no edit to explain it, is
+    session's, whoever made it; the setting file is the one exception, because it decides what the check runs. A change in a commit a linked agent's `git commit` made, with no edit to explain it, is
     the agent's own when a script ran before the last check and none after it: its content was there when it ran.
     """
     if not paths:
@@ -1166,9 +1168,12 @@ def _late_paths(repo: Path, start: str, last_check: str | None, paths: set[str],
     before_only = bool(opaque) and all(t is not None and t <= cutoff for t in opaque)
     for commit in clock.commits:
         when = clock.when(commit)
-        if when > clock.end or when <= cutoff or (commit in clock.agent and before_only):
+        if when <= cutoff or (commit in clock.agent and before_only):
             continue
-        late |= set(changed_paths(repo, commit)) & paths
+        # what lands after the session is not the session's, except a change to the setting the check itself reads
+        named = paths if when <= clock.end else paths & {SETTING_FILE}
+        if named:
+            late |= set(changed_paths(repo, commit)) & named
     return late
 
 

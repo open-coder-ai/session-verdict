@@ -818,7 +818,8 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
   attribution marks the path `mixed`. This version only marks it and lists the file; the verdict does not yet turn
   the mark into Can't tell (a later change to the verdict code will). A rebase that rewrites the agent's own
   commit after the session is also "after the session", so a change in it that no edit explains is the same case.
-  A hand edit committed during the session after the last check, or left uncommitted, still gives Partly done.
+  A hand edit committed during the session after the last check, or left uncommitted, still gives Partly done, and so
+  does a change to `.session-verdict.json` after the session, since that file decides what the check runs.
   Known limit: commit dates and the reflog are written by whoever runs git, so a session that forges them
   (`GIT_COMMITTER_DATE`, a reflog edit) can move its own change from "after the last check" to "after the session",
   where the file is listed but does not lower the verdict. Work left uncommitted cannot be moved this way.

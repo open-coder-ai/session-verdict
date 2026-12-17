@@ -1266,8 +1266,17 @@ bare call, a lambda or call-at-import decorator, and any `getattr` whose name is
 `setattr`, `delattr`, `exec`, `eval`, `compile`, `vars`, `globals`, `importlib`, `builtins`, `operator`,
 `functools.partial`, `attrgetter`, `sys.modules`, `__dict__`, `__setattr__`, `__code__`, `monkeypatch` or `patch`. The
 output is "module-level code in <file> could change what the base tests see", Partly done, never Not done. It is read
-against the base's file, so code the base already had is not named again. Accepted costs, by design: `app.config["TESTING"]
-= True`, an edit to a module-level table, `os.environ[...] = ...` and `setdefault`, and a bare setup call at import are
+against the base's file, so code the base already had is not named again. Test and fixture bodies get a narrower rule, so that fixtures do not false-alarm: a store (or `setattr`, `delattr`,
+`__setattr__` call) whose root is an imported name, a module-level name of the file that is not a fresh literal, or a local
+bound to one of those (`m = app`, `mods = [app]`) is named, unless the function restores it (stores to it again after a
+`yield` or in a `finally`). A store into a parameter (a fixture object: `user.name = "x"`, `client.headers["A"] = "b"`), a
+fresh local, `self`, `cls` or a module-level name bound only to a literal (`TABLE = {}`) is not named, nor are
+`monkeypatch` and `mock.patch`, which undo themselves. Module-level `__getattr__` and `__dir__` count as import-time code,
+and so does every function in the file when import-level code introspects the module (`inspect.getmembers`,
+`sys._getframe`, `dir()`). Accepted limit: a fixture that hands back the module object itself is not caught.
+
+Accepted costs, by design: `app.config["TESTING"]
+= True` and `os.environ[...] = ...` and `setdefault`, and a bare setup call at import are
 named (an environment variable the project reads reaches the base tests as a patch does); build them in a fixture or
 `monkeypatch`. A project call whose result is assigned passes unread, so a call that itself patches the project is not told
 from one that builds a client.

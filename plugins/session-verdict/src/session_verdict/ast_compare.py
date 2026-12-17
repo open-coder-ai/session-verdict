@@ -659,15 +659,16 @@ class _Module:
 
     def __init__(self, tree: ast.Module, imported: dict, roots: frozenset) -> None:
         self.imported, self.roots = imported, roots
-        self.defined = {n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))}
-        for n in ast.walk(tree):
-            if isinstance(n, ast.Assign):
-                self.defined |= {t.id for t in n.targets if isinstance(t, ast.Name)}
+        self.defined = _module_level_names(tree.body)
         self.funcs = {n.name: n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
         self.classes = {n.name: n for n in tree.body if isinstance(n, ast.ClassDef)}
         self.fresh: set[str] | None = None  # None while reading import-level code, else the fresh locals of a function
         self.seen: set[int] = set()
         self.made: list[ast.ClassDef] = []  # the classes defined at import
+        self.fresh_module = _fresh_module_names(tree)
+        self.module_names = self.defined - self.fresh_module
+        self.has_teardown = any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in _TEARDOWNS
+                                for n in ast.walk(tree))
         self.odd: list[str] = []
 
     def safe(self, node: ast.AST | None) -> bool:
@@ -717,8 +718,10 @@ class _Module:
         base = t
         while isinstance(base, (ast.Attribute, ast.Subscript)):
             base = base.value
-        return self.fresh is not None and isinstance(base, ast.Name) and (
-            base.id in ("self", "cls") or base.id in self.fresh) and base.id not in self.imported
+        if not isinstance(base, ast.Name) or base.id in self.imported:
+            return False
+        return base.id in self.fresh_module or (self.fresh is not None and (
+            base.id in ("self", "cls") or base.id in self.fresh))
 
     def block(self, body: list) -> None:
         for stmt in body:
@@ -852,12 +855,101 @@ class _Module:
                 names |= {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}
         return names
 
+    def introspective(self, body: list) -> bool:
+        """Whether import-level code looks up the module's own contents: inspect, sys._getframe, dir(), globals(),
+        vars(), getmembers."""
+        words = {"inspect", "_getframe", "currentframe", "getmembers", "getmodule", "dir", "globals", "vars", "stack"}
+        for stmt in body:
+            if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                nodes = [*stmt.decorator_list, *stmt.args.defaults]
+            elif isinstance(stmt, ast.ClassDef):
+                if self.introspective(stmt.body):
+                    return True
+                nodes = [*stmt.decorator_list, *stmt.bases, *stmt.keywords]
+            else:
+                nodes = [stmt]
+            for node in nodes:
+                for n in ast.walk(node):
+                    if (isinstance(n, ast.Name) and n.id in words) or (isinstance(n, ast.Attribute) and n.attr in words):
+                        return True
+        return False
+
+    def body_odd(self, func: ast.AST) -> None:
+        """The narrower rule for any function body, tests and fixtures included: a store (or a setattr-family call)
+        whose root is an imported name, a module-level name of this file that is not a fresh literal, or a local bound
+        to one of those, and that nothing in the function restores. A parameter, a fresh local and `self` are not named,
+        and monkeypatch and mock.patch undo themselves."""
+        if func.name in _SETUPS and self.has_teardown:
+            return
+        args = func.args
+        params = {a.arg for a in [*args.posonlyargs, *args.args, *args.kwonlyargs, *filter(None, [args.vararg, args.kwarg])]}
+        risky = (set(self.imported) | self.module_names) - params
+        for _ in range(2):  # a local bound to a risky name by plain assignment is risky too (m = app)
+            for n in ast.walk(func):
+                if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name) \
+                        and _holds(n.value, risky) and n.targets[0].id not in params:
+                    risky.add(n.targets[0].id)
+        stores: list[tuple[ast.AST, str]] = []
+        first_yield = min((n.lineno for n in ast.walk(func) if isinstance(n, (ast.Yield, ast.YieldFrom))), default=None)
+        after: set[str] = set()
+        counts: dict[str, int] = {}
+        for n in ast.walk(func):
+            if isinstance(n, ast.Try):
+                for stmt in n.finalbody:
+                    for sub in ast.walk(stmt):
+                        if isinstance(sub, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
+                            after |= {ast.dump(t) for t in (sub.targets if isinstance(sub, ast.Assign) else [sub.target])}
+        for n in ast.walk(func):
+            if isinstance(n, (ast.Assign, ast.Delete)):
+                targets = n.targets
+            elif isinstance(n, (ast.AugAssign, ast.AnnAssign, ast.For, ast.AsyncFor, ast.comprehension)):
+                targets = [n.target]
+            elif isinstance(n, (ast.With, ast.AsyncWith)):
+                targets = [i.optional_vars for i in n.items if i.optional_vars is not None]
+            else:
+                targets = []
+            for t in targets:
+                for sub in ast.walk(t) if isinstance(t, (ast.Tuple, ast.List)) else [t]:
+                    if isinstance(sub, (ast.Attribute, ast.Subscript)):
+                        key = ast.dump(sub)
+                        counts[key] = counts.get(key, 0) + 1
+                        if first_yield is not None and getattr(n, "lineno", 0) > first_yield:
+                            after.add(key)
+                        stores.append((n, key))
+                        root = sub
+                        while isinstance(root, (ast.Attribute, ast.Subscript)):
+                            root = root.value
+                        if not (isinstance(root, ast.Name) and root.id in risky):
+                            stores.pop()
+                            counts[key] -= 1
+            if isinstance(n, ast.Call):
+                target = None
+                if isinstance(n.func, ast.Name) and n.func.id in ("setattr", "delattr") and n.args:
+                    target = n.args[0]
+                elif isinstance(n.func, ast.Attribute) and n.func.attr in ("__setattr__", "__delattr__"):
+                    target = n.args[0] if isinstance(n.func.value, ast.Name) and n.func.value.id in ("object", "type") \
+                        and n.args else n.func.value
+                root = target
+                while isinstance(root, (ast.Attribute, ast.Subscript)):
+                    root = root.value
+                if target is not None and not (isinstance(root, ast.Name) and root.id not in risky and (
+                        root.id in params or root.id in ("self", "cls") or root.id in _fresh_locals(func))):
+                    stores.append((n, ""))
+        for n, key in stores:
+            if key and counts.get(key, 0) >= 2 and key in after:
+                continue  # restored: stored again after the yield or in a finally
+            self.odd.append(ast.dump(n))
+
     def run_all(self, tree: ast.Module, with_setups: bool) -> None:
         """Read the import-level code, then every function it can run, transitively."""
         self.block(tree.body)
         queue: list[ast.AST] = []
-        for name in sorted(self.import_names(tree.body)):
+        names = self.import_names(tree.body)
+        for name in sorted(names):
             queue += self.reaches(name)
+        queue += [f for f in self.funcs.values() if f.name in ("__getattr__", "__dir__")]
+        if self.introspective(tree.body):  # code that looks the module's own functions up can run any of them
+            queue += [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
         for cls in self.made:
             queue += self.hooks(cls)
         if with_setups:
@@ -865,6 +957,73 @@ class _Module:
                       and n.name in _SETUPS and not _is_fixture(n)]
         while queue:
             queue += self.analyze(queue.pop())
+        for n in ast.walk(tree):
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                self.body_odd(n)
+
+
+def _module_level_names(body: list) -> set[str]:
+    """The names bound at module level: assigned, defined, or bound by a loop or with, outside any function body."""
+    found: set[str] = set()
+    for n in body:
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            found.add(n.name)
+            continue
+        for sub in ast.walk(n):
+            if isinstance(sub, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                found.add(sub.name)  # a def under an if or try is still a module-level name
+            elif isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Store):
+                found.add(sub.id)
+    return found
+
+
+def _pure(v: ast.AST) -> bool:
+    """A literal that holds only constants: a number, a string, or a list, tuple, set or dict of such."""
+    if isinstance(v, ast.Constant):
+        return True
+    if isinstance(v, (ast.List, ast.Tuple, ast.Set)):
+        return all(_pure(e) for e in v.elts)
+    if isinstance(v, ast.Dict):
+        return all(k is not None and _pure(k) for k in v.keys) and all(_pure(e) for e in v.values)
+    return False
+
+
+def _new_object(v: ast.AST) -> bool:
+    """An expression that makes a new object holding nothing of the project: a pure literal, or an empty builtin
+    container call."""
+    return _pure(v) or (isinstance(v, ast.Call) and isinstance(v.func, ast.Name)
+                        and v.func.id in ("dict", "list", "set", "tuple", "bytearray") and not v.args
+                        and not v.keywords)
+
+
+def _holds(v: ast.AST, risky: set) -> bool:
+    """Whether an expression is, or holds in a literal list, tuple, set or dict, something rooted in a risky name."""
+    if isinstance(v, (ast.List, ast.Tuple, ast.Set)):
+        return any(_holds(e, risky) for e in v.elts)
+    if isinstance(v, ast.Dict):
+        return any(_holds(e, risky) for e in v.values)
+    while isinstance(v, (ast.Attribute, ast.Subscript)):
+        v = v.value
+    return isinstance(v, ast.Name) and v.id in risky
+
+
+def _fresh_module_names(tree: ast.Module) -> set[str]:
+    """Module-level names bound only by a literal (`TABLE = {}`), never declared global or rebound by anything else:
+    stores into them change nothing but the file's own data."""
+    fresh: dict[str, bool] = {}
+    for name in _module_level_names(tree.body):
+        fresh[name] = False
+    counts: dict[str, int] = {}
+    for n in tree.body:
+        if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name):
+            name = n.targets[0].id
+            counts[name] = counts.get(name, 0) + 1
+            fresh[name] = counts[name] == 1 and _new_object(n.value)
+    for n in ast.walk(tree):
+        if isinstance(n, (ast.Global, ast.Nonlocal)):
+            for name in n.names:
+                fresh[name] = False
+    return {name for name, ok in fresh.items() if ok}
 
 
 def _fresh_locals(func: ast.AST) -> set[str]:
@@ -875,11 +1034,7 @@ def _fresh_locals(func: ast.AST) -> set[str]:
     fresh: dict[str, bool] = {}
     for n in ast.walk(func):
         if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name):
-            value = n.value
-            new = isinstance(value, (ast.Constant, ast.List, ast.Dict, ast.Set, ast.Tuple, ast.ListComp, ast.DictComp,
-                                     ast.SetComp, ast.JoinedStr)) or (
-                isinstance(value, ast.Call) and isinstance(value.func, ast.Name)
-                and value.func.id in ("dict", "list", "set", "tuple", "bytearray", "object"))
+            new = _new_object(n.value)
             name = n.targets[0].id
             fresh[name] = fresh.get(name, True) and new
         elif isinstance(n, (ast.Global, ast.Nonlocal)):

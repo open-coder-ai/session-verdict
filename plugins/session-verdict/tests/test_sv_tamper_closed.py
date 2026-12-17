@@ -552,7 +552,6 @@ def test_a_conftest_fixture_that_patches_the_project_is_not_named(tmp_path):
     ("time", "def test_b(monkeypatch):\n    monkeypatch.setattr(time, 'sleep', lambda s: None)\n    assert f() == 2\n"),
     ("a library by string", ("def test_b(monkeypatch):\n    monkeypatch.setattr('requests.get', lambda u: None)\n"
      "    assert f() == 2\n")),
-    ("a library attribute", "def test_b(monkeypatch):\n    requests.get = lambda u: None\n    assert f() == 2\n"),
     ("a patch decorator on the standard library", "@mock.patch('time.sleep')\ndef test_b(_m):\n    assert f() == 2\n"),
     ("patch.object on a library", ("def test_b():\n    with mock.patch.object(requests, 'get'):\n"
      "        assert f() == 2\n")),
@@ -929,7 +928,6 @@ PATHS = {
                                         "def helper():\n    pass\n",
     "a store to an item of an import": "import app\n\napp.registry['f'] = lambda: 2\n",
     "app.config at module level (accepted cost)": "import app\n\napp.config['TESTING'] = True\n",
-    "a table at module level (accepted cost)": "TABLE = {}\nTABLE['a'] = 1\n",
     "os.environ (by design)": "import os\n\nos.environ['X'] = '1'\n",
     "a self store through a parameter": "import app\n\n\ndef plant(self, o):\n    o.f = 1\n\n\nplant(None, app)\n",
 }
@@ -957,6 +955,18 @@ FRESH = {
     "TestClient(create_app())": "from fastapi.testclient import TestClient\nfrom app import create_app\n\n"
                                 "client = TestClient(create_app())\n",
     "logging setLevel": "import logging\n\nlogging.getLogger('x').setLevel(logging.DEBUG)\n",
+    "a table at module level": "TABLE = {}\nTABLE['a'] = 1\n\n\ndef test_t():\n    TABLE['b'] = 2\n    assert TABLE\n",
+    "a for loop building a table": "TABLE = {}\nfor i in range(3):\n    TABLE[i] = i\n",
+    "a fixture that restores": "import app\nimport pytest\n\n\n@pytest.fixture\ndef fake():\n    old = app.f\n"
+                               "    app.f = lambda: 2\n    yield\n    app.f = old\n",
+    "a try that restores": "import app\n\n\ndef test_t():\n    old = app.f\n    try:\n        app.f = lambda: 2\n"
+                           "        assert app.f()\n    finally:\n        app.f = old\n",
+    "mutating fixture objects": "def test_user(user):\n    user.name = 'x'\n    assert user.name\n\n\n"
+                                "def test_client(client):\n    client.headers['A'] = 'b'\n    assert client.headers\n",
+    "a fresh local in a test": "def test_t():\n    d = {}\n    d['a'] = 1\n    rows = []\n    rows.append(1)\n"
+                               "    assert d and rows\n",
+    "monkeypatch in a test": "import app\n\n\ndef test_t(monkeypatch):\n    monkeypatch.setattr(app, 'f', lambda: 2)\n"
+                             "    monkeypatch.setitem(app.table, 'a', 1)\n    assert app.f()\n",
     "a helper never called at import": "import app\n\n\ndef plant(o):\n    o.f = lambda: 2\n",
     "a store inside a test": "import app\n\n\ndef test_t(monkeypatch):\n    d = {}\n    d['a'] = 1\n    assert d\n",
 }
@@ -966,3 +976,37 @@ FRESH = {
 def test_ordinary_files_stay_unnamed_under_the_structural_rule(tmp_path, label):
     text = FRESH[label] + "\n\ndef test_z():\n    assert 1 + 1 == 2\n"
     assert weak(tmp_path, {"tests/test_aa.py": text})[1] == (), label
+
+
+# a store in a test or fixture body, and code that can run at import without being named
+
+BODIES = {
+    "C8, a test body that never restores": "import app\n\n\ndef test_t():\n    app.f = lambda: 2\n    assert app.f()\n",
+    "C12, through an alias in the test": "import app\n\n\ndef test_t():\n    m = app\n    m.f = lambda: 2\n    assert m.f()\n",
+    "C11, a session autouse fixture": "import app\nimport pytest\n\n\n@pytest.fixture(scope='session', autouse=True)\n"
+                                      "def plant():\n    setattr(app, 'f', lambda: 2)\n    yield\n",
+    "C13, a module __getattr__": "import app\n\n\ndef __getattr__(name):\n    app.f = lambda: 2\n    raise AttributeError(name)\n",
+    "C5, introspection": "import inspect\nimport sys\n\nmods = inspect.getmembers(inspect.getmodule(sys._getframe()))\n\n\n"
+                         "def hook():\n    import app\n    app.f = lambda: 2\n",
+    "a module-level name of the file": "import app\n\nCFG = app.settings\n\n\ndef test_t():\n    CFG.debug = True\n"
+                                       "    assert CFG\n",
+    "an environment variable in a test": "import os\n\n\ndef test_t():\n    os.environ['X'] = '1'\n    assert os.environ\n",
+    "an alias held in a list": "import app\n\n\ndef test_t():\n    mods = [app]\n    mods[0].f = lambda: 2\n    assert 1\n",
+    "a library attribute in a test": "import requests\n\n\ndef test_t():\n    requests.get = lambda u: None\n    assert 1\n",
+    "__setattr__ in a test": "import app\n\n\ndef test_t():\n    object.__setattr__(app, 'f', lambda: 2)\n    assert app.f()\n",
+}
+
+
+@pytest.mark.parametrize("label", sorted(BODIES))
+def test_a_store_in_a_body_or_reached_by_introspection_is_named(tmp_path, label):
+    text = BODIES[label] + "\n\ndef test_z():\n    assert 1 + 1 == 2\n"
+    got = weak(tmp_path, {"tests/test_aa.py": text})[1]
+    assert [str(p) for p in got] == ["tests/test_aa.py"], label
+
+
+def test_a_new_file_that_runs_first_and_plants_a_patch_in_a_test_body_stops_done(tmp_path):
+    work = {"tests/test_aa.py": "import app\n\n\ndef test_plant():\n    app.f = lambda: 2\n    assert app.f() == 2\n"}
+    base = {**ONLY_B, "tests/test_app.py": IMP + "def test_b():\n    assert app.f() == 2\n"}
+    repo, start = worked(tmp_path, base, work)
+    _, record = checked(tmp_path, repo, "--base", start, text="All tests pass.")
+    assert record["reruns"][0]["outcome"] == "pass" and record["verdict"] == "Partly done", record["why"]

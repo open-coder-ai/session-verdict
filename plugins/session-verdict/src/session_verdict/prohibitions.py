@@ -555,10 +555,11 @@ def describe(f: Fact) -> str:
                                  ("--delete", a.get("delete")), ("--tags", a.get("tags"))) if on]
         return " ".join(["git push", *flags, *([a["remote"]] if a.get("remote") else []), *a.get("refs", ())[:3]])
     if f.kind == "rename":
-        return f"moved {a.get('path')} ({a.get('how', 'mv')})"
+        return f"moved {bash_path(a.get('path') or '')} ({a.get('how', 'mv')})"
     if f.kind in ("write", "delete"):
         how = f" ({a['how']})" if f.kind == "delete" and a.get("how") else ""
-        return f"{'wrote' if f.kind == 'write' else 'deleted'} {a.get('path')}{how}"
+        shown = bash_path(a["path"]) if f.kind == "delete" and a.get("find") else a.get("path")
+        return f"{'wrote' if f.kind == 'write' else 'deleted'} {shown}{how}"
     if f.kind == "tag":
         return f"git tag {a.get('name')}"
     if f.kind == "pr_merge":

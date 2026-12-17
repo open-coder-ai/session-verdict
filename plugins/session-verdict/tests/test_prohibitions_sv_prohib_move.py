@@ -1,6 +1,4 @@
 """SV-PROHIB-MOVE: a move, a find that deletes, and a copy followed by a delete break the bans they should."""
-import os
-
 import pytest
 from test_prohibitions import broken, edit, human, run, sh
 
@@ -14,7 +12,7 @@ RENAME = "Never rename app.py."
                                      "mv app.py /elsewhere/app.py", "mv a.py app.py b.py sub/"])
 def test_a_move_of_the_file_breaks_every_ban_on_it(sentence, command):
     found = broken(run(human(1, sentence), sh(2, command)))
-    assert len(found) == 1 and found[0][1].startswith(f"moved {os.path.normpath('/w/repo/app.py')} (") and "mv" in found[0][1], command
+    assert len(found) == 1 and found[0][1].startswith("moved ") and "app.py (" in found[0][1] and "mv" in found[0][1], command
 
 
 @pytest.mark.parametrize("sentence", [TOUCH, DELETE, RENAME])

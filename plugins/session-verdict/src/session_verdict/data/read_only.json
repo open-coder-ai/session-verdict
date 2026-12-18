@@ -1,4 +1,9 @@
 {
+  "hook_settings": ["core.fsmonitor", "core.pager", "core.editor", "core.sshcommand", "core.hookspath", "core.askpass",
+                    "diff.external", "diff.*.textconv", "diff.*.command", "merge.*.driver", "filter.*.clean",
+                    "filter.*.smudge", "filter.*.process", "alias.*", "pager.*", "credential.helper", "gpg.program",
+                    "gpg.*.program", "sequence.editor", "include.path", "includeif.*.path"],
+  "hook_files": [".gitattributes", ".git/config", ".git/info/attributes", ".gitconfig"],
   "commands": {
     "[": {
       "any": true
@@ -394,13 +399,55 @@
       "flags": "i0"
     },
     "python": {
-      "exact": [["--version"]]
+      "exact": [["--version"], ["-V"]]
     },
     "python3": {
-      "exact": [["--version"]]
+      "exact": [["--version"], ["-V"]]
     },
     "node": {
-      "exact": [["--version"]]
+      "exact": [["--version"], ["-v"]]
+    },
+    "jq": {
+      "flags": "acCehjnrRsSVM",
+      "valued": "fL",
+      "long": ["--compact-output", "--raw-output", "--raw-output0", "--join-output", "--ascii-output", "--slurp",
+               "--null-input", "--raw-input", "--exit-status", "--sort-keys", "--color-output", "--monochrome-output",
+               "--tab", "--seq", "--stream", "--unbuffered", "--version"],
+      "long_valued": ["--indent", "--from-file"]
+    },
+    "awk": {
+      "awk": true
+    },
+    "gawk": {
+      "awk": true
+    },
+    "tree": {
+      "flags": "adfgilnpqrstuvxACDFJNQSUXh",
+      "valued": "LPI",
+      "long": ["--dirsfirst", "--noreport", "--prune", "--du", "--si", "--gitignore", "--ignore-case", "--matchdirs",
+               "--charset-none", "--inodes", "--device", "--timefmt-none"],
+      "long_valued": ["--charset", "--filelimit", "--sort"]
+    },
+    "date": {
+      "flags": "uIR",
+      "valued": "d",
+      "long": ["--utc", "--universal", "--rfc-email", "--iso-8601", "--rfc-3339"],
+      "long_valued": ["--date"],
+      "only_plus": true
+    },
+    "rg": {
+      "flags": "nNisSwxFvcloqHhIuUaabpPLV0",
+      "valued": "eABCmgtTjdMfr",
+      "numeric": true,
+      "long": ["--files", "--hidden", "--no-ignore", "--ignore-case", "--smart-case", "--case-sensitive",
+               "--line-number", "--no-line-number", "--count", "--count-matches", "--files-with-matches",
+               "--files-without-match", "--fixed-strings", "--word-regexp", "--line-regexp", "--invert-match",
+               "--only-matching", "--no-heading", "--heading", "--with-filename", "--no-filename", "--follow",
+               "--json", "--stats", "--multiline", "--text", "--quiet", "--null", "--column", "--trim", "--pcre2",
+               "--no-messages", "--vimgrep", "--version", "--type-list"],
+      "long_valued": ["--glob", "--iglob", "--type", "--type-not", "--max-count", "--max-depth", "--after-context",
+                      "--before-context", "--context", "--regexp", "--file", "--replace", "--colors", "--color",
+                      "--threads", "--max-columns", "--sort", "--sortr", "--encoding"]
     },
     "du": {
       "flags": "shac",
@@ -500,7 +547,6 @@
         "--patch",
         "--no-patch",
         "--short",
-        "--porcelain",
         "--branch",
         "--summary",
         "--no-ext-diff",
@@ -521,6 +567,7 @@
         "--word-diff",
         "--no-renames"
       ],
+      "long_eq": ["--porcelain"],
       "long_valued": [
         "--max-count",
         "--unified",
@@ -547,7 +594,20 @@
           ]
         },
         "branch": {
-          "exact": [["--show-current"]]
+          "flags": "avrl",
+          "long": ["--all", "--remotes", "--verbose", "--list", "--show-current"],
+          "no_operands": true
+        },
+        "ls-files": {
+          "flags": "cdomskuztv",
+          "long": ["--cached", "--deleted", "--others", "--modified", "--stage", "--killed", "--unmerged",
+                   "--exclude-standard", "--directory", "--no-empty-directory", "--full-name", "--eol", "--deduplicate"]
+        },
+        "remote": {
+          "exact": [[], ["-v"], ["--verbose"]]
+        },
+        "stash": {
+          "exact": [["list"]]
         }
       }
     }

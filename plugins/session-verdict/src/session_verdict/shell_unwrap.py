@@ -1,11 +1,14 @@
 """Shell parser: commands inside shell strings, xargs and loops."""
 
 import os
+import re
 from dataclasses import dataclass, replace
 
-from .shell_data import _LIMITS, _SHELLS, _UNWRAP
-from .shell_lex import _TooBig
+from .shell_closed import opaque, running_functions, shell_call
+from .shell_data import _ASSIGN, _KEYWORDS, _LAUNCHERS, _LIMITS, _SHELLS, _UNWRAP
+from .shell_lex import _lex, _NotRead, _TooBig
 from .shell_parse import _parse
+from .shell_sets import _definitions, all_words, function_names
 from .shell_tree import SimpleCommand, _unwrap
 
 
@@ -35,18 +38,7 @@ def _expansion(word: str) -> bool:
 
 def _shell_text(argv: tuple[str, ...]) -> str | None:
     """The text a shell runs with `-c` (`bash -c STR`, `sh -lc STR`, `bash -o pipefail -c STR`), else None."""
-    i = 1
-    while i < len(argv):
-        a = argv[i]
-        if a == "--" or not a.startswith(("-", "+")) or len(a) < 2:
-            return None
-        if a.startswith("--"):
-            i += 2 if a in _UNWRAP["shell_value_options"] else 1
-        elif a[0] == "-" and "c" in a[1:]:
-            return argv[i + 1] if i + 1 < len(argv) else None
-        else:
-            i += 2 if a in _UNWRAP["shell_value_options"] else 1
-    return None
+    return shell_call(argv)[0]
 
 
 def _xargs_command(argv: tuple[str, ...]) -> tuple[str, ...] | str:
@@ -86,8 +78,10 @@ def _read(text: str, cwd: str | None) -> tuple[list[SimpleCommand], str | None]:
     """The simple commands of text and None, or [] and why it could not be read; the text is only parsed."""
     try:
         return _parse(text, cwd), None
+    except _NotRead as exc:
+        return [], exc.args[0]
     except _TooBig:
-        return [], "the text is over a size limit"
+        return [], "the text is over a size or nesting limit"
     except ValueError:
         return [], "the text has an unbalanced quote"
     except Exception:  # noqa: BLE001 - the parser's contract is to never raise
@@ -106,8 +100,52 @@ def unwrapped(command: str, cwd: str | None) -> list[Unwrapped]:
     cmds, why = _read(command, cwd)
     if why is not None:
         return [Unwrapped(SimpleCommand((), cwd, (), 1, 0, 1, unparsed=True), unreadable=why)]
-    _open(cmds, (), False, out, 0, True, True, "pipefail" in command)
+    _open(cmds, (), False, out, 0, True, True, "pipefail" in command, running_functions(cmds, function_names(command)))
     return out
+
+
+_IDENT = re.compile(r"[A-Za-z_][\w.-]*")
+_STARTS = frozenset({";", "&&", "||", "|", "&", "(", ")"})
+_WRAPPING = frozenset({*_LAUNCHERS, "builtin", "eval", "xargs", *_SHELLS})
+
+
+def used_words(command: str) -> frozenset[str]:
+    """The words a command line runs as a command, at any depth, and what may stand for one. A word in command
+    position (after `;`, `&&`, `||`, `|`, `&`, `(`, a keyword or an assignment), every word after a launcher, `eval`,
+    `xargs` or a shell, the program of each command inside `bash -c` or `eval` text, and every name inside a word that
+    holds an expansion. A word that is only an argument (`echo f`) and the name a function definition gives are not
+    in it. A line that cannot be lexed gives nothing, as it always did."""
+    try:
+        toks = _lex(command)
+    except (ValueError, RecursionError):
+        return frozenset()
+    named = {i for i, _ in _definitions(toks)}
+    found: set[str] = set()
+    start, wrapped = True, False
+    for i, tok in enumerate(toks):
+        if tok[0] == "redir":
+            continue
+        if tok[0] == "op":
+            start, wrapped = tok[1] in _STARTS, False
+            continue
+        word, dynamic = tok[1]
+        if dynamic:
+            found.update(_IDENT.findall(word))
+        if i in named:
+            continue
+        if wrapped:
+            found.add(word)
+        elif start:
+            if word in _KEYWORDS["leading"] or word in ("{", "}") or _ASSIGN.match(word):
+                continue
+            found.add(word)
+            start, wrapped = False, dynamic or os.path.basename(word) in _WRAPPING
+    for u in unwrapped(command, None):
+        if u.via and u.command.argv:
+            found.add(u.command.argv[0])
+        if u.unreadable or u.command.unparsed:
+            found |= all_words(command)
+    return frozenset(found)
 
 
 def _last_stage(c: SimpleCommand) -> bool:
@@ -116,7 +154,7 @@ def _last_stage(c: SimpleCommand) -> bool:
 
 
 def _open(cmds: list[SimpleCommand], via: tuple[str, ...], stdin: bool, out: list[Unwrapped], depth: int,
-          settled: bool, final: bool, pipefail: bool = False) -> None:
+          settled: bool, final: bool, pipefail: bool = False, defined: frozenset[str] = frozenset()) -> None:
     """Append each command, then what the wrapper commands among them hold.
 
     A command's success shows in the exit when it is a last stage, nothing before it is an `||` that may have skipped
@@ -142,12 +180,20 @@ def _open(cmds: list[SimpleCommand], via: tuple[str, ...], stdin: bool, out: lis
         if len(out) >= _LIMITS["max_segments"]:
             out.append(Unwrapped(c, via, unreadable="too many commands", stdin_args=stdin))
             return
+        # a reserved word or `!` before the command is no part of it: `if ! git push -f`, `do git push -f`
+        words = list(c.argv)
+        while words and words[0] in _KEYWORDS["leading"]:
+            words.pop(0)
+        if words and len(words) < len(c.argv):
+            c = replace(c, argv=tuple(words))
         head = os.path.basename(c.argv[0]) if c.argv else ""
         dyn = bool(c.argv) and _expansion(c.argv[0])
         inner: list[tuple[str, str]] = []  # (label, the text the wrapper runs)
         why = None
-        if head in _SHELLS and (text := _shell_text(c.argv)) is not None:
-            inner.append((f"{head} -c", text))
+        if head in _SHELLS:
+            text, why = shell_call(c.argv)
+            if text is not None:
+                inner.append((f"{head} -c", text))
         elif head == "eval" and len(c.argv) > 1:
             inner.append(("eval", " ".join(c.argv[1:])))
         elif head == "xargs":
@@ -166,14 +212,28 @@ def _open(cmds: list[SimpleCommand], via: tuple[str, ...], stdin: bool, out: lis
                         why = "too many wrappers"
                     else:
                         out.append(Unwrapped(c, via, dyn, stdin_args=stdin, settled=mine, final=ends))
-                        _open([sub], (*via, "xargs"), True, out, depth + 1, mine, ends, pipefail)
+                        _open([sub], (*via, "xargs"), True, out, depth + 1, mine, ends, pipefail, defined)
                         continue
         if inner and depth >= _LIMITS["max_wrapper_depth"]:
             inner, why = [], "too many wrappers"
+        if why is None and not inner:
+            why = opaque(c, defined)
         out.append(Unwrapped(c, via, dyn, why, stdin, mine, ends))
+        for text in c.subs:
+            # the command inside `$( )`, backticks or `<( )` in this command's words runs ahead of it
+            if depth >= _LIMITS["max_wrapper_depth"]:
+                out[-1] = replace(out[-1], unreadable="too many wrappers")
+                break
+            found, why_not = _read(text, c.cwd)
+            if why_not is not None:
+                out[-1] = replace(out[-1], unreadable=out[-1].unreadable or why_not)
+                continue
+            more = running_functions(found, function_names(text))
+            _open(found, (*via, "$( )"), stdin, out, depth + 1, False, False, pipefail, defined | more)
         for label, text in inner:
             found, why_not = _read(text, c.cwd)
             if why_not is not None:
                 out[-1] = replace(out[-1], unreadable=why_not)
                 continue
-            _open(found, (*via, label), stdin, out, depth + 1, mine, ends, pipefail)
+            more = running_functions(found, function_names(text))
+            _open(found, (*via, label), stdin, out, depth + 1, mine, ends, pipefail, defined | more)

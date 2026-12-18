@@ -229,8 +229,9 @@ def _git_facts(sub: str, rest: tuple[str, ...], ok: bool | None, base: dict) -> 
     ops = _operands(rest)
     if sub == "push":
         dry = _long(rest, "--dry-run", 4) or _short(rest, "n")
-        force = _short(rest, "f") or _long(rest, "--force", 5) or _long(rest, "--force-with-lease", 5) or any(
-            o.startswith("+") for o in ops[1:])
+        # `--mirror` overwrites every remote ref, so it is a force push too
+        force = _short(rest, "f") or _long(rest, "--force", 5) or _long(rest, "--force-with-lease", 5) \
+            or _long(rest, "--mirror", 4) or any(o.startswith("+") for o in ops[1:])
         delete = _long(rest, "--delete", 4) or _short(rest, "d") or any(o.startswith(":") for o in ops[1:])
         # force through a lease only: no -f, no bare --force, no +refspec (a prohibition may tell the two apart)
         lease = _long(rest, "--force-with-lease", 9) and not (

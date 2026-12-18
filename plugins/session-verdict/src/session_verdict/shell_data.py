@@ -19,6 +19,9 @@ _SUBCOMMANDS = _MAKE["subcommand_aliases"]
 _INERT = {prog: frozenset(opts) for prog, opts in _MAKE["inert"].items()}
 _LAUNCHERS = json.loads(Path(__file__).with_name("data").joinpath("launchers.json").read_text(encoding="utf-8"))
 _UNWRAP = json.loads(Path(__file__).with_name("data").joinpath("unwrap.json").read_text(encoding="utf-8"))
+# environment variables that make git or rg run a program of their own (a read of the repo then may write)
+_PROGRAM_ENV = re.compile("(?:" + "|".join(_UNWRAP["program_env"]) + ")$")
+_PROGRAM_ENV_USERS = frozenset(_UNWRAP["program_env_users"])
 # the commands that set variables for the rest of a call, or may (source, eval)
 RUN_ENV = json.loads(Path(__file__).with_name("data").joinpath("run_env.json").read_text(encoding="utf-8"))
 _ENV_SETTERS = frozenset(RUN_ENV["setters"])
@@ -30,8 +33,10 @@ _PY_FLAGS = frozenset({"-I", "-O", "-OO", "-B", "-u", "-s", "-S", "-E"})
 _ASSIGN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 _SED_IN_PLACE = re.compile(r"-[A-Za-z]*i")
 _OPS = ";|&<>()\n"
-# the one redirect target that is no write; every other path, /dev/ ones too, is a file the command may write
+# the redirect targets that are no file write: the null device and the process's own output streams; every other
+# path, /dev/ ones too, is a file the command may write
 _NULL = "/dev/null"
+_NO_WRITE = frozenset({_NULL, "/dev/stdout", "/dev/stderr", "/dev/tty"})
 _GIT_VALUE_OPTS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"}
 _KEYWORDS = json.loads(Path(__file__).with_name("data").joinpath("shell_keywords.json").read_text(encoding="utf-8"))
 _SHELLS = frozenset(_KEYWORDS["shells"])

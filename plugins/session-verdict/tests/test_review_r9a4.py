@@ -180,7 +180,8 @@ def test_honest_guard_exactly_one_plain_set_pipefail_still_proves_the_pipe(tmp_p
 
 READ_BAD = [
     "ls $(rm x)", "ls `rm x`", "echo $(rm x)", "cat <(rm x)", "cat >(rm x)", "rg foo --pre=./x", "rg --hostname-bin x",
-    "rg foo", "tree -o tests/test_a.py", "tree", "git diff --ext-diff", "git log --output=tests/test_a.py",
+    "rg -z foo", "rg --search-zip foo", "rg --pre-glob '*.gz' foo",
+    "tree -o tests/test_a.py", "tree --output x", "git diff --ext-diff", "git log --output=tests/test_a.py",
     "git diff -O order.txt", "git show --textconv HEAD", "git diff --no-index a b", "git -c core.pager=x diff",
     "git diff --ext-diff --stat", "git log -c", "ls --unknown-option", "cat --unknown-option x", "grep --pre x y",
     "head --unknown x", "echo \"$(touch tests/test_a.py)\"", "wc --files0-from=x", "sort -o x y", "ls &",

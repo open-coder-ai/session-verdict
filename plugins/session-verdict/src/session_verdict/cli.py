@@ -474,7 +474,11 @@ def _repo_side(repo: Path, base: str | None, timeline: Timeline, session_id: str
         if side.base.recorded:
             side.base_chosen = "recorded"
         # a refused record (forged, malformed, another session's) is a sign of tampering: no recovery is tried then
-        elif base is None and side.base.record_state == "absent":
+        elif base is None and side.base.record_state == "absent" and not (
+                side.base.moved or side.base.unshown or side.base.problems and side.base.commit is None
+                and not side.base.unset):
+            # a default base whose reflog shows it moved or cannot be shown unchanged, or that was refused (a repointed
+            # origin/HEAD), is a sign of tampering: no base is guessed then, and its own lines are shown
             side.base = _recovered(side.base, side.top, timeline, started)
             if side.base.recovered:
                 side.base_chosen = "recovered"

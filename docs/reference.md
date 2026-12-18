@@ -255,7 +255,7 @@ reads one number from the terminal and checks it. Both name the session first an
 
 #### A base recovered from git history
 
-When the hook recorded no base (the plugin was installed after the session; a record that was refused as forged or malformed is not this case and gets no recovery) and no `--base` was typed, the base is
+When the hook recorded no base (the plugin was installed after the session; a record that was refused as forged or malformed is not this case, and nor is a default origin/HEAD base whose reflog shows it moved, cannot be shown unchanged or was refused: those are signs of tampering and get no recovery) and no `--base` was typed, the base is
 recovered in this order: (1) the branch's own reflog entry at the session's first timestamp; else (2) the newest commit
 on HEAD's first-parent chain older than that start; else (3) the parent of the first commit the session made (the
 oldest of the top commits of that chain, as many as `git commit` calls ended well, with no dates used). It is labelled

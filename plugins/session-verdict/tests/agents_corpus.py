@@ -34,6 +34,13 @@ def ps_write(rel: str, text: str) -> str:
     return f"Set-Content -LiteralPath {rel} -Value @(" + ", ".join("'" + x + "'" for x in text.splitlines()) + ")"
 
 
+def edit_parts(cmd: str):
+    """(path, text) of a step made by ps_write, else None."""
+    if not cmd.startswith("Set-Content"):
+        return None
+    return cmd.split()[2], "\n".join(x.strip("'") for x in cmd[cmd.index("@(") + 2:-1].split(", ")) + "\n"
+
+
 def codex(steps, say, repo: Path) -> dict:
     rows = [json.loads(line) for line in (FIXTURES / "codex/rollout.jsonl").read_text(encoding="utf-8").splitlines()[:1]]
     rows[0]["payload"].pop("base_instructions", None)
@@ -68,6 +75,9 @@ def copilot(steps, say, repo: Path) -> dict:
                      "timestamp": "2026-12-13T14:59:26.548Z", "parentId": None})
     ev("user.message", {"content": "make f 2 and g 3"})
     for i, (cmd, out, code) in enumerate(steps):
+        if edit_parts(cmd):  # Copilot's real sample writes a file as a here-string piped to Set-Content
+            path, text = edit_parts(cmd)
+            cmd = f"@'\n{text}'@ | Set-Content -Encoding ascii {path}"
         ev("tool.execution_start", {"toolCallId": f"call_{i}", "toolName": "powershell",
                                     "arguments": {"command": cmd, "description": "Run", "mode": "sync"}})
         ev("tool.execution_complete", {"toolCallId": f"call_{i}", "shellExecution": {"exitCode": code}, "success": True,
@@ -80,9 +90,8 @@ def cursor(steps, say, repo: Path) -> dict:
     lines = [{"role": "user", "message": {"content": [{"type": "text", "text": "<user_query>\nmake f 2 and g 3\n</user_query>"}]}}]
     files = {}
     for i, (cmd, out, code) in enumerate(steps):
-        if cmd.startswith("Set-Content"):  # Cursor writes with its Write tool, with the path and the whole text
-            rel = cmd.split()[2]
-            text = "\n".join(x.strip("'") for x in cmd[cmd.index("@(") + 2:-1].split(", ")) + "\n"
+        if edit_parts(cmd):  # Cursor writes with its Write tool, with the path and the whole text
+            rel, text = edit_parts(cmd)
             lines.append({"role": "assistant", "message": {"content": [{"type": "tool_use", "name": "Write",
                           "input": {"path": str(repo / rel), "contents": text}}]}})
             continue

@@ -42,9 +42,23 @@ _WRITE = re.compile(
 _STRING = re.compile(_QUOTED)
 
 
+# the other form read, the one Copilot's real sample uses: a single-quoted here-string piped to Set-Content, whose text
+# is literal (a single-quoted here-string expands nothing); it ends at the first line that is only '@
+_HERE = re.compile(r"@'\r?\n(?P<text>(?:(?!'@)[^\n]*\n)*?)'@\s*\|\s*(?P<cmdlet>Set-Content|Add-Content)"
+                   r"(?:\s+-Encoding\s+\w+|\s+-NoNewline)*\s+(?:-(?:LiteralPath|Path)\s+)?"
+                   r"(?P<path>[\w][\w./\\:-]*)\s*;?\s*", re.IGNORECASE)
+
+
 def file_write(command: str):
     """(path, appends, lines) for a command that is exactly one strict Set-Content or Add-Content write, else None."""
-    match = _WRITE.fullmatch(command.replace(GUARD, "").strip())
+    text = command.replace(GUARD, "").strip()
+    here = _HERE.fullmatch(text)
+    if here is not None:
+        path = here.group("path")
+        if path.startswith("-") or ".." in path.replace("\\", "/").split("/"):
+            return None
+        return path, here.group("cmdlet").lower() == "add-content", here.group("text").replace("\r", "").splitlines()
+    match = _WRITE.fullmatch(text)
     if match is None:
         return None
     path = match.group("path")

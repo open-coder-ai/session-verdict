@@ -71,6 +71,8 @@ def test_with_the_cap_on_nothing_reads_done(tmp_path, capsys, agent, kind):
     ("Set-Content -LiteralPath app.py -Value @('a', 'b')", ("app.py", False, ["a", "b"])),
     ("Set-Content app.py 'x' -Encoding ascii -NoNewline", ("app.py", False, ["x"])),
     ("Add-Content -Path 'tests/a b.py' -Value 'it''s'", ("tests/a b.py", True, ["it's"])),
+    ("@'\ndef add(a, b):\n    return a - b\n'@ | Set-Content -Encoding ascii calc.py",
+     ("calc.py", False, ["def add(a, b):", "    return a - b"])),
     ("Set-Content -LiteralPath app.py -Value @('a') ; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
      ("app.py", False, ["a"])),
 ])
@@ -85,6 +87,9 @@ def test_one_strict_powershell_write_is_read(command, expect):
     "Set-Content ..\\other.py 'x'",                            # outside the folder
     "Set-Content *.py 'x'",                                    # a wildcard
     "Get-Content a.py | Set-Content b.py",                     # a pipe
+    "@'\nx\n'@ | Set-Content -Encoding ascii notes.md; git status --short",  # a second command
+    "@'\nx\n'@ | Set-Content ..\\a.py",                          # outside the folder
+    "@\"\nx $env:HOME\n\"@ | Set-Content a.py",                     # an expanding here-string
     "(Get-Content a.py -Raw).Replace('x','y') | Set-Content a.py",
 ])
 def test_anything_else_is_still_not_read(command):

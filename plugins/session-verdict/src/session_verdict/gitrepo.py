@@ -118,6 +118,8 @@ class BaseInfo:
     record_reason: str | None = None
     record_note: str | None = None  # the hook's note, read from base.json (attacker-writable): sanitised, not fixed
     top: str | None = None  # the repo's top folder, as git named it, for the lines that say where no base was recorded
+    recovered: str | None = None  # the rule that found the commit in git history (SV-ANY-SESSION); never independent
+    recover_failed: str | None = None  # why no base could be recovered from git history, or why it was refused
 
 
 @dataclass(frozen=True)

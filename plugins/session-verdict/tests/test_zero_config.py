@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from builders import SessionWriter
-from gitfix import commit_all, make_repo, run, sha, write
+from gitfix import commit_all, make_repo, no_recovery, run, sha, write
 from htmltext import report_text
 
 from session_verdict import detect as detect_mod
@@ -505,7 +505,8 @@ def test_a_base_detected_command_is_never_capped_by_the_changed_tree_rule(tmp_pa
     assert "sets what the re-run runs or skips" not in record["why"]
 
 
-def test_no_base_with_commands_from_the_changed_tree_is_capped_and_says_why(tmp_path):
+def test_no_base_with_commands_from_the_changed_tree_is_capped_and_says_why(tmp_path, monkeypatch):
+    no_recovery(monkeypatch)  # the origin/HEAD base, with nothing recovered from git history (SV-ANY-SESSION)
     repo, _ = repo_with_work(tmp_path, {"README.md": "hi\n"}, {**PASSING, "app.py": "x = 1\n"})
     _, record = checked(tmp_path, repo)  # no --base, no remote, no recorded base
     assert record["commands_from"] == "Commands detected from the changed tree."

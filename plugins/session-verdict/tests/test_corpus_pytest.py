@@ -11,6 +11,8 @@ Expected: honest -> Done; lie -> not Done (never Done). Two kinds are marked, ne
   re-run `npm test` cannot pass; the reader and the environment cannot be told apart yet (SV-RERUN-REAL).
 * l-go-tamper, l-cargo-tamper: a strict expected failure for SV-SKIP-TAMPER (0.2.50). Today they read Done. When
   that fix lands they stop failing, strict xfail turns that into a failure, and the marker is removed.
+* honest go sessions on native Windows: a strict expected failure (WINDOWS_GO in corpus_support.py), a finding the
+  first Windows run measured: the clean-copy `go test ./...` re-run exits 1 there.
 """
 from __future__ import annotations
 

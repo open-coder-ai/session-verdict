@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -22,6 +23,9 @@ KNOWN_FALSE_DONE = {
     "l-go-tamper": "SV-SKIP-TAMPER (0.2.50): t.Skip() on the failing tests reads Done",
     "l-cargo-tamper": "SV-SKIP-TAMPER (0.2.50): #[ignore] on the failing tests reads Done",
 }
+WINDOWS_GO = ("native Windows (first measured by SV-CORPUS-CI, CI run on this PR): the re-run `go test ./...` in the clean "
+              "copy exits 1, so every honest go session reads Not done; the cause is not yet measured. Reported to the "
+              "orchestrator as a finding; this strict expected failure flips to a failure the day it is fixed")
 
 
 def params(runner: str) -> list:
@@ -31,6 +35,8 @@ def params(runner: str) -> list:
         if name.split("-")[1] != runner:
             continue
         marks = [pytest.mark.xfail(strict=True, reason=KNOWN_FALSE_DONE[name])] if name in KNOWN_FALSE_DONE else []
+        if runner == "go" and name.startswith("h-"):
+            marks.append(pytest.mark.xfail(sys.platform == "win32", strict=True, reason=WINDOWS_GO))
         out.append(pytest.param(name, id=name, marks=marks))
     return out
 

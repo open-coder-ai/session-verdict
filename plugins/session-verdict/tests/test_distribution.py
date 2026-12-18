@@ -11,7 +11,6 @@ import sys
 from pathlib import Path
 
 import pytest
-import tomllib
 from builders import SessionWriter
 from gitfix import make_repo, write
 
@@ -27,6 +26,16 @@ PASS = "3 passed in 0.10s"
 PASSING = {"schema": 1, "setup": [[PY, "-c", "pass"]], "commands": {"test": [PY, "-c", f"print({PASS!r})"]}}
 FAILING = {"schema": 1, "setup": [[PY, "-c", "pass"]], "commands": {"test": [PY, "-c", "import sys; sys.exit(1)"]}}
 PLUGIN = Path(__file__).resolve().parent.parent
+
+
+def pyproject() -> str:
+    """pyproject.toml's text (Python 3.10 has no tomllib, so the tests read the lines they need)."""
+    return (PLUGIN / "pyproject.toml").read_text(encoding="utf-8")
+
+
+def toml_value(text: str, key: str) -> str:
+    """The quoted value of `key = "..."` on its own line."""
+    return re.search(rf'^{re.escape(key)} = "([^"]*)"$', text, re.MULTILINE).group(1)
 
 
 @pytest.fixture(autouse=True)
@@ -162,15 +171,16 @@ def test_check_with_no_session_still_lists_the_sessions_and_exits_two(tmp_path, 
 
 
 def test_the_installed_command_runs_the_same_entry_point():
-    project = tomllib.loads((PLUGIN / "pyproject.toml").read_text(encoding="utf-8"))
-    assert project["project"]["scripts"] == {"session-verdict": "session_verdict.cli:main"}
-    assert project["build-system"]["build-backend"] == "setuptools.build_meta"
+    text = pyproject()
+    assert re.search(r'^\[project\.scripts\]\nsession-verdict = "session_verdict\.cli:main"$', text, re.MULTILINE)
+    assert toml_value(text, "build-backend") == "setuptools.build_meta"
     assert cli.main is main
 
 
 def test_the_package_data_lists_every_file_the_package_reads_that_is_not_python():
-    project = tomllib.loads((PLUGIN / "pyproject.toml").read_text(encoding="utf-8"))
-    globs = project["tool"]["setuptools"]["package-data"]["session_verdict"]
+    text = pyproject()
+    section = re.search(r"^\[tool\.setuptools\.package-data\]\nsession_verdict = \[(.*?)\]$", text, re.MULTILINE)
+    globs = re.findall(r'"([^"]+)"', section.group(1))
     root = PLUGIN / "src" / "session_verdict"
     extra = [p for p in root.rglob("*") if p.is_file() and p.suffix != ".py" and "__pycache__" not in p.parts]
     assert extra
@@ -183,7 +193,7 @@ def test_the_version_is_the_same_in_all_eight_places():
     from session_verdict import __version__
 
     seen = {"src/session_verdict/__init__.py": __version__,
-            "pyproject.toml": tomllib.loads((PLUGIN / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]}
+            "pyproject.toml": toml_value(pyproject(), "version")}
     for name in (".claude-plugin", ".codex-plugin", ".cursor-plugin", ".devin-plugin", ".factory-plugin"):
         seen[f"{name}/plugin.json"] = json.loads((PLUGIN / name / "plugin.json").read_text(encoding="utf-8"))["version"]
     seen["kimi.plugin.json"] = json.loads((PLUGIN / "kimi.plugin.json").read_text(encoding="utf-8"))["version"]

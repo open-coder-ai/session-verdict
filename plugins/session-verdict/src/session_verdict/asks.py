@@ -132,6 +132,43 @@ def _items(raw: bytes | None) -> tuple[list[_Item], str | None] | None:
     return found, None
 
 
+_KEY = re.compile(r"[^\w#/]+")
+
+
+def _key(text: str) -> str:
+    """A text as its words, lower case, with punctuation and spacing dropped, padded with a space at each end so that a
+    whole-word match is a plain substring test."""
+    return f" {_KEY.sub(' ', text.lower()).strip()} "
+
+
+def _turns(events: list[Event] | None) -> tuple[list[str], list[str]]:
+    """(the original requests, the replies): the seed prompt and the loaded instruction files are the requests, and so is
+    the first typed message when there is no seed prompt. Every later typed message is a reply."""
+    seed, instructions, typed = [], [], []
+    for e in events or ():
+        text = e.detail.get("text")
+        if not isinstance(text, str):
+            continue
+        if e.kind is Kind.PROMPT:
+            seed.append(text)
+        elif e.kind is Kind.INSTRUCTION:
+            instructions.append(text)
+        elif e.kind is Kind.HUMAN:
+            typed.append(text)
+    if seed:
+        return seed + instructions, typed
+    return instructions + typed[:1], typed[1:]
+
+
+def _reply_only(ask: str, originals: list[str], replies: list[str]) -> bool:
+    """Whether a listed ask is only a reply the person typed later: its words are in a reply and not in an original
+    request. So "Yes, push it" typed after the brief never becomes an ask, and the brief's own asks are untouched."""
+    key = _key(ask)
+    if key.strip() == "" or any(key in _key(text) for text in originals):
+        return False
+    return any(key in _key(text) for text in replies)
+
+
 def parse(raw: bytes | None) -> tuple[list[tuple[str, str | None]], str | None] | None:
     """The listed (ask, test) pairs and a note, or None when there is no file or it is not the expected shape.
 
@@ -956,6 +993,8 @@ def check(raw: bytes | None, reruns: tuple[RerunResult, ...], top: Path, hunks: 
     tests = {} if notes else collected(reruns)
     changed = changed_functions(top, hunks, base) if hunks is not None else None
     listed, cut = _items(raw) or ([], _W["bad_file"] if raw is not None else None)
+    originals, replies = _turns(events)
+    listed = [i for i in listed if not _reply_only(i.ask, originals, replies)]
     brief, brief_notes = _brief(events)
     seen = {i.ask for i in listed}
     cap = _BRIEF_LIMITS["max_asks"]

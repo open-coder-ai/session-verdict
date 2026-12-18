@@ -325,7 +325,11 @@ def _repo_gaps(facts: RepoFacts, base: BaseInfo, cwd_differs: bool, timeline: Ti
         elif not facts.is_repo:
             gaps.append(Gap("repo_problem", text, _EVERY, "run the check inside the repo, or pass `--repo`"))
         elif not facts.has_commits:
-            gaps.append(Gap("repo_problem", text, _EVERY, "commit the work"))
+            # the likeliest cause is the wrong folder, so the line says so and names it
+            where = _code(facts.folder, 200) if facts.folder else "this folder"
+            text = (f"The repo at {where} has no commits, so the check may be running in the wrong folder. Run it from "
+                    "the project's repository with `--base <branch or commit>`.")
+            gaps.append(Gap("repo_problem", text, _EVERY, "run the check from the project's repository, with --base"))
         else:
             gaps.append(Gap("repo_problem", text, (), None))
     for problem in base.problems:

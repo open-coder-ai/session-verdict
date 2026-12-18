@@ -461,7 +461,7 @@ an argument) is no command.
 **Wrappers are opened as text, never run.** The commands inside `bash -c STR` (also `sh`, `zsh`, `dash`, `ksh`, with
 flags such as `-lc` or `-o pipefail`), `eval ARGS` and `xargs CMD` are read by the same parser as the line, to any depth up
 to the parser's limit. Where the text cannot be read (an open quote, an `xargs` option the table does not know, too many
-wrappers or commands) the wrapper stays alone, no fact is made from it and the report lists it under "Not read". A command
+wrappers or commands) the wrapper stays alone, no fact is made from it and the report lists it under "Not read"; a line that repeats is listed once, with its count, as "(12 times)". A command
 whose program is a variable or a substitution is not read as if it were known. A shell line that runs an interpreter on a
 file or on text from standard input is counted, and its effects are not read.
 

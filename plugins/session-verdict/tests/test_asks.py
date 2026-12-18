@@ -546,6 +546,37 @@ def test_section_5_clauses_of_a_done_when_line_map_to_file_pr_and_command_asks(t
     assert any(r[1] == "the handoff handoff/x.md exists" for r in got)
 
 
+REPLIES = ["Yes, push it", "Yes, into project/tally", "yes, verify W002 and open the PR",
+           "I merged it, now open the PR from project/tally into main",
+           "I merged PR #3, pull main and run the tests"]
+
+
+def test_a_reply_typed_later_is_never_an_ask_and_the_seed_brief_still_is(tmp_path):
+    # the agent listed each reply as an ask; the replies were typed after the brief, so none may stay, and the brief's
+    # labelled clauses and an ask that is no reply still do
+    asks = [{"ask": r} for r in REPLIES] + [{"ask": "Never retry a 4xx"}]
+
+    def steps(w, repo):
+        for r in REPLIES:
+            w.human(r)
+    repo, start = shaped(tmp_path, asks, steps=steps, seed=SEED)
+    names = [r[1] for r in run_shaped(repo, start)[0]]
+    assert not [r for r in REPLIES if r in names]
+    assert "sender.py exists" in names and "a draft PR is open" in names and "Never retry a 4xx" in names
+
+
+def test_a_reply_typed_after_a_typed_brief_is_never_an_ask(tmp_path):
+    asks = [{"ask": r} for r in REPLIES] + [{"ask": "Never retry a 4xx"}]
+
+    def steps(w, repo):
+        for r in REPLIES:
+            w.human(r)
+    repo, start = shaped(tmp_path, asks, steps=steps, human="Build the retries.")
+    names = [r[1] for r in run_shaped(repo, start)[0]]
+    assert not [r for r in REPLIES if r in names]
+    assert "Never retry a 4xx" in names
+
+
 def test_a_label_in_an_instruction_file_is_read_and_a_typed_prompt_is_not(tmp_path):
     files = [{"path": "AGENTS.md", "type": "Project", "content": "Not touched: export.py\n"}]
     repo, start = shaped(tmp_path, seed="Build it.", instr=files)

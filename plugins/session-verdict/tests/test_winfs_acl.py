@@ -148,6 +148,27 @@ def test_a_list_with_only_the_user_and_system_passes(stub):
     assert winfs.writable_by_others(3) is None
 
 
+INHERITED_OI_CI = 0x10 | 0x03  # an inherited entry, for the folder and what is made inside
+INHERIT_ONLY_IO = 0x08 | 0x03  # CREATOR OWNER on a profile: it grants the creator, on what is made inside only
+AUTHENTICATED_USERS = "S-1-5-11"
+
+
+def test_a_default_per_user_folder_passes_with_its_inherited_entries(stub):
+    # the access list of a folder made in a normal user's %LOCALAPPDATA%: the user, SYSTEM and Administrators in full,
+    # CREATOR OWNER for what is made inside, and the read-and-execute grants of the profile's parents
+    stub([ace(0, 0x1F01FF, USER, INHERITED_OI_CI), ace(0, 0x1F01FF, "S-1-5-18", INHERITED_OI_CI),
+          ace(0, 0x1F01FF, "S-1-5-32-544", INHERITED_OI_CI), ace(0, 0x1F01FF, "S-1-3-0", INHERIT_ONLY_IO),
+          ace(0, 0x1200A9, AUTHENTICATED_USERS, INHERITED_OI_CI), ace(0, 0x1200A9, USERS, INHERITED_OI_CI)])
+    assert winfs.writable_by_others(3) is None
+
+
+def test_the_same_folder_with_users_granted_modify_is_still_refused(stub):
+    # the same list with the Users group given Modify, inherited: a folder other users can write to is refused
+    stub([ace(0, 0x1F01FF, USER, INHERITED_OI_CI), ace(0, 0x1F01FF, "S-1-5-18", INHERITED_OI_CI),
+          ace(0, 0x1301BF, USERS, INHERITED_OI_CI)])
+    assert USERS in winfs.writable_by_others(3)
+
+
 def test_the_first_stranger_with_write_is_reported(stub):
     stub([ace(0, 0x1F01FF, USER), ace(0, FILE_GENERIC_WRITE, EVERYONE)])
     assert EVERYONE in winfs.writable_by_others(3)

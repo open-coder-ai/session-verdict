@@ -322,12 +322,13 @@ def _config_cap(side: _Side) -> str | None:
         runners = detect_mod.detect(detect_mod.BaseTree(side.top, side.base.commit)) + side.setting.commands
         changed = tuple(dict.fromkeys((*weaken.config_weakened(side.top, side.base.commit, side.setting, hunks),
                                        *detect_mod.strict_changed(runners, [h.path for h in hunks]))))
-    tests = weaken.tests_weakened(side.top, side.base.commit, hunks)
+    tests = weaken.tests_weakened(side.top, side.base.commit, hunks, side.reruns)
+    tests = tuple(t for t in tests if t not in changed)  # a file already named as config is not named twice
     if head and changed and not tests:
         return detect_mod.WORDS["capped"].format(files=_shown_paths(changed))
     if head and changed:
-        return (detect_mod.WORDS["capped"].format(files=_shown_paths(changed))
-                + f"; the session also removed tests or checks from {_shown_paths(tests)}")
+        also = ", and ".join(weaken.tests_clauses(tests, _shown_paths)).replace("the session", "the session also", 1)
+        return detect_mod.WORDS["capped"].format(files=_shown_paths(changed)) + "; " + also
     return weaken.reason(() if head else changed, tests, _shown_paths) if changed or tests else None
 
 

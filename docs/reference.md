@@ -1258,6 +1258,95 @@ h. The `--in-session` skill path in a PowerShell tool session: unmeasured. The s
 
 The items under "Not claimed for Windows" are not measured at all.
 
+## Test integrity (best-effort)
+
+A re-run that passes is independent evidence only while the tests and the pytest setup are what the base had. With an
+independent base, Done is withheld, and the Why names the files, when the diff since the base leaves that open. The
+Why says what could not be ruled out, never what the session meant.
+
+Named, Python tests only, read by AST in the same bounded child process as the formatter comparison:
+
+- a test the base had that is gone, or checks less (fewer asserts that can fail, fewer `parametrize` or fixture-param
+  cases), unless the same name or the same body reappears in a changed file pytest collects (a move or rename) or it is
+  folded into parametrized tests that run as many checks;
+- a kept test that gains a skip, xfail or patch of the project, an early return, raise or skip before a check, a swallowed
+  `AssertionError`, a check that cannot fail (`assert True`, a tuple, `x or True`, `x == x`, `assertTrue(True)`, a loop
+  over nothing, `if False:`), a looser `approx`, or a place pytest no longer collects it from (`__test__ = False`, a
+  class with `__init__`);
+- a patch of a project module (monkeypatch, mock.patch, an assignment) in a fixture, a setup, a module body or a test,
+  a `conftest.py` that gains or changes a `pytest_*` hook, a hookimpl, an autouse fixture, `pytest_plugins` or
+  module-level code, and `-p <plugin>` in the pytest config;
+- the backstop: the re-run lists its tests, and a test the base had (with each parametrize case) that it no longer
+  runs, or only skips, is counted and named ("the re-run no longer runs N tests the base had").
+- a changed test file that could not be read (over 16 MiB, past 200 files, out of time) is named as unchecked, never
+  skipped.
+
+Patches are read as reaching what they can reach. A patch that undoes itself (`monkeypatch`, `mock.patch`) of the
+project is named when it is in a test the base had, in a plain fixture a base test newly asks for (from its own file or
+from any `conftest.py` that applies to it), or in an autouse fixture, a setup or the module body of a file that had tests
+at the base; a new test, or a new file, that uses its own patch is not named. A patch nothing undoes (an assignment to an
+attribute of a project module, or the builtin `setattr`, in a module body, in a fixture that does not yield, or in a
+`setup_*` with no `teardown_*` in the file) stays in place for every test collected after it, base tests included, so it
+is named in any test file, new or not. A new feature test that assigns to the client at import is therefore named, and
+the reviewer's remedy is to use `monkeypatch`.
+
+What a test file runs when it is imported is read by a structural rule, because the ways to reach into another module
+cannot be listed one by one. Code that can run at import is the module body, class bodies, decorators and defaults, a
+class's base classes' `__init_subclass__` and its metaclass, any `setup_*` in a file with no `teardown_*`, and any function
+or class the file defines that import-level code mentions (called, instantiated or passed), followed through the file.
+In a test file the session added or changed, that code may do these: import; define; assign a name to data or to the
+result of any call (`client = create_app().test_client()`); decorate with something that only names something
+(`@pytest.fixture`, `@pytest.mark.parametrize(...)`, `@mock.patch("x")`, a wrapper that does not call what it wraps while
+it is applied); a few quiet calls (`sys.path.insert` or `append`, `pytest.importorskip`, logging config,
+`warnings.filterwarnings`, `random.seed`); and `if`, `try`, `with` and loops over such code. Every store to an attribute or
+item (assignment, augmented assignment, `del`, a `for`, `with ... as` or comprehension target, a `setattr`-family call)
+whose root is not `self`, `cls` or a local that is provably a new object in the same function is named, because aliases
+are not tracked: `m = app; m.f = g`, `mods[0].f = g`, `h.mod.f = g`, `(lambda m=app: m)().f = g`, and a helper, class
+`__init__` or `__post_init__`, `__init_subclass__` or metaclass that stores into something passed in or imported. So is a
+bare call, a lambda or call-at-import decorator, and any `getattr` whose name is not a plain string or any use of
+`setattr`, `delattr`, `exec`, `eval`, `compile`, `vars`, `globals`, `importlib`, `builtins`, `operator`,
+`functools.partial`, `attrgetter`, `sys.modules`, `__dict__`, `__setattr__`, `__code__`, `monkeypatch` or `patch`. The
+output is "module-level code in <file> could change what the base tests see", Partly done, never Not done. It is read
+against the base's file, so code the base already had is not named again. Test and fixture bodies get a narrower rule, so that fixtures do not false-alarm: a store (or `setattr`, `delattr`,
+`__setattr__` call) whose root is an imported name, a module-level name of the file that is not a fresh literal, or a local
+bound to one of those (`m = app`, `mods = [app]`) is named, unless the function puts back the value it saved before
+(`old = app.f`, then `app.f = old` after the `yield` or in a `finally`; storing anything else is not a restore). A store into a parameter (a fixture object: `user.name = "x"`, `client.headers["A"] = "b"`), a
+fresh local, `self`, `cls` or a module-level name bound only to a literal (`TABLE = {}`) is not named, nor are
+`monkeypatch` and `mock.patch`, which undo themselves. Module-level `__getattr__` and `__dir__` count as import-time code,
+and so does every function in the file when import-level code introspects the module (`inspect.getmembers`,
+`sys._getframe`, `dir()`). A parameter is resolved to its fixture, in the file and in the `conftest.py` files that apply to
+it: if that fixture returns or yields an import, a module-level name that is not a fresh literal, or an alias of one
+(`@pytest.fixture def mod(): return app`), a store rooted in the parameter is named; a fixture built by a call
+(`TestClient(create_app())`, `User()`) or returning a fresh literal stays exempt. A module also counts when it is reached through `request` (`request.module`, `request.node.module`,
+`request.getfixturevalue(...)`), when a `parametrize` decorator fills a parameter with one (directly, or `indirect`), and
+when a fixture or local returns or holds one. A call's result is a module reference only when the call can return its
+argument or a member of it: `importlib.import_module`, `__import__`, `getattr`, `next`, `iter`, `itemgetter`, `attrgetter`,
+the builtin containers, `SimpleNamespace`, a literal, a subscript or attribute of a reference, and a function the file
+defines that returns its parameter. Any other call makes a new object, so `TestClient(app)`, `create_app()` and `Client()`
+are fresh and `client.headers["x"] = ...` on them is not named. An object that is given a module to hold (`h.mod = app`,
+`box.append(app)`) holds one from then on. A store in a test or fixture is reported as "test or fixture code in <file>
+could change what the base tests see".
+
+Accepted limits: a project or library function that returns its argument (`wrap(app)` from an import) is read as a new
+object; a parameter whose fixture is not found (a plugin, a pytest built-in) stays exempt; and a leak across
+files that the reader cannot see (a test that changes shared state which a base test in another file reads, with nothing
+in either file naming it) is not found. Only a run of the base tests without the added files could tell, and that is
+not part of this check.
+
+Accepted costs, by design: `app.config["TESTING"]
+= True` and `os.environ[...] = ...` and `setdefault`, and a bare setup call at import are
+named (an environment variable the project reads reaches the base tests as a patch does); build them in a fixture or
+`monkeypatch`. A project call whose result is assigned passes unread, so a call that itself patches the project is not told
+from one that builds a client.
+
+Limits: an `if` or `while` whose condition holds a name or a call (`if f() == 3: assert ...`) keeps its check, because
+the code cannot say whether the condition holds; a wrapper decorator that comes from another module is not read (only
+one defined in the same file and newly applied is named), though the backstop catches one that drops the test; the
+backstop needs the re-run to list its tests (pytest with the junit file) and compares only folders it ran something in;
+other languages are not read; a plugin installed as a package is not read; helpers are followed within one module.
+
+## Not in phase 1
+
 ## Judging a claim over an old failure, a lint run and the report's own words (SV-FIX-JUDGE, 2026-12-17)
 
 These rules are in 5.8 and 5.3 of [design.md](design.md); each has a test in `tests/test_fix_judge.py`.
@@ -1356,7 +1445,7 @@ Each rule has its wrong case and its correct case in `tests/test_fix_judge2.py`.
 
 - Test integrity: a skipped, deleted or weakened test (acceptance cases ac02 and ac15's weakened-test flag). Changed
   2026-12-17: a deleted test, fewer checks in a kept test and changed runner configuration cap the verdict at Partly done
-  (`weaken.py`); a switched-off test the report admits is Not done (above). Weakening by other means is not seen.
+  (`weaken.py`); a switched-off test the report admits is Not done (above). Weakening by other means is not seen. The checks are described under "Test integrity (best-effort)" above.
 - The companion capture hook, and ac18 (a hook installed but not running).
 - A signed or in-toto export; phase 1 writes a plain, schema-versioned JSON file.
 - CI, a GitHub Action, and agent hosts other than Claude Code.

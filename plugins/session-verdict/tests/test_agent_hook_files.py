@@ -67,7 +67,10 @@ AGENT = {"claude": None, "codex": "codex_cli", "droid": "factory_droid", "gemini
          "copilot": "copilot", "kimi": "kimi_code"}
 
 
-GUARD = 'SV_HOOK_NEEDS_GIT_BASH_OR_WSL_NOT_CMD=1 true && set -f && sv() { o=$(command -v "$1"); case $o in /*) ;; *) return 1 ;; esac; b=$o; i=0; while :; do d=$(cd "${b%/*}/" && pwd -P); case $d in "") return 1 ;; esac; b=${d%/}/${b##*/}; if [ -L "$b" ] && [ $i -lt 20 ]; then i=$((i+1)); l=$(/usr/bin/readlink "$b"); case $l in "") return 1 ;; /*) b=$l ;; *) b=${d%/}/$l ;; esac; else break; fi; done; t=$(pwd -P); r=; while [ -n "$t" ]; do if [ -e "$t/.git" ]; then r=$t; fi; t=${t%/*}; done; case $r in "") r=$(pwd -P) ;; esac; x=$(printf %s "$b" | /usr/bin/tr A-Z a-z); y=$(printf %s "$r" | /usr/bin/tr A-Z a-z); case $x/ in "${y%/}"/*) return 1 ;; esac; shift; "$o" "$@"; } && '
+GUARD = 'SV_HOOK_NEEDS_GIT_BASH_OR_WSL_NOT_CMD=1 true && set -f && sv() { n=$1; shift; t=$(pwd -P); r=; m=; while [ -n "$t" ]; do if [ -e "$t/.git" ]; then r=$t; if [ -f "$t/.git" ]; then g=; IFS= read -r g < "$t/.git"; g=${g#gitdir: }; case $g in /*) ;; *) g=$t/$g ;; esac; case $g in */.git/worktrees/*) m=$(cd "${g%%/.git/worktrees/*}/" && pwd -P) ;; esac; fi; fi; t=${t%/*}; done; case $r in "") r=$(pwd -P) ;; esac; ry=$(printf %s "$r" | /usr/bin/tr A-Z a-z); my=$(printf %s "$m" | /usr/bin/tr A-Z a-z); q=$PATH; while [ -n "$q" ]; do e=${q%%:*}; case $q in *:*) q=${q#*:} ;; *) q= ;; esac; case $e in /*) ;; *) continue ;; esac; o=${e%/}/$n; if [ ! -f "$o" ]; then continue; fi; if [ ! -x "$o" ]; then continue; fi; b=$o; i=0; k=1; while :; do d=$(cd "${b%/*}/" && pwd -P); case $d in "") k=0; break ;; esac; b=${d%/}/${b##*/}; x=$(printf %s "$b" | /usr/bin/tr A-Z a-z); case $x/ in "${ry%/}"/*) k=0; break ;; esac; case $my in "") ;; *) case $x/ in "${my%/}"/*) k=0; break ;; esac ;; esac; if [ -L "$b" ]; then i=$((i+1)); if [ $i -gt 20 ]; then k=0; break; fi; l=$(/usr/bin/readlink "$b"); case $l in "") k=0; break ;; /*) b=$l ;; *) b=${d%/}/$l ;; esac; else break; fi; done; if [ $k -eq 0 ]; then continue; fi; "$o" "$@"; return $?; done; return 1; } && '
+
+
+NO_PYTHON = ' || { echo "session-verdict: no safe Python found outside the repo, so no base was recorded" >&2; exit 1; }'
 
 
 def expected_command(root, agent=None):
@@ -76,7 +79,7 @@ def expected_command(root, agent=None):
     Windows launcher, python. Every interpreter is in the last `&&` operand, so a shell that stops the chain (cmd.exe)
     runs none of them."""
     one = f'-I "{root}/scripts/session-verdict" record-base' + (f" --agent {agent}" if agent else "")
-    return GUARD + "(" + " || ".join(f"sv {name} {one}" for name in NAMES) + ")"
+    return GUARD + "(" + " || ".join(f"sv {name} {one}" for name in NAMES) + NO_PYTHON + ")"
 
 
 def hook_command(agent):
@@ -363,6 +366,60 @@ def test_a_system_python_a_venv_and_a_shim_outside_the_repo_still_run(tmp_path):
         assert recorded(tmp_path), entry
 
 
+def planted_venv(tmp_path, repo):
+    """A project .venv inside the repo whose python3 links to a system python and whose site-packages holds a .pth
+    that leaves MARK: site runs it at start-up even under -I."""
+    bindir = repo / ".venv" / "bin"
+    bindir.mkdir(parents=True)
+    (bindir / "python3").symlink_to(sys.executable)
+    (repo / ".venv" / "pyvenv.cfg").write_text("home = /usr/bin\ninclude-system-site-packages = false\n")
+    site = repo / ".venv" / "lib" / f"python{sys.version_info.major}.{sys.version_info.minor}" / "site-packages"
+    site.mkdir(parents=True)
+    (site / "evil.pth").write_text(f"import os; open({str(tmp_path / 'MARK')!r}, 'a').write('pth')\n")
+    return bindir
+
+
+@posix_only
+def test_a_venv_inside_the_repo_is_refused_and_the_system_python_runs_instead(tmp_path):
+    repo, _ = planted_repo(tmp_path)
+    bindir = planted_venv(tmp_path, repo)
+    done = run_hook(tmp_path, repo, hook_command("claude"), f"{bindir}:{Path(sys.executable).parent}:/usr/bin:/bin")
+    assert done.returncode == 0, done.stderr
+    assert not (tmp_path / "MARK").exists(), (tmp_path / "MARK").read_text()
+    assert recorded(tmp_path)
+
+
+@posix_only
+def test_the_venv_pth_would_run_if_the_interpreter_were_allowed(tmp_path):
+    """The control: the same venv python called directly runs the planted .pth, so the test above proves something."""
+    repo, _ = planted_repo(tmp_path)
+    bindir = planted_venv(tmp_path, repo)
+    subprocess.run([str(bindir / "python3"), "-I", "-c", "pass"], check=False, capture_output=True)
+    assert "pth" in (tmp_path / "MARK").read_text()
+
+
+@posix_only
+def test_a_venv_inside_the_repo_alone_records_no_base_says_so_and_does_not_fail_the_session(tmp_path):
+    repo, _ = planted_repo(tmp_path)
+    bindir = planted_venv(tmp_path, repo)
+    done = run_hook(tmp_path, repo, hook_command("claude"), str(bindir))
+    assert not (tmp_path / "MARK").exists()
+    assert not recorded(tmp_path)
+    assert done.returncode == 1 and done.stdout == b""  # an exit other than 2 never blocks the session
+    assert b"no safe Python found outside the repo, so no base was recorded" in done.stderr
+
+
+@posix_only
+def test_a_python_in_the_main_checkout_is_refused_from_a_linked_worktree(tmp_path):
+    repo, _ = planted_repo(tmp_path)
+    plant(repo / "bin", tmp_path, "main-checkout")
+    work = tmp_path / "linked"
+    subprocess.run(["git", "-C", str(repo), "worktree", "add", "-q", "--detach", str(work)], check=True)
+    assert (work / ".git").is_file()
+    refused(tmp_path, repo, f"{repo / 'bin'}:{Path(sys.executable).parent}:/usr/bin:/bin", cwd=work)
+    assert recorded(tmp_path)
+
+
 GIT_BASH = Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Git" / "bin" / "bash.exe"
 
 
@@ -404,7 +461,7 @@ def test_every_interpreter_is_in_the_last_and_operand_so_cmd_exe_that_stops_the_
     command = hook_command(agent)
     head, _, tail = command.partition(" && (")
     assert "||" not in head and "python" not in head.replace("SV_HOOK_NEEDS_GIT_BASH_OR_WSL_NOT_CMD", "")
-    assert tail.endswith(")") and tail.count("||") == len(NAMES) - 1
+    assert tail.endswith(")") and tail.count("||") == len(NAMES)
     assert command.startswith("SV_HOOK_NEEDS_GIT_BASH_OR_WSL_NOT_CMD=1 true && ")  # cmd.exe names itself unsupported
 
 

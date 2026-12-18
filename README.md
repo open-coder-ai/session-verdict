@@ -36,7 +36,7 @@ that recorded base. Nothing is asked of your repo: no file to add.
 
 The session-start hook command is written for a POSIX shell (sh, bash, zsh), and before it runs a Python it resolves that
 program's real path (`..` and symlinks followed, case ignored) and refuses it when it sits under the outermost folder
-with a `.git` above the folder the client started the hook in, so a `python3` planted in a repo does not run (a repo at
+with a `.git` above the folder the client started the hook in, so a `python3` planted in a repo, or a project `.venv`, does not run and the next Python on `PATH` is used (a repo at
 your home folder counts, so a Python under it is refused too; the Copilot PowerShell variant is inert and only checks
 the starting folder). On Windows that means Git Bash or WSL; cmd.exe is
 not supported and stops with one error line, so no base is recorded. The Copilot package also has a PowerShell

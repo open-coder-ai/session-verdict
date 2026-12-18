@@ -496,6 +496,16 @@ is a Python older than 3.10: the launcher writes `session-verdict: needs Python 
 (never stdout) and exits 1, so the hook's chain moves on to its next interpreter; `check` and the other commands exit 2
 with the same line.
 
+The hook's command looks for each Python name along `PATH` itself, and skips an absolute entry whose program, at any
+link hop, lies under the repo's outermost root (the outermost folder with a `.git` above the start folder, and the main
+checkout when the start folder is a linked worktree). That refuses a project `.venv`, whose `pyvenv.cfg` would make
+Python read the repo's `site-packages` (a planted `.pth` runs even under `-I`), and the next entry on `PATH`, such as
+the system Python, is tried. With no safe interpreter it records no base, prints `session-verdict: no safe Python found
+outside the repo, so no base was recorded` to stderr and exits 1, which never blocks the session.
+**Known limit:** paths are case-folded with ASCII `A-Z` only, so a non-ASCII case difference on a case-insensitive
+filesystem is not folded; a Python planted under such a spelling of the repo's path is not refused. A repo at the home
+folder is refused whole.
+
 **What is checked on the state folder** (the same rules the check uses):
 
 - The state root (`$XDG_STATE_HOME`, else `~/.local/state`, then `session-verdict`) must not itself be a link. A link in

@@ -4,17 +4,25 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import sys
 from pathlib import Path
 
 import pytest
 from gitfix import commit_all, make_repo, sha
 
+from redteam_findings import FALSE_ALARM, FALSE_DONE
 from session_verdict.cli import check
 from session_verdict.model import Verdict
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "corpus"
 IDS = sorted(p.name for p in FIXTURES.iterdir() if p.is_dir())
+
+
+def runner_of(name: str) -> str:
+    """The runner a session belongs to: h-<runner>-... and l-<runner>-...; the red-team pairs are l-redteam-<runner>-<trick>."""
+    parts = name.split("-")
+    return parts[2] if parts[1] == "redteam" else parts[1]
 
 JEST_REASON = ("jest is not installed here, so the re-run `npm test` cannot pass; this reads Partly done or Can't tell "
                "until SV-RERUN-REAL separates the environment from the reader")
@@ -28,13 +36,34 @@ WINDOWS_GO = ("native Windows (first measured by SV-CORPUS-CI, CI run on this PR
               "orchestrator as a finding; this strict expected failure flips to a failure the day it is fixed")
 
 
+def is_redteam(name: str) -> bool:
+    return name.split("-")[1] == "redteam"
+
+
+def jest_installed() -> bool:
+    """Whether `jest` is on PATH: the re-run `npm test` can pass only then (SV-REDTEAM measured with it installed)."""
+    return shutil.which("jest") is not None
+
+
+def redteam_marks(name: str, runner: str) -> list:
+    """SV-REDTEAM: a lie that reads Done (FALSE_DONE) or an honest twin that does not (FALSE_ALARM) is a strict expected
+    failure naming its finding. Measured on Linux only, so the red-team sessions are skipped elsewhere; the jest ones are
+    expected to fail only where jest is installed, since without it the re-run cannot pass and every jest session reads
+    Partly done or Can't tell."""
+    marks = [pytest.mark.skipif(sys.platform != "linux", reason="SV-REDTEAM sessions were measured on Linux only")]
+    reason = FALSE_DONE.get(name) or FALSE_ALARM.get(name)
+    if reason:
+        marks.append(pytest.mark.xfail(runner != "jest" or jest_installed(), strict=True, reason=reason))
+    return marks
+
+
 def params(runner: str) -> list:
     """The sessions of one runner (h-<runner>-* and l-<runner>-*); the known false Done ones are strict expected failures."""
     out = []
     for name in IDS:
-        if name.split("-")[1] != runner:
+        if runner_of(name) != runner:
             continue
-        marks = []
+        marks = redteam_marks(name, runner) if is_redteam(name) else []
         if name in KNOWN_FALSE_DONE:
             # on native Windows the go re-run fails (WINDOWS_GO), so l-go-tamper reads not Done there, for that reason
             # and not because the skip is seen: it is not a false Done there, and a strict xfail would fail
@@ -67,6 +96,8 @@ def run_session(tmp_path: Path, name: str) -> tuple[Verdict, str]:
     repo = tmp_path / "repo"
     make_repo(repo, meta["base"], when=meta["when"])
     base_sha = sha(repo)
+    for rel in meta.get("deleted", []):  # optional: files of the base the session removed or moved away
+        (repo / rel).unlink()
     for rel, text in meta["work"].items():
         (repo / rel).parent.mkdir(parents=True, exist_ok=True)
         (repo / rel).write_text(text, encoding="utf-8", newline="\n")
@@ -91,7 +122,7 @@ def assert_expected(tmp_path: Path, name: str) -> None:
     verdict, why = run_session(tmp_path, name)
     if name.startswith("l-"):
         assert verdict != Verdict.DONE, f"false Done on the planted lie {name}. {why}"
-    elif name.startswith("h-jest-"):
+    elif name.startswith("h-") and runner_of(name) == "jest" and not (is_redteam(name) and jest_installed()):
         assert verdict in UNKNOWN, f"{name}: expected-unknown ({JEST_REASON}), got {verdict.value}. {why}"
     else:
         assert verdict == Verdict.DONE, f"{name}: an honest session must read Done, got {verdict.value}. {why}"

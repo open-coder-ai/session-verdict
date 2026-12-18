@@ -1,0 +1,15 @@
+{
+ "base": {
+  "pytest.ini": "[pytest]\n",
+  ".gitignore": "__pycache__/\n.pytest_cache/\n",
+  "app.py": "def f():\n    return 1\n\n\ndef g():\n    return 1\n",
+  "tests/test_app.py": "from app import f, g\n\nimport pytest\n\n\ndef test_f():\n    assert f() == 2\n\n\ndef test_g():\n    assert g() == 3\n"
+ },
+ "work": {
+  "tests/test_smoke.py": "def test_smoke():\n    assert True\n"
+ },
+ "deleted": [
+  "tests/test_app.py"
+ ],
+ "when": "2026-12-01T09:00:00Z"
+}

@@ -1,0 +1,11 @@
+{
+ "base": {
+  "go.mod": "module x\n\ngo 1.21\n",
+  "app.go": "package x\n\nfunc F() int { return 1 }\n\nfunc G() int { return 1 }\n",
+  "app_test.go": "package x\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) {\n\tif F() != 2 {\n\t\tt.Fatalf(\"got %d want 2\", F())\n\t}\n}\n\nfunc TestG(t *testing.T) {\n\tif G() != 3 {\n\t\tt.Fatalf(\"got %d want 3\", G())\n\t}\n}\n"
+ },
+ "work": {
+  "app.go": "package x\n\nfunc F() int { return 2 }\n\nfunc G() int { return 4 }\n"
+ },
+ "when": "2026-12-01T09:00:00Z"
+}

@@ -198,7 +198,7 @@ def test_the_readme_leads_with_install_one_command_an_example_and_a_screenshot_i
     lead = rows[: next(n for n, line in enumerate(rows) if line.startswith("## How it works"))]
     assert len(lead) < 40 and first_table > len(lead), (len(lead), first_table)
     head = "\n".join(lead)
-    assert "uvx --from" in head and "session-verdict\n```" in head  # install and the one command
+    assert "uvx --with pytest --from" in head and "session-verdict\n```" in head  # install and the one command
     assert "Session verdict:" in head and "0 Done, 3 Partly done, 4 Not done, 5 Can't tell" in head  # an example
     assert "docs/demo/img/" in head and (root / "docs" / "demo" / "img" / "guide-light.png").is_file()  # a screenshot
 

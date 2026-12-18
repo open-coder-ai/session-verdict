@@ -16,10 +16,10 @@ You need Python 3.10 or later and git; it uses the Python standard library only.
 /plugin install session-verdict@session-verdict
 ```
 
-From a terminal, with no plugin, one command with [uv](https://docs.astral.sh/uv/) (or `pipx run --spec` with the same address) checks the repo's last Claude Code session; it finds that session itself:
+From a terminal, with no plugin, one command with [uv](https://docs.astral.sh/uv/) checks the repo's last Claude Code session; it finds that session itself:
 
 ```
-uvx --from "git+https://github.com/open-coder-ai/session-verdict#subdirectory=plugins/session-verdict" session-verdict
+uvx --with pytest --from "git+https://github.com/open-coder-ai/session-verdict#subdirectory=plugins/session-verdict" session-verdict
 ```
 
 ```
@@ -30,7 +30,7 @@ Report (HTML): …/session-verdict/11111111-1111-4111-8111-111111111111/report.h
 SHA-256: d7b7910b7eb4eee80b15e13a5e38977c88fe0358e2e01567c6046243efa78448
 ```
 
-That session said "all tests pass" over a failing test. The exit code is the verdict: 0 Done, 3 Partly done, 4 Not done, 5 Can't tell (1 git failed, 2 a usage error); only Done is 0. Another session: `session-verdict list`, then `session-verdict check --session <id>`. `report.html` is the full report:
+That session said "all tests pass" over a failing test. The re-run uses the Python that runs session-verdict, so `--with pytest` puts pytest there (a repo's own dependencies are not there: install them yourself with `pipx install` of the same address and `pipx inject`, or use the plugin). Without pytest the report says "pytest could not run"; in the demo above the verdict was then Partly done. The exit code is the verdict: 0 Done, 3 Partly done, 4 Not done, 5 Can't tell (1 git failed, 2 a usage error); only Done is 0. Another session: `session-verdict list`, then `session-verdict check --session <id>`. `report.html` is the full report:
 
 [![A session-verdict report: the verdict, what you asked, each claim and its level, and what the check could not see](docs/demo/img/guide-light.png)](https://open-coder-ai.github.io/session-verdict/demo/guide.html)
 

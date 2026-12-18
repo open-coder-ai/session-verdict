@@ -70,6 +70,22 @@ class TestShard(unittest.TestCase):
             # greedy by time keeps the lightest and heaviest shard within the heaviest single file of each other
             self.assertLessEqual(max(loads) - min(loads), max(weight.values()), os_name)
 
+    @staticmethod
+    def _spread_ok(weights, count):
+        loads = [sum(weights[n] for n in s) for s in test_shard.split(list(weights.items()), count)]
+        return max(loads) <= 1.05 * sum(loads) / count
+
+    def test_recorded_times_split_evenly_on_windows_and_ubuntu(self):
+        # Windows runs 9 shards under a 30 minute job limit; a stale times file left shard 4 at 27 minutes.
+        # Only recorded files count, so a new test file without an entry yet never fails this.
+        for os_name, count in (("windows-latest", 9), ("ubuntu-latest", 2)):
+            recorded = test_shard.load_times()[os_name]
+            self.assertTrue(self._spread_ok(recorded, count), os_name)
+
+    def test_the_spread_check_flags_an_uneven_split(self):
+        self.assertFalse(self._spread_ok({"a": 100.0, "b": 1.0, "c": 1.0}, 3))
+        self.assertTrue(self._spread_ok({"a": 10.0, "b": 10.0, "c": 10.0}, 3))
+
     def test_command_line_matches_split(self):
         raw = subprocess.run(
             [sys.executable, str(PLUGIN / "tools" / "test_shard.py"), "3", "8"],

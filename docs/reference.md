@@ -1621,7 +1621,8 @@ It checks:
 - that a final claim ("all tests pass", "lint is clean") is backed by a run in the session, judged per command;
 - that the repo's own test commands pass when re-run on a clean copy of the tree;
 - that a subagent's report agrees with its own record;
-- what you asked for: the agent lists your asks in `asks.json` with a test for each, and the check marks an ask Met
+- what you asked for (optional): the agent can list your asks in `asks.json` with a test for each, and the check marks
+  an ask Met
   only when that test is in the clean re-run, passed there, and calls a changed top-level function (plain or
   module-qualified, resolved through the test file's imports; a test written in this work must also assert
   something, and its row says so). A failed test gives Not met; everything else, including a changed method, is Not
@@ -1636,6 +1637,10 @@ It checks:
   `hookimpl` gets no Met at all. Met is not proof against a session that deliberately tampers with pytest; it re-runs
   the session's own tests;
 - that no file changed without an agent record to explain it, and that nothing was left uncommitted.
+
+Asks are optional. With no `asks.json`, or a runner other than pytest, the check grades the final claims and the clean
+re-run alone: the report has no "What you asked" section (or shows each ask Not shown), and the verdict is the same,
+because asks do not change it.
 
 It does not:
 

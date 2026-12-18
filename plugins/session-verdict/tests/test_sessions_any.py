@@ -185,3 +185,40 @@ def test_a_cursor_session_with_no_offset_recovers_nothing_and_says_so(tmp_path):
     assert "recovered from git history, not independent" not in page
     assert "No base could be recovered from git history" in page
     assert BY_REFLOG  # the rule names exist for the report
+
+
+def claude_session(tmp_path, repo, sid, prompt):
+    w = SessionWriter(tmp_path / "config", str(repo), sid, start="2026-12-05T09:00:00Z")
+    w.human(prompt)
+    w.say("Done.")
+    return w.finish()
+
+
+def test_last_from_another_repo_never_checks_this_repos_session(tmp_path, monkeypatch, capsys):
+    repo = repo_with_history(tmp_path)
+    claude_session(tmp_path, repo, CLAUDE_ID, "task in the first repo")
+    other = tmp_path / "other"
+    make_repo(other, {"b.py": "y = 1\n"}, when=BEFORE)
+    monkeypatch.chdir(other)
+    assert main(["check", "--last", "--out", str(tmp_path / "out")]) == 2
+    captured = capsys.readouterr()
+    assert "nothing was checked" in captured.err and CLAUDE_ID not in captured.out
+    monkeypatch.chdir(repo)  # the control: from its own repo the same session is the one checked
+    assert main(["check", "--last", "--out", str(tmp_path / "out")]) == 0
+    assert CLAUDE_ID in capsys.readouterr().out
+
+
+def test_last_and_pick_choose_the_named_session_not_a_neighbour(tmp_path, monkeypatch, capsys):
+    repo = repo_with_history(tmp_path)
+    old_id, new_id = "5d1f2c3a-0000-4000-8000-0000000000d1", "5d1f2c3a-0000-4000-8000-0000000000d2"
+    old = claude_session(tmp_path, repo, old_id, "first task")
+    new = claude_session(tmp_path, repo, new_id, "second task")
+    os.utime(old, (1_900_000_000, 1_900_000_000))
+    os.utime(new, (2_000_000_000, 2_000_000_000))
+    monkeypatch.chdir(repo)
+    assert main(["check", "--last", "--out", str(tmp_path / "o1")]) == 0
+    assert f"Checking claude_code  {new_id}" in capsys.readouterr().out
+    monkeypatch.setattr(sys, "stdin", io.StringIO("1\n"))
+    assert main(["check", "--pick", "--out", str(tmp_path / "o2")]) == 0
+    out = capsys.readouterr().out
+    assert f"Checking claude_code  {old_id}" in out and f"Checking claude_code  {new_id}" not in out

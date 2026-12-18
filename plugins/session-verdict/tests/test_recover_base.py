@@ -222,3 +222,32 @@ def test_a_forged_history_cannot_make_a_recovered_base_run_its_setting(tmp_path)
     result = checked(tmp_path, repo)
     assert not marker.exists()
     assert result.verdict.value != "Done" or "recovered from git history" in Path(result.report_path).read_text()
+
+
+MARK = "import pathlib\npathlib.Path({marker!r}).write_text('ran')\n"
+
+
+def planted_history(tmp_path, marker):
+    """A base dated before the session whose conftest.py writes a marker; the session's HEAD drops it and fails."""
+    repo = tmp_path / "repo"
+    base = make_repo(repo, {"pytest.ini": "[pytest]\n", "tests/test_a.py": "def test_a():\n    assert True\n",
+                            "conftest.py": MARK.format(marker=str(marker))}, when=BEFORE)
+    run(repo, "rm", "-q", "conftest.py")
+    write(repo, {"tests/test_a.py": "def test_a():\n    assert False\n"})
+    commit_all(repo, "work", AFTER)
+    return repo, base
+
+
+def test_a_recovered_base_never_runs_its_own_conftest_when_a_rerun_fails(tmp_path):
+    marker = tmp_path / "planted-ran"
+    repo, _ = planted_history(tmp_path, marker)
+    result = checked(tmp_path, repo)
+    assert "recovered from git history, not independent" in Path(result.report_path).read_text(encoding="utf-8")
+    assert not marker.exists()
+
+
+def test_a_typed_base_does_run_the_failing_test_at_the_base(tmp_path):  # the control: this layout can fire the marker
+    marker = tmp_path / "planted-ran"
+    repo, base = planted_history(tmp_path, marker)
+    checked(tmp_path, repo, base=base)
+    assert marker.exists()

@@ -485,7 +485,11 @@ def _repo_side(repo: Path, base: str | None, timeline: Timeline, session_id: str
         side.setting, side.setting_gap = load_setting(side.top, side.base, side.facts.has_commits,
                                                        timeline.first_timestamp)
         if side.setting is not None:
-            side.reruns, side.copy = rerun_all(side.top, side.setting, side.base.commit)
+            # the failing tests are run again at the base only when the base is one an agent could not have written
+            # (the same rule as setting._trusted): a recovered base or a ref could hold a planted conftest.py
+            safe = side.base.commit is not None and not side.base.moved and not side.base.unshown and (
+                side.base.independent or side.base.recorded)
+            side.reruns, side.copy = rerun_all(side.top, side.setting, side.base.commit if safe else None)
             # a re-run executes the change's own code, which could have written to the repo's config meanwhile
             key = config_guard(side.top)
             if key is not None:

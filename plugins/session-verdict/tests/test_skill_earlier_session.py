@@ -41,7 +41,7 @@ def test_the_bare_command_still_checks_the_running_session():
 
 
 def test_the_docs_have_the_earlier_session_section_with_do_dont_and_cloud_advice():
-    for path in (ROOT / "README.md", ROOT / "docs" / "reference.md"):
+    for path in (ROOT / "docs" / "reference.md",):  # the README section moved there (SV-DISTRIBUTION)
         text = flat(path)
         i = text.index("Checking an earlier session")
         body = text[i:i + 2500]

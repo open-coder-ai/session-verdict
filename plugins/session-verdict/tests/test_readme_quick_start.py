@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent.parent.parent
-README = ROOT / "README.md"
+README = ROOT / "docs" / "reference.md"  # the quick start moved there (SV-DISTRIBUTION)
 BASH = shutil.which("bash")
 
 pytestmark = pytest.mark.skipif(os.name == "nt" or not BASH, reason="the quick start is a POSIX shell script")

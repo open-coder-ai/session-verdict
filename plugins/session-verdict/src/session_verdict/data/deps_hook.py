@@ -6,6 +6,7 @@ first, and at exit any module of the repo's own packages that was loaded from an
 Standard library only; it must never stop the run, so every step is guarded.
 """
 import atexit
+import contextlib
 import os
 import sys
 
@@ -79,9 +80,8 @@ def _leaks():
             continue
         probe = _real(where)
         outside = not _under(probe, tree)
-        if name.partition(".")[0] in own and outside:
-            found.append(name)
-        elif _under(probe, real) and not _under(probe, tree) and not (env_root and _under(probe, env_root)):
+        stray = _under(probe, real) and not _under(probe, tree) and not (env_root and _under(probe, env_root))
+        if (name.partition(".")[0] in own and outside) or stray:
             found.append(name)
     if found:
         try:
@@ -92,11 +92,9 @@ def _leaks():
 
 
 def _start():
-    try:
+    with contextlib.suppress(Exception):  # never stop the run
         _fix()
         atexit.register(_leaks)
-    except Exception:  # never stop the run
-        pass
 
 
 _start()

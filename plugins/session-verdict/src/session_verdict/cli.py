@@ -182,6 +182,11 @@ def check(*, session_id: str | None, repo: Path, base: str | None, children: dic
             file_note = str(session_file)
     # with no session the checks are still re-run and the changed files listed, but nothing more is judged
     if recording is None and source is None:
+        if session_file is None and agent != CLAUDE and in_session and session_id is not None \
+                and valid_session_id(session_id):
+            # another client's running session: nothing of it is read, but the report goes to the session's own folder,
+            # the one asks-path made, and not to the shared no-session one
+            folder = session_id
         session_id = NO_SESSION if session_file is None else session_file.stem
     if out_dir is None and not _in_work_tree(repo):
         # a folder that is no repo gets a report of its own: it must not replace the one made in the right folder
@@ -958,7 +963,8 @@ def _agent_record(name: str) -> dict:
 
 def _in_session_id(agent: str, info: dict, repo: Path) -> str:
     """The session --in-session checks. The env var the agent's record names; for an agent with none, the one
-    session whose recorded base (in the state folder) holds this repo. Zero or several is refused, never picked."""
+    session whose recorded base (in the state folder) holds this repo and was written by this agent. A base another
+    agent wrote is never taken. Zero or several is refused, never picked."""
     env = info["session_id_env"]
     if env is not None:
         session_id = os.environ.get(env)
@@ -968,19 +974,47 @@ def _in_session_id(agent: str, info: dict, repo: Path) -> str:
         if agent != CLAUDE and not valid_session_id(session_id):
             raise UsageError("not a valid session id")
         return session_id
-    found = _recorded_sessions(repo)
+    found = _recorded_sessions(repo, agent)
     shown = _terminal(str(_repo_root(repo)))
     if not found:
-        raise UsageError(f"--in-session found no {agent} session recorded for {shown}; nothing was checked")
+        raise UsageError(f"--in-session cannot find a {agent} session for {shown}: no base recorded for that repo was "
+                         f"written by {agent}, so nothing was checked. Check a {agent} session from a terminal with "
+                         f"check --agent {agent} --session <its id or file>")
     if len(found) > 1:
         raise UsageError(f"--in-session found {len(found)} {agent} sessions recorded for {shown}; nothing was "
                          "checked. Pass one with --session <id>")
     return found[0]
 
 
-def _recorded_sessions(repo: Path) -> list[str]:
-    """The session ids whose base.json in the state folder holds an entry for repo. Each is vetted by basefile's
-    read_record (a plain file of the user's own, the fixed shape, the repo's top); nothing is made or changed."""
+def _record_agent(name: str, repo: Path) -> str | None:
+    """The agent a recorded base says wrote it (Claude Code when it names none), or None when the file cannot be read
+    again as a plain file of the fixed shape. Called only for a record read_record has already found."""
+    from .basefile import BASE_NAME, MAX_FILE, _open_record, _parse
+
+    try:
+        folder, _why, _shown = _open_record(name, repo)
+        if folder is None:
+            return None
+        try:
+            fd = fsops.open_nofollow(BASE_NAME, os.O_RDONLY | fsops.NONBLOCK, folder)
+        finally:
+            os.close(folder)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                return None
+            data = os.read(fd, MAX_FILE + 1)
+        finally:
+            os.close(fd)
+    except OSError:
+        return None
+    body, _ = _parse(data, name)
+    return None if body is None else body.get("agent", CLAUDE)
+
+
+def _recorded_sessions(repo: Path, agent: str) -> list[str]:
+    """The session ids whose base.json in the state folder holds an entry for repo and was written by `agent`. Each is
+    vetted by basefile's read_record (a plain file of the user's own, the fixed shape, the repo's top); nothing is made
+    or changed. A record that names no agent was written by Claude Code, so it is never an answer for another agent."""
     from .basefile import read_record
 
     folder = _out_dir(None, NO_SESSION).parent
@@ -991,7 +1025,8 @@ def _recorded_sessions(repo: Path) -> list[str]:
     except OSError:
         return []
     top = _repo_root(repo)
-    return [name for name in names if valid_session_id(name) and read_record(name, top, repo).state == "found"]
+    return [name for name in names if valid_session_id(name) and read_record(name, top, repo).state == "found"
+            and _record_agent(name, repo) == agent]
 
 
 def _top_of(folder: Path) -> Path:

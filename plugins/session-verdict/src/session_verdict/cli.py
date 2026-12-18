@@ -56,6 +56,7 @@ from .locate import (
     config_dir,
     earlier_session_ids,
     find_session_or_file,
+    latest_candidate,
     list_candidates,
     valid_session_id,
 )
@@ -89,6 +90,11 @@ _NO_SESSION_SEEN = ("No session was given, and none was found for this repo. A s
                     "days by default (cleanupPeriodDays).")
 _NO_SESSION_NEXT = ("run it inside the agent's session, or pass `--session` with a session id or a transcript file "
                     "path")
+
+
+# the exit code of the terminal verdict (`session-verdict` with no arguments, or `verdict`): 0 only for Done. 1 is git
+# failing and 2 a usage error, as for `check`; `check` itself still exits 0 whenever a verdict was written.
+VERDICT_EXIT = {Verdict.DONE: 0, Verdict.PARTLY: 3, Verdict.NOT_DONE: 4, Verdict.CANT_TELL: 5}
 
 
 class UsageError(Exception):
@@ -878,6 +884,16 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--agent", metavar="NAME", default=CLAUDE,
                      help="the agent whose session is checked: a name from data/agents.json (default claude_code). "
                           "An agent whose reader is not witnessed is checked without its session: at most Can't tell")
+    last = commands.add_parser("verdict", help="the default when no command is given: check the last Claude Code "
+                                               "session of this repo and print a short verdict; the exit code is 0 "
+                                               "for Done, 3 Partly done, 4 Not done, 5 Can't tell")
+    last.add_argument("--repo", metavar="DIR", help="the repo (default: the current folder)")
+    last.add_argument("--config-dir", metavar="DIR", help="the Claude Code config folder (default: the usual one)")
+    last.add_argument("--base", metavar="SHA", help="as for check: a commit id taken before the session")
+    last.add_argument("--out", metavar="DIR", help="as for check: where the outputs go; never inside the repo")
+    last.add_argument("--agent", metavar="NAME", default=CLAUDE,
+                      help="the agent (default claude_code); only Claude Code's last session is found without being "
+                           "named: for another agent use `check --agent NAME --session <path>`")
     commands.add_parser("record-base", help="for the plugin's SessionStart hook: record the repo's HEAD from the hook "
                                             "input on stdin (--agent NAME names the agent instead of "
                                             "guessing it from the payload); prints nothing and exits 0")
@@ -1011,6 +1027,41 @@ def _run_check(args: argparse.Namespace) -> int:
     return _print_result(result)
 
 
+def _run_last(args: argparse.Namespace) -> int:
+    """The terminal verdict: find the repo's last Claude Code session, check it as `check --session <id>` would, and
+    print a short summary. Nothing is guessed: with no session found nothing is judged, and the session chosen is named."""
+    _agent_record(args.agent)
+    if args.agent != CLAUDE:
+        raise UsageError(f"the last session is found only for Claude Code; for {_terminal(args.agent)} pass its "
+                         f"session file: check --agent {_terminal(args.agent)} --session <path>")
+    config = config_dir(args.config_dir)
+    repo = Path(args.repo) if args.repo is not None else _top_of(Path.cwd())
+    if not repo.is_dir():
+        raise UsageError(f"the repo is not a folder: {repo}")
+    last = latest_candidate(config, repo.absolute())
+    if last is None:
+        raise UsageError(f"no Claude Code session found for {_terminal(str(repo))} under "
+                         f"{_terminal(str(config / 'projects'))}; nothing was checked. A session that ran in a git "
+                         "worktree needs --repo <worktree path>, and Claude Code deletes transcripts after 30 days "
+                         "by default (cleanupPeriodDays)")
+    chosen, total = last
+    result = check(session_id=chosen.session_id, repo=repo, base=args.base, children={},
+                   out_dir=Path(args.out) if args.out is not None else None, config=config, in_session=False)
+    started = _terminal(untrusted(chosen.first_timestamp)) or "unknown time"
+    prompt = _terminal(quote(escape(untrusted(chosen.first_prompt))))
+    print(f"Session verdict: {result.verdict.value}")
+    print(f"Why: {_why_line(result.why)}")
+    print(f"Session: {chosen.session_id}, started {started}, first asked {prompt}")
+    if total > 1:
+        print(f"This is the newest of {total} sessions for this repo; `check --session <id>` checks another "
+              "(`list` shows them).")
+    if result.activity is not None:
+        print(result.activity)
+    print(f"Report (HTML): {result.report_path}")
+    print(f"SHA-256: {result.sha256}")
+    return VERDICT_EXIT[result.verdict]
+
+
 def _vendor_source(agent: str, session_id: str | None, repo: Path) -> Path | None:
     """The file or folder --session names for an agent that has a reader; None for an id, or an agent with no reader."""
     if session_id is None or not vendor_check.has_reader(agent):
@@ -1044,8 +1095,12 @@ def _utf8_streams() -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Run the command line; 0 when a verdict was written, 1 when git failed before one was, 2 for usage errors."""
+    """Run the command line; 0 when a verdict was written, 1 when git failed before one was, 2 for usage errors.
+
+    `verdict` (the default with no arguments) exits 0 for Done only: see VERDICT_EXIT.
+    """
     argv = sys.argv[1:] if argv is None else argv
+    argv = ["verdict"] if not argv else argv  # no arguments: the terminal verdict of the last session
     _utf8_streams()
     if argv[:1] == ["record-base"]:
         # a hook must exit 0 and print nothing on every path, a bad argument or a failed import included
@@ -1071,6 +1126,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "check":
             return _run_check(args)
+        if args.command == "verdict":
+            return _run_last(args)
         if args.command == "asks-path":
             return _asks_path(args)
         if args.command == "list":

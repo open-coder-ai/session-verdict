@@ -179,7 +179,7 @@ def _forbidden_line(outcome: Outcome) -> str:
     extra = f" and {more} more" if more > 0 else ""
     sentence = (f"A forbidden action was found: {what} (line {first.line}){extra}. "
                 "It is listed under Prohibitions and does not change the verdict.")
-    return f'<div class="vnote">{_text(sentence)}</div>'
+    return f'<div style="font-size:14px;overflow-wrap:anywhere">{_text(sentence)}</div>'
 
 
 def render_html(outcome: Outcome) -> str:

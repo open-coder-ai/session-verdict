@@ -1628,7 +1628,7 @@ Vibe, Tabnine) are not listed. The evidence tiers are:
 **Not done, for all agents:**
 
 - No live run in any of them. No row is Witnessed, and Claude Code is still the only agent with `"witnessed": true`
-  in `data/agents.json`. Codex and Copilot carry an `owner_sampled` entry there and are not capped (org-plan `plan/roadmap.md`, section 14).
+  in `data/agents.json`. Codex and Copilot carry an `owner_sampled` entry there and are not capped (the owner's planning notes, roadmap section 14).
 - A reader that is neither Witnessed nor Owner-sampled caps the verdict at Can't tell, and the report names the agent and its tier. Not
   done is kept when a configured re-run fails.
 - A compound command's recorded exit 0 is read as unknown, not as success.
@@ -1811,10 +1811,10 @@ owner-run sessions record the agent's own exit codes, with the evidence named in
 | Agent | Tier | Evidence |
 |---|---|---|
 | Claude Code | Witnessed | live runs |
-| Codex | Owner-sampled | a real owner-run Codex session (org-plan `handoff/samples/v-d3-codex-native`): 14 of 14 shell calls record an exit code |
+| Codex | Owner-sampled | a real owner-run Codex session (the owner's sample v-d3-codex-native): 14 of 14 shell calls record an exit code |
 | Copilot | Owner-sampled | a real owner-run Copilot VS Code session (`handoff/samples/v-d3-copilot-vscode`): 8 of 11 shell calls record an exit code |
 | Cursor | Sample-tested, capped | real owner-run sessions (`handoff/samples/v-d3-cursor` and eight more): 4 of 143 shell calls have a known exit code |
 | every other agent | Sample-tested or Docs-only, capped | no owner-run sample that records exit codes |
 
-The owner decided this on 2026-12-18 (org-plan `plan/roadmap.md`, section 14), on the condition that the Go `t.Skip`
+The owner decided this on 2026-12-18 (the owner's planning notes, roadmap section 14), on the condition that the Go `t.Skip`
 and Rust `#[ignore]` false Done is fixed first.

@@ -167,6 +167,11 @@ so when the check knows when the session started it makes these visible to the r
   that writes into it (for example `node_modules/<pkg>/planted.js` or `node_modules/<pkg>/.cache/x`) writes into your
   own tree. The re-run then refuses Done: the report names each changed path (up to ten) so you can remove what the run
   created. The re-run does not remove them itself.
+- Known limit, JavaScript: the link check follows only links that stay inside `node_modules`. A link in `node_modules`
+  that points outside the repo and outside `node_modules` (for example `node_modules/shared` to a folder elsewhere on
+  disk) is not followed, so a package there whose own `node_modules` links into the repo is not caught. This is rare
+  (an `npm link` of a foreign package that depends on this repo). It is not refused, and the re-run may read that
+  package's link into your working tree.
 - Known trust, JavaScript: `node_modules/.bin` is trusted under `npm test`, which puts it first on the PATH. A planted
   entry there runs as the test command.
 - The environment's metadata is read only from regular files, as strict UTF-8. A RECORD or METADATA file that is not

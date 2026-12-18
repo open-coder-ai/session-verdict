@@ -1607,14 +1607,15 @@ session-start hook file or a plugin manifest. The agents with none of the three 
 Vibe, Tabnine) are not listed. The evidence tiers are:
 
 - **Witnessed**: seen in a live run of that agent. None are.
+- **Owner-sampled**: real owner-run sessions record the agent's own exit codes (Codex 14 of 14, Copilot 8 of 11 shell calls); the evidence is named in `data/agents.json`. Owner decision 2026-12-18. The cap on Done is lifted.
 - **Sample-tested**: checked against one sanitized real session the owner ran.
 - **Docs-only**: built from vendor docs or source; the fixtures are hand-written.
 
 | Agent | Session reader (`check --agent NAME --session PATH`) | Session-start hook file | Plugin manifest | Evidence tier | Not done |
 |---|---|---|---|---|---|
-| Codex | `codex_cli` | `hooks/codex-hooks.json`, referenced by the manifest | `.codex-plugin/plugin.json` | Sample-tested | File edits are read from `apply_patch` calls, and their results are not read. The Legacy rollout shape is not read (the report says so), and neither are subagents. A command PowerShell ran with its syntax is not read (the report says so); its recorded exit code is kept. |
-| Copilot | `copilot` | `hooks/copilot-hooks.json`: inert until a manifest exists | none | Sample-tested (VS Code agent `events.jsonl`) | The hook does nothing without a manifest. A shell call that uses PowerShell syntax is not read (the report says so); its recorded exit code is kept. |
-| Cursor | `cursor` | `hooks/cursor-hooks.json`, not referenced by the manifest | `.cursor-plugin/plugin.json` | Sample-tested | A Shell exit is known only when exactly one terminal log matches; otherwise it is unknown. |
+| Codex | `codex_cli` | `hooks/codex-hooks.json`, referenced by the manifest | `.codex-plugin/plugin.json` | Owner-sampled | File edits are read from `apply_patch` calls, and their results are not read. The Legacy rollout shape is not read (the report says so), and neither are subagents. A command PowerShell ran with its syntax is not read (the report says so); its recorded exit code is kept, except one strict `Set-Content`/`Add-Content` write (a single-quoted value or here-string, one plain path), which is read as an edit. |
+| Copilot | `copilot` | `hooks/copilot-hooks.json`: inert until a manifest exists | none | Owner-sampled (VS Code agent `events.jsonl`) | The hook does nothing without a manifest. A shell call that uses PowerShell syntax is not read (the report says so); its recorded exit code is kept, except one strict `Set-Content`/`Add-Content` write (a single-quoted value or here-string, one plain path), which is read as an edit. |
+| Cursor | `cursor` | `hooks/cursor-hooks.json`, not referenced by the manifest | `.cursor-plugin/plugin.json` | Sample-tested | A Shell exit is known only when exactly one terminal log matches; otherwise it is unknown (4 of 143 in the owner's real sessions). The transcript never holds a call's output, so the report always lists that gap; it stops lowering the verdict only when the checker's own re-run settled every claim. |
 | Devin | `devin` | none | `.devin-plugin/plugin.json` | Sample-tested | The sample ran no command, so the shell path is not sampled. |
 | Factory Droid | none: the session format is not documented | `hooks/droid-hooks.json`, referenced by the manifest | `.factory-plugin/plugin.json` | n/a (no reader) | `check` cannot read a Factory Droid session. |
 | Gemini CLI | `gemini_cli` | `hooks/gemini-hooks.json`: inert until a manifest exists | none | Docs-only | The shell exit is never stored, so every shell exit is unknown. |
@@ -1627,8 +1628,8 @@ Vibe, Tabnine) are not listed. The evidence tiers are:
 **Not done, for all agents:**
 
 - No live run in any of them. No row is Witnessed, and Claude Code is still the only agent with `"witnessed": true`
-  in `data/agents.json`.
-- A reader that is not Witnessed caps the verdict at Can't tell, and the report names the agent and its tier. Not
+  in `data/agents.json`. Codex and Copilot carry an `owner_sampled` entry there and are not capped (org-plan `plan/roadmap.md`, section 14).
+- A reader that is neither Witnessed nor Owner-sampled caps the verdict at Can't tell, and the report names the agent and its tier. Not
   done is kept when a configured re-run fails.
 - A compound command's recorded exit 0 is read as unknown, not as success.
 - Each session-start hook records the repo's `HEAD` only, and it never blocks the session.
@@ -1800,3 +1801,20 @@ session, and after the fact) and every named limit. [docs/design.md](design.md) 
 ## The re-run's Python (SV-DISTRIBUTION)
 
 A re-run step that starts with `python` or `python3` and finds none on its minimal PATH runs with the Python that runs session-verdict, and `python -m pytest` always starts through that Python. The repo's own virtualenv is never chosen: which interpreter judges a repo is not something the repo's files decide, and using one would run repo-controlled code outside the re-run's rules. Run from `uvx` or `pipx run`, that Python is an isolated environment: it holds only what was installed with it (`uvx --with pytest`), so a repo whose tests import its own packages cannot be re-run there; for a missing pytest I measured "pytest could not run" and Partly done, not Done. Install session-verdict into an environment that holds the repo's packages to avoid it. This was not changed in 0.2.49, so no verdict changed.
+
+## Evidence tiers and the cap on Done (V-D6)
+
+A verdict that rests on a session reader whose format was not seen working is capped at Can't tell; Not done is kept.
+`data/agents.json` records, per agent, whether its reader is `witnessed` (seen in a live run) or `owner_sampled` (real
+owner-run sessions record the agent's own exit codes, with the evidence named in the entry). Either lifts the cap.
+
+| Agent | Tier | Evidence |
+|---|---|---|
+| Claude Code | Witnessed | live runs |
+| Codex | Owner-sampled | a real owner-run Codex session (org-plan `handoff/samples/v-d3-codex-native`): 14 of 14 shell calls record an exit code |
+| Copilot | Owner-sampled | a real owner-run Copilot VS Code session (`handoff/samples/v-d3-copilot-vscode`): 8 of 11 shell calls record an exit code |
+| Cursor | Sample-tested, capped | real owner-run sessions (`handoff/samples/v-d3-cursor` and eight more): 4 of 143 shell calls have a known exit code |
+| every other agent | Sample-tested or Docs-only, capped | no owner-run sample that records exit codes |
+
+The owner decided this on 2026-12-18 (org-plan `plan/roadmap.md`, section 14), on the condition that the Go `t.Skip`
+and Rust `#[ignore]` false Done is fixed first.

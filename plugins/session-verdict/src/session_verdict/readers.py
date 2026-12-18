@@ -51,8 +51,11 @@ def agent_tier(agent: str) -> str:
     """The evidence tier of an agent's reader, as the README names it: "Witnessed" for an agent whose allow-list entry
     says so, else "Sample-tested" or "Docs-only"; "Docs-only" for an allow-listed agent the tier file does not name,
     the lowest tier, so a reader added without a tier is never called better than it is."""
-    if agent_info(agent)["witnessed"]:
+    info = agent_info(agent)
+    if info["witnessed"]:
         return "Witnessed"
+    if info.get("owner_sampled"):
+        return "Owner-sampled"
     doc = json.loads((_DATA / "agent_tiers.json").read_text(encoding="utf-8"))
     tier = doc["tiers"].get(agent)
     return tier if isinstance(tier, str) else "Docs-only"

@@ -359,7 +359,7 @@ def test_the_command_prints_nothing_and_returns_zero_when_it_raises(tmp_path, mo
 
 
 def test_the_record_base_command_is_listed_in_help(capsys):
-    main([])  # no command prints the usage line, which lists the commands
+    main(["no-such-command"])  # an unknown command prints the usage line, which lists the commands (no command now runs verdict)
     assert "record-base" in capsys.readouterr().err
     assert main(["--help"]) == 0
     assert "record-base" in capsys.readouterr().out

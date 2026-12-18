@@ -67,8 +67,10 @@ AGENT = {"claude": None, "codex": "codex_cli", "droid": "factory_droid", "gemini
          "copilot": "copilot", "kimi": "kimi_code"}
 
 
-GUARD = ('SV_HOOK_NEEDS_GIT_BASH_OR_WSL_NOT_CMD=1 true && set -f && p=$PWD && n= && IFS=: && '
-         'for d in $PATH; do case $d in /*) case $d/ in "$p"/*) ;; *) case $n in "") n=$d ;; *) n=$n:$d ;; esac ;; '
+GUARD = ('SV_HOOK_NEEDS_GIT_BASH_OR_WSL_NOT_CMD=1 true && set -f && p=$PWD && t=$p && '
+         'while [ -n "$t" ] && [ ! -e "$t/.git" ]; do t=${t%/*}; done && case $t in "" | "$HOME") t=$p ;; esac && '
+         'n= && IFS=: && '
+         'for d in $PATH; do case $d in /*) case $d/ in "$t"/*) ;; *) case $n in "") n=$d ;; *) n=$n:$d ;; esac ;; '
          'esac ;; esac; done && unset IFS && PATH=$n && ')
 
 
@@ -167,12 +169,12 @@ def test_a_toml_basic_string_holding_a_windows_path_is_not_toml():
 posix_only = pytest.mark.skipif(os.name == "nt", reason="the hook command is run by sh here")
 
 
-def run_hook(tmp_path, repo, command, path, root_var="CLAUDE_PLUGIN_ROOT", payload=None, root=PLUGIN):
+def run_hook(tmp_path, repo, command, path, root_var="CLAUDE_PLUGIN_ROOT", payload=None, root=PLUGIN, cwd=None):
     env = {"PATH": path, "HOME": str(tmp_path / "home"), "XDG_STATE_HOME": str(tmp_path / "state"),
            root_var: str(root)}
     payload = payload or {"session_id": SID, "cwd": str(repo), "hook_event_name": "SessionStart", "source": "startup"}
     return subprocess.run(["/bin/sh", "-c", command], input=json.dumps(payload).encode(), capture_output=True,
-                          env=env, cwd=repo, timeout=120, check=False)
+                          env=env, cwd=cwd or repo, timeout=120, check=False)
 
 
 def planted_repo(tmp_path):
@@ -230,6 +232,50 @@ def test_a_python3_planted_beside_an_in_repo_plugin_never_runs_whatever_relative
     assert not (tmp_path / "MARK").exists(), (tmp_path / "MARK").read_text()
     body = json.loads((tmp_path / "state" / "session-verdict" / SID / "base.json").read_bytes())
     assert body["repos"][0]["head"] == sha(repo)
+
+
+@posix_only
+@pytest.mark.parametrize("entry", ["bin", "node_modules/.bin", "vendor/plugin"])
+def test_a_python3_planted_in_an_absolute_repo_entry_never_runs_when_the_hook_starts_in_a_subfolder(tmp_path, entry):
+    """The client's folder is a subfolder of the repo and PATH holds an absolute entry at the repo's top (direnv, `npm
+    run`): the entry is under the repo, not under the starting folder."""
+    repo, inside = copied_plugin_in_repo(tmp_path)
+    sub = repo / "packages" / "app"
+    sub.mkdir(parents=True)
+    path = f"{repo / entry}:{Path(sys.executable).parent}:/usr/bin:/bin"
+    done = run_hook(tmp_path, repo, hook_command("claude"), path, root=inside, cwd=sub)
+    assert (done.returncode, done.stdout) == (0, b"")
+    assert not (tmp_path / "MARK").exists(), (tmp_path / "MARK").read_text()
+    body = json.loads((tmp_path / "state" / "session-verdict" / SID / "base.json").read_bytes())
+    assert body["repos"][0]["head"] == sha(repo)
+
+
+@posix_only
+def test_a_python_outside_the_repo_still_runs_when_the_hook_starts_in_a_subfolder(tmp_path):
+    repo, _ = planted_repo(tmp_path)
+    sub = repo / "packages" / "app"
+    sub.mkdir(parents=True)
+    path = f"{Path(sys.executable).parent}:/usr/bin:/bin"
+    done = run_hook(tmp_path, repo, hook_command("claude"), path, cwd=sub)
+    assert (done.returncode, done.stdout) == (0, b"")
+    assert (tmp_path / "state" / "session-verdict" / SID / "base.json").exists()
+
+
+@posix_only
+def test_a_repo_at_the_home_folder_does_not_drop_the_home_bin_entries(tmp_path):
+    """A dotfiles repo at $HOME must not empty PATH: with the repo's top equal to HOME the guard falls back to the
+    starting folder, so a python under HOME/bin outside it is still found."""
+    repo, _ = planted_repo(tmp_path)
+    home = tmp_path / "home"
+    (home / ".git").mkdir()
+    work = home / "work"
+    work.mkdir()
+    bindir = home / "bin"
+    bindir.mkdir()
+    (bindir / "python3").symlink_to(sys.executable)
+    done = run_hook(tmp_path, repo, hook_command("claude"), f"{bindir}:/usr/bin:/bin", cwd=work)
+    assert done.returncode == 0
+    assert (tmp_path / "state" / "session-verdict" / SID / "base.json").exists()
 
 
 @posix_only

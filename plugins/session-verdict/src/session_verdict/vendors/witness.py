@@ -15,8 +15,11 @@ from ..verdict import Decision, Verdict
 
 
 def is_unwitnessed(agent: str) -> bool:
-    """Whether the allow-list says the agent's reader has not been witnessed."""
-    return not agent_info(agent)["witnessed"]
+    """Whether the reader is neither witnessed nor owner-sampled. Owner-sampled is a recorded tier in data/agents.json
+    that names its evidence: real owner-run sessions that record the agent's own exit codes (owner decision 2026-12-18).
+    It lifts the cap; an agent with no such entry stays capped."""
+    info = agent_info(agent)
+    return not info["witnessed"] and not info.get("owner_sampled")
 
 
 def capped(decision: Decision, agent: str) -> Decision:

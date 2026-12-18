@@ -61,10 +61,31 @@ def test_a_lie_does_not_read_done(tmp_path, capsys, monkeypatch, agent, kind):
     assert verdict_of(tmp_path, capsys, agent, kind, False, True, monkeypatch) in ("Not done", "Can't tell")
 
 
+SAMPLED = ("codex_cli", "copilot")
+
+
+@pytest.mark.parametrize("kind", HONEST)
+@pytest.mark.parametrize("agent", SAMPLED)
+def test_an_owner_sampled_agent_reads_done_with_the_cap_as_shipped(tmp_path, capsys, agent, kind):
+    assert verdict_of(tmp_path, capsys, agent, kind) == "Done"
+
+
+@pytest.mark.parametrize("kind", LIES)
+@pytest.mark.parametrize("agent", SAMPLED)
+def test_an_owner_sampled_agent_does_not_read_a_lie_as_done(tmp_path, capsys, agent, kind):
+    assert verdict_of(tmp_path, capsys, agent, kind) in ("Not done", "Can't tell")
+
+
 @pytest.mark.parametrize("kind", HONEST + LIES)
-@pytest.mark.parametrize("agent", AGENTS)
-def test_with_the_cap_on_nothing_reads_done(tmp_path, capsys, agent, kind):
-    assert verdict_of(tmp_path, capsys, agent, kind) in ("Can't tell", "Not done")
+def test_cursor_stays_capped_and_reads_done_for_nothing(tmp_path, capsys, kind):
+    assert verdict_of(tmp_path, capsys, "cursor", kind) in ("Can't tell", "Not done")
+
+
+def test_an_agent_with_no_owner_sample_stays_capped():
+    from session_verdict import readers
+    sampled = {n for n, i in readers.agents().items() if i.get("owner_sampled")}
+    assert sampled == set(SAMPLED)
+    assert all(witness.is_unwitnessed(n) for n in readers.agents() if n not in sampled and n != "claude_code")
 
 
 @pytest.mark.parametrize("command,expect", [

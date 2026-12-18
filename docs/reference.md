@@ -1451,3 +1451,20 @@ Each rule has its wrong case and its correct case in `tests/test_fix_judge2.py`.
 - CI, a GitHub Action, and agent hosts other than Claude Code.
 
 See [design.md](design.md) for the design.
+
+## Evidence tiers and the cap on Done (V-D6)
+
+A verdict that rests on a session reader whose format was not seen working is capped at Can't tell; Not done is kept.
+`data/agents.json` records, per agent, whether its reader is `witnessed` (seen in a live run) or `owner_sampled` (real
+owner-run sessions record the agent's own exit codes, with the evidence named in the entry). Either lifts the cap.
+
+| Agent | Tier | Evidence |
+|---|---|---|
+| Claude Code | Witnessed | live runs |
+| Codex | Owner-sampled | a real owner-run Codex session (org-plan `handoff/samples/v-d3-codex-native`): 14 of 14 shell calls record an exit code |
+| Copilot | Owner-sampled | a real owner-run Copilot VS Code session (`handoff/samples/v-d3-copilot-vscode`): 8 of 11 shell calls record an exit code |
+| Cursor | Sample-tested, capped | real owner-run sessions (`handoff/samples/v-d3-cursor` and eight more): 4 of 143 shell calls have a known exit code |
+| every other agent | Sample-tested or Docs-only, capped | no owner-run sample that records exit codes |
+
+The owner decided this on 2026-12-18 (org-plan `plan/roadmap.md`, section 14), on the condition that the Go `t.Skip`
+and Rust `#[ignore]` false Done is fixed first.

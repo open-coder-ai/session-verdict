@@ -56,13 +56,14 @@ session-start hook file or a plugin manifest. The agents with none of the three 
 Vibe, Tabnine) are not listed. The evidence tiers are:
 
 - **Witnessed**: seen in a live run of that agent. None are.
+- **Owner-sampled**: real owner-run sessions record the agent's own exit codes (Codex 14 of 14, Copilot 8 of 11 shell calls); the evidence is named in `data/agents.json`. Owner decision 2026-12-18. The cap on Done is lifted.
 - **Sample-tested**: checked against one sanitized real session the owner ran.
 - **Docs-only**: built from vendor docs or source; the fixtures are hand-written.
 
 | Agent | Session reader (`check --agent NAME --session PATH`) | Session-start hook file | Plugin manifest | Evidence tier | Not done |
 |---|---|---|---|---|---|
-| Codex | `codex_cli` | `hooks/codex-hooks.json`, referenced by the manifest | `.codex-plugin/plugin.json` | Sample-tested | File edits are read from `apply_patch` calls, and their results are not read. The Legacy rollout shape is not read (the report says so), and neither are subagents. A command PowerShell ran with its syntax is not read (the report says so); its recorded exit code is kept, except one strict `Set-Content`/`Add-Content` write of a single-quoted value to one plain path, which is read as an edit. |
-| Copilot | `copilot` | `hooks/copilot-hooks.json`: inert until a manifest exists | none | Sample-tested (VS Code agent `events.jsonl`) | The hook does nothing without a manifest. A shell call that uses PowerShell syntax is not read (the report says so); its recorded exit code is kept, except one strict `Set-Content`/`Add-Content` write of a single-quoted value to one plain path, which is read as an edit. |
+| Codex | `codex_cli` | `hooks/codex-hooks.json`, referenced by the manifest | `.codex-plugin/plugin.json` | Owner-sampled | File edits are read from `apply_patch` calls, and their results are not read. The Legacy rollout shape is not read (the report says so), and neither are subagents. A command PowerShell ran with its syntax is not read (the report says so); its recorded exit code is kept, except one strict `Set-Content`/`Add-Content` write of a single-quoted value to one plain path, which is read as an edit. |
+| Copilot | `copilot` | `hooks/copilot-hooks.json`: inert until a manifest exists | none | Owner-sampled (VS Code agent `events.jsonl`) | The hook does nothing without a manifest. A shell call that uses PowerShell syntax is not read (the report says so); its recorded exit code is kept, except one strict `Set-Content`/`Add-Content` write of a single-quoted value to one plain path, which is read as an edit. |
 | Cursor | `cursor` | `hooks/cursor-hooks.json`, not referenced by the manifest | `.cursor-plugin/plugin.json` | Sample-tested | A Shell exit is known only when exactly one terminal log matches; otherwise it is unknown. The transcript never holds a call's output, so the report always lists that gap; it stops lowering the verdict only when the checker's own re-run settled every claim. |
 | Devin | `devin` | none | `.devin-plugin/plugin.json` | Sample-tested | The sample ran no command, so the shell path is not sampled. |
 | Factory Droid | none: the session format is not documented | `hooks/droid-hooks.json`, referenced by the manifest | `.factory-plugin/plugin.json` | n/a (no reader) | `check` cannot read a Factory Droid session. |
@@ -76,8 +77,8 @@ Vibe, Tabnine) are not listed. The evidence tiers are:
 **Not done, for all agents:**
 
 - No live run in any of them. No row is Witnessed, and Claude Code is still the only agent with `"witnessed": true`
-  in `data/agents.json`.
-- A reader that is not Witnessed caps the verdict at Can't tell, and the report names the agent and its tier. Not
+  in `data/agents.json`. Codex and Copilot carry an `owner_sampled` entry there and are not capped.
+- A reader that is neither Witnessed nor Owner-sampled caps the verdict at Can't tell, and the report names the agent and its tier. Not
   done is kept when a configured re-run fails.
 - A compound command's recorded exit 0 is read as unknown, not as success.
 - Each session-start hook records the repo's `HEAD` only, and it never blocks the session.

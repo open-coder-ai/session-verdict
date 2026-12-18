@@ -416,8 +416,8 @@ def _env(run_root: Path, repo: Path | None = None, extra: dict[str, str] | None 
             Path(env[name]).mkdir(exist_ok=True)
     if _DEPS is not None:
         # the installed environment's programs first; the hook keeps the repo's own code on the clean copy
-        if _DEPS.bin is not None:  # None too when a foreign toolchain runs (rerun_deps.bin_first): the venv never shadows it
-            env["PATH"] = str(_DEPS.bin) + os.pathsep + env["PATH"]
+        if _DEPS.shims is not None:  # launchers for the venv's python runners only: the venv's bin is never on the PATH
+            env["PATH"] = str(_DEPS.shims) + os.pathsep + env["PATH"]
         env.update(rerun_deps.env_vars(_DEPS, run_root, rerun_deps.install_hook(run_root)))
     return {**env, **toolchain_env(os.environ), **(extra or {})}
 
@@ -1313,6 +1313,7 @@ def rerun_all(repo: Path, setting: Setting, base: str | None = None, session_sta
     info: CopyInfo | None = None
     checked = ""
     running = None
+    node_before = None  # the installed node_modules as the run began (None when none is linked)
     try:
         try:
             try:
@@ -1327,10 +1328,13 @@ def rerun_all(repo: Path, setting: Setting, base: str | None = None, session_sta
                         refused = found.refused
                     elif found is not None:
                         own, roots = rerun_deps.own_names(tree, found)
-                        bin_first = rerun_deps.bin_first(tree, [step.argv for step in names])
-                        _DEPS = dataclasses.replace(found, own=own, roots=roots, path_bin=bin_first)
+                        python_run = any(rerun_deps.is_python_runner(step.argv) for step in names)
+                        shims = rerun_deps.python_shims(run_root, found.root) if found.root is not None and python_run else None
+                        _DEPS = dataclasses.replace(found, own=own, roots=roots, shims=shims)
                         rerun_deps.link_node_modules(_DEPS, tree)
                         info = dataclasses.replace(info, deps=_DEPS.line())
+                        if _DEPS.node is not None:
+                            node_before = rerun_deps.node_state(_DEPS.node)
                 site_env = _env(run_root, repo)
                 before = repo_state(repo)
             except (UnsafeRepoConfig, CloneTimeout, RepoChanged):
@@ -1383,6 +1387,14 @@ def rerun_all(repo: Path, setting: Setting, base: str | None = None, session_sta
             elif base is not None and any(r.outcome == "failed" for r in results):
                 running = Step("base", (), 0)
                 results = _at_base(repo, setting, results, base, run_root, started, deadline)
+            if node_before is not None and _DEPS is not None:
+                # a write the run made into the developer's own node_modules (a whole-folder link lands there): not Done,
+                # and every changed path is named so the developer can remove it
+                written = rerun_deps.changed_in_node(node_before, rerun_deps.node_state(_DEPS.node))
+                if written:
+                    raise RepoChanged("the re-run wrote into your installed node_modules, so it is not Done; remove these "
+                                      f"that the run created or changed: {', '.join(written[:10])}"
+                                      + (f" and {len(written) - 10} more" if len(written) > 10 else ""))
             moved = repo_moved({**before, **site_before},
                                {**repo_state(repo), **startup_state(setting, site_env, site_before)})
             if moved is not None:

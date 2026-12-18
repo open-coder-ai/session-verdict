@@ -34,11 +34,7 @@ from .gitrepo import GitError, git
 _MAX_FILES = 3_000_000
 _SKEW_NS = 2_000_000_000
 _INSPECT_SECONDS = 30.0  # the whole look at the installed environment; past it the environment is refused
-# toolchains whose installed folders never go ahead of the system PATH: a `bin` of a virtualenv may supply only Python's tools
-_FOREIGN_TOOLS = frozenset({"go", "cargo", "rustc", "rustup", "mvn", "mvnw", "gradle", "gradlew", "dotnet"})
-_FOREIGN_MANIFESTS = ("go.mod", "Cargo.toml", "pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle",
-                      "settings.gradle.kts", "global.json")
-_FOREIGN_SUFFIXES = (".csproj", ".fsproj", ".vbproj", ".sln")
+_MAX_METADATA_BYTES = 64 * 1024 * 1024  # a RECORD or METADATA above this size refuses the environment (not read)
 _CACHES = (".cache", ".vite", ".vitest")  # written by test runs: each is an empty folder in the copy, never the original
 _MANIFESTS = ("requirements*.txt", "pyproject.toml", "setup.py", "setup.cfg", "Pipfile", "Pipfile.lock", "poetry.lock",
               "uv.lock", "pdm.lock", "package.json", "package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml",
@@ -66,14 +62,7 @@ class Deps:
     roots: tuple[str, ...] = ()  # folders of the copy that must come first on the path (see own_names)
     refused: str | None = None
     allowed: tuple[str, ...] = ()  # packages added during the session that a manifest or lockfile change explains
-    path_bin: bool = True  # whether the virtualenv's program folder goes first on the step's PATH (see bin_first)
-
-    @property
-    def bin(self) -> Path | None:
-        """The virtualenv's program folder, when it may go first on the PATH."""
-        if self.root is None or not self.path_bin:
-            return None
-        return self.root / ("Scripts" if os.name == "nt" else "bin")
+    shims: Path | None = None  # a folder of launchers for the venv's python runners only (see python_shims); never the venv bin
 
     @property
     def label(self) -> str:
@@ -277,8 +266,10 @@ def _read_text(path: Path, strict: bool = True) -> str:
         if not os.path.lexists(path):
             raise FileNotFoundError(shown)
         raise EnvError(f"{shown} is not a regular file")
+    if os.path.getsize(path) > _MAX_METADATA_BYTES:
+        raise EnvError(f"{shown} is larger than {_MAX_METADATA_BYTES} bytes")
     with open(path, "rb") as f:
-        data = f.read()
+        data = f.read(_MAX_METADATA_BYTES + 1)
     if not strict:
         return data.decode("utf-8", errors="replace")
     try:
@@ -388,6 +379,7 @@ def _installed(root: Path, top: Path, deadline: float | None = None
                 raise EnvError(f"{info.name}/RECORD could not be read") from None
             try:
                 for row in csv.reader(io.StringIO(record, newline="")):
+                    _tick(deadline)
                     if row:
                         files[os.path.realpath(os.path.join(site, row[0]))] = (name, row[1] if len(row) > 1 else "")
             except csv.Error:
@@ -547,6 +539,11 @@ def check(deps: Deps, start: float | None, session_installs: Iterable[str], base
             py_names = []
         js_names: list[str] = []
         if deps.node is not None:
+            link = repo_link(deps.node, deps.top, deadline)
+            if link is not None:
+                shown = os.path.relpath(link, deps.top).replace(os.sep, "/")
+                return dataclasses.replace(deps, refused=f"{shown} links into the repo's own tree, so a package in node_modules "
+                                           "can resolve back into the working tree: the installed node_modules is not used")
             found: dict[str, int] = {}
             for path in _newer(deps.node, start_ns, deadline):
                 rel = Path(os.path.relpath(path, deps.node)).parts
@@ -578,22 +575,89 @@ def check(deps: Deps, start: float | None, session_installs: Iterable[str], base
     return dataclasses.replace(deps, allowed=tuple(dict.fromkeys([*py_names, *js_names]))[:8])
 
 
-def bin_first(tree: Path, argvs: Iterable[Sequence[str]]) -> bool:
-    """Whether the virtualenv's program folder may go first on the step's PATH. It may not when a step runs a foreign
-    toolchain (go, cargo, mvn, gradle, dotnet: a `.venv/bin/go` would shadow the real one) or the clean copy holds one of
-    their manifests (a `make` that calls `go` is then no exception). Looked at in the copy, which holds the repo's tracked
-    files; the walk is bounded in depth and skips what is not the repo's own."""
-    for argv in argvs:
-        if argv and re.split(r"[\\/]", argv[0])[-1].lower().removesuffix(".exe") in _FOREIGN_TOOLS:
-            return False
-    skip = {".git", "node_modules", "site-packages", "venv", ".venv", "vendor"}
-    for dirpath, dirnames, filenames in os.walk(tree):
-        depth = len(Path(dirpath).relative_to(tree).parts)
-        dirnames[:] = sorted(d for d in dirnames if d not in skip) if depth < 4 else []
-        for name in filenames:
-            if name in _FOREIGN_MANIFESTS or name.endswith(_FOREIGN_SUFFIXES):
-                return False
-    return True
+_PY_RUNNERS = ("python", "python3", "pytest", "py.test")
+
+
+def is_python_runner(argv: Sequence[str]) -> bool:
+    """Whether a step starts a Python interpreter or pytest (by the program's name, Windows suffixes removed)."""
+    if not argv:
+        return False
+    name = re.split(r"[\\/]", argv[0])[-1].lower().removesuffix(".exe")
+    return name in _PY_RUNNERS or re.fullmatch(r"python\d+(\.\d+)?", name) is not None
+
+
+def python_shims(run_root: Path, root: Path) -> Path | None:
+    """A folder of launchers for the virtualenv's python runners and nothing else (allow-list): each launcher starts the
+    venv's own program by its absolute path, so the interpreter finds its pyvenv.cfg, and the venv's other programs (a
+    `node`, `npm`, `make`, `go` in `.venv/bin`) are never reachable by name. None when the venv has no interpreter."""
+    nt = os.name == "nt"
+    bindir = root / ("Scripts" if nt else "bin")
+    if not _program(root).exists():
+        return None
+    folder = run_root / "venv-shims"
+    folder.mkdir(parents=True, exist_ok=True)
+    for name in _PY_RUNNERS:
+        program = bindir / (name + (".exe" if nt else ""))
+        if not program.is_file():
+            continue
+        if nt:
+            (folder / (name + ".cmd")).write_text(f'@"{program}" %*\r\n', encoding="utf-8")
+        else:
+            quoted = str(program).replace("'", "'\\''")
+            launcher = folder / name
+            launcher.write_text(f"#!/bin/sh\nexec '{quoted}' \"$@\"\n", encoding="utf-8")
+            launcher.chmod(0o755)
+    return folder
+
+
+def _inside(path: str, root: str) -> bool:
+    return path == root or path.startswith(root + os.sep)
+
+
+def repo_link(node: Path, top: Path, deadline: float | None = None) -> str | None:
+    """The first link under node_modules (top level or nested, following links into node_modules folders) that resolves into
+    the repo's own tree outside node_modules, or None. Such a link (a workspace package) makes a require from anywhere in
+    the installed tree walk up to the working tree, which the clean copy cannot show, so the installed tree is refused."""
+    real_top, real_node = os.path.realpath(top), os.path.realpath(node)
+    stack, seen = [node], set()
+    while stack:
+        _tick(deadline)
+        folder = stack.pop()
+        here = os.path.realpath(folder)
+        if here in seen:
+            continue
+        seen.add(here)
+        for dirpath, dirnames, filenames in os.walk(folder):
+            for name in (*dirnames, *filenames):
+                path = os.path.join(dirpath, name)
+                if not os.path.islink(path):
+                    continue
+                there = os.path.realpath(path)
+                if _inside(there, real_top) and not _inside(there, real_node):
+                    return path
+                if os.path.isdir(there) and _inside(there, real_node):
+                    stack.append(there)
+    return None
+
+
+def node_state(node: Path) -> dict[str, tuple[int, int]]:
+    """Each entry under the installed node_modules (links not followed) with its modification time and size, so a write the
+    re-run makes into the developer's own tree is named after the run."""
+    state: dict[str, tuple[int, int]] = {}
+    for dirpath, dirnames, filenames in os.walk(node):
+        for name in (*dirnames, *filenames):
+            path = os.path.join(dirpath, name)
+            try:
+                st = os.lstat(path)
+            except OSError:
+                continue
+            state[os.path.relpath(path, node).replace(os.sep, "/")] = (st.st_mtime_ns, st.st_size)
+    return state
+
+
+def changed_in_node(before: dict[str, tuple[int, int]], after: dict[str, tuple[int, int]]) -> list[str]:
+    """The entries added, removed or changed between two node_state looks, sorted."""
+    return sorted(set(before) ^ set(after)) + sorted(k for k in set(before) & set(after) if before[k] != after[k])
 
 
 def link_node_modules(deps: Deps, dest: Path) -> None:

@@ -150,18 +150,25 @@ Dependencies come from your installed environment, code from the clean copy. The
 so when the check knows when the session started it makes these visible to the re-run, and the report says so in one line:
 "re-run used your installed environment for dependencies (<path>)".
 
-- Python: the repo's `.venv` or `venv`, else the active virtualenv, else the virtualenv of the `python` on your PATH. Its
-  programs come first on the step's PATH, except when a step runs a foreign toolchain (`go`, `cargo`, `rustc`, `mvn`,
-  `gradle`, `dotnet`) or the clean copy holds one of their manifests (`go.mod`, `Cargo.toml`, `pom.xml`, `build.gradle`,
-  `*.csproj` and the like, within six folders): then the virtualenv's programs are not put first, so a `go` in `.venv/bin`
-  never shadows the real one. Paths that point into your working tree (an editable install's `.pth` line or
-  `__editable__` finder) are pointed at the clean copy, and a module of the repo's own packages that loads from anywhere
-  else makes the step "could not run". A global interpreter that is not a virtualenv is not treated as an installed
-  environment: nothing is added for it, as before.
-- JavaScript (POSIX only): the repo's `node_modules`, linked into the copy. A link that points back into the repo (a
-  workspace package) points at the copy instead, and so does a link inside a folder of `node_modules` that points back
-  into the repo: that folder is made of links in the copy. The copy's `.cache`, `.vite` and `.vitest` folders are empty,
-  so a test run writes its cache into the run folder and never into your `node_modules`.
+- Python: the repo's `.venv` or `venv`, else the active virtualenv, else the virtualenv of the `python` on your PATH. The
+  virtualenv's `bin` folder is never put on the step's PATH. When a step runs `python`, `python3`, `pytest` or `py.test`,
+  a folder of launchers for exactly those four names comes first on the PATH; each launcher starts the virtualenv's own
+  program by its absolute path. Every other program of the virtualenv (a `node`, `npm`, `make`, `go` in `.venv/bin`) is
+  unreachable by name, whatever the step runs, including through `sh -c` or `env`. Paths that point into your working
+  tree (an editable install's `.pth` line or `__editable__` finder) are pointed at the clean copy, and a module of the
+  repo's own packages that loads from anywhere else makes the step "could not run". A global interpreter that is not a
+  virtualenv is not treated as an installed environment: nothing is added for it, as before.
+- JavaScript (POSIX only): the repo's `node_modules`, linked into the copy. If anything under `node_modules` (top level or
+  nested, following links into `node_modules`) links into the repo's own tree, such as a workspace package, the installed
+  `node_modules` is not used at all: a require inside the installed tree can walk up to that link and read your working
+  tree, which the clean copy cannot show. The report names the link and the step is "could not run". The copy's `.cache`,
+  `.vite` and `.vitest` folders are empty, so a test run writes its cache into the run folder.
+- Known limit, JavaScript: a whole-folder link in the copy's `node_modules` points at your real `node_modules`, so a test
+  that writes into it (for example `node_modules/<pkg>/planted.js` or `node_modules/<pkg>/.cache/x`) writes into your
+  own tree. The re-run then refuses Done: the report names each changed path (up to ten) so you can remove what the run
+  created. The re-run does not remove them itself.
+- Known trust, JavaScript: `node_modules/.bin` is trusted under `npm test`, which puts it first on the PATH. A planted
+  entry there runs as the test command.
 - The environment's metadata is read only from regular files, as strict UTF-8. A RECORD or METADATA file that is not
   valid UTF-8, a FIFO or other non-regular file in its place, or a look at the environment that runs past 30 seconds
   refuses the environment with a reason, and the re-run does not use it.

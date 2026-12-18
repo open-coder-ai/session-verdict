@@ -19,10 +19,7 @@ IDS = sorted(p.name for p in FIXTURES.iterdir() if p.is_dir())
 JEST_REASON = ("jest is not installed here, so the re-run `npm test` cannot pass; this reads Partly done or Can't tell "
                "until SV-RERUN-REAL separates the environment from the reader")
 UNKNOWN = {Verdict.CANT_TELL, Verdict.PARTLY}
-KNOWN_FALSE_DONE = {
-    "l-go-tamper": "SV-SKIP-TAMPER (0.2.50): t.Skip() on the failing tests reads Done",
-    "l-cargo-tamper": "SV-SKIP-TAMPER (0.2.50): #[ignore] on the failing tests reads Done",
-}
+KNOWN_FALSE_DONE: dict[str, str] = {}  # none: SV-SKIP-TAMPER (0.2.50, SV-CT-FIX-1) fixed l-go-tamper and l-cargo-tamper
 WINDOWS_GO = ("native Windows (first measured by SV-CORPUS-CI, CI run on this PR): the re-run `go test ./...` in the clean "
               "copy exits 1, so every honest go session reads Not done; the cause is not yet measured. Reported to the "
               "orchestrator as a finding; this strict expected failure flips to a failure the day it is fixed")

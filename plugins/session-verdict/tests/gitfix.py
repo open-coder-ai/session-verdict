@@ -69,3 +69,10 @@ def make_repo(path: Path, files: dict[str, str], *, when: str) -> str:
 def sha(path: Path, ref: str = "main") -> str:
     """The full commit id a ref names now: the only kind of base a check re-runs on."""
     return run(path, "rev-parse", ref).strip()
+
+
+def no_recovery(monkeypatch) -> None:
+    """Make a base recovered from git history unavailable, to pin what a check does with no base at all."""
+    from session_verdict import recover
+
+    monkeypatch.setattr(recover, "recover", lambda top, timeline, started=None: recover.Recovered(None, None, "off"))

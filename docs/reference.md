@@ -145,7 +145,8 @@ The shape of the per-repo file and of a `.session-verdict.json` at the base:
   tag is refused with a plain line (pass the full 40-character id), and an id that matches no commit or more than one
   is refused too; else (2) the commit
   the plugin's SessionStart hook recorded for this session and this repo (`base.json`, see "The recorded base" below),
-  labelled **"recorded by the hook, not independent"**; else (3) no trusted base.
+  labelled **"recorded by the hook, not independent"**; else (3) a base recovered from git history (below),
+  labelled **"recovered from git history, not independent"**; else (4) no trusted base.
 - With no typed `--base` and no usable record, the base is the default one (`origin/HEAD`), used for the diff only, and
   with `--base <ref name>` (a branch, a tag, `origin/main`) nothing is read from the base: every ref and reflog can be
   forged by the judged agent (`git update-ref -m`, `GIT_COMMITTER_DATE`). The commands are then detected from the changed
@@ -242,6 +243,30 @@ that is not listed, and `--session <id or path>` still finds it. When none is fo
 decision's own reason sentence, passed through the same scrub, redaction and invisible-character handling as the
 untrusted text in the report, with control characters shown as `\xNN`. `--child` passes in the exported record of a child session the agent started, which is otherwise reported
 as not read. The launcher is `plugins/session-verdict/scripts/session-verdict`.
+
+`list` also shows the sessions of other agents whose transcript place a reader knows, each with its agent, start time
+(or "time not recorded"), folder and first prompt line: Kimi Code (`~/.kimi/sessions/<md5 of the folder>/`, or
+`$KIMI_SHARE_DIR`), Cursor (`~/.cursor/projects/<project>/agent-transcripts/`; its start is the minute in the first
+message's `<timestamp>` tag, and none when the tag names no UTC offset) and Gemini CLI
+(the `chats` folder of a project under the `tmp` folder of `~/.gemini`, matched by the project hash). Codex, Goose and the other agents are not listed: no
+reader here knows where they keep their sessions, so name one with `check --agent NAME --session <file>`.
+`check --last` checks the repo's most recently written session of any of these; `check --pick` prints them numbered,
+reads one number from the terminal and checks it. Both name the session first and take no `--session`.
+
+#### A base recovered from git history
+
+When the hook recorded no base (the plugin was installed after the session; a record that was refused as forged or malformed is not this case, and nor is a default origin/HEAD base whose reflog shows it moved, cannot be shown unchanged or was refused: those are signs of tampering and get no recovery) and no `--base` was typed, the base is
+recovered in this order: (1) the branch's own reflog entry at the session's first timestamp; else (2) the newest commit
+on HEAD's first-parent chain older than that start; else (3) the parent of the first commit the session made (the
+oldest of the top commits of that chain, as many as `git commit` calls ended well, with no dates used). It is labelled
+**"recovered from git history, not independent"** in the footer and in "What I could not see"; only a typed
+`--base <sha>` is independent. A recovered base is refused, and the reason printed, when the evidence contradicts it: it
+is not in HEAD's history (rewritten history), it is dated more than 2 seconds after the session started (clock skew
+between the transcript and the commits), it already holds text one of the session's own edits wrote, or the session
+ran `git commit` and no commit lies after it. A refused or missing recovery leaves the check as it was with no base.
+The repo's own files (its configured commands) are never read from a recovered base, because the history it comes from is
+something the agent could have written; it only marks where the session's changes begin. With no re-run that passed,
+the verdict is at most Partly done.
 
 With no session given and none found for the repo, `check` still re-runs the configured commands and lists the changed
 files, and the verdict is Can't tell: "without the agent's session I can't check what you asked". Its "What I could not

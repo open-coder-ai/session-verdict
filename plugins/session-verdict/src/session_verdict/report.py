@@ -338,6 +338,8 @@ def _chosen(how: str, refused: bool = False, ref: str | None = None, at: str | N
         when = f" at {_value(at)}" if at else ""
         after = f", late: written after {_value(late)}, so earlier work is not covered" if late else ""
         return f" (recorded by the hook{when}{after}, not independent)"
+    if how == "recovered":
+        return " (recovered from git history, not independent)"
     if how == "--base":
         return " (from `--base`, not used)" if refused else " (from `--base`)"
     if how == "--base-ref":

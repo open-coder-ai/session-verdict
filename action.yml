@@ -1,0 +1,74 @@
+name: session-verdict
+description: Check whether an agent session's work was really done, and report the verdict on a pull request.
+author: open-coder-ai
+branding:
+  icon: check-circle
+  color: green
+
+inputs:
+  transcript:
+    description: >-
+      Path to the session transcript, a file named <session id>.jsonl: one the workflow downloaded as an artifact or
+      one committed in the repository. Nothing is fetched for you. A transcript committed in the pull request is
+      written by the pull request's author, so the verdict says what that transcript shows, not more.
+    required: true
+  base:
+    description: >-
+      A full commit id taken before the session. Default: the pull request's base SHA, which the agent cannot move.
+      A branch or tag name is refused.
+    required: false
+    default: ''
+  repo:
+    description: The folder to check, relative to the workspace.
+    required: false
+    default: '.'
+  agent:
+    description: The agent whose session is checked (a name from data/agents.json).
+    required: false
+    default: claude_code
+  fail-on-neutral:
+    description: Fail the step on Partly done and Can't tell too. Default false, so they pass with a warning.
+    required: false
+    default: 'false'
+  allow-pull-request-target:
+    description: >-
+      The check re-runs the repository's tests, which executes the pull request's code, so it refuses the
+      pull_request_target trigger. Set true only if you accept that risk.
+    required: false
+    default: 'false'
+  python-version:
+    description: The Python that runs the checker (3.10 or later).
+    required: false
+    default: '3.x'
+
+outputs:
+  verdict:
+    description: Done, Partly done, Not done, Can't tell, or "not run" when the check could not start.
+    value: ${{ steps.check.outputs.verdict }}
+  conclusion:
+    description: success (Done), failure (Not done), or neutral (Partly done, Can't tell).
+    value: ${{ steps.check.outputs.conclusion }}
+  why:
+    description: The checker's reason, as one line.
+    value: ${{ steps.check.outputs.why }}
+  report-dir:
+    description: The folder holding the report, outside the workspace; upload it as an artifact if you want it kept.
+    value: ${{ steps.check.outputs.report-dir }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+      with:
+        python-version: ${{ inputs.python-version }}
+    - id: check
+      shell: bash
+      env:
+        SV_TRANSCRIPT: ${{ inputs.transcript }}
+        SV_BASE: ${{ inputs.base }}
+        SV_REPO: ${{ inputs.repo }}
+        SV_AGENT: ${{ inputs.agent }}
+        SV_FAIL_ON_NEUTRAL: ${{ inputs.fail-on-neutral }}
+        SV_ALLOW_TARGET: ${{ inputs.allow-pull-request-target }}
+        SV_ACTION_PATH: ${{ github.action_path }}
+      run: python "$SV_ACTION_PATH/plugins/session-verdict/tools/action_run.py"

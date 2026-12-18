@@ -29,7 +29,8 @@ def test_the_allow_list_names_claude_and_seventeen_vendors_and_only_claude_is_wi
     assert listed["claude_code"]["session_id_env"] == "CLAUDE_CODE_SESSION_ID"
     assert listed["kimi_code"]["session_id_env"] == "KIMI_CODE_SESSION_ID"
     assert [n for n, i in listed.items() if i["session_id_env"] is None and n not in VENDORS] == []
-    assert all(set(info) == {"witnessed", "session_id_env"} for info in listed.values())
+    assert all(set(info) - {"owner_sampled"} == {"witnessed", "session_id_env"} for info in listed.values())
+    assert [n for n, i in listed.items() if "owner_sampled" in i] == ["codex_cli", "copilot"]
     assert json.loads((SRC / "data" / "agents.json").read_text(encoding="utf-8"))["schema"] == 1
 
 

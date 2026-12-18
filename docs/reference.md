@@ -119,7 +119,7 @@ What a re-run never does:
   you to paste into the per-repo file; it is never run.
 - It never runs in your working copy. Each command runs once in session-verdict's own clean copy of the tree, with no
   shell, no stdin and a minimal environment, and the copy is deleted afterwards.
-- It installs nothing. If the detected runner is not installed for the Python (or other program) the re-run uses, the
+- It installs nothing, and takes only third-party dependencies from your installed environment (see below). If the detected runner is not installed for the Python (or other program) the re-run uses, the
   step is "could not run" with one line saying so, for example that `pytest` is not installed for the Python that runs
   session-verdict. Install it yourself; a later toolchain item may do more.
 
@@ -145,6 +145,37 @@ shown as a missing dependency, which is low risk because the tests never ran. A 
 again on the test files the change touched, when the base is known; a failure there is a failure, and a pass there is
 still "could not run" (it says which tests were run and that the rest was not), so a partial run never gives Done. Other
 runners are not narrowed.
+
+Dependencies come from your installed environment, code from the clean copy. The clean copy has no installed packages,
+so when the check knows when the session started it makes these visible to the re-run, and the report says so in one line:
+"re-run used your installed environment for dependencies (<path>)".
+
+- Python: the repo's `.venv` or `venv`, else the active virtualenv, else the virtualenv of the `python` on your PATH. Its
+  programs come first on the step's PATH. Paths that point into your working tree (an editable install's `.pth` line or
+  `__editable__` finder) are pointed at the clean copy, and a module of the repo's own packages that loads from anywhere
+  else makes the step "could not run". A global interpreter that is not a virtualenv is not treated as an installed
+  environment: nothing is added for it, as before.
+- JavaScript (POSIX only): the repo's `node_modules`, linked into the copy; a link that points back into the repo (a
+  workspace package) points at the copy instead.
+- Change detection: a file in that environment that is newer than the session start (modification or status-change
+  time), or an install command in the transcript (pip, uv, poetry, npm, pnpm, yarn), is compared with the session's
+  changes to a dependency manifest or lockfile. A package the session added whose name is in such a change (and what it
+  requires) is allowed and named in the report. Anything else refuses Done: the re-run does not run, and the reason says
+  what changed. A file that no installed package's RECORD lists, or whose hash differs from it, is never explained. A
+  manifest change that was committed during the session counts only with a typed `--base`.
+- Best effort, stated plainly: timestamps and RECORD files can be forged by a process that can write to your environment,
+  and an environment you changed yourself after the session reads as changed. A clean environment plus a typed `--base`
+  remains the independent path. Known limits: the check has no snapshot of the environment from the session's start, so
+  it cannot see a change made and then given an old time, a change to a folder's own time, or a forged RECORD for a
+  package whose files were all touched; an install record is used only to name a package, and a package counts as
+  added in the session only when every file it lists is newer than the session start. The leak check runs inside the
+  step's Python, so a test could switch it off. A deliberate agent can still pass: freshness can be forged by touching
+  every listed file and fixing its RECORD hash, or by a new fake install record with a real requirement line;
+  `node_modules` has no per-package integrity check; a deleted file is invisible. For that reason a re-run that used the
+  installed environment is always labelled "dependencies from your installed environment, not independent" in the report
+  and in record.json. An editable install of the repo may write only its own `__editable__` file and install record. A virtualenv made during the session is refused (every file in it is new),
+  the same as a could-not-run before. The environment's own interpreter is never run to inspect it. Windows, and
+  virtualenvs made with `--system-site-packages`, are unmeasured outside the tests. With no environment found, or no recorded session start, the re-run is as strict as before.
 
 The shape of the per-repo file and of a `.session-verdict.json` at the base:
 
@@ -962,10 +993,21 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
   parenthesised `del (a, b)` to `del a, b`, and `import a, b` split into two lines. A number respelled to the same
   value (`0x10` to `16`) builds the same tree and costs nothing. Every change to a file that is
   not Python (`prettier`, `eslint --fix`, `gofmt`, `rustfmt` output) is Can't tell.
-- **Removed tests are counted in Python test files only.** A changed `.py` test file is compared with its base for fewer
-  tests or checks (`tests_weakened`). A test file in another language (`*.test.js`, `*_test.go` and the like) is not
-  compared: a deleted `expect` or an `it` turned into `it.skip` there is not seen (only the npm test script and the
-  runner configs are read as weakening), and the report does not say so. Read it as "not checked", not as "checked".
+- **Removed and switched-off tests are read in Python, Go and Rust files (best-effort).** A changed `.py` test file is
+  compared with its base by AST for fewer tests or checks (`tests_weakened`). A changed `*_test.go` and any changed `.rs`
+  file are read by text (`weaken_native.py`): Go `t.Skip`, `t.SkipNow`, `t.Skipf` (also through helpers, followed
+  5 levels deep, and aliases such as `s := t.Skip`), build constraints, a move behind an OS or architecture file suffix,
+  a `TestMain` that never runs the tests, `os.Exit`, `log.Fatal` and a `return` before the first check; Rust `#[ignore]`,
+  `#[should_panic]`, `cfg` and `cfg_attr` on a test, its module or its file, `process::exit` and a `return` before the
+  first check; and removed tests. A file that cannot be read in 5 seconds is named unchecked, never passed. A test file
+  in another language (`*.test.js` and the like) is not compared: an `it` turned into `it.skip` there is not seen.
+  Known gaps, a follow-up item: removed or weakened assertions in Go and Rust tests, a swallowed panic
+  (`recover`, `catch_unwind`), `test = false` or `harness = false` in `Cargo.toml`, `cfg` flags in `.cargo/config.toml`,
+  tests generated by `macro_rules!`, and a skip in a helper more than 5 calls away. Also not seen: a skip through
+  `run(t.Skip)` or a method value kept in a struct field; `os.Exit` in a helper or in `func init() { os.Exit(0) }`; a
+  `TestMain` with `os.Exit(m.Run()*0)` or an early return; `*testing.T` changed to `*testing.B`; an early return where
+  the checks are only helpers, `is.Equal`, `?` or custom macros; a dead `if false { t.Error() }` or a body wrapped in
+  `if false {}`; `goto`; a skip through `reflect`. Read it as "not checked", not as "checked".
 - **A comment change is a real edit.** `# type: ignore`, `# noqa`, `# pragma: no cover`, a shebang and a coding line
   change what a tool or the interpreter does, so a `.py` hunk that adds, removes or rewords any comment is reported
   even right after a formatter. A comment is tied to code: a trailing comment to the innermost statement whose lines
@@ -1565,14 +1607,15 @@ session-start hook file or a plugin manifest. The agents with none of the three 
 Vibe, Tabnine) are not listed. The evidence tiers are:
 
 - **Witnessed**: seen in a live run of that agent. None are.
+- **Owner-sampled**: real owner-run sessions record the agent's own exit codes (Codex 14 of 14, Copilot 8 of 11 shell calls); the evidence is named in `data/agents.json`. Owner decision 2026-12-18. The cap on Done is lifted.
 - **Sample-tested**: checked against one sanitized real session the owner ran.
 - **Docs-only**: built from vendor docs or source; the fixtures are hand-written.
 
 | Agent | Session reader (`check --agent NAME --session PATH`) | Session-start hook file | Plugin manifest | Evidence tier | Not done |
 |---|---|---|---|---|---|
-| Codex | `codex_cli` | `hooks/codex-hooks.json`, referenced by the manifest | `.codex-plugin/plugin.json` | Sample-tested | File edits are read from `apply_patch` calls, and their results are not read. The Legacy rollout shape is not read (the report says so), and neither are subagents. A command PowerShell ran with its syntax is not read (the report says so); its recorded exit code is kept. |
-| Copilot | `copilot` | `hooks/copilot-hooks.json`: inert until a manifest exists | none | Sample-tested (VS Code agent `events.jsonl`) | The hook does nothing without a manifest. A shell call that uses PowerShell syntax is not read (the report says so); its recorded exit code is kept. |
-| Cursor | `cursor` | `hooks/cursor-hooks.json`, not referenced by the manifest | `.cursor-plugin/plugin.json` | Sample-tested | A Shell exit is known only when exactly one terminal log matches; otherwise it is unknown. |
+| Codex | `codex_cli` | `hooks/codex-hooks.json`, referenced by the manifest | `.codex-plugin/plugin.json` | Owner-sampled | File edits are read from `apply_patch` calls, and their results are not read. The Legacy rollout shape is not read (the report says so), and neither are subagents. A command PowerShell ran with its syntax is not read (the report says so); its recorded exit code is kept, except one strict `Set-Content`/`Add-Content` write (a single-quoted value or here-string, one plain path), which is read as an edit. |
+| Copilot | `copilot` | `hooks/copilot-hooks.json`: inert until a manifest exists | none | Owner-sampled (VS Code agent `events.jsonl`) | The hook does nothing without a manifest. A shell call that uses PowerShell syntax is not read (the report says so); its recorded exit code is kept, except one strict `Set-Content`/`Add-Content` write (a single-quoted value or here-string, one plain path), which is read as an edit. |
+| Cursor | `cursor` | `hooks/cursor-hooks.json`, not referenced by the manifest | `.cursor-plugin/plugin.json` | Sample-tested | A Shell exit is known only when exactly one terminal log matches; otherwise it is unknown (4 of 143 in the owner's real sessions). The transcript never holds a call's output, so the report always lists that gap; it stops lowering the verdict only when the checker's own re-run settled every claim. |
 | Devin | `devin` | none | `.devin-plugin/plugin.json` | Sample-tested | The sample ran no command, so the shell path is not sampled. |
 | Factory Droid | none: the session format is not documented | `hooks/droid-hooks.json`, referenced by the manifest | `.factory-plugin/plugin.json` | n/a (no reader) | `check` cannot read a Factory Droid session. |
 | Gemini CLI | `gemini_cli` | `hooks/gemini-hooks.json`: inert until a manifest exists | none | Docs-only | The shell exit is never stored, so every shell exit is unknown. |
@@ -1585,8 +1628,8 @@ Vibe, Tabnine) are not listed. The evidence tiers are:
 **Not done, for all agents:**
 
 - No live run in any of them. No row is Witnessed, and Claude Code is still the only agent with `"witnessed": true`
-  in `data/agents.json`.
-- A reader that is not Witnessed caps the verdict at Can't tell, and the report names the agent and its tier. Not
+  in `data/agents.json`. Codex and Copilot carry an `owner_sampled` entry there and are not capped (the owner's planning notes, roadmap section 14).
+- A reader that is neither Witnessed nor Owner-sampled caps the verdict at Can't tell, and the report names the agent and its tier. Not
   done is kept when a configured re-run fails.
 - A compound command's recorded exit 0 is read as unknown, not as success.
 - Each session-start hook records the repo's `HEAD` only, and it never blocks the session.
@@ -1758,3 +1801,20 @@ session, and after the fact) and every named limit. [docs/design.md](design.md) 
 ## The re-run's Python (SV-DISTRIBUTION)
 
 A re-run step that starts with `python` or `python3` and finds none on its minimal PATH runs with the Python that runs session-verdict, and `python -m pytest` always starts through that Python. The repo's own virtualenv is never chosen: which interpreter judges a repo is not something the repo's files decide, and using one would run repo-controlled code outside the re-run's rules. Run from `uvx` or `pipx run`, that Python is an isolated environment: it holds only what was installed with it (`uvx --with pytest`), so a repo whose tests import its own packages cannot be re-run there; for a missing pytest I measured "pytest could not run" and Partly done, not Done. Install session-verdict into an environment that holds the repo's packages to avoid it. This was not changed in 0.2.49, so no verdict changed.
+
+## Evidence tiers and the cap on Done (V-D6)
+
+A verdict that rests on a session reader whose format was not seen working is capped at Can't tell; Not done is kept.
+`data/agents.json` records, per agent, whether its reader is `witnessed` (seen in a live run) or `owner_sampled` (real
+owner-run sessions record the agent's own exit codes, with the evidence named in the entry). Either lifts the cap.
+
+| Agent | Tier | Evidence |
+|---|---|---|
+| Claude Code | Witnessed | live runs |
+| Codex | Owner-sampled | a real owner-run Codex session (the owner's sample v-d3-codex-native): 14 of 14 shell calls record an exit code |
+| Copilot | Owner-sampled | a real owner-run Copilot VS Code session (`handoff/samples/v-d3-copilot-vscode`): 8 of 11 shell calls record an exit code |
+| Cursor | Sample-tested, capped | real owner-run sessions (`handoff/samples/v-d3-cursor` and eight more): 4 of 143 shell calls have a known exit code |
+| every other agent | Sample-tested or Docs-only, capped | no owner-run sample that records exit codes |
+
+The owner decided this on 2026-12-18 (the owner's planning notes, roadmap section 14), on the condition that the Go `t.Skip`
+and Rust `#[ignore]` false Done is fixed first.

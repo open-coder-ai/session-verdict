@@ -20,6 +20,8 @@ from session_verdict.setting import Setting, Step
 
 WHEN = "2026-12-01T09:00:00Z"
 PY = sys.executable
+# on Windows the run also holds the LOCALAPPDATA and APPDATA folders the re-run creates (SV-WIN-GO)
+RUN_FOLDERS = ["home", "local", "roaming", "tmp"] if sys.platform == "win32" else ["home", "tmp"]
 
 
 def posix_only(reason: str):
@@ -383,7 +385,7 @@ def test_minimal_env(tmp_path, monkeypatch):
     # on Windows the list in data/rerun_env.json is added (names compared in upper case there)
     names = {"PATH", "LANG", "HOME", "TMPDIR"}
     if os.name == "nt":
-        names |= {"SYSTEMROOT", "SYSTEMDRIVE", "PATHEXT", "COMSPEC", "USERPROFILE", "TEMP", "TMP"}
+        names |= {"SYSTEMROOT", "SYSTEMDRIVE", "PATHEXT", "COMSPEC", "USERPROFILE", "TEMP", "TMP", "LOCALAPPDATA", "APPDATA"}
     assert {k.upper() for k in env} == names
     assert env["HOME"] == str(rr / "home") and env["TMPDIR"] == str(rr / "tmp")
     show = "import os; print(*[k + '=' + v for k, v in os.environ.items()], sep='\\n')"
@@ -443,7 +445,7 @@ def test_rerun_all_runs_setup_then_commands_with_counts(tmp_path):
 def test_raw_run_file_is_not_left_in_the_run_folder(tmp_path):
     wd, rr = dirs(tmp_path)
     run_step(Step("t", (PY, "-c", "print(1)"), 30), wd, rr)
-    assert sorted(p.name for p in rr.iterdir()) == ["home", "tmp"]
+    assert sorted(p.name for p in rr.iterdir()) == RUN_FOLDERS
     assert stat.S_ISDIR(os.lstat(rr / "home").st_mode)
 
 
@@ -573,7 +575,7 @@ def test_output_file_is_not_in_the_run_folder(tmp_path):
     wd, rr = dirs(tmp_path)
     look = "import os; print(sorted(os.listdir(os.path.dirname(os.environ['HOME']))))"
     raw = run_step(Step("t", (PY, "-c", look), 30), wd, rr)
-    assert raw.output.strip() == "['home', 'tmp']"
+    assert raw.output.strip() == str(RUN_FOLDERS)
 
 
 def test_no_setup_configured_gives_no_setup_row(tmp_path):

@@ -79,7 +79,15 @@ def _check(tmp_path, repo, base, session, capsys, agent="codex_cli"):
     return text, page, json.loads((out / "record.json").read_text(encoding="utf-8"))
 
 
-def test_a_session_an_unwitnessed_reader_would_call_done_is_cant_tell_and_names_the_reader(tmp_path, capsys):
+@pytest.fixture
+def unsampled_codex(monkeypatch):
+    """Codex as an agent with no owner sample, so these tests keep checking the cap itself with a Codex-shaped session."""
+    real = readers.agents()
+    real["codex_cli"] = {k: v for k, v in real["codex_cli"].items() if k != "owner_sampled"}
+    monkeypatch.setattr(readers, "agents", lambda: real)
+
+
+def test_a_session_an_unwitnessed_reader_would_call_done_is_cant_tell_and_names_the_reader(tmp_path, capsys, unsampled_codex):
     repo, base = _repo(tmp_path)
     text, page, record = _check(tmp_path, repo, base, _codex(tmp_path / "rollout.jsonl", repo), capsys)
     assert text.startswith("Session verdict: Can't tell\n")
@@ -90,14 +98,14 @@ def test_a_session_an_unwitnessed_reader_would_call_done_is_cant_tell_and_names_
     assert any(j["level"] == "In session" for j in record["judgements"])
 
 
-def test_a_failed_run_in_the_session_stays_not_done_and_still_names_the_reader(tmp_path, capsys):
+def test_a_failed_run_in_the_session_stays_not_done_and_still_names_the_reader(tmp_path, capsys, unsampled_codex):
     repo, base = _repo(tmp_path)
     text, page, _ = _check(tmp_path, repo, base, _codex(tmp_path / "rollout.jsonl", repo, lint_exit=1), capsys)
     assert text.startswith("Session verdict: Not done\n")
     assert "The codex_cli session reader is not witnessed (evidence tier: Sample-tested)" in page
 
 
-def test_a_failed_rerun_stays_not_done_and_names_the_reader(tmp_path, capsys):
+def test_a_failed_rerun_stays_not_done_and_names_the_reader(tmp_path, capsys, unsampled_codex):
     repo, base = _repo(tmp_path, FAILING)
     text, page, _ = _check(tmp_path, repo, base, _codex(tmp_path / "rollout.jsonl", repo), capsys)
     assert text.startswith("Session verdict: Not done\n")
@@ -139,8 +147,9 @@ def test_the_cap_only_lowers_a_verdict(verdict, expected):
 def test_every_agent_with_a_reader_is_unwitnessed_but_claude_code(tmp_path):
     vendors = Path(readers.__file__).with_name("vendors")
     names = {p.stem for p in vendors.glob("*.py")} & set(readers.agents())
-    assert names and all(witness.is_unwitnessed(name) for name in names)
-    assert not witness.is_unwitnessed("claude_code")
+    sampled = {"codex_cli", "copilot"}  # owner-sampled: data/agents.json names their evidence (owner decision 2026-12-18)
+    assert names and all(witness.is_unwitnessed(name) for name in names - sampled)
+    assert not any(witness.is_unwitnessed(name) for name in sampled | {"claude_code"})
 
 
 @pytest.mark.parametrize("agent", RECORDED_AGENTS)

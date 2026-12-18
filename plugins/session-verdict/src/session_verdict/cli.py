@@ -37,6 +37,7 @@ from .gitrepo import (
     RepoFacts,
     UnsafeRepoConfig,
     config_guard,
+    epoch,
     git,
     gitlinks,
     global_ignore,
@@ -66,6 +67,7 @@ from .readers import CLAUDE, agent_info, agents
 from .records import read_repo_file
 from .report import Outcome, RunFacts, activity_line, truncation_note
 from .rerun import CopyInfo, rerun_all
+from .rerun_deps import installs as session_installs
 from .risk import ReadFirst, read_first
 from .setting import Setting, load_setting, source_line, suggest
 from .text import controls, escape, inline, quote, short_id, untrusted
@@ -494,7 +496,12 @@ def _repo_side(repo: Path, base: str | None, timeline: Timeline, session_id: str
             # (the same rule as setting._trusted): a recovered base or a ref could hold a planted conftest.py
             safe = side.base.commit is not None and not side.base.moved and not side.base.unshown and (
                 side.base.independent or side.base.recorded)
-            side.reruns, side.copy = rerun_all(side.top, side.setting, side.base.commit if safe else None)
+            try:
+                began = epoch(timeline.first_timestamp) if timeline.first_timestamp else None
+            except ValueError:
+                began = None
+            side.reruns, side.copy = rerun_all(side.top, side.setting, side.base.commit if safe else None, began,
+                                               tuple(session_installs(timeline.events)))
             # a re-run executes the change's own code, which could have written to the repo's config meanwhile
             key = config_guard(side.top)
             if key is not None:

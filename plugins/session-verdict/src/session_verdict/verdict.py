@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from .verdict_effects import AskResult
 
 _EVERY = ("every",)
+NO_RESULTS = "cursor_no_tool_results"  # cursor_transcript.NO_RESULTS, named here so verdict need not import a reader
 _RERUNS = ("reruns",)
 # the Why line is one short sentence: text from the repo or the transcript that reaches it is cut here
 MAX_WHY = 800
@@ -286,7 +287,10 @@ def _on_record(j: Judgement) -> bool:
 
 
 def _superseded(gap: Gap, judgements: tuple[Judgement, ...]) -> Gap:
-    """A session-run gap without the claims a re-run settled; any other gap as it is."""
+    """A session-run gap without the claims a re-run settled; any other gap as it is. Cursor's missing tool results
+    hide only what the session ran, so when a re-run settled every claim the gap is still shown but holds none."""
+    if gap.code == NO_RESULTS and tuple(gap.affects) == _EVERY and judgements and not any(map(_on_record, judgements)):
+        return Gap(gap.code, gap.text, (), gap.next_step, gap.subject)
     if gap.code not in _SESSION_RUN or tuple(gap.affects) == _EVERY:
         return gap
     settled = {j.claim.id for j in judgements if not _on_record(j)}
@@ -424,6 +428,8 @@ def _copy_gaps(copy: CopyInfo | None) -> list[Gap]:
         were = "file was" if n == 1 else "files were"
         gaps.append(Gap("uncommitted_included", f"{n} uncommitted {were} included in the re-run "
                                                 f"({_paths(copy.uncommitted)}).", _EVERY, "commit them"))
+    if copy.deps:
+        gaps.append(Gap("rerun_deps", copy.deps[0].upper() + copy.deps[1:] + ".", (), None))
     n = len(copy.outside_links)
     if n:
         what = "link in the re-run's copy points" if n == 1 else "links in the re-run's copy point"

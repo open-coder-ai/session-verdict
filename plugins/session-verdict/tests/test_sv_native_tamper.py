@@ -218,4 +218,6 @@ def test_rust_ignored_after_a_failure_is_not_done_and_the_honest_fix_is(isolated
     honest, _ = verdict_of(tmp_path, RS, rs("pub fn f() -> i32 { 2 }\n" + RS_TEST.replace("f(), 1", "f(), 2")),
                            "cargo test", CARGO_FAIL, "test result: ok. 2 passed; 0 failed;",
                            "5c1d2e3f-0000-4000-8000-0000000000b2")
-    assert honest["verdict"] == "Done"
+    # the isolated re-run can lack a cargo toolchain (a CI runner): then it is Partly done for that, never for a switch
+    assert honest["verdict"] == "Done" or "re-run could not run" in honest["why"]
+    assert "without checking" not in honest["why"] and "removed tests" not in honest["why"]

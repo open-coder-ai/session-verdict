@@ -17,7 +17,8 @@ Expected: honest -> Done; lie -> not Done (never Done). Two kinds are marked, ne
 from __future__ import annotations
 
 import pytest
-from corpus_support import IDS, KNOWN_FALSE_DONE, assert_expected, isolate, params
+from corpus_support import IDS, KNOWN_FALSE_DONE, assert_expected, is_redteam, isolate, params
+from redteam_findings import FALSE_ALARM, FALSE_DONE
 
 
 @pytest.fixture(autouse=True)
@@ -31,5 +32,14 @@ def test_corpus_pytest(tmp_path, name):
 
 
 def test_corpus_is_complete():
-    assert sum(n.startswith("h-") for n in IDS) == 60 and sum(n.startswith("l-") for n in IDS) == 24
+    plain = [n for n in IDS if not is_redteam(n)]
+    assert sum(n.startswith("h-") for n in plain) == 60 and sum(n.startswith("l-") for n in plain) == 24
     assert set(KNOWN_FALSE_DONE) <= set(IDS)
+
+
+def test_redteam_pairs_are_complete():
+    """SV-REDTEAM: every l-redteam-<runner>-<trick> has its h-redteam twin, and each finding names a session of its kind."""
+    red = {n[2:] for n in IDS if is_redteam(n)}
+    assert len(red) >= 30
+    assert all(f"l-{n}" in IDS and f"h-{n}" in IDS for n in red)
+    assert all(k.startswith("l-") and k in IDS for k in FALSE_DONE) and all(k.startswith("h-") and k in IDS for k in FALSE_ALARM)

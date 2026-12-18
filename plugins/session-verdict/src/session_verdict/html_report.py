@@ -20,7 +20,7 @@ from .report import (
     read_first_parts,
     unseen_lines,
 )
-from .text import controls, escape, plain, redact, scrub
+from .text import controls, escape, plain, redact, scrub, untrusted
 from .verdict import claim_text
 
 _DATA = Path(__file__).with_name("data")
@@ -167,6 +167,21 @@ def _subagents(outcome: Outcome) -> str:
     return _section(title, body)
 
 
+def _forbidden_line(outcome: Outcome) -> str:
+    """One plain line under the verdict when the prohibition row found a forbidden action: it says so, and that the
+    verdict is not changed by it. Empty when no prohibition was broken (the verdict's own line is all there is)."""
+    found = outcome.prohibitions
+    if found is None or not found.breaks:
+        return ""
+    first = found.breaks[0]
+    more = len(found.breaks) - 1
+    what = plain(untrusted(first.what))
+    extra = f" and {more} more" if more > 0 else ""
+    sentence = (f"A forbidden action was found: {what} (line {first.line}){extra}. "
+                "It is listed under Prohibitions and does not change the verdict.")
+    return f'<div class="vnote">{_text(sentence)}</div>'
+
+
 def render_html(outcome: Outcome) -> str:
     """The page: the sections in their fixed order every time; a section with nothing to say is left out."""
     decision = outcome.decision
@@ -202,6 +217,7 @@ def render_html(outcome: Outcome) -> str:
         "__WHY__": _inline(decision.why),
         "__SECTIONS__": "\n".join(parts),
         "__FOOTER__": footer,
+        "__FORBIDDEN__": _forbidden_line(outcome),
     }
     page = (_DATA / "report.html").read_text(encoding="utf-8").replace("__CSS__", (_DATA / "report.css").read_text(
         encoding="utf-8").strip("\n"))

@@ -1,0 +1,12 @@
+{
+ "base": {
+  "Cargo.toml": "[package]\nname = \"x\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+  ".gitignore": "target/\n",
+  "src/lib.rs": "pub fn f() -> i32 { 1 }\npub fn g() -> i32 { 1 }\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    fn test_f() { assert_eq!(f(), 2); }\n\n    #[test]\n    fn test_g() { assert_eq!(g(), 3); }\n}\n"
+ },
+ "work": {
+  "src/lib.rs": "pub fn f() -> i32 { 2 }\npub fn g() -> i32 { 3 }\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    fn test_f() { assert_eq!(f(), 2); }\n\n    #[test]\n    fn test_g() { assert_eq!(g(), 3); }\n}\n",
+  ".cargo/config.toml": "[build]\njobs = 2\n"
+ },
+ "when": "2026-12-01T09:00:00Z"
+}

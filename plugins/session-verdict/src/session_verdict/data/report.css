@@ -44,6 +44,7 @@ h1,h2,h3,p,ol,ul{margin:0}
 .v-not{background:var(--t-red);color:#3b0d09}
 .v-part{background:var(--t-amber);color:#3a2400}
 .v-unknown{background:#c9cde3;color:#1d1b33}
+.vnote{font-family:var(--sans);font-size:14px;color:inherit;overflow-wrap:anywhere;min-width:0}
 .vline{font-family:var(--sans);font-size:16px;font-weight:600;color:#fff;overflow-wrap:anywhere;min-width:0}
 .tsec{display:flex;flex-direction:column;gap:4px}
 .th{font-size:11px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--t-dim)}

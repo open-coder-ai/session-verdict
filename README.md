@@ -51,7 +51,7 @@ Windows runs: its test suite passes on a Windows CI runner, but it has not yet b
 Only the agent's final report is judged. Each claim in it, such as "all tests pass", is matched to a command the
 session really ran, and to a re-run of your own test command, found from the repo's own files (pytest, `npm test`, `go test`, `cargo test`, `mvn`, `gradle`, `dotnet test`, or `unittest` for a repo whose tests use only the standard library). The files are read at the base commit when one is known: the one the plugin's hook recorded when the session began (labelled "recorded
 by the hook, not independent") or one you name with `--base <sha>`. With no base the report says "detected from the changed tree", because the agent could have edited those files. The
-steps are described in [docs/design.md](docs/design.md), and every limit in [docs/reference.md](docs/reference.md).
+A forbidden action found in a session (a force-push, say, that the person ruled out) is reported in the prohibition row and in one line under the verdict, and it does not change the verdict. steps are described in [docs/design.md](docs/design.md), and every limit in [docs/reference.md](docs/reference.md).
 
 ## More
 

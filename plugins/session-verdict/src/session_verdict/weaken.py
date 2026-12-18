@@ -20,6 +20,7 @@ import json
 import math
 import os
 import re
+from collections import Counter
 from pathlib import Path, PurePosixPath
 
 from . import detect as detect_mod
@@ -119,7 +120,7 @@ def _changed(top: Path, base: str, path: str, hunks: list[Hunk], conftest: dict[
     """Whether the changes to one runner-config file can change what the re-run runs or skips."""
     name = PurePosixPath(path).name
     if name == "package.json":
-        return _scripts(_old(top, base, path)) != _scripts(_new(top, path))
+        return _scripts_weakened(_scripts(_old(top, base, path)), _scripts(_new(top, path)))
     if any(fnmatch.fnmatchcase(name, g) for g in _MAKEFILES):
         return True
     if name in _PYTEST_FILES:
@@ -132,6 +133,91 @@ def _changed(top: Path, base: str, path: str, hunks: list[Hunk], conftest: dict[
     if name == "go.mod":
         return False
     return any(_SUPPRESS.search(line) for h in hunks for line in (*h.removed, *h.added))
+
+
+# the scripts npm test runs: the test script and its pre and post hooks
+_TEST_SCRIPTS = ("test", "pretest", "posttest")
+# flags that only add output or timing to a jest run; none skips a test, narrows the run or stops it early
+_HARMLESS_FLAGS = frozenset({"--ci", "--coverage", "--verbose", "--silent", "--runInBand", "-i", "--forceExit",
+                             "--no-cache", "--colors", "--color", "--no-color"})
+
+
+def _harmless_test_script(before, after) -> bool:
+    """Whether a change to a test script only adds or removes such flags, so the run is the same run (`jest` becomes
+    `jest --ci`). Any other word, a file name, a filter or a shell operator is not harmless."""
+    if not isinstance(before, str) or not isinstance(after, str):
+        return False
+    old, new = before.split(), after.split()
+    gained = Counter(new) - Counter(old)
+    lost = Counter(old) - Counter(new)
+    return all(word in _HARMLESS_FLAGS for word in (*gained, *lost))
+
+
+def _scripts_weakened(old: dict | None, new: dict | None) -> bool:
+    """Whether a package.json change can change what `npm test` runs or skips: any change to a script other than
+    the test scripts, or a change to one of them that is not harmless (`_harmless_test_script`)."""
+    if old == new:
+        return False
+    if old is None or new is None:
+        return True
+    for key in set(old) | set(new):
+        before, after = old.get(key), new.get(key)
+        if before == after:
+            continue
+        if key in _TEST_SCRIPTS and _harmless_test_script(before, after):
+            continue
+        return True
+    return False
+
+
+def _cargo_line_harmless(section: str, key: str) -> bool:
+    """Whether a changed line of a Cargo config file is one that cannot change which tests run or whether they pass:
+    a build job count or an incremental build flag, or terminal output. Anything else (a runner, a rustflags or
+    env setting, a target, a source replacement) is not."""
+    if section == "build":
+        return key in ("jobs", "incremental", "pipelining")
+    return section.startswith("term")
+
+
+def cargo_config_weakened(top: Path, base: str, path: str, hunks: list[Hunk]) -> bool:
+    """Whether the changes to one Cargo config file (`.cargo/config` or `.cargo/config.toml`) can change what
+    `cargo test` runs or whether it passes. Each changed line is read with its section, from the base for a removed
+    line and from the working tree for an added one; a file that cannot be read counts as changed (fails closed)."""
+    old, new = _old(top, base, path), _new(top, path)
+    if (old is None and any(h.old_lines for h in hunks if h.path == path)) or \
+            (new is None and any(h.new_lines for h in hunks if h.path == path)):
+        return True
+    for h in (h for h in hunks if h.path == path):
+        for k, line in enumerate(h.removed):
+            if _cargo_changed_line(old, h.old_start + k, line):
+                return True
+        for k, line in enumerate(h.added):
+            if _cargo_changed_line(new, h.new_start + k, line):
+                return True
+    return False
+
+
+def _cargo_changed_line(text: str | None, number: int, line: str) -> bool:
+    """Whether one changed line of a Cargo config text can change the test run (see cargo_config_weakened)."""
+    stripped = line.strip()
+    if not stripped or stripped.startswith(("#", "[")):
+        return False  # blank, comment or a section header: nothing runs from it
+    key = stripped.split("=", 1)[0].strip().strip('"\'') if "=" in stripped else ""
+    if not key or text is None:
+        return True  # a value with no key of its own (inside an array or a continued line) is not read
+    return not _cargo_line_harmless(_section_of(text, number), key)
+
+
+def strict_runner_files_weakened(top: Path, base: str, paths: tuple[str, ...], hunks: list[Hunk]) -> tuple[str, ...]:
+    """The strict runner files (a file whose every change counts, `strict_config_files`) that can change what the run
+    does. A Cargo config is read line by line (cargo_config_weakened); any other strict file counts as it always did."""
+    out = []
+    for path in paths:
+        parts = PurePosixPath(path).parts
+        is_cargo = len(parts) >= 2 and parts[-2] == ".cargo" and parts[-1] in ("config", "config.toml")
+        if not is_cargo or cargo_config_weakened(top, base, path, hunks):
+            out.append(path)
+    return tuple(out)
 
 
 def _uses_make(steps: tuple[Step, ...]) -> bool:
@@ -444,7 +530,7 @@ def _native(top: Path, base: str, hunks: list[Hunk], named: dict[str, str]) -> N
             named.setdefault(path, "unchecked")  # a file that could not be read is named, never passed
             continue
         files[path] = both
-    for path, kind in weaken_native.judge(files).items():
+    for path, kind in weaken_native.judge(files, top).items():
         if kind == "removed" or path not in named:
             named[path] = kind
 
@@ -496,7 +582,17 @@ def tests_weakened(top: Path, base: str, hunks: list[Hunk], reruns=()) -> tuple[
     short = _stopped(expect, ran) if ran is not None else {}
     for path in short:
         named.setdefault(path, "stopped")
+    changed = {h.path for h in hunks}
+    snapshots = sorted(p for p in changed if _is_snapshot(p))
+    if snapshots and len(changed) == len(snapshots):
+        for path in snapshots:  # the only change is to snapshot files: a test run can rewrite those to any output
+            named.setdefault(path, "snapshot")
     return tuple(Named(path, named[path], short.get(path, 0)) for path in sorted(named))
+
+
+def _is_snapshot(path: str) -> bool:
+    """A Jest snapshot file (`.snap`, usually under __snapshots__)."""
+    return PurePosixPath(path).suffix == ".snap"
 
 
 def reason(config: tuple[str, ...], tests: tuple[Named, ...], shown) -> str:
@@ -517,6 +613,7 @@ def tests_clauses(tests: tuple[Named, ...], shown) -> list[str]:
                         ("off", "the session changed {}, where a test may now pass without checking or may not run"),
                         ("module", "module-level code in {} could change what the base tests see"),
                         ("body", "test or fixture code in {} could change what the base tests see"),
+                        ("snapshot", "the only change is to snapshot files, {}, a test run rewrites to any output"),
                         ("unchecked", "{} could not be checked for removed tests"),
                         ("stopped", "")):
         paths = tuple(t for t in tests if getattr(t, "kind", "removed") == kind)

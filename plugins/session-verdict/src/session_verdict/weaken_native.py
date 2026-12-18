@@ -23,7 +23,10 @@ from __future__ import annotations
 import bisect
 import re
 import time
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+
+from .attribution import MAX_COMPARE_BYTES
+from .records import read_repo_file
 
 _GO_FUNC = re.compile(r"^func[ \t]+(?:\([^)\n]*\)[ \t]*)?([A-Za-z_]\w*)[ \t]*(?:\[[^\]\n]*\])?[ \t]*\(", re.MULTILINE)
 _GO_LIT = re.compile(r"\bfunc\s*\(")
@@ -426,9 +429,55 @@ def scan(path: str, text: str) -> tuple[dict[str, dict], str] | None:
         return None
 
 
-def judge(files: dict[str, tuple[dict, str, dict, str]]) -> dict[str, str]:
+def go_collected(path: str) -> bool:
+    """Whether `go test` reads a `_test.go` file at this path: go skips a folder named testdata and any folder or file
+    whose name starts with `_` or `.`, so a test moved there is gone from the run."""
+    parts = path.split("/")
+    return not parts[-1].startswith(("_", ".")) and all(
+        not part.startswith(("_", ".")) and part != "testdata" for part in parts[:-1])
+
+
+def rust_collected(top: Path, path: str) -> bool:
+    """Whether `cargo test` compiles a Rust file at this path: an integration test in the crate's tests folder, a binary
+    under src/bin, a crate root (lib.rs, main.rs), or a module some `mod <name>` in its own folder or the folder above
+    declares. Read from the working tree; a file it cannot read is not declared (fails closed)."""
+    if re.search(r"(^|/)tests/[^/]+\.rs$", path) or re.search(r"(^|/)src/bin/[^/]+\.rs$", path):
+        return True
+    name = PurePosixPath(path).name
+    stem = name[: -len(".rs")]
+    if stem in ("lib", "main") or name == "mod.rs":
+        return True
+    folder = top / PurePosixPath(path).parent
+    for where in (folder, folder.parent):
+        try:
+            found = list(where.glob("*.rs"))
+        except OSError:
+            continue
+        for source in found:
+            text = _read(source)
+            if text is not None and re.search(rf"\bmod\s+{re.escape(stem)}\s*;", text):
+                return True
+    return False
+
+
+def _read(path: Path) -> str | None:
+    """A small plain file's text, None when it cannot be read or is over the limit."""
+    try:
+        data = read_repo_file(path, MAX_COMPARE_BYTES)
+    except OSError:
+        return None
+    return None if data is None else data.decode("utf-8", errors="replace")
+
+
+def judge(files: dict[str, tuple[dict, str, dict, str]], top: Path) -> dict[str, str]:
     """For each changed file as path -> (old tests, old gate, new tests, new gate), the files to name: `off` or
-    `removed`. A test gone by name is excused by the same name, or the same body, in another changed file."""
+    `removed`. A test gone by name is excused by the same name, or the same body, in another changed file, only when
+    the runner still collects the file it moved to (`go_collected`, `rust_collected` in the repo at `top`). A test moved
+    to a file the runner does not collect is gone from the run, so the file it left is `removed`."""
+
+    def collected(path: str) -> bool:
+        return rust_collected(top, path) if path.endswith(".rs") else go_collected(path)
+
     named: dict[str, str] = {}
     lost, added = [], []
     for path, (old, old_gate, new, new_gate) in files.items():
@@ -456,6 +505,9 @@ def judge(files: dict[str, tuple[dict, str, dict, str]]) -> dict[str, str]:
             named[path] = "removed"
             continue
         used.add(id(match))
+        if not collected(match[0]):
+            named[path] = "removed"
+            continue
         moved_to_suffix = match[0].endswith("_test.go") and _GO_SUFFIX.search(match[0]) and not _GO_SUFFIX.search(path)
         if _switched(info, match[2]) or moved_to_suffix:
             named.setdefault(path, "off")

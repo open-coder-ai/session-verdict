@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -44,7 +45,7 @@ def cursor_line(tag: str) -> str:
 
 
 def put_cursor(tmp_path, repo, tag="Saturday, Dec 5, 2026, 5:00 AM (UTC-5)", sid=CUR):
-    slug = "".join(c if c.isalnum() else "-" for c in str(repo)).strip("-")
+    slug = re.sub(r"[^A-Za-z0-9]+", "-", str(repo)).strip("-")  # "C:\\Users\\x" is "C-Users-x", as in a real export
     path = tmp_path / "home" / ".cursor" / "projects" / slug / "agent-transcripts" / sid / f"{sid}.jsonl"
     path.parent.mkdir(parents=True)
     path.write_text(cursor_line(tag) + "\n", encoding="utf-8")

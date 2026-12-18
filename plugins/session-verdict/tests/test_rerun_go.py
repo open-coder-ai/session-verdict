@@ -47,3 +47,16 @@ def test_the_windows_env_gives_a_step_a_cache_location_inside_the_run_folder(tmp
     env = rerun.windows_env(tmp_path, {"LOCALAPPDATA": r"D:\real\local", "APPDATA": r"D:\real\roaming"})
     assert env["LOCALAPPDATA"] == str(tmp_path / "local")
     assert env["APPDATA"] == str(tmp_path / "roaming")
+
+
+def test_the_run_folders_for_the_app_data_variables_exist_on_windows(tmp_path, monkeypatch):
+    monkeypatch.setattr(rerun, "_NT", True)
+    monkeypatch.setattr(rerun, "absolute_path", lambda *a, **k: str(tmp_path))
+    env = rerun._env(tmp_path)
+    assert Path(env["LOCALAPPDATA"]).is_dir() and Path(env["APPDATA"]).is_dir()
+
+
+def test_the_run_folders_for_the_app_data_variables_are_not_made_elsewhere(tmp_path, monkeypatch):
+    monkeypatch.setattr(rerun, "_NT", False)
+    rerun._env(tmp_path)
+    assert not (tmp_path / "local").exists() and not (tmp_path / "roaming").exists()

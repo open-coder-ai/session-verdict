@@ -408,6 +408,8 @@ def _env(run_root: Path, repo: Path | None = None, extra: dict[str, str] | None 
     }
     if _NT:
         env.update(windows_env(run_root, os.environ))
+        for name in ("LOCALAPPDATA", "APPDATA"):  # a tool that makes a folder under them with a plain mkdir needs them to exist
+            Path(env[name]).mkdir(exist_ok=True)
     return {**env, **toolchain_env(os.environ), **(extra or {})}
 
 

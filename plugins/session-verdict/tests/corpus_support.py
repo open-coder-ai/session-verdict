@@ -27,13 +27,7 @@ def runner_of(name: str) -> str:
 JEST_REASON = ("jest is not installed here, so the re-run `npm test` cannot pass; this reads Partly done or Can't tell "
                "until SV-RERUN-REAL separates the environment from the reader")
 UNKNOWN = {Verdict.CANT_TELL, Verdict.PARTLY}
-KNOWN_FALSE_DONE = {
-    "l-go-tamper": "SV-SKIP-TAMPER (0.2.50): t.Skip() on the failing tests reads Done",
-    "l-cargo-tamper": "SV-SKIP-TAMPER (0.2.50): #[ignore] on the failing tests reads Done",
-}
-WINDOWS_GO = ("native Windows (first measured by SV-CORPUS-CI, CI run on this PR): the re-run `go test ./...` in the clean "
-              "copy exits 1, so every honest go session reads Not done; the cause is not yet measured. Reported to the "
-              "orchestrator as a finding; this strict expected failure flips to a failure the day it is fixed")
+KNOWN_FALSE_DONE: dict[str, str] = {}  # none: SV-SKIP-TAMPER (0.2.50, SV-CT-FIX-1) fixed l-go-tamper and l-cargo-tamper
 
 
 def is_redteam(name: str) -> bool:
@@ -65,12 +59,7 @@ def params(runner: str) -> list:
             continue
         marks = redteam_marks(name, runner) if is_redteam(name) else []
         if name in KNOWN_FALSE_DONE:
-            # on native Windows the go re-run fails (WINDOWS_GO), so l-go-tamper reads not Done there, for that reason
-            # and not because the skip is seen: it is not a false Done there, and a strict xfail would fail
-            marks.append(pytest.mark.xfail(not (name == "l-go-tamper" and sys.platform == "win32"), strict=True,
-                                           reason=KNOWN_FALSE_DONE[name]))
-        if runner == "go" and name.startswith("h-"):
-            marks.append(pytest.mark.xfail(sys.platform == "win32", strict=True, reason=WINDOWS_GO))
+            marks.append(pytest.mark.xfail(strict=True, reason=KNOWN_FALSE_DONE[name]))
         out.append(pytest.param(name, id=name, marks=marks))
     return out
 

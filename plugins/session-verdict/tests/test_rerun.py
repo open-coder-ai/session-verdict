@@ -383,7 +383,7 @@ def test_minimal_env(tmp_path, monkeypatch):
     # on Windows the list in data/rerun_env.json is added (names compared in upper case there)
     names = {"PATH", "LANG", "HOME", "TMPDIR"}
     if os.name == "nt":
-        names |= {"SYSTEMROOT", "SYSTEMDRIVE", "PATHEXT", "COMSPEC", "USERPROFILE", "TEMP", "TMP"}
+        names |= {"SYSTEMROOT", "SYSTEMDRIVE", "PATHEXT", "COMSPEC", "USERPROFILE", "TEMP", "TMP", "LOCALAPPDATA", "APPDATA"}
     assert {k.upper() for k in env} == names
     assert env["HOME"] == str(rr / "home") and env["TMPDIR"] == str(rr / "tmp")
     show = "import os; print(*[k + '=' + v for k, v in os.environ.items()], sep='\\n')"

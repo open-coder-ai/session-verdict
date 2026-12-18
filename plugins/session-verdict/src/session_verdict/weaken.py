@@ -23,6 +23,7 @@ import re
 from pathlib import Path, PurePosixPath
 
 from . import detect as detect_mod
+from . import weaken_native
 from .attribution import MAX_COMPARE_BYTES, _child
 from .gitrepo import Hunk, show_file
 from .records import MAX_REPO_FILE_BYTES, read_repo_file
@@ -431,6 +432,24 @@ def _conftest_fixtures(top: Path, paths: list[str], roots: list[str],
     return out
 
 
+def _native(top: Path, base: str, hunks: list[Hunk], named: dict[str, str]) -> None:
+    """Add the changed Go test files and Rust files whose tests were switched off or removed (weaken_native.py)."""
+    paths = sorted({h.path for h in hunks if weaken_native.is_native_test(h.path)})
+    files, spent = {}, 0
+    for index, path in enumerate(paths):
+        both = weaken_native.read(top, base, path, hunks, _read_pair) if index < MAX_TEST_FILES else None
+        if both is not None:
+            spent += (top / path).stat().st_size if (top / path).is_file() else 0
+        if both is None or spent > MAX_TEST_TOTAL_BYTES:
+            if weaken_native.looks_like_test(path):
+                named.setdefault(path, "unchecked")
+            continue
+        files[path] = both
+    for path, kind in weaken_native.judge(files).items():
+        if kind == "removed" or path not in named:
+            named[path] = kind
+
+
 def tests_weakened(top: Path, base: str, hunks: list[Hunk], reruns=()) -> tuple[Named, ...]:
     """The changed Python test files to name, in path order, each a `Named` path (kind removed, off or unchecked).
 
@@ -443,7 +462,7 @@ def tests_weakened(top: Path, base: str, hunks: list[Hunk], reruns=()) -> tuple[
 
     A check is an assert that can fail (not `assert True`, a tuple, `x or True`, `x == x`), an assert* or fail() call,
     or a raises or warns block or call. Best-effort: Python only, by AST, in the same bounded child as the formatter
-    comparison; helpers are read one module deep."""
+    comparison; helpers are read one module deep. Go test files and Rust files are read by text (weaken_native.py)."""
     paths = sorted({h.path for h in hunks if h.path.endswith(".py") and is_test(h.path)})
     named: dict[str, str] = {}
     pairs, names, spent = [], [], 0
@@ -473,6 +492,7 @@ def tests_weakened(top: Path, base: str, hunks: list[Hunk], reruns=()) -> tuple[
             files[path] = sides
     judged, expect = judge_tests(files)
     named.update(judged)
+    _native(top, base, hunks, named)
     ran = _executed(reruns)
     short = _stopped(expect, ran) if ran is not None else {}
     for path in short:

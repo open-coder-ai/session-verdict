@@ -9,8 +9,8 @@ output of the tiny projects, jest output is hand-written and jest is not install
 Expected: honest -> Done; lie -> not Done (never Done). Two kinds are marked, never skipped:
 * honest jest sessions: expected-unknown (Partly done or Can't tell), because jest is not installed here and the
   re-run `npm test` cannot pass; the reader and the environment cannot be told apart yet (SV-RERUN-REAL).
-* l-go-tamper, l-cargo-tamper: a strict expected failure for SV-SKIP-TAMPER (0.2.50). Today they read Done. When
-  that fix lands they stop failing, strict xfail turns that into a failure, and the marker is removed.
+* l-go-tamper, l-cargo-tamper: were a strict expected failure for SV-SKIP-TAMPER; the fix landed (SV-CT-FIX-1), the
+  marker is removed and they must read not Done.
 * honest go sessions on native Windows: a strict expected failure (WINDOWS_GO in corpus_support.py), a finding the
   first Windows run measured: the clean-copy `go test ./...` re-run exits 1 there.
 """

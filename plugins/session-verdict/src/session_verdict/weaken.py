@@ -441,8 +441,7 @@ def _native(top: Path, base: str, hunks: list[Hunk], named: dict[str, str]) -> N
         if both is not None:
             spent += (top / path).stat().st_size if (top / path).is_file() else 0
         if both is None or spent > MAX_TEST_TOTAL_BYTES:
-            if weaken_native.looks_like_test(path):
-                named.setdefault(path, "unchecked")
+            named.setdefault(path, "unchecked")  # a file that could not be read is named, never passed
             continue
         files[path] = both
     for path, kind in weaken_native.judge(files).items():

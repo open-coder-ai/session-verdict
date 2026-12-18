@@ -1,27 +1,32 @@
 """Go and Rust test files: a test the base had that the session switched off, or removed.
 
 weaken.py reads Python test files by AST. This reads `*_test.go` and `*.rs` by text, best-effort: comments and string
-bodies are cut out first, then each test is found and its body, its skips and its switches compared with the base's.
-Named, as in weaken.py, are the files where a kept test can no longer fail or may not run (`off`) and where tests the
-base had are gone (`removed`):
+bodies are cut out first by a hand scan, then each test is found and its body, its skips and its switches compared
+with the base's. Named, as in weaken.py, are the files where a kept test can no longer fail or may not run (`off`) and
+where tests the base had are gone (`removed`):
 
-* Go: `t.Skip`, `t.SkipNow`, `t.Skipf` (also through a helper the session wrote), a build constraint the file did not
-  have or changed, a test moved to a file whose name carries an OS or architecture, a `TestMain` that no longer runs
-  the tests, an `os.Exit` or a top-level `return` before the checks.
+* Go: `t.Skip`, `t.SkipNow`, `t.Skipf` (also through helpers, followed MAX_CHAIN levels, and aliases such as
+  `s := t.Skip`), a build constraint the file did not have or changed, a test moved to a file whose name carries an OS
+  or architecture, a `TestMain` that no longer runs the tests, `os.Exit` or `log.Fatal`, a `return` before the first
+  check.
 * Rust: `#[ignore]`, `#[should_panic]`, a `cfg` or `cfg_attr` on the test, on a module around it or on the file
-  (`#![cfg(..)]`) other than plain `cfg(test)`, a top-level `return` or `process::exit`.
+  (`#![cfg(..)]`) other than plain `cfg(test)`, `process::exit`, a `return` before the first check.
 
-A skip, ignore or cfg the base already had, a new test with any of them, and edits to source are not named. Nothing
-here runs anything from the repo.
+A `return` inside a closure or a function literal returns from that, so it is not counted. A skip, ignore or cfg the
+base already had, a new test with any of them, and edits to source are not named. A file that cannot be read (it ran
+past BUDGET_SECONDS, its brackets do not pair, it is too big) is named unchecked by the caller, never passed. Every
+pattern here stays on one line or is applied once to the text, and the string and comment scan is linear, so no input
+makes a scan outrun its bound. Nothing here runs anything from the repo.
 """
 from __future__ import annotations
 
+import bisect
 import re
 import time
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
-_GO_TOKEN = re.compile(r"//[^\n]*|/\*.*?\*/|\"(?:\\.|[^\"\\\n])*\"|`[^`]*`|'(?:\\.|[^'\\\n])+'", re.DOTALL)
-_GO_FUNC = re.compile(r"^func\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)\s*(?:\[[^\]]*\])?\s*\(", re.MULTILINE)
+_GO_FUNC = re.compile(r"^func[ \t]+(?:\([^)\n]*\)[ \t]*)?([A-Za-z_]\w*)[ \t]*(?:\[[^\]\n]*\])?[ \t]*\(", re.MULTILINE)
+_GO_LIT = re.compile(r"\bfunc\s*\(")
 _GO_SKIP = re.compile(r"\.\s*(?:Skip|SkipNow|Skipf)\s*\(")
 _GO_EXIT = re.compile(r"\bos\s*\.\s*Exit\s*\(|\bruntime\s*\.\s*Goexit\s*\(|\blog\s*\.\s*Fatal(?:f|ln)?\s*\(")
 _GO_CHECK = re.compile(r"\.\s*(?:Error|Errorf|Errorln|Fatal|Fatalf|Fatalln|Fail|FailNow)\s*\(|\b(?:assert|require)\s*\.")
@@ -33,140 +38,248 @@ _GO_SUFFIX = re.compile(
     r"_(?:aix|android|darwin|dragonfly|freebsd|hurd|illumos|ios|js|linux|nacl|netbsd|openbsd|plan9|solaris|wasip1|"
     r"windows|zos|386|amd64|arm|arm64|loong64|mips|mipsle|mips64|mips64le|ppc64|ppc64le|riscv64|s390x|sparc64|wasm)"
     r"(?:_[a-z0-9]+)?_test\.go$")
+_CALL = re.compile(r"\b(\w+)\s*\(")
 _RS_ITEM = re.compile(r"#!?\[|\bmod\s+\w+\s*\{|\bfn\s+(\w+)")
-_RS_GAP = re.compile(r"\s*(?:(?:pub(?:\([^)]*\))?|async|unsafe|const|extern(?:\s*\"[^\"]*\")?)\s*)*")
+_RS_GAP = re.compile(r"\s*(?:(?:pub(?:\([^)\n]*\))?|async|unsafe|const|extern(?:\s*\"[^\"\n]*\")?)\s*)*")
 _RS_TESTS = frozenset({"test", "rstest", "test_case", "quickcheck", "wasm_bindgen_test"})
 _RS_EXIT = re.compile(r"\bprocess\s*::\s*exit\s*\(")
 _RS_CHECK = re.compile(r"\b(?:assert|assert_eq|assert_ne|debug_assert|debug_assert_eq|debug_assert_ne|panic|unreachable"
                        r"|todo|unimplemented)\s*!|\.\s*(?:unwrap|expect|unwrap_err|expect_err)\s*\(")
+_RS_BAR = re.compile(r"\|[^|\n]{0,200}\|")
+_RS_BODY = re.compile(r"\s*(?:->[^{;\n]{0,100})?\{")
+_RS_BLOCK = re.compile(r"\basync\s+(?:move\s+)?\{|\bfn\s+\w+[^{;\n]{0,200}\{")
 _RETURN = re.compile(r"\breturn\b")
-_RS_TOKEN = re.compile(
-    r"""//[^\n]*|r(#*)"(?:.|\n)*?"\1|"(?:\\.|[^"\\])*"|"""
-    r"""'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]+\}|.)|[^\\'\n])'""")
+_SPECIAL_GO = re.compile(r"[/\"`']")
+_SPECIAL_RS = re.compile(r"[/\"r']")
+_INNER = re.compile(r"\s*#!\[")
+_BRACKETS = re.compile(r"[()\[\]{}]")
 MAX_DEPTH = 20
 MAX_CHAIN = 5  # helper calls followed from a Go test to a skip: a helper that calls a helper ... this many levels
 BUDGET_SECONDS = 5.0  # one file's scan; past it the file is not read and is named unchecked, never passed
 _until = [0.0]
+_pairs: list[dict[int, int]] = [{}]
 
 
-class Slow(Exception):
-    """A scan used up its time."""
+class Stop(Exception):
+    """A scan that cannot finish: out of time, or brackets that do not pair."""
 
 
 def _tick() -> None:
     if time.monotonic() > _until[0]:
-        raise Slow
+        raise Stop
 
 
-def _quiet(match: re.Match) -> str:
-    """A cut comment is a space; a string keeps only its plain characters, so a cfg feature still tells apart."""
-    text = match.group(0)
-    if text.startswith(("//", "/*")):
-        return " "
-    body = text.strip("rb#'`\"")
-    return '"' + re.sub(r"[^\w .:-]", "_", body)[:80] + '"'
+def _close(at: int) -> int:
+    """The index of the bracket that closes the one at `at` (in the text being scanned), or -1."""
+    return _pairs[0].get(at, -1)
 
 
-def _rust_strip(text: str) -> str:
-    """Rust text with line, nested block comments and string bodies cut."""
-    out, i, n = [], 0, len(text)
+def _pair_up(text: str) -> dict[int, int]:
+    """Every bracket's partner, in one pass, a stack for each kind (so a `)` closes only a `(`)."""
+    pairs: dict[int, int] = {}
+    stacks: dict[str, list[int]] = {"(": [], "[": [], "{": []}
+    opener = {")": "(", "]": "[", "}": "{"}
+    for m in _BRACKETS.finditer(text):
+        ch = m.group()
+        if ch in stacks:
+            stacks[ch].append(m.start())
+        elif stacks[opener[ch]]:
+            pairs[stacks[opener[ch]].pop()] = m.start()
+    return pairs
+
+
+def _plain(body: str) -> str:
+    """A string kept as its plain characters only, so a cfg feature still tells apart and no bracket is left in it."""
+    return '"' + re.sub(r"[^\w .:-]", "_", body[:80]) + '"'
+
+
+def _strip(text: str, rust: bool) -> str:
+    """The text with comments cut and string and char bodies reduced to plain characters; one pass, linear."""
+    out: list[str] = []
+    i, n = 0, len(text)
+    dead: set[str] = set()  # raw string terminators known to be nowhere after this point
+    special = _SPECIAL_RS if rust else _SPECIAL_GO
     while i < n:
-        if text.startswith("/*", i):
-            depth, i = 1, i + 2
-            while i < n and depth:
-                if text.startswith("/*", i):
-                    depth, i = depth + 1, i + 2
-                elif text.startswith("*/", i):
-                    depth, i = depth - 1, i + 2
-                else:
-                    i += 1
+        _tick()
+        m = special.search(text, i)
+        if m is None:
+            out.append(text[i:])
+            break
+        out.append(text[i:m.start()])
+        i = m.start()
+        c = text[i]
+        if c == "/" and text.startswith("//", i):
+            j = text.find("\n", i)
             out.append(" ")
-            continue
-        found = _RS_TOKEN.match(text, i)
-        if found and (text[i] != "r" or i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")):
-            out.append(_quiet(found))
-            i = found.end()
+            i = n if j < 0 else j
+        elif c == "/" and text.startswith("/*", i):
+            out.append(" ")
+            if rust:
+                depth, i = 1, i + 2
+                while i < n and depth:
+                    if text.startswith("/*", i):
+                        depth, i = depth + 1, i + 2
+                    elif text.startswith("*/", i):
+                        depth, i = depth - 1, i + 2
+                    else:
+                        i += 1
+            else:
+                j = text.find("*/", i + 2)
+                i = n if j < 0 else j + 2
+        elif c == '"':
+            j = i + 1
+            while j < n and text[j] != '"':
+                if text[j] == "\\":
+                    j += 1
+                elif text[j] == "\n" and not rust:
+                    break
+                j += 1
+            j = min(j, n)
+            out.append(_plain(text[i + 1:j]))
+            i = j + 1 if j < n and text[j] == '"' else j
+        elif c == "`":
+            j = text.find("`", i + 1)
+            out.append('""')
+            i = n if j < 0 else j + 1
+        elif c == "r" and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")):
+            k = i + 1
+            while k < n and text[k] == "#":
+                k += 1
+            end = '"' + "#" * (k - i - 1)
+            j = -1 if k >= n or text[k] != '"' or end in dead else text.find(end, k + 1)
+            if j < 0:
+                if k < n and text[k] == '"':
+                    dead.add(end)
+                out.append("r")
+                i += 1
+            else:
+                out.append(_plain(text[k + 1:j]))
+                i = j + len(end)
+        elif c == "'":
+            j = text.find("'", i + 3, i + 14) if text[i + 1:i + 2] == "\\" else (i + 2 if text[i + 2:i + 3] == "'" else -1)
+            if j > 0 and text[i + 1:i + 2] not in ("'", "\n"):
+                out.append("''")
+                i = j + 1
+            else:
+                out.append("'")
+                i += 1
         else:
-            out.append(text[i])
+            out.append(c)
             i += 1
     return "".join(out)
-
-
-def _match(text: str, start: int, open_: str, close: str) -> int:
-    """The index of the bracket that closes the one at start, or -1."""
-    depth = 0
-    for i in range(start, len(text)):
-        if text[i] == open_:
-            depth += 1
-        elif text[i] == close:
-            depth -= 1
-            if depth == 0:
-                return i
-    return -1
-
-
-def _early(body: str, check: re.Pattern) -> int:
-    """How many `return`s, at any depth, come before the first check of a test body; 0 when it has no check."""
-    first = check.search(body)
-    return len(_RETURN.findall(body, 0, first.start())) if first else 0
 
 
 def _squash(text: str) -> str:
     return re.sub(r"\s+", "", text)
 
 
+def _merged(spans: list[tuple[int, int]]) -> tuple[list[int], list[tuple[int, int]]]:
+    """Spans sorted and joined where they overlap, with their starts."""
+    out: list[tuple[int, int]] = []
+    for a, b in sorted(spans):
+        if out and a < out[-1][1]:
+            out[-1] = (out[-1][0], max(out[-1][1], b))
+        else:
+            out.append((a, b))
+    return [a for a, _ in out], out
+
+
+def _early(text: str, lo: int, hi: int, check: re.Pattern, spans) -> int:
+    """How many `return`s, at any depth but not inside a closure or function literal, come before the first check of
+    a test body (text[lo:hi]); 0 when it has no check."""
+    first = check.search(text, lo, hi)
+    if first is None:
+        return 0
+    starts, cut = _merged(spans(text, lo, hi))
+    count = 0
+    for m in _RETURN.finditer(text, lo, first.start()):
+        k = bisect.bisect_right(starts, m.start()) - 1
+        if not (k >= 0 and m.start() < cut[k][1]):
+            count += 1
+    return count
+
+
 # ---- Go ----
 
-def _go_body(text: str, at: int) -> tuple[str, int] | None:
-    """The body of the func whose parameter list opens at `at` (the text of the braces, and where it ends)."""
-    close = _match(text, at, "(", ")")
+def _brace_after(text: str, at: int, limit: int) -> int:
+    """The `{` that opens a body after the parenthesis closed at `at`, on the same line (past the `struct{}` or
+    `interface{}` of a result type); -1 when the line has none (a bodyless declaration or a func type)."""
+    end = text.find("\n", at)
+    stop = min(limit, len(text) if end < 0 else end)
+    pos = at + 1
+    while True:
+        b = text.find("{", pos, stop)
+        if b < 0:
+            return -1
+        if re.search(r"\b(?:struct|interface)\s*$", text[max(0, b - 12):b]):
+            pos = _close(b) + 1
+            if pos <= 0:
+                return -1
+            continue
+        return b
+
+
+def _go_span(text: str, at: int) -> tuple[int, int] | None:
+    """The inside of the braces of the func whose parameter list opens at `at`; None for a func with no body."""
+    close = _close(at)
     if close < 0:
+        raise Stop
+    b = _brace_after(text, close, len(text))
+    if b < 0:
         return None
-    i = close + 1
-    while i < len(text):
-        if text[i] == "{" and not re.search(r"\b(?:struct|interface)\s*$", text[max(0, i - 12):i]):
-            end = _match(text, i, "{", "}")
-            return (text[i + 1:end], end) if end > 0 else None
-        if text[i] == "\n" and re.match(r"\s*(?:func|type|var|const|import)\b", text[i + 1:i + 12]):
-            return None
-        i += 1
-    return None
+    end = _close(b)
+    if end < 0:
+        raise Stop
+    return b + 1, end
+
+
+def _go_spans(text: str, lo: int, hi: int) -> list[tuple[int, int]]:
+    """The bodies of the function literals in text[lo:hi]: a `return` there returns from the literal."""
+    spans = []
+    for m in _GO_LIT.finditer(text, lo, hi):
+        close = _close(m.end() - 1)
+        b = _brace_after(text, close, hi) if close >= 0 else -1
+        if b >= 0 and _close(b) >= 0:
+            spans.append((b, _close(b)))
+    return spans
 
 
 def _go_scan(raw: str) -> tuple[dict[str, dict], str]:
     """A Go test file's tests, by name ({skips, exits, body}), and its build constraint (squashed, "" when none)."""
     head = raw[:_GO_PACKAGE.search(raw).start()] if _GO_PACKAGE.search(raw) else ""
     gate = "|".join(_squash(m.group(1)) for m in _GO_BUILD.finditer(head))
-    text = _GO_TOKEN.sub(_quiet, raw)
-    funcs: dict[str, str] = {}
+    text = _strip(raw, False)
+    _pairs[0] = _pair_up(text)
+    funcs: dict[str, tuple[int, int]] = {}
     for found in _GO_FUNC.finditer(text):
         _tick()
-        body = _go_body(text, found.end() - 1)
-        if body is not None:
-            funcs[found.group(1)] = body[0]
-    helpers = {n: b for n, b in funcs.items() if not _GO_TEST.match(n)}
+        span = _go_span(text, found.end() - 1)
+        if span is not None:
+            funcs[found.group(1)] = span
+    calls = {n: _CALL.findall(text, lo, hi) for n, (lo, hi) in funcs.items()}
     skippers: set[str] = set()
+    helpers = {n: funcs[n] for n in funcs if not _GO_TEST.match(n)}
+    direct = {n for n, (lo, hi) in helpers.items() if _GO_SKIP.search(text, lo, hi) or _GO_ALIAS.search(text, lo, hi)}
     for _ in range(MAX_CHAIN):  # a helper that skips, one that calls it, and so on, MAX_CHAIN levels
         _tick()
-        calling = re.compile(r"\b(?:" + "|".join(map(re.escape, sorted(skippers))) + r")\s*\(") if skippers else None
-        more = {n for n, b in helpers.items() if n not in skippers and (_GO_SKIP.search(b) or _GO_ALIAS.search(b)
-                                                                       or (calling and calling.search(b)))}
+        more = {n for n in helpers if n not in skippers and (n in direct or skippers.intersection(calls[n]))}
         if not more:
             break
         skippers |= more
-    calling = re.compile(r"\b(?:" + "|".join(map(re.escape, sorted(skippers))) + r")\s*\(") if skippers else None
     tests: dict[str, dict] = {}
-    for name, body in funcs.items():
+    for name, (lo, hi) in funcs.items():
         _tick()
         if not _GO_TEST.match(name):
             continue
-        skips = len(_GO_SKIP.findall(body)) + (len(calling.findall(body)) if calling else 0)
-        skips += sum(len(re.findall(rf"\b{re.escape(a)}\s*\(", body)) for a in set(_GO_ALIAS.findall(body)))
-        exits = 0 if name == "TestMain" else len(_GO_EXIT.findall(body)) + _early(body, _GO_CHECK)
-        tests[name] = {"skips": skips, "exits": exits, "sigs": [], "body": _squash(body)}
-    main = funcs.get("TestMain")
-    if main is not None and (".Run(" not in main or "os.Exit(0)" in _squash(main)):
-        tests["TestMain"]["sigs"] = ["no-run"]
+        aliases = set(_GO_ALIAS.findall(text, lo, hi))
+        skips = len(_GO_SKIP.findall(text, lo, hi)) + sum(1 for c in calls[name] if c in skippers or c in aliases)
+        exits = 0 if name == "TestMain" else len(_GO_EXIT.findall(text, lo, hi)) + _early(text, lo, hi, _GO_CHECK, _go_spans)
+        tests[name] = {"skips": skips, "exits": exits, "sigs": [], "body": _squash(text[lo:hi])}
+    if "TestMain" in funcs:
+        lo, hi = funcs["TestMain"]
+        main = text[lo:hi]
+        if ".Run(" not in main or "os.Exit(0)" in _squash(main):
+            tests["TestMain"]["sigs"] = ["no-run"]
     return tests, gate
 
 
@@ -190,10 +303,10 @@ def _off_signature(attr: str) -> str | None:
 def _inner(text: str, start: int) -> list[str]:
     """The switches among the inner attributes `#![..]` at the head of a file or module body."""
     sigs, i = [], start
-    while (m := re.compile(r"\s*#!\[").match(text, i)):
-        close = _match(text, m.end() - 1, "[", "]")
+    while (m := _INNER.match(text, i)):
+        close = _close(m.end() - 1)
         if close < 0:
-            break
+            raise Stop
         if sig := _off_signature(text[m.end():close]):
             sigs.append(sig)
         i = close + 1
@@ -203,6 +316,27 @@ def _inner(text: str, start: int) -> list[str]:
 def _is_test_attr(attr: str) -> bool:
     name = re.match(r"\s*([\w:]+)", attr)
     return bool(name) and name.group(1).split("::")[-1] in _RS_TESTS
+
+
+def _rs_spans(text: str, lo: int, hi: int) -> list[tuple[int, int]]:
+    """The closures, async blocks and nested fns in text[lo:hi]: a `return` there returns from them."""
+    spans = []
+    for m in _RS_BLOCK.finditer(text, lo, hi):
+        if _close(m.end() - 1) >= 0:
+            spans.append((m.end() - 1, _close(m.end() - 1)))
+    for m in _RS_BAR.finditer(text, lo, hi):
+        k = m.start() - 1
+        while k >= lo and text[k] in " \t\n":
+            k -= 1
+        if not (k < lo or text[k] in "(,={;:" or text[max(lo, k - 3):k + 1] == "move"):
+            continue
+        body = _RS_BODY.match(text, m.end(), hi)
+        if body and _close(body.end() - 1) >= 0:
+            spans.append((body.end() - 1, _close(body.end() - 1)))
+        elif re.compile(r"\s*return\b").match(text, m.end(), hi):
+            j = text.find(";", m.end(), hi)
+            spans.append((m.end(), hi if j < 0 else j))
+    return spans
 
 
 def _rs_walk(text: str, start: int, end: int, inherited: list[str], found: list[tuple[str, dict]], depth: int) -> None:
@@ -216,11 +350,11 @@ def _rs_walk(text: str, start: int, end: int, inherited: list[str], found: list[
         if item is None:
             return
         token = item.group(0)
-        attached = _RS_GAP.fullmatch(text[last_end:item.start()]) is not None
+        attached = _RS_GAP.fullmatch(text, last_end, item.start()) is not None
         if token.startswith("#"):
-            close = _match(text, item.end() - 1, "[", "]")
+            close = _close(item.end() - 1)
             if close < 0:
-                return
+                raise Stop
             if token == "#[":
                 pending = [*pending, text[item.end():close]] if attached else [text[item.end():close]]
             last_end = i = close + 1
@@ -229,29 +363,30 @@ def _rs_walk(text: str, start: int, end: int, inherited: list[str], found: list[
             pending = []
         own = [s for s in (_off_signature(a) for a in pending) if s]
         if token.startswith("mod"):
-            close = _match(text, item.end() - 1, "{", "}")
+            close = _close(item.end() - 1)
             if close < 0 or depth >= MAX_DEPTH:
-                return
+                raise Stop
             _rs_walk(text, item.end(), close, [*inherited, *own], found, depth + 1)
         else:
             stop = re.compile(r"[{;]").search(text, item.end(), end)
             if stop is None:
-                return
-            close = _match(text, stop.start(), "{", "}") if stop.group(0) == "{" else stop.start()
+                raise Stop
+            close = _close(stop.start()) if stop.group(0) == "{" else stop.start()
             if close < 0:
-                return
+                raise Stop
             if stop.group(0) == "{" and any(_is_test_attr(a) for a in pending):
-                body = text[stop.end():close]
-                found.append((item.group(1), {"skips": 0,
-                                              "exits": len(_RS_EXIT.findall(body)) + _early(body, _RS_CHECK),
-                                              "sigs": [*inherited, *own], "body": _squash(body)}))
+                lo = stop.end()
+                found.append((item.group(1), {"skips": 0, "sigs": [*inherited, *own], "body": _squash(text[lo:close]),
+                                              "exits": len(_RS_EXIT.findall(text, lo, close))
+                                              + _early(text, lo, close, _RS_CHECK, _rs_spans)}))
         last_end = i = close + 1
         pending = []
 
 
 def _rs_scan(raw: str) -> tuple[dict[str, dict], str]:
     """A Rust file's tests, by name ({skips, exits, sigs, body}), and its file-level switches (squashed)."""
-    text = _rust_strip(raw)
+    text = _strip(raw, True)
+    _pairs[0] = _pair_up(text)
     found: list[tuple[str, dict]] = []
     gate = _inner(text, 0)
     _rs_walk(text, 0, len(text), [], found, 0)
@@ -287,7 +422,7 @@ def scan(path: str, text: str) -> tuple[dict[str, dict], str] | None:
     _until[0] = time.monotonic() + BUDGET_SECONDS
     try:
         return _go_scan(text) if path.endswith(".go") else _rs_scan(text)
-    except (Slow, RecursionError, ValueError, IndexError):
+    except (Stop, RecursionError, ValueError, IndexError):
         return None
 
 
@@ -330,12 +465,6 @@ def judge(files: dict[str, tuple[dict, str, dict, str]]) -> dict[str, str]:
 def is_native_test(path: str) -> bool:
     """Whether a changed path is read here: a Go test file, or any Rust file."""
     return path.endswith(("_test.go", ".rs"))
-
-
-def looks_like_test(path: str) -> bool:
-    """A path to name when it cannot be read: a Go test file, or a Rust file in a test place or named like one."""
-    name = PurePosixPath(path).name
-    return path.endswith("_test.go") or "tests" in PurePosixPath(path).parts[:-1] or "test" in name
 
 
 def read(top: Path, base: str, path: str, hunks, pair) -> tuple | None:

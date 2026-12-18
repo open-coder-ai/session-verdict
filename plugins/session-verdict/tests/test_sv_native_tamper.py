@@ -133,6 +133,69 @@ def test_go_a_big_file_is_read_in_time_and_a_slow_one_is_not_passed(tmp_path, mo
     assert weak(tmp_path / "b", {**GO, "app_test.go": big}, go(big + "\n")) == {"app_test.go": "unchecked"}
 
 
+ADVERSARIAL = {
+    "unterminated raw strings": ('r#"' * 40_000, ".rs"),
+    "unterminated block comments": ("/* " * 40_000, ".go"),
+    "unterminated block comments in rust": ("/* " * 40_000, ".rs"),
+    "unterminated strings": ('"' * 120_000, ".rs"),
+    "quotes": ("'" * 120_000, ".go"),
+    "open parens": ("func f(\n" * 20_000, ".go"),
+    "open receivers": ("func (\n" * 20_000, ".go"),
+    "open type params": ("func a[\n" * 20_000, ".go"),
+    "open attributes": ("#[" * 60_000, ".rs"),
+    "open fns": ("fn t() {" * 15_000, ".rs"),
+    "open mods": ("mod a {" * 15_000, ".rs"),
+    "nested mods": ("mod a {" * 15_000 + "}" * 15_000, ".rs"),
+    "bars": ("|a| " * 30_000, ".rs"),
+}
+
+
+@pytest.mark.parametrize("label", sorted(ADVERSARIAL))
+def test_no_input_outruns_the_bound(label):
+    text, ext = ADVERSARIAL[label]
+    start = time.monotonic()
+    found = weaken_native.scan("x_test.go" if ext == ".go" else "x.rs", text)
+    assert time.monotonic() - start < weaken_native.BUDGET_SECONDS + 2
+    assert found is None or isinstance(found[0], dict)
+
+
+def test_many_skipping_helpers_are_read_in_time():
+    helpers = "".join(f"func help{i}(t *testing.T) {{ t.Skip() }}\n" for i in range(3000))
+    tests = "".join(f"func TestN{i}(t *testing.T) {{\n\thelp{i}(t)\n}}\n" for i in range(3000))
+    start = time.monotonic()
+    found = weaken_native.scan("big_test.go", 'package x\nimport "testing"\n' + helpers + tests)
+    assert time.monotonic() - start < weaken_native.BUDGET_SECONDS
+    assert found is not None and found[0]["TestN2999"]["skips"] == 1
+
+
+def test_a_rust_file_that_cannot_be_read_is_named_wherever_it_lives(tmp_path, monkeypatch):
+    work = rs(RS_LIB + RS_TEST + "\n")
+    monkeypatch.setattr(weaken_native, "BUDGET_SECONDS", 0.0)
+    assert weak(tmp_path / "a", RS, work) == {"src/lib.rs": "unchecked"}
+    monkeypatch.undo()
+    broken = RS_LIB + RS_TEST.replace("fn test_g() { assert_eq!(f(), 1); }", "fn test_g() { assert_eq!(f(), 1);")
+    base = {**RS, "src/lib.rs": broken}
+    assert weak(tmp_path / "b", base, rs(broken + "\n")) == {"src/lib.rs": "unchecked"}
+    monkeypatch.setattr(weaken_native, "BUDGET_SECONDS", 0.0)
+    go_base = {**GO, "util_test.go": GO_TEST.replace("package x", "package x\n// helpers")}
+    assert weak(tmp_path / "c", go_base, {"util_test.go": go_base["util_test.go"] + "\n"}) == {"util_test.go": "unchecked"}
+
+
+def test_go_a_return_inside_a_function_literal_is_not_an_early_return(tmp_path):
+    lit = GO_TEST.replace("\tif F() != 2", "\tg := func(a int) int { return a }\n\t_ = g\n\tif F() != 2")
+    assert weak(tmp_path / "a", GO, go(lit)) == {}
+    both = lit.replace("\tg := func", "\tif testing.Short() {\n\t\treturn\n\t}\n\tg := func")
+    assert weak(tmp_path / "b", GO, go(both)) == {"app_test.go": "off"}
+
+
+def test_rust_a_return_inside_a_closure_is_not_an_early_return(tmp_path):
+    for body in ("let g = |a: i32| { return a }; let _ = g(1);", "let g = move |a: i32| -> i32 { return a }; let _ = g(1);",
+                 "let g = || { return; }; g();"):
+        assert weak(tmp_path / str(abs(hash(body))), RS, rs(RS_LIB + RS_TEST.replace("fn test_f() {", f"fn test_f() {{ {body}"))) == {}
+    mixed = RS_TEST.replace("fn test_f() {", "fn test_f() { let g = |a: i32| { return a }; if g(1) == 1 { return; }")
+    assert weak(tmp_path / "m", RS, rs(RS_LIB + mixed)) == {"src/lib.rs": "off"}
+
+
 def test_go_a_skip_the_base_already_had_is_not_named(tmp_path):
     base = {**GO, "app_test.go": GO_TEST.replace("\tif F() != 2", '\tt.Skip("later")\n\tif F() != 2')}
     work = {"app.go": "package x\n\nfunc F() int { return 2 }\n",

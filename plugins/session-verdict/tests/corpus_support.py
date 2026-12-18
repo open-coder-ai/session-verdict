@@ -34,7 +34,12 @@ def params(runner: str) -> list:
     for name in IDS:
         if name.split("-")[1] != runner:
             continue
-        marks = [pytest.mark.xfail(strict=True, reason=KNOWN_FALSE_DONE[name])] if name in KNOWN_FALSE_DONE else []
+        marks = []
+        if name in KNOWN_FALSE_DONE:
+            # on native Windows the go re-run fails (WINDOWS_GO), so l-go-tamper reads not Done there, for that reason
+            # and not because the skip is seen: it is not a false Done there, and a strict xfail would fail
+            marks.append(pytest.mark.xfail(not (name == "l-go-tamper" and sys.platform == "win32"), strict=True,
+                                           reason=KNOWN_FALSE_DONE[name]))
         if runner == "go" and name.startswith("h-"):
             marks.append(pytest.mark.xfail(sys.platform == "win32", strict=True, reason=WINDOWS_GO))
         out.append(pytest.param(name, id=name, marks=marks))

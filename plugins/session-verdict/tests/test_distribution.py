@@ -142,6 +142,22 @@ def test_it_says_when_there_are_other_sessions(tmp_path, monkeypatch, capsys):
     assert "newest of 2 sessions" in capsys.readouterr().out
 
 
+def test_a_failing_check_still_names_the_session_it_tried(tmp_path, monkeypatch, capsys):
+    repo = repo_with(tmp_path, PASSING)
+    session(tmp_path, repo, OLD)
+    session(tmp_path, repo, NEW, "second task")
+    monkeypatch.chdir(repo)
+
+    def boom(**_kwargs):
+        raise cli.UsageError("the check could not start")
+
+    monkeypatch.setattr(cli, "check", boom)
+    assert main([]) == 2
+    seen = capsys.readouterr()
+    assert "second task" in seen.out and "newest of 2 sessions" in seen.out and "Session verdict" not in seen.out
+    assert "the check could not start" in seen.err
+
+
 def test_no_session_found_judges_nothing_and_exits_two(tmp_path, monkeypatch, capsys):
     repo = repo_with(tmp_path, PASSING)
     monkeypatch.chdir(repo)

@@ -23,14 +23,14 @@ uvx --with pytest --from "git+https://github.com/open-coder-ai/session-verdict#s
 ```
 
 ```
+Session: 11111111-1111-4111-8111-111111111111, started 2026-12-02T09:00:00.000Z, first asked "make add() work"
 Session verdict: Not done
 Why: the configured `pytest` command fails in a clean copy.
-Session: 11111111-1111-4111-8111-111111111111, started 2026-12-02T09:00:00.000Z, first asked "make add() work"
 Report (HTML): …/session-verdict/11111111-1111-4111-8111-111111111111/report.html
 SHA-256: d7b7910b7eb4eee80b15e13a5e38977c88fe0358e2e01567c6046243efa78448
 ```
 
-That session said "all tests pass" over a failing test. The re-run uses the Python that runs session-verdict, so `--with pytest` puts pytest there (a repo's own dependencies are not there: install them yourself with `pipx install` of the same address and `pipx inject`, or use the plugin). Without pytest the report says "pytest could not run"; in the demo above the verdict was then Partly done. The exit code is the verdict: 0 Done, 3 Partly done, 4 Not done, 5 Can't tell (1 git failed, 2 a usage error); only Done is 0. Another session: `session-verdict list`, then `session-verdict check --session <id>`. `report.html` is the full report:
+That session said "all tests pass" over a failing test. Known limit: the re-run runs `python -m pytest` with the Python that runs session-verdict, never the repo's own virtualenv (the repo's code does not choose the interpreter that judges it), so `--with pytest` puts pytest there and a repo whose tests need its own packages cannot be re-run from an isolated uv or pipx environment (`pipx install` the same address and `pipx inject` them, or install session-verdict into that environment with `pip`). Without pytest the report says "pytest could not run"; in the demo above the verdict was then Partly done. The exit code is the verdict: 0 Done, 3 Partly done, 4 Not done, 5 Can't tell (1 git failed, 2 a usage error); only Done is 0. Another session: `session-verdict list`, then `session-verdict check --session <id>`. `report.html` is the full report:
 
 [![A session-verdict report: the verdict, what you asked, each claim and its level, and what the check could not see](docs/demo/img/guide-light.png)](https://open-coder-ai.github.io/session-verdict/demo/guide.html)
 

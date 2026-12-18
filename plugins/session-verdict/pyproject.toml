@@ -5,7 +5,6 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "session-verdict"
 version = "0.2.54"
-description = "Check whether an agent session's work was really done."
 requires-python = ">=3.10"
 license = {text = "Apache-2.0"}
 

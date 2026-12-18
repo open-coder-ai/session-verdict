@@ -1646,7 +1646,8 @@ It checks:
 - that a final claim ("all tests pass", "lint is clean") is backed by a run in the session, judged per command;
 - that the repo's own test commands pass when re-run on a clean copy of the tree;
 - that a subagent's report agrees with its own record;
-- what you asked for: the agent lists your asks in `asks.json` with a test for each, and the check marks an ask Met
+- what you asked for (optional): the agent can list your asks in `asks.json` with a test for each, and the check marks
+  an ask Met
   only when that test is in the clean re-run, passed there, and calls a changed top-level function (plain or
   module-qualified, resolved through the test file's imports; a test written in this work must also assert
   something, and its row says so). A failed test gives Not met; everything else, including a changed method, is Not
@@ -1661,6 +1662,10 @@ It checks:
   `hookimpl` gets no Met at all. Met is not proof against a session that deliberately tampers with pytest; it re-runs
   the session's own tests;
 - that no file changed without an agent record to explain it, and that nothing was left uncommitted.
+
+Asks are optional. With no `asks.json`, or a runner other than pytest, the check grades the final claims and the clean
+re-run alone: the report has no "What you asked" section (or shows each ask Not shown), and the verdict is the same,
+because asks do not change it.
 
 It does not:
 
@@ -1702,3 +1707,7 @@ in a session, and the report says "recorded by the hook, not independent".
 
 **Where are the details?** [docs/reference.md](reference.md) holds how the commands are found, the optional per-repo file, the two ways to run it (in
 session, and after the fact) and every named limit. [docs/design.md](design.md) holds the design.
+
+## The re-run's Python (SV-DISTRIBUTION)
+
+A re-run step that starts with `python` or `python3` and finds none on its minimal PATH runs with the Python that runs session-verdict, and `python -m pytest` always starts through that Python. The repo's own virtualenv is never chosen: which interpreter judges a repo is not something the repo's files decide, and using one would run repo-controlled code outside the re-run's rules. Run from `uvx` or `pipx run`, that Python is an isolated environment: it holds only what was installed with it (`uvx --with pytest`), so a repo whose tests import its own packages cannot be re-run there; for a missing pytest I measured "pytest could not run" and Partly done, not Done. Install session-verdict into an environment that holds the repo's packages to avoid it. This was not changed in 0.2.49, so no verdict changed.

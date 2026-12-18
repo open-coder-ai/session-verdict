@@ -48,6 +48,6 @@ Send the agent a fix message. After the check, write it with the skill's Next st
 
 ---
 Earlier claims: 8, not judged (listed in the record).
-The re-run is not a sandbox, and cleanup of what it started is best effort.
+The re-run is not a sandbox, and cleanup of what it started is best effort. A clean checkout is not a sandbox either: the re-run runs the code of the repo itself.
 Session 2e9f... | repo branch fix/z | head 9f8e7d6 | tree 3c4d5e6 | base main @ 5f6e7d8 (from `--base`) | run independently
 Report schema 1 | record: ~/.local/state/session-verdict/2e9f.../record.json

@@ -49,6 +49,6 @@ An action done by a script, another session or a person is not seen.
 
 ---
 Earlier claims: 0.
-The re-run is not a sandbox, and cleanup of what it started is best effort.
+The re-run is not a sandbox, and cleanup of what it started is best effort. A clean checkout is not a sandbox either: the re-run runs the code of the repo itself.
 Session e1a1... | repo branch main | head 6759658 | tree 36ae827 | base 2eec08c (from `--base`) | run independently
 Report schema 1 | record: …/state/session-verdict/e1a1.../record.json

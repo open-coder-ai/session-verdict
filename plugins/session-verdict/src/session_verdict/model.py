@@ -170,6 +170,7 @@ class RerunResult:
     per_test: tuple[tuple[str, str], ...] = ()
     results_untrusted: bool = False
     fails_at_base: bool = False  # the same tests also fail when the command is run at the base commit
+    environment: bool = False  # could not run because of the environment (a tool, a dependency, a file, a service, time)
 
 
 @dataclass(frozen=True)

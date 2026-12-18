@@ -29,7 +29,7 @@ if sys.argv[1:2] == ["record-base"]:
     try:
         from session_verdict.basefile import run
 
-        raise SystemExit(run())
+        raise SystemExit(run(args=sys.argv[2:]))
     except Exception:  # noqa: BLE001
         raise SystemExit(0)
 

@@ -1,6 +1,6 @@
 {
   "name": "session-verdict",
-  "version": "0.2.49",
+  "version": "0.2.64",
   "description": "Judges whether a Factory Droid session's work was really done, from its transcript and a clean re-run.",
   "author": {
     "name": "open-coder-ai"

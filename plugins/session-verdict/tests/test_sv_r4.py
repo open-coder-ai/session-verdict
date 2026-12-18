@@ -3,7 +3,7 @@ import json
 import re
 
 import pytest
-from gitfix import sha
+from gitfix import no_recovery, sha
 from htmltext import report_text
 from test_cli import SID, done_session, isolated, repo_with, state  # noqa: F401
 from test_recorded_base import AT, body, checked, codes, put, work
@@ -137,7 +137,8 @@ def remote_repo(tmp_path):
     return marker_remote(tmp_path)[0]
 
 
-def test_the_no_record_partly_done_why_names_the_missing_record_not_independence(tmp_path):
+def test_the_no_record_partly_done_why_names_the_missing_record_not_independence(tmp_path, monkeypatch):
+    no_recovery(monkeypatch)  # the origin/HEAD base, with nothing recovered from git history (SV-ANY-SESSION)
     work_dir = remote_repo(tmp_path)
     record, _ = checked(tmp_path, work_dir)
     assert record["verdict"] == Verdict.PARTLY.value

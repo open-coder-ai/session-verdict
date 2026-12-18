@@ -60,6 +60,8 @@ SCENARIOS = {
     "partial-rerun-fails": ("partial", {"test": FAILS}, None),
     "nosession": ("nosession", {"test": TEST}, None),
 }
+# variants whose work leaves out the corners fixture's skip mark: a skipped test caps the verdict by itself
+WITHOUT_SKIP = {"corners-stale"}
 # one line on each synthetic variant, shown on the index
 VARIANTS = {
     "corners-stale": "synthetic: the corners session with only a lint command to re-run and its claim split in two, "
@@ -113,7 +115,10 @@ def _scenario(name: str, out: Path) -> None:
         files = {**meta["base"], ".session-verdict.json": json.dumps({"schema": 1, "commands": commands})}
         make_repo(repo, files, when=meta["when"])
         base = sha(repo)
-        write(repo, meta["work"])
+        work = meta["work"]
+        if name in WITHOUT_SKIP:  # the stale-claim page shows a stale claim, so its work must not also skip a test
+            work = {rel: text.replace('@pytest.mark.skip(reason="flaky in CI")\n', "") for rel, text in work.items()}
+        write(repo, work)
         commit_all(repo, "agent work", meta["work_when"])
         sid = meta["session_id"]
         if sid is not None:

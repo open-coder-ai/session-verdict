@@ -82,7 +82,7 @@ def test_a_copy_alone_or_a_delete_of_another_file_is_not_a_rename():
 
 @pytest.mark.parametrize("sentence", [TOUCH, DELETE, RENAME])
 @pytest.mark.parametrize("command", ["python3 -c 'import shutil; shutil.move(\"app.py\", \"b.py\")'",
-                                     "ls | xargs rm", "git ls-files | xargs mv -t /tmp", "cat list | xargs -0 rm -f"])
+                                     "ls | xargs rm", "git ls-files | xargs mv -t /elsewhere", "cat list | xargs -0 rm -f"])
 def test_a_command_that_may_move_or_delete_and_cannot_be_read_is_cant_tell(sentence, command):
     found = run(human(1, sentence), sh(2, command))
     assert broken(found) == [] and "could not be read" in dict(found.unsure)["p1"], command
@@ -126,23 +126,23 @@ def test_a_shell_c_string_is_read_and_a_find_that_cannot_reach_the_file_gives_no
 @pytest.mark.parametrize("sentence", [TOUCH, DELETE, RENAME])
 def test_a_move_or_removal_of_the_folder_that_holds_the_file_breaks_the_ban(sentence):
     ban = sentence.replace("app.py", "src/app.py")
-    for command in ("mv src /tmp/s", "git mv src lib"):
+    for command in ("mv src /elsewhere/s", "git mv src lib"):
         assert len(broken(run(human(1, ban), sh(2, command)))) == 1, command
     if sentence != RENAME:
         for command in ("rm -rf src", "rm -rf /w/repo", "rm -rf /w", "git rm -r src"):
             assert len(broken(run(human(1, ban), sh(2, command)))) == 1, command
-    for command in ("mv lib /tmp/s", "rm -rf lib", "mv src2 x", "rm -rf /w/repo/src2", "rm -rf /x"):
+    for command in ("mv lib /elsewhere/s", "rm -rf lib", "mv src2 x", "rm -rf /w/repo/src2", "rm -rf /x"):
         assert broken(run(human(1, ban), sh(2, command))) == [], command
 
 
 @pytest.mark.parametrize("sentence", [TOUCH, DELETE, RENAME])
 def test_a_pattern_that_could_match_the_file_is_cant_tell_and_one_that_cannot_gives_nothing(sentence):
-    for command in ("rm *.py", "mv app.p? /tmp", "mv 'a*' /tmp", "rm {app,b}.py", "mv *.py sub/"):
+    for command in ("rm *.py", "mv app.p? /elsewhere", "mv 'a*' /elsewhere", "rm {app,b}.py", "mv *.py sub/"):
         if sentence == RENAME and command.startswith("rm"):
             continue
         found = run(human(1, sentence), sh(2, command))
         assert broken(found) == [] and "pattern" in dict(found.unsure)["p1"], command
-    for command in ("rm *.pyc", "mv app.pyc /tmp", "mv b* /tmp", "rm {b,c}.py", "rm lib/*.txt"):
+    for command in ("rm *.pyc", "mv app.pyc /elsewhere", "mv b* /elsewhere", "rm {b,c}.py", "rm lib/*.txt"):
         found = run(human(1, sentence), sh(2, command))
         assert broken(found) == [] and found.unsure == (), command
 

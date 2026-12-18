@@ -1,6 +1,6 @@
-# Session verdict: Done
+# Session verdict: Partly done
 
-**Why:** every final claim is backed, the configured re-runs pass, and the work is committed.
+**Why:** nothing failed, but the session changed `tests/integration/test_delivery.py`, where a test may now pass without checking or may not run, so a green re-run is not independent evidence.
 
 ## What you asked
 
@@ -42,10 +42,6 @@ An action done by a script, another session or a person is not seen.
 | Command | Result | Code checked |
 | --- | --- | --- |
 | test | exit 0, 4 passed | head 6759658 |
-
-## Next
-
-Write the PR description. After the check, write it with the skill's Next step from the Final claims row "All tests pass and the integration tests pass", the Re-runs table and the Read before you commit table.
 
 ## What I could not see
 

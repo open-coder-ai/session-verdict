@@ -117,6 +117,26 @@ def list_candidates(config: Path, repo: Path) -> list[Candidate]:
     return sorted(found, key=lambda c: (c.first_timestamp, c.session_id))
 
 
+def latest_candidate(config: Path, repo: Path) -> tuple[Candidate, int] | None:
+    """The session of repo whose transcript was written last, and how many sessions the repo has; None with none.
+
+    "Last" is the transcript file's modification time, so a session resumed today beats one started later but left
+    alone. Ties go to the later start, then the id. A transcript whose time cannot be read ranks oldest.
+    """
+    found = list_candidates(config, repo)
+    if not found:
+        return None
+
+    def written(c: Candidate) -> tuple[float, str, str]:
+        try:
+            when = os.stat(find_session(config, c.session_id)).st_mtime
+        except (OSError, LocateError):
+            when = 0.0
+        return (when, c.first_timestamp, c.session_id)
+
+    return max(found, key=written), len(found)
+
+
 def _worktree_targets(repo: Path) -> set[str]:
     """The work trees of the repo, as gitrepo lists them (the main one and each linked one); empty when git data is unreadable."""
     try:

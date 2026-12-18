@@ -3,7 +3,8 @@
   "pytest_lines": [
     "(?<![\\w-])-[km](?![\\w-])",
     "(?<![\\w-])--(deselect|ignore|ignore-glob|co|collect-only|lf|last-failed|sw|stepwise|sw-skip|ff|failed-first|nf|new-first)(?![\\w-])",
-    "-p\\s*no:",
+    "(?<![\\w-])-p\\s*[\\w.:]+",
+    "continue-on-collection-errors",
     "(?<![\\w-])-x(?![\\w-])|--exitfirst|--maxfail",
     "testpaths|python_files|python_classes|python_functions|norecursedirs|collect_ignore|xfail_strict|confcutdir|rootdir|skip|xfail"
   ],

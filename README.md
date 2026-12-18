@@ -34,10 +34,11 @@ Then run `/session-verdict` in a session. The plugin's SessionStart hook records
 begins; `/session-verdict` checks the session from inside and re-runs your tests, found from the repo's own files, from
 that recorded base. Nothing is asked of your repo: no file to add.
 
-The session-start hook command is written for a POSIX shell (sh, bash, zsh), and before it looks for Python it drops
-every empty and relative entry, and every entry under the repo (the folder it started in, or the nearest parent with a
-`.git`, unless that is your home folder), from `PATH`, so a `python3` planted in a repo does not run (best effort: it
-sees only the folder the client started the hook in; the Copilot PowerShell variant checks that folder only). On Windows that means Git Bash or WSL; cmd.exe is
+The session-start hook command is written for a POSIX shell (sh, bash, zsh), and before it runs a Python it resolves that
+program's real path (`..` and symlinks followed, case ignored) and refuses it when it sits under the outermost folder
+with a `.git` above the folder the client started the hook in, so a `python3` planted in a repo does not run (a repo at
+your home folder counts, so a Python under it is refused too; the Copilot PowerShell variant is inert and only checks
+the starting folder). On Windows that means Git Bash or WSL; cmd.exe is
 not supported and stops with one error line, so no base is recorded. The Copilot package also has a PowerShell
 variant that does the same. None of this has been seen on a real Windows machine.
 

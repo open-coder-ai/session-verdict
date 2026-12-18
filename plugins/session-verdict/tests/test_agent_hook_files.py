@@ -67,11 +67,7 @@ AGENT = {"claude": None, "codex": "codex_cli", "droid": "factory_droid", "gemini
          "copilot": "copilot", "kimi": "kimi_code"}
 
 
-GUARD = ('SV_HOOK_NEEDS_GIT_BASH_OR_WSL_NOT_CMD=1 true && set -f && p=$PWD && t=$p && '
-         'while [ -n "$t" ] && [ ! -e "$t/.git" ]; do t=${t%/*}; done && case $t in "" | "$HOME") t=$p ;; esac && '
-         'n= && IFS=: && '
-         'for d in $PATH; do case $d in /*) case $d/ in "$t"/*) ;; *) case $n in "") n=$d ;; *) n=$n:$d ;; esac ;; '
-         'esac ;; esac; done && unset IFS && PATH=$n && ')
+GUARD = 'SV_HOOK_NEEDS_GIT_BASH_OR_WSL_NOT_CMD=1 true && set -f && sv() { o=$(command -v "$1"); case $o in /*) ;; *) return 1 ;; esac; b=$o; i=0; while :; do d=$(cd "${b%/*}/" && pwd -P); case $d in "") return 1 ;; esac; b=${d%/}/${b##*/}; if [ -L "$b" ] && [ $i -lt 20 ]; then i=$((i+1)); l=$(/usr/bin/readlink "$b"); case $l in "") return 1 ;; /*) b=$l ;; *) b=${d%/}/$l ;; esac; else break; fi; done; t=$(pwd -P); r=; while [ -n "$t" ]; do if [ -e "$t/.git" ]; then r=$t; fi; t=${t%/*}; done; case $r in "") r=$(pwd -P) ;; esac; x=$(printf %s "$b" | /usr/bin/tr A-Z a-z); y=$(printf %s "$r" | /usr/bin/tr A-Z a-z); case $x/ in "${y%/}"/*) return 1 ;; esac; shift; "$o" "$@"; } && '
 
 
 def expected_command(root, agent=None):
@@ -80,7 +76,7 @@ def expected_command(root, agent=None):
     Windows launcher, python. Every interpreter is in the last `&&` operand, so a shell that stops the chain (cmd.exe)
     runs none of them."""
     one = f'-I "{root}/scripts/session-verdict" record-base' + (f" --agent {agent}" if agent else "")
-    return GUARD + "(" + " || ".join(f"{name} {one}" for name in NAMES) + ")"
+    return GUARD + "(" + " || ".join(f"sv {name} {one}" for name in NAMES) + ")"
 
 
 def hook_command(agent):
@@ -172,6 +168,8 @@ posix_only = pytest.mark.skipif(os.name == "nt", reason="the hook command is run
 def run_hook(tmp_path, repo, command, path, root_var="CLAUDE_PLUGIN_ROOT", payload=None, root=PLUGIN, cwd=None):
     env = {"PATH": path, "HOME": str(tmp_path / "home"), "XDG_STATE_HOME": str(tmp_path / "state"),
            root_var: str(root)}
+    if cwd is not None:
+        env["PWD"] = str(cwd)  # a client's logical working folder, as a shell inherits it
     payload = payload or {"session_id": SID, "cwd": str(repo), "hook_event_name": "SessionStart", "source": "startup"}
     return subprocess.run(["/bin/sh", "-c", command], input=json.dumps(payload).encode(), capture_output=True,
                           env=env, cwd=cwd or repo, timeout=120, check=False)
@@ -261,21 +259,124 @@ def test_a_python_outside_the_repo_still_runs_when_the_hook_starts_in_a_subfolde
     assert (tmp_path / "state" / "session-verdict" / SID / "base.json").exists()
 
 
+def recorded(tmp_path):
+    return (tmp_path / "state" / "session-verdict" / SID / "base.json").exists()
+
+
+def plant(folder, tmp_path, label):
+    folder.mkdir(parents=True, exist_ok=True)
+    program = folder / "python3"
+    program.write_text(f'#!/bin/sh\necho "planted-{label}" >> "{tmp_path}/MARK"\n', encoding="utf-8")
+    program.chmod(0o755)
+    return program
+
+
+def refused(tmp_path, repo, path, cwd=None, root=PLUGIN):
+    done = run_hook(tmp_path, repo, hook_command("claude"), path, cwd=cwd, root=root)
+    assert done.stdout == b""
+    assert not (tmp_path / "MARK").exists(), (tmp_path / "MARK").read_text()
+
+
 @posix_only
-def test_a_repo_at_the_home_folder_does_not_drop_the_home_bin_entries(tmp_path):
-    """A dotfiles repo at $HOME must not empty PATH: with the repo's top equal to HOME the guard falls back to the
-    starting folder, so a python under HOME/bin outside it is still found."""
+def test_a_repo_at_the_home_folder_is_still_refused(tmp_path):
+    """A planted python3 in a repo that is HOME runs nothing: the repo's root is HOME, not a fallback to allow."""
     repo, _ = planted_repo(tmp_path)
     home = tmp_path / "home"
     (home / ".git").mkdir()
     work = home / "work"
     work.mkdir()
-    bindir = home / "bin"
-    bindir.mkdir()
-    (bindir / "python3").symlink_to(sys.executable)
-    done = run_hook(tmp_path, repo, hook_command("claude"), f"{bindir}:/usr/bin:/bin", cwd=work)
-    assert done.returncode == 0
-    assert (tmp_path / "state" / "session-verdict" / SID / "base.json").exists()
+    plant(home / "bin", tmp_path, "home-bin")
+    refused(tmp_path, repo, f"{home / 'bin'}:{Path(sys.executable).parent}:/usr/bin:/bin", cwd=work)
+
+
+@posix_only
+def test_a_dotdot_in_a_path_entry_does_not_hide_the_repo(tmp_path):
+    repo, _ = planted_repo(tmp_path)
+    plant(repo / "bin", tmp_path, "dotdot")
+    sub = repo / "sub"
+    sub.mkdir()
+    (tmp_path / "other").mkdir()
+    refused(tmp_path, repo, f"{tmp_path}/other/../repo/bin:{Path(sys.executable).parent}:/usr/bin:/bin", cwd=sub)
+
+
+@posix_only
+def test_a_symlinked_working_folder_does_not_hide_the_repo(tmp_path):
+    repo, _ = planted_repo(tmp_path)
+    plant(repo / "bin", tmp_path, "linked-cwd")
+    (repo / "sub").mkdir()
+    link = tmp_path / "alias"
+    link.symlink_to(repo / "sub", target_is_directory=True)  # the client's logical folder, which is not under repo
+    refused(tmp_path, repo, f"{repo / 'bin'}:{Path(sys.executable).parent}:/usr/bin:/bin", cwd=link)
+
+
+@posix_only
+def test_a_path_entry_or_a_program_that_links_into_the_repo_is_refused(tmp_path):
+    repo, _ = planted_repo(tmp_path)
+    plant(repo / "bin", tmp_path, "linked-entry")
+    outside = tmp_path / "tools"
+    outside.mkdir()
+    (tmp_path / "entry").symlink_to(repo / "bin", target_is_directory=True)
+    (outside / "python3").symlink_to(repo / "bin" / "python3")  # a program outside the repo that links into it
+    rest = f"{Path(sys.executable).parent}:/usr/bin:/bin"
+    (repo / "sub").mkdir()
+    refused(tmp_path, repo, f"{tmp_path / 'entry'}:{rest}", cwd=repo / "sub")
+    refused(tmp_path, repo, f"{outside}:{rest}", cwd=repo / "sub")
+
+
+@posix_only
+def test_a_submodule_does_not_stop_the_climb_at_the_submodule(tmp_path):
+    repo, _ = planted_repo(tmp_path)
+    sub = repo / "deps" / "lib"
+    sub.mkdir(parents=True)
+    (sub / ".git").write_text("gitdir: ../../.git/modules/lib\n", encoding="utf-8")
+    plant(repo / "bin", tmp_path, "super")
+    refused(tmp_path, repo, f"{repo / 'bin'}:{Path(sys.executable).parent}:/usr/bin:/bin", cwd=sub)
+
+
+@posix_only
+def test_a_path_entry_spelled_in_another_case_is_refused_where_the_filesystem_ignores_case(tmp_path):
+    repo, _ = planted_repo(tmp_path)
+    plant(repo / "bin", tmp_path, "case")
+    swapped = Path(str(repo / "bin").swapcase())
+    if not swapped.exists():
+        pytest.skip("this filesystem is case-sensitive")
+    refused(tmp_path, repo, f"{swapped}:{Path(sys.executable).parent}:/usr/bin:/bin")
+
+
+@posix_only
+def test_a_system_python_a_venv_and_a_shim_outside_the_repo_still_run(tmp_path):
+    repo, _ = planted_repo(tmp_path)
+    shim = tmp_path / "shims"
+    shim.mkdir()
+    (shim / "python3").write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n', encoding="utf-8")
+    (shim / "python3").chmod(0o755)
+    venv = tmp_path / "venv" / "bin"
+    venv.mkdir(parents=True)
+    (venv / "python3").symlink_to(sys.executable)
+    for entry in (str(Path(sys.executable).parent), str(shim), str(venv)):
+        for stale in (tmp_path / "state",):
+            if stale.exists():
+                import shutil
+                shutil.rmtree(stale)
+        done = run_hook(tmp_path, repo, hook_command("claude"), f"{entry}:/usr/bin:/bin", cwd=repo)
+        assert done.returncode == 0, done.stderr
+        assert recorded(tmp_path), entry
+
+
+GIT_BASH = Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Git" / "bin" / "bash.exe"
+
+
+@pytest.mark.skipif(os.name != "nt" or not GIT_BASH.exists(), reason="needs Git Bash on Windows")
+def test_git_bash_on_windows_runs_a_normal_python_and_records_the_base(tmp_path):
+    repo, _ = planted_repo(tmp_path)
+    env = dict(os.environ, HOME=str(tmp_path / "home"), XDG_STATE_HOME=str(tmp_path / "state"),
+               LOCALAPPDATA=str(tmp_path / "state"), CLAUDE_PLUGIN_ROOT=str(PLUGIN))
+    payload = {"session_id": SID, "cwd": str(repo), "hook_event_name": "SessionStart", "source": "startup"}
+    done = subprocess.run([str(GIT_BASH), "-c", hook_command("claude")], input=json.dumps(payload).encode(),
+                          capture_output=True, env=env, cwd=repo, timeout=120, check=False)
+    assert done.returncode == 0, (done.stdout, done.stderr)
+    found = list((tmp_path / "state").rglob("base.json"))
+    assert found, (done.stdout, done.stderr)
 
 
 @posix_only

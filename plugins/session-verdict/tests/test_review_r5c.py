@@ -3,7 +3,7 @@ import json
 import re
 
 import pytest
-from gitfix import run, sha
+from gitfix import no_recovery, run, sha
 from htmltext import report_text
 from test_cli import SID, done_session, state
 from test_review_b_base import START, T1, T3, clone, isolated  # noqa: F401
@@ -38,7 +38,8 @@ def not_read(tmp_path, work, marker, *args):
     return report
 
 
-def test_a_fresh_clone_with_the_default_base_reads_no_setting_and_runs_nothing(tmp_path):
+def test_a_fresh_clone_with_the_default_base_reads_no_setting_and_runs_nothing(tmp_path, monkeypatch):
+    no_recovery(monkeypatch)  # the origin/HEAD base, with nothing recovered from git history (SV-ANY-SESSION)
     work, marker, base = marker_remote(tmp_path)
     resolved = resolve_base(work, None, START)
     assert resolved.commit == base and resolved.independent is False
@@ -125,7 +126,8 @@ def test_the_help_text_names_only_a_commit_id(capsys):
     assert "a commit id taken before the session" in text and "not independent" in text and "--base SHA" in text
 
 
-def test_a_partly_done_with_no_rerun_never_says_a_rerun_happened(tmp_path):
+def test_a_partly_done_with_no_rerun_never_says_a_rerun_happened(tmp_path, monkeypatch):
+    no_recovery(monkeypatch)  # the origin/HEAD base, with nothing recovered from git history (SV-ANY-SESSION)
     work, marker, base = marker_remote(tmp_path)
     report = " ".join(checked(tmp_path, work).split())
     assert report.startswith("# Session verdict: Partly done") and not marker.exists()

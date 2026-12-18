@@ -57,6 +57,7 @@ steps are described in [docs/design.md](docs/design.md), and every limit in [doc
 
 - [Guided walkthrough](https://open-coder-ai.github.io/session-verdict/demo/guide.html) and [all demo reports](https://open-coder-ai.github.io/session-verdict/demo/index.html), made by running this tool on fixture sessions; the same as Markdown in [docs/demo/](docs/demo/).
 - [docs/reference.md](docs/reference.md): the agent matrix ([Other agents](docs/reference.md#other-agents-2026-12-13)), [what it checks and what it does not](docs/reference.md#what-it-checks-and-what-it-does-not) (the threat notes and the Met rules), the [FAQ](docs/reference.md#faq), the [quick start](docs/reference.md#quick-start) that builds a demo session, and every named limit. macOS is not claimed as supported.
+- [docs/action.md](docs/action.md): the GitHub Action that reports the verdict on a pull request. It runs the repo's own tests, so use `pull_request`, never `pull_request_target`.
 - [docs/design.md](docs/design.md): the design.
 
 ## Develop

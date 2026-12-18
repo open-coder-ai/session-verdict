@@ -45,6 +45,11 @@ def _fix():
     for new in reversed(first):  # the clean copy before an installed copy of the same package
         sys.path.remove(new)
         sys.path.insert(0, new)
+    for rel in reversed([r for r in os.environ.get("SV_DEPS_ROOTS", "").split(os.pathsep) if r]):
+        where = os.path.normpath(os.path.join(tree, rel))  # an installed copy of a repo package must not win
+        if where in sys.path:
+            sys.path.remove(where)
+        sys.path.insert(0, where)
     src = os.path.join(tree, "src")
     if os.path.isdir(src) and src not in sys.path:
         sys.path.insert(0, src)

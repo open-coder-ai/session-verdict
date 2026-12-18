@@ -142,7 +142,13 @@ so when the check knows when the session started it makes these visible to the r
   manifest change that was committed during the session counts only with a typed `--base`.
 - Best effort, stated plainly: timestamps and RECORD files can be forged by a process that can write to your environment,
   and an environment you changed yourself after the session reads as changed. A clean environment plus a typed `--base`
-  remains the independent path. With no environment found, or no recorded session start, the re-run is as strict as before.
+  remains the independent path. Known limits: the check has no snapshot of the environment from the session's start, so
+  it cannot see a change made and then given an old time, a change to a folder's own time, or a forged RECORD for a
+  package whose files were all touched; an install record is used only to name a package, and a package counts as
+  added in the session only when every file it lists is newer than the session start. The leak check runs inside the
+  step's Python, so a test could switch it off. A virtualenv made during the session is refused (every file in it is new),
+  the same as a could-not-run before. The environment's own interpreter is never run to inspect it. Windows, and
+  virtualenvs made with `--system-site-packages`, are unmeasured outside the tests. With no environment found, or no recorded session start, the re-run is as strict as before.
 
 The shape of the per-repo file and of a `.session-verdict.json` at the base:
 

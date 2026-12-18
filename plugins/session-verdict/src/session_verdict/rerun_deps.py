@@ -22,8 +22,7 @@ import os
 import re
 import shlex
 import shutil
-import subprocess
-import tempfile
+import sys
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 
@@ -54,6 +53,7 @@ class Deps:
     root: Path | None = None  # a virtualenv
     node: Path | None = None  # the repo's node_modules (POSIX only)
     own: tuple[str, ...] = ()  # top-level names of the repo's own packages, as the clean copy holds them
+    roots: tuple[str, ...] = ()  # folders of the copy that must come first on the path (see own_names)
     refused: str | None = None
     allowed: tuple[str, ...] = ()  # packages added during the session that a manifest or lockfile change explains
 
@@ -118,51 +118,86 @@ def _sites(root: Path) -> list[Path]:
     return [p for p in dict.fromkeys(found) if p.is_dir()]
 
 
-def own_names(tree: Path) -> tuple[str, ...]:
-    """Top-level importable names the clean copy holds (`<x>/__init__.py`, `<x>.py`, and the same under `src`)."""
+def own_names(tree: Path, deps: Deps | None = None) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """The importable names of the repo's own code, as the clean copy holds it, and the folders (relative to the copy) that
+    must come first on the path: every package root anywhere in the copy (a folder with `__init__.py` whose parent has none,
+    which covers `libs/helper/helper` and namespace folders) and the `.py` modules at the top and in `src`. The folders are
+    those whose package an installed copy in the environment would shadow."""
+    skip = {"node_modules", "site-packages", "venv", "env", "build", "dist", "target"}
+    sites = _sites(deps.root) if deps is not None and deps.root is not None else []
+    installed = {p.name.removesuffix(".py") for site in sites for p in site.iterdir()} if sites else set()
     names: list[str] = []
-    for base in (tree, tree / "src"):
-        try:
-            entries = sorted(os.scandir(base), key=lambda e: e.name)
-        except OSError:
-            continue
-        for e in entries:
-            stem = e.name.removesuffix(".py")
-            if not stem.isidentifier():
-                continue
-            if (e.is_dir(follow_symlinks=False) and os.path.isfile(os.path.join(e.path, "__init__.py"))) or \
-                    (e.is_file(follow_symlinks=False) and e.name.endswith(".py")):
-                names.append(stem)
-    return tuple(dict.fromkeys(names))[:200]
+    roots: list[str] = []
+    for dirpath, dirnames, filenames in os.walk(tree):
+        depth = len(Path(dirpath).relative_to(tree).parts)
+        dirnames[:] = sorted(d for d in dirnames if not d.startswith(".") and d not in skip) if depth < 6 else []
+        here = Path(dirpath)
+        if "__init__.py" in filenames and not (here.parent / "__init__.py").is_file() and here != tree and here.name.isidentifier():
+            names.append(here.name)
+            if here.name in installed:
+                roots.append(here.parent.relative_to(tree).as_posix())
+        elif here == tree or here == tree / "src":
+            names += [f[:-3] for f in filenames if f.endswith(".py") and f[:-3].isidentifier()]
+    return tuple(dict.fromkeys(names))[:200], tuple(dict.fromkeys(roots))[:20]
 
 
 def _norm(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
+_QUOTED = re.compile(r"""["']([^"']+)["']""")
+_LEAD = re.compile(r"""^[\s"'/-]*(@?[A-Za-z0-9][A-Za-z0-9._/-]*)""")
+
+
+def _strip_comment(line: str, json_file: bool) -> str:
+    """The line without a `#` comment (a whole-line one, or one after whitespace); JSON has none."""
+    if json_file:
+        return line
+    return re.sub(r"(^|\s)#.*$", "", line)
+
+
+def _line_names(line: str, json_file: bool) -> set[str]:
+    """The package names a manifest line can name: the first word of each quoted string (a requirement or a key), the key
+    before `=` or `:`, and the first word of a bare line (a requirements.txt entry). A comment names nothing."""
+    text = _strip_comment(line, json_file).strip()
+    if not text or text.startswith("-"):
+        return set()
+    out = set()
+    for quoted in _QUOTED.findall(text):
+        out.add(quoted.rsplit("node_modules/", 1)[-1])
+        got = _LEAD.match(quoted)
+        if got:
+            out.add(got.group(1))
+    if not json_file or not _QUOTED.search(text):
+        got = _LEAD.match(text.split("=")[0].split(":")[0] if "=" in text or ":" in text else text)
+        if got:
+            out.add(got.group(1).split("@")[0] or got.group(1))
+            out.add(got.group(1))
+    return {_norm(n.split("@")[0] if not n.startswith("@") else "@" + n[1:].split("@")[0]) for n in out if n}
+
+
 def manifest_tokens(top: Path, base: str | None) -> tuple[set[str], tuple[str, ...]]:
-    """The names in the lines the work added to dependency manifests and lockfiles, since the base (else HEAD), and the
-    files that changed; untracked manifests count whole."""
+    """The package names in the lines the work added to dependency manifests and lockfiles, since the base (else HEAD), and
+    the files that changed; untracked manifests count whole. Comments name nothing."""
     specs = [f":(glob)**/{m}" for m in _MANIFESTS] + list(_MANIFESTS)
-    text, files = "", []
+    names: set[str] = set()
+    files: list[str] = []
     try:
         diff = git(top, "diff", "--no-ext-diff", "--no-color", "-U0", base or "HEAD", "--", *specs, check=False)
+        current = ""
         for line in diff.splitlines():
             if line.startswith("+++ "):
-                files.append(line[4:].removeprefix("b/"))
+                current = line[4:].removeprefix("b/")
+                files.append(current)
             elif line.startswith("+"):
-                text += line[1:] + "\n"
+                names |= _line_names(line[1:], current.endswith(".json"))
         for path in git(top, "ls-files", "-z", "--others", "--exclude-standard", "--", *specs, check=False).split("\0"):
             if path and (top / path).is_file():
                 files.append(path)
-                text += (top / path).read_text(encoding="utf-8", errors="replace") + "\n"
+                for line in (top / path).read_text(encoding="utf-8", errors="replace").splitlines():
+                    names |= _line_names(line, path.endswith(".json"))
     except (GitError, OSError):
         pass
-    names: set[str] = set()
-    for token in _TOKEN.findall(text):
-        names.add(_norm(token))
-        if "node_modules/" in token:
-            names.add(_norm(token.rsplit("node_modules/", 1)[1]))
     return names, tuple(dict.fromkeys(files))
 
 
@@ -234,15 +269,19 @@ def _digest_matches(path: str, spec: str) -> bool:
 
 
 def _py_facts(root: Path) -> tuple[bytes, str] | None:
-    """The environment Python's bytecode magic number and cache tag, or None when it cannot be asked."""
+    """The bytecode magic number and cache tag for the environment's Python, read from pyvenv.cfg and this checker's own
+    Python (never by running the environment's interpreter: a planted `.pth` would run). None when the versions differ."""
     try:
-        done = subprocess.run([str(_program(root)), "-I", "-c",
-                               "import importlib.util,sys;print(importlib.util.MAGIC_NUMBER.hex(),sys.implementation.cache_tag)"],
-                              cwd=tempfile.gettempdir(), stdin=subprocess.DEVNULL, capture_output=True, timeout=30, check=False)
-        magic, tag = done.stdout.decode().split()
-        return bytes.fromhex(magic), tag
-    except (OSError, ValueError, subprocess.SubprocessError):
+        cfg = (root / "pyvenv.cfg").read_text(encoding="utf-8", errors="replace")
+        found = re.search(r"^version(?:_info)?\s*=\s*(\d+)\.(\d+)", cfg, re.MULTILINE)
+        implementation = re.search(r"^implementation\s*=\s*(\S+)", cfg, re.MULTILINE)
+    except OSError:
         return None
+    if found is None or (int(found.group(1)), int(found.group(2))) != sys.version_info[:2] or \
+            (implementation is not None and implementation.group(1).lower() != sys.implementation.name):
+        return None
+    import importlib.util
+    return importlib.util.MAGIC_NUMBER, sys.implementation.cache_tag
 
 
 def _own_pyc(path: str, facts: tuple[bytes, str] | None, start_ns: int) -> bool:
@@ -294,6 +333,21 @@ def _installed(root: Path, top: Path) -> tuple[dict[str, tuple[str, str]], dict[
             except (OSError, csv.Error):
                 continue
     return files, needs, own
+
+
+def fresh_check(files: Mapping[str, tuple[str, str]], name: str, start_ns: int) -> set[str]:
+    """{name} when every file the install record lists for it (a `.pyc` aside) that exists is newer than the session start,
+    as a fresh install leaves them; else empty. A row added to an old package's record leaves its other files old."""
+    for path, (owner, _hash) in files.items():
+        if owner != name or path.endswith(".pyc"):
+            continue
+        try:
+            st = os.lstat(path)
+        except OSError:
+            continue
+        if max(st.st_mtime_ns, st.st_ctime_ns) <= start_ns:
+            return set()
+    return {name}
 
 
 def _closure(names: set[str], needs: Mapping[str, set[str]]) -> set[str]:
@@ -367,6 +421,10 @@ def check(deps: Deps, start: float | None, session_installs: Iterable[str], base
                     loose.append(os.path.relpath(path, deps.root) + " (differs from the install record)")
                 else:
                     touched.setdefault(owner[0], []).append(path)
+            for n in sorted(touched):
+                if n not in mine and n not in fresh_check(files, n, start_ns):
+                    loose.append(f"{n} (its install record lists files older than the session: not a fresh install)")
+                    touched.pop(n)
             ok = _closure({n for n in touched if n in names or n in mine}, needs) | mine
             loose += [f"{n} (not named by a manifest or lockfile change)" for n in sorted(touched) if n not in ok]
             py_names = sorted(n for n in touched if n in ok and n not in mine)
@@ -440,7 +498,7 @@ def env_vars(deps: Deps, run_root: Path, hook: Path | None) -> dict[str, str]:
     """What the steps are given so that the hook can keep the repo's own code on the clean copy."""
     tree = run_root / "tree"
     out = {"SV_DEPS_REAL": str(deps.top), "SV_DEPS_TREE": str(tree), "SV_DEPS_LEAKS": str(run_root / "deps-leaks.txt"),
-           "SV_DEPS_OWN": ",".join(deps.own)}
+           "SV_DEPS_OWN": ",".join(deps.own), "SV_DEPS_ROOTS": os.pathsep.join(deps.roots)}
     if deps.root is not None:
         out["SV_DEPS_ENV"] = str(deps.root)
     if hook is not None:

@@ -1324,7 +1324,8 @@ def rerun_all(repo: Path, setting: Setting, base: str | None = None, session_sta
                     if found is not None and found.refused:
                         refused = found.refused
                     elif found is not None:
-                        _DEPS = dataclasses.replace(found, own=rerun_deps.own_names(tree))
+                        own, roots = rerun_deps.own_names(tree, found)
+                        _DEPS = dataclasses.replace(found, own=own, roots=roots)
                         rerun_deps.link_node_modules(_DEPS, tree)
                         info = dataclasses.replace(info, deps=_DEPS.line())
                 site_env = _env(run_root, repo)

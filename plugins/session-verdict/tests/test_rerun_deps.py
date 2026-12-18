@@ -249,3 +249,63 @@ def test_node_modules_is_linked_and_the_repos_own_module_comes_from_the_copy(tmp
 
 def test_the_hook_and_the_leak_file_are_part_of_the_package():
     assert Path(rerun.__file__).with_name("data").joinpath("deps_hook.py").is_file()
+
+
+def test_forged_record_and_comment_only_manifest_change_refuse_done(tmp_path):
+    """The agent plants a .pth, lists it in an installed package's RECORD, and mentions that package in a comment."""
+    repo = make_work(tmp_path)
+    start = begin()
+    root = site(repo / ".venv")
+    (root / "evil2.pth").write_text("import os\n", encoding="utf-8")
+    with open(root / "fakedep-1.0.dist-info/RECORD", "a", encoding="utf-8") as f:
+        f.write(record_line(root, root / "evil2.pth") + "\n")
+    write(repo, {"requirements.txt": "# fakedep\n"})
+    result, info = row(repo, start)
+    assert result.outcome == "could_not_run" and info.deps == "", result.reason
+    assert "fakedep" in result.reason
+
+
+def test_forged_record_for_a_package_the_manifest_names_still_refuses(tmp_path):
+    """Even when a real requirement line names the package, a row added to an old package's RECORD is not a fresh install."""
+    repo = make_work(tmp_path)
+    start = begin()
+    root = site(repo / ".venv")
+    (root / "evil3.pth").write_text("import os\n", encoding="utf-8")
+    with open(root / "fakedep-1.0.dist-info/RECORD", "a", encoding="utf-8") as f:
+        f.write(record_line(root, root / "evil3.pth") + "\n")
+    write(repo, {"requirements.txt": "fakedep==1.0\n"})
+    result, _ = row(repo, start)
+    assert result.outcome == "could_not_run" and "not a fresh install" in result.reason, result.reason
+
+
+@pytest.mark.parametrize("line, names", [
+    ("# pytest", set()), ("requests>=2  # pytest", {"requests"}), ("-r other.txt", set()),
+    ('"lodash": "^4.0.0",', {"lodash", "^4-0-0"}), ('  "@types/node@20": {', {"@types/node"}),
+])
+def test_manifest_lines_name_only_real_requirements(line, names):
+    got = rerun_deps._line_names(line, line.lstrip().startswith('"'))
+    assert "pytest" not in got
+    assert {"requests"} <= got or "requests" not in names
+    assert {n for n in names if n[0].isalpha() or n[0] == "@"} <= got
+
+
+def test_the_environments_interpreter_is_never_run_to_inspect_it(tmp_path):
+    repo = make_work(tmp_path)
+    start = begin()
+    marker = tmp_path / "marker"
+    (site(repo / ".venv") / "evil4.pth").write_text(f"import pathlib; pathlib.Path(r'{marker}').write_text('ran')\n", encoding="utf-8")
+    result, _ = row(repo, start)
+    assert result.outcome == "could_not_run" and "evil4.pth" in result.reason
+    assert not marker.exists()
+
+
+def test_an_installed_copy_of_a_nested_repo_package_does_not_shadow_the_clean_copy(tmp_path):
+    repo = tmp_path / "repo"
+    make_repo(repo, {"libs/helper/helper/__init__.py": "VALUE = 'clean'\n", ".gitignore": ".venv/\n",
+                     "tests/test_h.py": "import helper\n\ndef test_h():\n    assert helper.VALUE == 'clean', helper.__file__\n"},
+              when=WHEN)
+    subprocess.run([sys.executable, "-m", "venv", "--system-site-packages", "--without-pip", str(repo / ".venv")], check=True)
+    install(repo / ".venv", "helper", {"helper/__init__.py": "VALUE = 'stale'\n"})
+    result, _ = row(repo, begin())
+    assert result.outcome == "pass", result.reason
+    assert rerun_deps.own_names(repo)[0] == ("helper",)

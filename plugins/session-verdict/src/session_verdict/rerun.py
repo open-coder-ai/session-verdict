@@ -19,7 +19,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import fsops, stream
+from . import fsops, rerun_deps, stream
 from .detect import _DATA as _DETECT
 from .detect import WORDS, default_ignored
 from .gitrepo import (
@@ -79,6 +79,7 @@ class CopyInfo:
     uncommitted: tuple[str, ...]
     outside_links: tuple[str, ...]
     ignored: tuple[str, ...] = ()  # names (never contents) of up to 5 gitignored files or folders the copy lacks
+    deps: str = ""  # the one line saying the re-run took its dependencies from the installed environment (rerun_deps)
 
 
 @dataclass(frozen=True)
@@ -98,6 +99,9 @@ class RawRun:
 class RepoChanged(GitError):
     """The real repo is not as it was before the re-run (HEAD, a branch or tag, the index, git's config, a hook or an
     uncommitted file); a GitError, so the check ends as Can't tell with the message."""
+
+
+_DEPS: rerun_deps.Deps | None = None  # the installed environment of the re-run in progress (set by rerun_all only)
 
 
 class CopyError(Exception):
@@ -408,6 +412,11 @@ def _env(run_root: Path, repo: Path | None = None, extra: dict[str, str] | None 
     }
     if _NT:
         env.update(windows_env(run_root, os.environ))
+    if _DEPS is not None:
+        # the installed environment's programs first; the hook keeps the repo's own code on the clean copy
+        if _DEPS.bin is not None:
+            env["PATH"] = str(_DEPS.bin) + os.pathsep + env["PATH"]
+        env.update(rerun_deps.env_vars(_DEPS, run_root, rerun_deps.install_hook(run_root)))
     return {**env, **toolchain_env(os.environ), **(extra or {})}
 
 
@@ -1036,7 +1045,10 @@ def _ignored_files(top: Path) -> dict[str, str]:
     status-change time (st_ctime_ns, which code cannot set back after a rewrite) and inode; more than _IGNORED_CAP of them is a refusal, since a change among files not looked at could not be seen."""
     raw = git(top, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--full-name")
     found: dict[str, str] = {}
+    skip = rerun_deps.watched_elsewhere(_DEPS, top) if _DEPS is not None else ()
     for rel in (e for e in raw.split("\0") if e):
+        if skip and rel.startswith(skip):
+            continue
         if len(found) >= _IGNORED_CAP:
             raise RepoChanged(f"could not check all files: more than {_IGNORED_CAP} ignored files in the repo")
         try:
@@ -1278,14 +1290,20 @@ def _interrupted_row(step: Step, note: str, checked: str, ran: bool) -> RerunRes
                        None, None, checked)
 
 
-def rerun_all(repo: Path, setting: Setting, base: str | None = None) -> tuple[tuple[RerunResult, ...], CopyInfo | None]:
+def rerun_all(repo: Path, setting: Setting, base: str | None = None, session_start: float | None = None,
+              installs: tuple[str, ...] = ()) -> tuple[tuple[RerunResult, ...], CopyInfo | None]:
     """Run setup (one first row, named setup) then each command once in a fresh copy of the tree, then delete it.
 
     SIGTERM and SIGINT stop the running step's whole process group, delete the copy and end the re-run with a row for
     every step that did not finish, saying the check was interrupted, so a partial report can still be written. The
     steps are capped in number and in total time; a step past a cap could not run. With a base commit, a command that
     fails is run once more at the base, and the result says when the same tests fail there too.
+
+    With the session's start time (epoch seconds) the re-run takes third-party dependencies from the developer's installed
+    environment (rerun_deps): the repo's virtualenv and node_modules. An environment that changed during the session with
+    no matching manifest or lockfile change refuses every step. Without a start time the clean copy is all there is.
     """
+    global _DEPS
     taken = _catch_signals()
     run_root = Path(tempfile.mkdtemp(prefix="session-verdict-"))
     names = ([Step(SETUP, (), 0)] if setting.setup else []) + list(setting.commands)
@@ -1297,6 +1315,18 @@ def rerun_all(repo: Path, setting: Setting, base: str | None = None) -> tuple[tu
         try:
             try:
                 info = prepare_copy(repo, run_root / "tree")
+                refused = None
+                if session_start is not None:
+                    tree = run_root / "tree"
+                    found = rerun_deps.find(repo, os.environ, absolute_path(repo, (run_root,), links=True))
+                    if found is not None:
+                        found = rerun_deps.check(found, session_start, installs, base)
+                    if found is not None and found.refused:
+                        refused = found.refused
+                    elif found is not None:
+                        _DEPS = dataclasses.replace(found, own=rerun_deps.own_names(tree))
+                        rerun_deps.link_node_modules(_DEPS, tree)
+                        info = dataclasses.replace(info, deps=_DEPS.line())
                 site_env = _env(run_root, repo)
                 before = repo_state(repo)
             except (UnsafeRepoConfig, CloneTimeout, RepoChanged):
@@ -1312,6 +1342,10 @@ def rerun_all(repo: Path, setting: Setting, base: str | None = None) -> tuple[tu
                 return tuple(RerunResult(s.name, s.argv, "could_not_run", reason, None, None, None, None, "")
                              for s in names), None
             tree, checked = run_root / "tree", _code_checked(info)
+            if refused is not None:
+                why = f"{refused}; the re-run did not use that environment (a clean environment and a typed --base do)"
+                return tuple(RerunResult(s.name, s.argv, "could_not_run", why, None, None, None, None, checked)
+                             for s in names), info
             started = time.monotonic()
             deadline = started + _MAX_SECONDS
             setup = None
@@ -1360,6 +1394,7 @@ def rerun_all(repo: Path, setting: Setting, base: str | None = None) -> tuple[tu
             rows = [_interrupted_row(s, note, checked, running is not None and i == 0) for i, s in enumerate(rest)]
             return (*results, *rows), info
     finally:
+        _DEPS = None
         try:
             _delete(run_root)
         finally:
@@ -1382,6 +1417,8 @@ def _at_base(repo: Path, setting: Setting, results: list[RerunResult], base: str
     own = Path(tempfile.mkdtemp(prefix="", dir=run_root))
     try:
         prepare_copy(repo, own / "tree", base)
+        if _DEPS is not None:
+            rerun_deps.link_node_modules(_DEPS, own / "tree")
     except UnsafeRepoConfig:
         raise
     except (GitError, OSError):
@@ -1436,6 +1473,20 @@ def _limit(position: int, started: float) -> str | None:
 
 def _command(step: Step, tree: Path, run_root: Path, repo: Path, n: int, setup_configured: bool, checked: str,
              deadline: float | None = None) -> RerunResult:
+    """One command's row; a step that loaded the repo's own code from outside the clean copy could not run."""
+    result = _command_row(step, tree, run_root, repo, n, setup_configured, checked, deadline)
+    bad = rerun_deps.leaks(run_root)
+    if bad:
+        (run_root / "deps-leaks.txt").unlink(missing_ok=True)
+        why = ("the re-run loaded the repo's own code from outside the clean copy "
+               f"({', '.join(bad[:3])}): an installed copy or an editable install of the working tree, so the result is not "
+               "about the clean copy")
+        return RerunResult(step.name, step.argv, "could_not_run", why, result.exit_code, result.signal, None, None, checked)
+    return result
+
+
+def _command_row(step: Step, tree: Path, run_root: Path, repo: Path, n: int, setup_configured: bool, checked: str,
+                 deadline: float | None = None) -> RerunResult:
     """One command's row. A pytest step runs with plugin autoload off first, which gives trusted per-test results; one
     that does not pass that way runs again as the user has it, and that run decides."""
     tree = _below(tree, step.cwd)

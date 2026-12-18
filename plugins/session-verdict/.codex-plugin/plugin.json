@@ -1,6 +1,6 @@
 {
   "name": "session-verdict",
-  "version": "0.2.55",
+  "version": "0.2.63",
   "description": "Judges whether a Codex session's work was really done, from its transcript and a clean re-run.",
   "author": {
     "name": "open-coder-ai"

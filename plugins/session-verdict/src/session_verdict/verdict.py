@@ -412,6 +412,8 @@ def _copy_gaps(copy: CopyInfo | None) -> list[Gap]:
         were = "file was" if n == 1 else "files were"
         gaps.append(Gap("uncommitted_included", f"{n} uncommitted {were} included in the re-run "
                                                 f"({_paths(copy.uncommitted)}).", _EVERY, "commit them"))
+    if copy.deps:
+        gaps.append(Gap("rerun_deps", copy.deps[0].upper() + copy.deps[1:] + ".", (), None))
     n = len(copy.outside_links)
     if n:
         what = "link in the re-run's copy points" if n == 1 else "links in the re-run's copy point"

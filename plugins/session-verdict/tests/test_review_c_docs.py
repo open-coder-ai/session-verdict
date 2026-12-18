@@ -8,14 +8,14 @@ from review_c import (
 # item 13: the docs say the agent can fake the four printed lines, and how to check the hash of report.html
 
 def test_readme_and_skill_say_the_lines_can_be_faked_and_give_the_hash_command():
-    for path in (ROOT / "README.md", PLUGIN / "skills" / "session-verdict" / "SKILL.md"):
+    for path in (ROOT / "docs" / "reference.md", PLUGIN / "skills" / "session-verdict" / "SKILL.md"):
         text = " ".join(path.read_text(encoding="utf-8").split())
         assert "sha256sum <path to report.html>" in text and "shasum -a 256 <path to report.html>" in text, path
         assert "can fake" in text and "four lines" in text, path
 
 
 def test_readme_states_the_git_minimum_as_enforced():
-    text = " ".join((ROOT / "README.md").read_text(encoding="utf-8").split())
+    text = " ".join((ROOT / "docs" / "reference.md").read_text(encoding="utf-8").split())
     assert "refuses to run on git older than 2.32" in text
 
 

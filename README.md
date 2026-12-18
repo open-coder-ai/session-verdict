@@ -23,9 +23,9 @@ uvx --with pytest --from "git+https://github.com/open-coder-ai/session-verdict#s
 ```
 
 ```
+Session: 11111111-1111-4111-8111-111111111111, started 2026-12-02T09:00:00.000Z, first asked "make add() work"
 Session verdict: Not done
 Why: the configured `pytest` command fails in a clean copy.
-Session: 11111111-1111-4111-8111-111111111111, started 2026-12-02T09:00:00.000Z, first asked "make add() work"
 Report (HTML): …/session-verdict/11111111-1111-4111-8111-111111111111/report.html
 SHA-256: d7b7910b7eb4eee80b15e13a5e38977c88fe0358e2e01567c6046243efa78448
 ```

@@ -1045,16 +1045,17 @@ def _run_last(args: argparse.Namespace) -> int:
                          "worktree needs --repo <worktree path>, and Claude Code deletes transcripts after 30 days "
                          "by default (cleanupPeriodDays)")
     chosen, total = last
-    result = check(session_id=chosen.session_id, repo=repo, base=args.base, children={},
-                   out_dir=Path(args.out) if args.out is not None else None, config=config, in_session=False)
+    # the session is named before the check runs, so a check that fails still says which session it tried
     started = _terminal(untrusted(chosen.first_timestamp)) or "unknown time"
     prompt = _terminal(quote(escape(untrusted(chosen.first_prompt))))
-    print(f"Session verdict: {result.verdict.value}")
-    print(f"Why: {_why_line(result.why)}")
-    print(f"Session: {chosen.session_id}, started {started}, first asked {prompt}")
+    print(f"Session: {chosen.session_id}, started {started}, first asked {prompt}", flush=True)
     if total > 1:
         print(f"This is the newest of {total} sessions for this repo; `check --session <id>` checks another "
-              "(`list` shows them).")
+              "(`list` shows them).", flush=True)
+    result = check(session_id=chosen.session_id, repo=repo, base=args.base, children={},
+                   out_dir=Path(args.out) if args.out is not None else None, config=config, in_session=False)
+    print(f"Session verdict: {result.verdict.value}")
+    print(f"Why: {_why_line(result.why)}")
     if result.activity is not None:
         print(result.activity)
     print(f"Report (HTML): {result.report_path}")

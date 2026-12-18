@@ -146,7 +146,11 @@ so when the check knows when the session started it makes these visible to the r
   it cannot see a change made and then given an old time, a change to a folder's own time, or a forged RECORD for a
   package whose files were all touched; an install record is used only to name a package, and a package counts as
   added in the session only when every file it lists is newer than the session start. The leak check runs inside the
-  step's Python, so a test could switch it off. A virtualenv made during the session is refused (every file in it is new),
+  step's Python, so a test could switch it off. A deliberate agent can still pass: freshness can be forged by touching
+  every listed file and fixing its RECORD hash, or by a new fake install record with a real requirement line;
+  `node_modules` has no per-package integrity check; a deleted file is invisible. For that reason a re-run that used the
+  installed environment is always labelled "dependencies from your installed environment, not independent" in the report
+  and in record.json. An editable install of the repo may write only its own `__editable__` file and install record. A virtualenv made during the session is refused (every file in it is new),
   the same as a could-not-run before. The environment's own interpreter is never run to inspect it. Windows, and
   virtualenvs made with `--system-site-packages`, are unmeasured outside the tests. With no environment found, or no recorded session start, the re-run is as strict as before.
 

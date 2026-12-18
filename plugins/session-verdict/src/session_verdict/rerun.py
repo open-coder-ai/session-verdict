@@ -1458,7 +1458,9 @@ def _command(step: Step, tree: Path, run_root: Path, repo: Path, n: int, setup_c
     if outcome != "pass" and not plugins:
         cause = _environment(raw, step, tree, run_root, repo, summary)
         if cause is not None:
-            outcome, reason, environment = "could_not_run", cause, True
+            # a reason the re-run already gave for a runner that is not installed is kept as it is
+            keep = outcome == "could_not_run" and "is not installed" in reason
+            outcome, reason, environment = "could_not_run", reason if keep else cause, True
     if outcome == "could_not_run" and raw.timed_out and not environment:
         narrowed = _affected_only(step, tree, run_root, repo, n, setup_configured, checked, deadline, reason, base)
         if narrowed is not None:

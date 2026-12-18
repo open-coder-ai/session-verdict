@@ -17,7 +17,7 @@ from ..model import Actor, Capture, Event, Gap, Kind, Source, Status
 from ..readers import FileEvents
 from ..records import RawRecord, ReadResult, read_jsonl
 from ..text import plain, scrub
-from .powershell import uses_powershell_syntax
+from .powershell import edit_detail, file_write, uses_powershell_syntax
 
 _DATA_FILE = Path(__file__).resolve().parent.parent / "data" / "copilot_events.json"
 _DATA = json.loads(_DATA_FILE.read_text(encoding="utf-8"))
@@ -202,6 +202,11 @@ class _Reader:
         if call.name == _SHELL_TOOL:
             command = call.arguments.get("command") if isinstance(call.arguments.get("command"), str) else ""
             code, note, status = _exit(call, command)
+            written = file_write(command) if code == 0 else None
+            if written is not None:  # one strict Set-Content/Add-Content write that exited 0: an edit of that path
+                return self._event(call.start, line, Kind.EDIT, edit_detail(self._clean(written[0]), written[1],
+                                   [self._clean(x) for x in written[2]]), Status.NO_RESULT, tool_id=call.tool_id,
+                                   name=call.name)
             not_read = uses_powershell_syntax(command)
             if not_read:
                 self.powershell.append(line)

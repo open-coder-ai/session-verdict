@@ -23,7 +23,7 @@ from ..model import Actor, Capture, Event, Gap, Kind, Source, Status
 from ..readers import FileEvents
 from ..records import ReadResult, read_jsonl
 from ..text import scrub
-from .powershell import is_powershell_launcher, uses_powershell_syntax
+from .powershell import edit_detail, file_write, is_powershell_launcher, uses_powershell_syntax
 
 _DATA = json.loads((Path(__file__).resolve().parents[1] / "data" / "codex_items.json").read_text(encoding="utf-8"))
 _EXEC_TOOL = _DATA["exec_tool"]
@@ -436,6 +436,10 @@ class _Reader:
                   "background_task_id": None, "persisted_path": None, "full_output_available": False,
                   "exit_evidence": "numeric" if exit_code is not None else "none", "recorded_by_hook": False,
                   "shell": None, "command_read": True}
+        written = file_write(call.cmd) if is_powershell_launcher(launcher) and exit_code == 0 else None
+        if written is not None:  # one strict Set-Content/Add-Content write that exited 0: an edit of that path
+            return self._event(call.line, call.at, Kind.EDIT, edit_detail(written[0], written[1], written[2]),
+                               Status.NO_RESULT, Capture.FULL, call.call_id, call.name)
         if is_powershell_launcher(launcher):
             # the checker reads the text as a plain command; PowerShell syntax in it is not read
             detail["shell"] = "powershell"

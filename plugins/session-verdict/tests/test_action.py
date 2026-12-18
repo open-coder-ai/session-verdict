@@ -138,7 +138,7 @@ def test_transcript_must_be_a_plain_session_file(tmp_path):
     good = tmp_path / f"{SID}.jsonl"
     good.write_text("{}\n", encoding="utf-8")
     assert ar.resolve_transcript(f"{SID}.jsonl", tmp_path) == good
-    assert ar.resolve_transcript(str(good), tmp_path / "elsewhere") == good
+    assert ar.resolve_transcript(str(good), tmp_path) == good  # an absolute path inside the workspace is fine
     (tmp_path / "notes.txt").write_text("x", encoding="utf-8")
     (tmp_path / "short.jsonl").write_text("{}", encoding="utf-8")
     for bad in ("", "  ", "missing.jsonl", "notes.txt", "short.jsonl", "."):
@@ -224,6 +224,9 @@ def _case(tmp_path, monkeypatch, fix, claim):
            "RUNNER_TEMP": str(tmp_path / "runner"), "SV_TRANSCRIPT": str(transcript), "SV_BASE": "", "SV_REPO": ".",
            "SV_AGENT": "claude_code", "XDG_STATE_HOME": str(tmp_path / "state")}
     (tmp_path / "runner").mkdir()
+    downloaded = tmp_path / "runner" / f"{SID}.jsonl"  # where a downloaded artifact lands
+    downloaded.write_bytes(Path(transcript).read_bytes())
+    env["SV_TRANSCRIPT"] = str(downloaded)
     return env, files
 
 
@@ -281,3 +284,78 @@ def test_a_checker_that_exits_non_zero_fails_the_step(tmp_path, monkeypatch):
     monkeypatch.setattr(ar, "ensure_base", lambda repo, base: None)
     assert ar.run(env) == 1
     assert "boom" in files["summary"].read_text(encoding="utf-8")
+
+
+# ---- review: the log, containment, and the summary's base ------------------------------------------------------
+
+def test_echo_never_lets_a_transcript_line_start_a_workflow_command():
+    out = ar.echo("Session verdict: Done\n::stop-commands::x\n::add-mask::secret\n::error::forged\x1b[0m")
+    assert all(line.startswith(" ") and not line.startswith("::") for line in out.split("\n"))
+    assert "\x1b" not in out and out.count("\n") == 3
+
+
+def test_echo_keeps_a_normal_line_readable():
+    assert ar.echo("Session verdict: Done\nWhy: ok\n") == " Session verdict: Done\n Why: ok"
+
+
+def test_run_prints_no_line_that_starts_with_a_command(tmp_path, monkeypatch, capsys):
+    env, _files = _case(tmp_path, monkeypatch, True, "done")
+    fake = tmp_path / "fake.py"
+    fake.write_text("print('Session verdict: Done')\nprint('Why: x')\nprint('::stop-commands::x')\n"
+                    "print('::add-mask::y')\n", encoding="utf-8")
+    monkeypatch.setattr(ar, "SCRIPT", fake)
+    monkeypatch.setattr(ar, "ensure_base", lambda repo, base: None)
+    assert ar.run(env) == 0
+    assert not [line for line in capsys.readouterr().out.splitlines() if line.startswith("::")]
+
+
+def test_transcript_outside_the_workspace_and_temp_is_refused(tmp_path):
+    work, temp, other = tmp_path / "work", tmp_path / "temp", tmp_path / "other"
+    for folder in (work, temp, other, work / "sub"):
+        folder.mkdir(exist_ok=True)
+    name = f"{SID}.jsonl"
+    for folder in (work, work / "sub", temp):
+        (folder / name).write_text("{}", encoding="utf-8")
+    (other / name).write_text("{}", encoding="utf-8")
+    assert ar.resolve_transcript(name, work, (temp,)) == (work / name).resolve()
+    assert ar.resolve_transcript(f"sub/{name}", work, (temp,)).parent == (work / "sub").resolve()
+    assert ar.resolve_transcript(str(temp / name), work, (temp,)) == (temp / name).resolve()
+    for bad in (f"../other/{name}", str(other / name), f"sub/../../other/{name}"):
+        with pytest.raises(ar.ActionError, match="inside"):
+            ar.resolve_transcript(bad, work, (temp,))
+    with pytest.raises(ar.ActionError, match="inside"):
+        ar.resolve_transcript(str(temp / name), work)  # temp is allowed only when named
+
+
+def test_a_linked_parent_folder_cannot_lead_out(tmp_path):
+    work, other = tmp_path / "work", tmp_path / "other"
+    work.mkdir()
+    other.mkdir()
+    (other / f"{SID}.jsonl").write_text("{}", encoding="utf-8")
+    try:
+        (work / "link").symlink_to(other, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("no symlinks here")
+    with pytest.raises(ar.ActionError, match="inside"):
+        ar.resolve_transcript(f"link/{SID}.jsonl", work)
+
+
+def test_repo_outside_the_workspace_is_refused_and_inside_is_taken(tmp_path, monkeypatch):
+    env, _files = _case(tmp_path, monkeypatch, True, "done")
+    fake = tmp_path / "fake.py"
+    fake.write_text("print('Session verdict: Done')\nprint('Why: x')\n", encoding="utf-8")
+    monkeypatch.setattr(ar, "SCRIPT", fake)
+    monkeypatch.setattr(ar, "ensure_base", lambda repo, base: None)
+    (Path(env["GITHUB_WORKSPACE"]) / "pkg").mkdir()
+    env["SV_REPO"] = "pkg"
+    assert ar.run(env) == 0
+    for bad in ("..", "../other", str(tmp_path)):
+        env["SV_REPO"] = bad
+        assert ar.run(env) == 1, bad
+
+
+def test_summary_says_whose_base_it_is():
+    given = ar.summary_markdown("Done", "ok", "success", BASE_SHA, SID, given=True)
+    default = ar.summary_markdown("Done", "ok", "success", BASE_SHA, SID)
+    assert "the base you gave" in given and "pull request base" not in given
+    assert "pull request base" in default and "the base you gave" not in default

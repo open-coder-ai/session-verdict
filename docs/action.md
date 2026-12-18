@@ -12,11 +12,16 @@ pull request. So:
 - Use the **`pull_request`** trigger. On a fork's pull request GitHub gives it a read-only token and no secrets.
 - Never use `pull_request_target`. The action refuses it (the step fails and says why) unless you set
   `allow-pull-request-target: true`, which you should only do for a repo where every pull request author is trusted.
+- The action refuses only `pull_request_target`. Any other trigger that checks out pull request code carries the same
+  risk, and the action cannot see that: `workflow_run`, `issue_comment` and `workflow_dispatch` all run with the base
+  repo's token and secrets, so do not use them to check out and run a pull request's head.
 - Keep the workflow's `permissions:` at `contents: read`. The action needs nothing more.
 
 ## Where the transcript comes from
 
-The action fetches nothing for you and reads no private service. You give it a path, `transcript`, to a file named
+The action fetches nothing for you and reads no private service. The file must sit inside the workspace or the runner's
+temp folder (where a downloaded artifact lands), after links are resolved; a `..` or absolute path outside those is
+refused, and so is a `repo` input outside the workspace. You give it a path, `transcript`, to a file named
 `<session id>.jsonl`. Two ways to have one there:
 
 1. **An artifact from an earlier job in the same workflow.** A job that has the session's transcript uploads it with
@@ -40,6 +45,9 @@ shallow checkout the action fetches that one commit from `origin`.
 | Not done | fails, with the reason as an error annotation | `failure` |
 | Partly done | passes, with the reason as a warning annotation | `neutral` |
 | Can't tell | passes, with the reason as a warning annotation | `neutral` |
+
+**A green check does not mean Done.** Partly done and Can't tell also leave the step green, with a warning. If a later
+step or a branch rule needs "Done", read the `conclusion` output (`success` only for Done), not the step's colour.
 
 A step in a composite action can only pass or fail, so "neutral" is a green step with a warning and the output
 `conclusion: neutral`. Set `fail-on-neutral: true` to fail on those two as well. If the check could not run (no

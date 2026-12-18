@@ -85,8 +85,15 @@ def resolve_base(given: str, event: str, payload: dict) -> str:
     return base
 
 
-def resolve_transcript(value: str, workspace: Path) -> Path:
-    """The transcript file the caller named: an existing plain file called <session id>.jsonl, never a link."""
+def inside(path: Path, roots: tuple[Path, ...]) -> bool:
+    """Whether path, fully resolved (links in any parent followed), sits under one of the resolved roots."""
+    real = path.resolve()
+    return any(real == root or root in real.parents for root in (r.resolve() for r in roots))
+
+
+def resolve_transcript(value: str, workspace: Path, extra_roots: tuple[Path, ...] = ()) -> Path:
+    """The transcript file the caller named: a plain file called <session id>.jsonl, never a link, and (fully
+    resolved) under the workspace or one of extra_roots (the runner's temp folder, where a download lands)."""
     if not value.strip():
         raise ActionError("the transcript input is empty: name the session transcript file (<session id>.jsonl)")
     path = Path(value.strip())
@@ -94,9 +101,17 @@ def resolve_transcript(value: str, workspace: Path) -> Path:
         path = workspace / path
     if path.is_symlink() or not path.is_file():
         raise ActionError(f"the transcript is not a plain file: {one_line(value, 120)}")
+    if not inside(path, (workspace, *extra_roots)):
+        raise ActionError("the transcript must be inside the workspace or the runner's temp folder")
     if path.suffix != ".jsonl" or not _SESSION_ID.fullmatch(path.stem):
         raise ActionError("the transcript file must be named <session id>.jsonl")
-    return path
+    return path.resolve()
+
+
+def echo(text: str) -> str:
+    """The checker's output for the log, one line per line, each led by a space: text taken from a transcript must
+    never start a line with `::`, which the runner would read as a workflow command (add-mask, stop-commands...)."""
+    return "\n".join(" " + one_line(line, 2000) for line in text.rstrip().splitlines())
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess:
@@ -114,13 +129,14 @@ def ensure_base(repo: Path, base: str) -> None:
                           "fetch-depth: 0")
 
 
-def summary_markdown(verdict: str, why: str, conclusion: str, base: str, session: str) -> str:
+def summary_markdown(verdict: str, why: str, conclusion: str, base: str, session: str, given: bool = False) -> str:
     """The short job summary. The reason is untrusted text: one line, HTML-escaped, in a quote."""
     safe = one_line(why).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("`", "&#96;")
     label = {"success": "passes", "failure": "fails", "neutral": "neutral"}[conclusion]
     return (f"## Session verdict: {verdict}\n\n"
             f"The check {label}.\n\n> {safe}\n\n"
-            f"Base: `{base[:12]}` (the pull request's base, independent of the agent). Session: `{session}`.\n\n"
+            f"Base: `{base[:12]}` ({'the base you gave' if given else 'the pull request base, which the agent cannot move'}). "
+            f"Session: `{session}`.\n\n"
             "The report lists what the checker could not see. The check re-ran the repository's own tests, so it "
             "ran this pull request's code.\n")
 
@@ -163,10 +179,11 @@ def _run(env: dict[str, str]) -> int:
         loaded = json.loads(Path(event_path).read_text(encoding="utf-8"))
         payload = loaded if isinstance(loaded, dict) else {}
     base = resolve_base(env.get("SV_BASE", ""), event, payload)
-    transcript = resolve_transcript(env.get("SV_TRANSCRIPT", ""), workspace)
+    temp = Path(env["RUNNER_TEMP"]) if env.get("RUNNER_TEMP") else None
+    transcript = resolve_transcript(env.get("SV_TRANSCRIPT", ""), workspace, (temp,) if temp else ())
     repo = (workspace / (env.get("SV_REPO") or ".")).resolve()
-    if not repo.is_dir():
-        raise ActionError("the repo input is not a folder")
+    if not repo.is_dir() or not inside(repo, (workspace,)):
+        raise ActionError("the repo input must be a folder inside the workspace")
     ensure_base(repo, base)
     out = Path(env.get("RUNNER_TEMP") or ".").resolve() / "session-verdict"
     command = [sys.executable, str(SCRIPT), "check", "--session", str(transcript), "--repo", str(repo),
@@ -177,11 +194,12 @@ def _run(env: dict[str, str]) -> int:
         raise ActionError(f"the checker stopped with exit code {done.returncode}: {one_line(done.stderr, 300)}")
     verdict, why = parse_output(done.stdout)
     conclusion = conclusion_of(verdict, env.get("SV_FAIL_ON_NEUTRAL", "false").lower() == "true")
-    print(done.stdout.rstrip())
+    print(echo(done.stdout))
     note = annotation(conclusion, verdict, why)
     if note:
         print(note)
-    _append(env.get("GITHUB_STEP_SUMMARY"), summary_markdown(verdict, why, conclusion, base, transcript.stem))
+    _append(env.get("GITHUB_STEP_SUMMARY"), summary_markdown(verdict, why, conclusion, base, transcript.stem,
+                                                                  bool(env.get("SV_BASE", "").strip())))
     _append(env.get("GITHUB_OUTPUT"),
             f"verdict={verdict}\nconclusion={conclusion}\nwhy={one_line(why)}\nreport-dir={out}\n")
     return 1 if conclusion == "failure" else 0

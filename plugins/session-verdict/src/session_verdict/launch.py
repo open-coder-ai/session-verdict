@@ -143,6 +143,12 @@ def _unittest(fd, args):
 def main(argv):
     """`<runner> <fd or -> <runner arguments...>`."""
     runner, fd = argv[0], (None if argv[1] == "-" else int(argv[1]))
+    hook = os.environ.get("SV_DEPS_HOOK")
+    if hook:  # -I ignores PYTHONPATH, so the installed environment's hook is run from here (deps_hook.py)
+        import runpy
+
+        with contextlib.suppress(Exception):
+            runpy.run_path(hook, run_name="sv_deps_hook")
     {"pytest": _pytest, "unittest": _unittest}[runner](fd, argv[2:])
 
 

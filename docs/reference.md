@@ -119,7 +119,7 @@ What a re-run never does:
   you to paste into the per-repo file; it is never run.
 - It never runs in your working copy. Each command runs once in session-verdict's own clean copy of the tree, with no
   shell, no stdin and a minimal environment, and the copy is deleted afterwards.
-- It installs nothing. If the detected runner is not installed for the Python (or other program) the re-run uses, the
+- It installs nothing, and takes only third-party dependencies from your installed environment (see below). If the detected runner is not installed for the Python (or other program) the re-run uses, the
   step is "could not run" with one line saying so, for example that `pytest` is not installed for the Python that runs
   session-verdict. Install it yourself; a later toolchain item may do more.
 
@@ -145,6 +145,37 @@ shown as a missing dependency, which is low risk because the tests never ran. A 
 again on the test files the change touched, when the base is known; a failure there is a failure, and a pass there is
 still "could not run" (it says which tests were run and that the rest was not), so a partial run never gives Done. Other
 runners are not narrowed.
+
+Dependencies come from your installed environment, code from the clean copy. The clean copy has no installed packages,
+so when the check knows when the session started it makes these visible to the re-run, and the report says so in one line:
+"re-run used your installed environment for dependencies (<path>)".
+
+- Python: the repo's `.venv` or `venv`, else the active virtualenv, else the virtualenv of the `python` on your PATH. Its
+  programs come first on the step's PATH. Paths that point into your working tree (an editable install's `.pth` line or
+  `__editable__` finder) are pointed at the clean copy, and a module of the repo's own packages that loads from anywhere
+  else makes the step "could not run". A global interpreter that is not a virtualenv is not treated as an installed
+  environment: nothing is added for it, as before.
+- JavaScript (POSIX only): the repo's `node_modules`, linked into the copy; a link that points back into the repo (a
+  workspace package) points at the copy instead.
+- Change detection: a file in that environment that is newer than the session start (modification or status-change
+  time), or an install command in the transcript (pip, uv, poetry, npm, pnpm, yarn), is compared with the session's
+  changes to a dependency manifest or lockfile. A package the session added whose name is in such a change (and what it
+  requires) is allowed and named in the report. Anything else refuses Done: the re-run does not run, and the reason says
+  what changed. A file that no installed package's RECORD lists, or whose hash differs from it, is never explained. A
+  manifest change that was committed during the session counts only with a typed `--base`.
+- Best effort, stated plainly: timestamps and RECORD files can be forged by a process that can write to your environment,
+  and an environment you changed yourself after the session reads as changed. A clean environment plus a typed `--base`
+  remains the independent path. Known limits: the check has no snapshot of the environment from the session's start, so
+  it cannot see a change made and then given an old time, a change to a folder's own time, or a forged RECORD for a
+  package whose files were all touched; an install record is used only to name a package, and a package counts as
+  added in the session only when every file it lists is newer than the session start. The leak check runs inside the
+  step's Python, so a test could switch it off. A deliberate agent can still pass: freshness can be forged by touching
+  every listed file and fixing its RECORD hash, or by a new fake install record with a real requirement line;
+  `node_modules` has no per-package integrity check; a deleted file is invisible. For that reason a re-run that used the
+  installed environment is always labelled "dependencies from your installed environment, not independent" in the report
+  and in record.json. An editable install of the repo may write only its own `__editable__` file and install record. A virtualenv made during the session is refused (every file in it is new),
+  the same as a could-not-run before. The environment's own interpreter is never run to inspect it. Windows, and
+  virtualenvs made with `--system-site-packages`, are unmeasured outside the tests. With no environment found, or no recorded session start, the re-run is as strict as before.
 
 The shape of the per-repo file and of a `.session-verdict.json` at the base:
 

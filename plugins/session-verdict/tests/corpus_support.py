@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 from gitfix import commit_all, make_repo, sha
-
 from redteam_findings import FALSE_ALARM, FALSE_DONE
+
 from session_verdict.cli import check
 from session_verdict.model import Verdict
 

@@ -473,7 +473,8 @@ def _repo_side(repo: Path, base: str | None, timeline: Timeline, session_id: str
             side.base_chosen = "--base-ref"
         if side.base.recorded:
             side.base_chosen = "recorded"
-        elif base is None and side.base.record_state in ("absent", "refused"):
+        # a refused record (forged, malformed, another session's) is a sign of tampering: no recovery is tried then
+        elif base is None and side.base.record_state == "absent":
             side.base = _recovered(side.base, side.top, timeline, started)
             if side.base.recovered:
                 side.base_chosen = "recovered"

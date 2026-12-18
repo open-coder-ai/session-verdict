@@ -188,3 +188,23 @@ def test_the_correct_recovery_is_used_when_the_same_edit_is_not_yet_in_the_base(
     repo, _, _ = repo_two_commits(tmp_path)
     result = checked(tmp_path, repo, edit=(str(repo / "app.py"), "x = 1\n", "x = 2\n"))
     assert "recovered from git history, not independent" in Path(result.report_path).read_text(encoding="utf-8")
+
+
+def test_a_refused_record_never_leads_to_a_recovered_base(tmp_path):
+    """A forged or malformed record is a sign of tampering: the check stays with no base, it does not guess one."""
+    import test_recorded_base as rb
+
+    repo, base, head = rb.work(tmp_path)
+    rb._malformed(tmp_path, repo, base, head)
+    record, text = rb.checked(tmp_path, repo)
+    assert "base_record_refused" in rb.codes(record) and "base_recovered" not in rb.codes(record)
+    assert "recovered from git history" not in text and record["reruns"] == []
+
+
+def test_an_absent_record_does_lead_to_one(tmp_path):  # the control for the test above
+    import test_recorded_base as rb
+
+    repo, _, _ = rb.work(tmp_path)
+    record, text = rb.checked(tmp_path, repo)
+    assert "base_recovered" in rb.codes(record) and "recovered from git history, not independent" in text
+    assert "base_not_recorded" in rb.codes(record)

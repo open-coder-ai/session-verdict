@@ -34,14 +34,23 @@ def test_service_down_is_named_only_when_every_failure_has_the_cause():
     out = "E   ConnectionRefusedError: [Errno 111] Connection refused\n" * 2
     assert "local service" in diag(out, 1, failures=2)
     assert diag(out, 1, failures=3) is None  # one failure has no cause line: it may be the work's
+    assert diag(out, 1) is None  # no count of failures: never the shortcut
     assert diag(out + "AssertionError: 1 != 2\n", 1, failures=2) is None
+
+
+def test_a_stray_cause_line_beside_a_real_error_stays_a_failure():
+    stray = "ECONNREFUSED retrying\nE   KeyError: 'x'\n1 failed, 5 passed\n"
+    assert diag(stray, 1, failures=1) is None
+    jest = "console.log ECONNREFUSED 127.0.0.1:5432\n  TypeError: x is not a function\nTests: 2 failed, 3 passed\n"
+    assert diag(jest, 1, failures=2) is None
+    assert diag("ECONNREFUSED retrying\n1 failed, 5 passed\n", 1, failures=1) is None  # a retry line is no cause
 
 
 def test_missing_env_file_is_named_only_with_a_config_error_and_a_missing_file():
     out = "KeyError: 'DATABASE_URL'\n"
-    got = diag(out, 1, env=(".env",))
+    got = diag(out, 1, failures=1, env=(".env",))
     assert "`.env`" in got and "not copied" in got and "DATABASE_URL" not in got
-    assert diag(out, 1) is None  # no gitignored settings file exists: leave it as a failure
+    assert diag(out, 1, failures=1) is None  # no gitignored settings file exists: leave it as a failure
 
 
 def test_a_pass_and_an_unknown_failure_are_untouched():
@@ -62,9 +71,9 @@ def _one(repo, code):
 
 def test_rerun_service_down_could_not_run_and_a_real_failure_failed(tmp_path):
     repo = _repo(tmp_path, {"a.txt": "x\n"})
-    down = _one(repo, "import sys;print('ECONNREFUSED 127.0.0.1:5432');sys.exit(1)")
+    down = _one(repo, "import sys;print('ECONNREFUSED 127.0.0.1:5432');print('1 failed in 0.1s');sys.exit(1)")
     assert (down.outcome, down.environment) == ("could_not_run", True) and "local service" in down.reason
-    real = _one(repo, "import sys;print('AssertionError: 1 != 2 ECONNREFUSED');sys.exit(1)")
+    real = _one(repo, "import sys;print('AssertionError: 1 != 2 ECONNREFUSED');print('1 failed in 0.1s');sys.exit(1)")
     assert (real.outcome, real.environment) == ("failed", False)
     ok = _one(repo, "pass")
     assert (ok.outcome, ok.environment) == ("pass", False)
@@ -73,7 +82,7 @@ def test_rerun_service_down_could_not_run_and_a_real_failure_failed(tmp_path):
 def test_rerun_env_file_missing_is_named_and_not_copied(tmp_path):
     repo = _repo(tmp_path, {".gitignore": ".env\n", "a.txt": "x\n"})
     write(repo, {".env": "TOKEN=hunter2\n"})
-    code = ("import os,sys;print(os.path.exists('.env'));print(\"KeyError: 'TOKEN'\");sys.exit(1)")
+    code = ("import os,sys;print(os.path.exists('.env'));print(\"KeyError: 'TOKEN'\");print('1 failed in 0.1s');sys.exit(1)")
     got = _one(repo, code)
     assert got.outcome == "could_not_run" and got.environment and "`.env`" in got.reason
     assert "hunter2" not in got.reason

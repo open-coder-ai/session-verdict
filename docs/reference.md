@@ -137,8 +137,11 @@ line ends with its own sentence ("Could not re-run: ..."), and it is never Done 
 | a gitignored settings file (`.env`, `.env.local`, `*.local.json`) that the tests fail without | the file's name, "gitignored and so not in the clean copy; it was not copied (it may hold secrets)"; its contents are never read or copied |
 | a local service (a database, redis) the tests connect to | "a local service the tests need is not reachable"; session-verdict never starts services |
 
-A test failure is only blamed on the environment when every reported failure carries the cause's own error line and none
-reads as an assertion failure; otherwise it stays a failure of the work. A pytest suite that runs out of time is run
+A test failure is only blamed on the environment when the output gives a count of failing tests, every one has a cause
+line (a line with "retry" in it is not one), and no other error line is present (a `KeyError` beside a refused connection,
+an assertion); otherwise it stays a failure of the work. This is best effort, read from the output, not per test.
+An exit 127 with "jest: not found" can also be printed by a repo's own script that calls a missing tool; it is still
+shown as a missing dependency, which is low risk because the tests never ran. A pytest suite that runs out of time is run
 again on the test files the change touched, when the base is known; a failure there is a failure, and a pass there is
 still "could not run" (it says which tests were run and that the rest was not), so a partial run never gives Done. Other
 runners are not narrowed.

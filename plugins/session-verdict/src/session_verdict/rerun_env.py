@@ -30,6 +30,8 @@ _CONFIG = re.compile(
     r"|Error: Environment variable not found: |Set the \S+ environment variable|\.env file (?:not found|is missing)",
     re.IGNORECASE)
 _REAL_FAILURE = re.compile(r"AssertionError|\bassert\b|Expected: |expect\(|--- FAIL|FAILED .*(?:assert|!=)", re.IGNORECASE)
+_RETRY = re.compile(r"retry|retrying|will retry|reconnect|warn", re.IGNORECASE)
+_ERRORISH = re.compile(r"^\s*E\s+\S|\b\w*(?:Error|Exception)\b|^\s*(?:FAIL|FAILED|ERROR)\b|[✕●]|\bTraceback\b")
 _ENV_FILE = re.compile(r"^(?:\.env(?:\.[\w.-]+)?|[\w.-]*\.env|\.envrc|\.dev\.vars|[\w.-]*\.local\.(?:json|ya?ml|toml))$")
 
 
@@ -63,16 +65,20 @@ def diagnose(argv: tuple[str, ...], output: str, exit_code: int | None, program_
                     "(for example a gitignored node_modules or .venv), so the tests never ran; "
                     "add an install step as the setup command")
         return None
-    if exit_code == 0 or _REAL_FAILURE.search(output):
+    if exit_code == 0 or _REAL_FAILURE.search(output) or not failures:
+        return None  # best effort: with no count of failing tests there is nothing to match each cause line against
+    lines = [ln for ln in output.splitlines() if not _RETRY.search(ln)]
+    # every failure needs a cause line, and no error line may be of any other kind: a stray log line, or a KeyError
+    # next to a refused connection, leaves the failure the work's
+    other = [ln for ln in lines if _ERRORISH.search(ln) and not _SERVICE.search(ln) and not _CONFIG.search(ln)]
+    if other:
         return None
-    # every reported failure must have a cause line, else some failure is the work's own
-    lines = output.splitlines()
-    service = sum(1 for line in lines if _SERVICE.search(line))
-    if service and (failures is None or service >= failures):
+    service = sum(1 for ln in lines if _SERVICE.search(ln))
+    if service and service >= failures:
         return (f"{PREFIX}a local service the tests need is not reachable from the clean copy "
                 f"({_SERVICE.search(output).group(0)}); it was not started, and the checker does not start services")
-    config = sum(1 for line in lines if _CONFIG.search(line))
-    if config and ignored_env and (failures is None or config >= failures):
+    config = sum(1 for ln in lines if _CONFIG.search(ln))
+    if config and ignored_env and config >= failures:
         return (f"{PREFIX}the tests read settings from {_names(ignored_env)}, which {'is' if len(ignored_env) == 1 else 'are'} "
                 "gitignored and so not in the clean copy; it was not copied (it may hold secrets)")
     return None

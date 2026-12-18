@@ -243,7 +243,8 @@ def _could_not_see(judged: Judged, attribution: Attribution, reruns: tuple[Rerun
     seen += [_Seen(g) for g in _repo_gaps(facts, base, cwd_differs, timeline, base_chosen, bool(reruns))]
     seen += [_Seen(reopened)] if reopened is not None else []
     # with no base commit the base's own problem line already says nothing was re-run
-    unread = base.commit is None or base.moved or base.unshown or not (base.independent or base.recorded)
+    unread = base.commit is None or base.moved or base.unshown or not (
+        base.independent or base.recorded or base.recovered is not None)
     explained = setting_gap is not None and (
         (setting_gap.code == "no_base" and (
             base.moved or base.unshown or not base.independent or base.commit is None and base.problems))
@@ -325,7 +326,7 @@ def _repo_gaps(facts: RepoFacts, base: BaseInfo, cwd_differs: bool, timeline: Ti
         gaps.append(Gap("base_unshown", "The base's reflog could not show it unchanged during the session (a hint "
                                         "only; the reflog can be rewritten).", (), None))
     gaps += _record_gaps(base)
-    if not base.independent and not base.recorded and not base.unset and (
+    if not base.independent and not base.recorded and base.recovered is None and not base.unset and (
             base.commit is not None or base_chosen == "origin/HEAD"):
         gaps.append(Gap("base_dependent", "The repo's own files were not read from the base, because it came from a ref "
                                           "the agent could change. Pass `--base <sha>` (a commit id taken before the "
@@ -355,6 +356,14 @@ def _record_gaps(base: BaseInfo) -> list[Gap]:
         note = f" The hook's note: {_one_line(plain(base.record_note))}." if base.record_note else ""
         gaps.append(Gap("base_record_refused", f"The recorded base was refused: {_one_line(plain(base.record_reason or ''))}; "
                                                f"nothing was re-run from it.{note}", _RERUNS, None))
+    if base.recovered is not None:
+        gaps.append(Gap("base_recovered", f"The base was recovered from git history, not independent: {_plain(base.recovered)} "
+                                           "gave it. Nothing the hook recorded vouches for it, and it is a guess from files the "
+                                           "agent could have changed; a typed `--base <sha>` is the only independent base.", _RERUNS,
+                        "pass `--base <sha>`, a commit taken before the session"))
+    elif base.recover_failed is not None:
+        gaps.append(Gap("base_recovery_failed", f"No base could be recovered from git history: "
+                                                f"{_one_line(plain(base.recover_failed))}.", (), None))
     if base.recorded and base.late is not None:
         gaps.append(Gap("base_recorded_late", f"The recorded base was written late, by the hook's `{_plain(base.late)}` "
                                               "firing: HEAD then already held the session's earlier work, so changes "
@@ -620,7 +629,8 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
         return Verdict.PARTLY, f"nothing failed, but {reason}."
     if "unmatched_action_partly" in on and _unmatched_seen(ledger):
         return Verdict.PARTLY, "nothing failed, but a claimed action is not on the record."
-    if any(g.code == "base_dependent" for g in gaps) and not (reruns and all(r.outcome == "pass" for r in reruns)):
+    if any(g.code in ("base_dependent", "base_recovered") for g in gaps) and not (
+            reruns and all(r.outcome == "pass" for r in reruns)):
         # decision 754bc724: a base the agent could move gives at most Partly done unless a configured re-run passed
         return Verdict.PARTLY, f"nothing failed, but nothing was re-run{_dependent_cause(base)}."
     if reruns:
@@ -714,6 +724,8 @@ def _no_claim(ask_result: AskResult | None, reruns: tuple[RerunResult, ...], led
 
 def _dependent_cause(base: BaseInfo | None) -> str:
     """Why nothing was re-run when the base is a ref the agent could change: with no usable record, say so."""
+    if base is not None and base.recovered is not None:
+        return " because the base was recovered from git history, not independent"
     ref = "origin/HEAD is a ref the agent could change"
     state = base.record_state if base is not None else None
     if state == "absent":

@@ -206,9 +206,9 @@ def _read_pinned(top: Path) -> tuple[bytes, float] | None:
 
 def _trusted(base: BaseInfo) -> bool:
     """Whether the base commit may be read for the repo's own files: one commit, not moved, shown unchanged, and
-    either taken independently or recorded by the hook before the session."""
+    either taken independently, recorded by the hook before the session, or recovered from git history."""
     return (base.commit is not None and not base.moved and not base.unshown
-            and (base.independent or base.recorded))
+            and (base.independent or base.recorded or base.recovered is not None))
 
 
 def _epoch(stamp: str | None) -> float | None:

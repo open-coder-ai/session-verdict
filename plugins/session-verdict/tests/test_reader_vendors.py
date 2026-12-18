@@ -105,8 +105,9 @@ def test_a_shell_edit_is_still_a_shell_event(tmp_path):
 def test_the_codex_fixture_still_reads_the_same():
     fixture = Path(__file__).parent / "fixtures" / "codex" / "rollout.jsonl"
     result = _codex(fixture)
-    assert [e for e in result.events if e.kind is Kind.EDIT] == []
-    # the sample ran in PowerShell: its own two calls that hold PowerShell syntax are the only gap
+    # the sample's one strict Set-Content write is read as an edit of calc.py (SV-AGENTS), and nothing else is an edit
+    assert [e.detail["path"] for e in result.events if e.kind is Kind.EDIT] == ["calc.py"]
+    # the sample ran in PowerShell: its own call that holds PowerShell syntax is the only gap
     assert [g.code for g in result.gaps] == [codex.POWERSHELL]
 
 

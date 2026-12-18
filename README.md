@@ -177,6 +177,13 @@ source, is [docs/demo/README.md](docs/demo/README.md).
 If you want to pin the commands yourself, there is an optional per-repo file in session-verdict's own state folder, never
 in your repo. When nothing is detected, the top line of the report says so and names that file.
 
+### In a pull request (GitHub Action)
+
+`action.yml` at the repo root runs the check on a pull request and shows the verdict as a step result and a job
+summary: Done passes, Not done fails, Partly done and Can't tell pass with a warning. It runs the repo's own tests, so it
+runs the pull request's code: use `pull_request`, never `pull_request_target`. The example workflow, where the
+transcript comes from and the base are in [docs/action.md](docs/action.md).
+
 ### Checking an earlier session
 
 - **Do:** open a new session in the same repo and name the session to check: `/session-verdict` with its id or its

@@ -1677,3 +1677,7 @@ in a session, and the report says "recorded by the hook, not independent".
 
 **Where are the details?** [docs/reference.md](reference.md) holds how the commands are found, the optional per-repo file, the two ways to run it (in
 session, and after the fact) and every named limit. [docs/design.md](design.md) holds the design.
+
+## The re-run's Python (SV-DISTRIBUTION)
+
+A re-run step that starts with `python` or `python3` and finds none on its minimal PATH runs with the Python that runs session-verdict, and `python -m pytest` always starts through that Python. The repo's own virtualenv is never chosen: which interpreter judges a repo is not something the repo's files decide, and using one would run repo-controlled code outside the re-run's rules. Run from `uvx` or `pipx run`, that Python is an isolated environment: it holds only what was installed with it (`uvx --with pytest`), so a repo whose tests import its own packages cannot be re-run there; for a missing pytest I measured "pytest could not run" and Partly done, not Done. Install session-verdict into an environment that holds the repo's packages to avoid it. This was not changed in 0.2.49, so no verdict changed.

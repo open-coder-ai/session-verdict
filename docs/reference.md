@@ -123,6 +123,26 @@ What a re-run never does:
   step is "could not run" with one line saying so, for example that `pytest` is not installed for the Python that runs
   session-verdict. Install it yourself; a later toolchain item may do more.
 
+A clean checkout is not a sandbox. The re-run executes the repo's own code (its tests, its conftest, its build scripts)
+as you, with your network and your files; the minimal environment narrows what that code sees but does not contain
+it. Only re-run a repo you would run yourself.
+
+When the re-run cannot run because of the environment, not the work (SV-RERUN-REAL), it is "could not run", the `Why:`
+line ends with its own sentence ("Could not re-run: ..."), and it is never Done or Not done because of it:
+
+| What is missing in the clean copy | What the report says |
+|---|---|
+| the program itself (`npm`, `go`, `cargo`) | "`npm` not found in the environment" |
+| a tool the repo's own scripts call (for example `jest` when `node_modules/` is gitignored) | "`jest` not found: the repo's own dependencies are not installed in the clean copy"; add an install step as the setup command |
+| a gitignored settings file (`.env`, `.env.local`, `*.local.json`) that the tests fail without | the file's name, "gitignored and so not in the clean copy; it was not copied (it may hold secrets)"; its contents are never read or copied |
+| a local service (a database, redis) the tests connect to | "a local service the tests need is not reachable"; session-verdict never starts services |
+
+A test failure is only blamed on the environment when every reported failure carries the cause's own error line and none
+reads as an assertion failure; otherwise it stays a failure of the work. A pytest suite that runs out of time is run
+again on the test files the change touched, when the base is known; a failure there is a failure, and a pass there is
+still "could not run" (it says which tests were run and that the rest was not), so a partial run never gives Done. Other
+runners are not narrowed.
+
 The shape of the per-repo file and of a `.session-verdict.json` at the base:
 
 ```json

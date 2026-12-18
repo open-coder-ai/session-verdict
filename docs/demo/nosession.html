@@ -92,7 +92,7 @@ th{font-size:11px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;c
 <div class="tsec"><h2 class="th">What I could not see</h2><ul><li>No session was given, and none was found for this repo. A session that ran in a git worktree needs <code>--repo &lt;worktree path&gt;</code> or a transcript file path, and Claude Code deletes transcripts after 30 days by default (cleanupPeriodDays). Affects: every claim. Next: run it inside the agent&#x27;s session, or pass <code>--session</code> with a session id or a transcript file path.</li></ul></div>
 <div class="foot">
 <div>Earlier claims: 0.</div>
-<div>The re-run is not a sandbox, and cleanup of what it started is best effort.</div>
+<div>The re-run is not a sandbox, and cleanup of what it started is best effort. A clean checkout is not a sandbox either: the re-run runs the code of the repo itself.</div>
 <div>Commands from .session-verdict.json on the base.</div>
 <div>Session no-s... | repo branch main | head f23a993 | tree dba2db6 | base 9172376 (from <code>--base</code>) | run independently</div>
 <div>Report schema 1 | record: …/state/session-verdict/no-s.../record.json</div>

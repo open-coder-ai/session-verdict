@@ -52,6 +52,6 @@ Nothing.
 
 ---
 Earlier claims: 0.
-The re-run is not a sandbox, and cleanup of what it started is best effort.
+The re-run is not a sandbox, and cleanup of what it started is best effort. A clean checkout is not a sandbox either: the re-run runs the code of the repo itself.
 Session e1a1... | repo branch main | head 973b25d | tree aa09e15 | base be84d7d (from `--base`) | run independently
 Report schema 1 | record: …/state/session-verdict/e1a1.../record.json

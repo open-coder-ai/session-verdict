@@ -325,7 +325,7 @@ def _footer(outcome: Outcome) -> str:
                     f.base_late)
     facts = " | ".join((f"Session {plain(short_id('session', redact(f.session_id)))}", branch, head, tree, base,
                         f"run {_run(f)}"))
-    run = "\nThe re-run is not a sandbox, and cleanup of what it started is best effort." if outcome.reruns else ""
+    run = "\nThe re-run is not a sandbox, and cleanup of what it started is best effort. A clean checkout is not a sandbox either: the re-run runs the code of the repo itself." if outcome.reruns else ""
     run += f"\n{outcome.commands}" if outcome.reruns and outcome.commands else ""
     source = f"\nTranscript read from the file {_value(f.read_from)}." if f.read_from is not None else ""
     return f"{earlier}{run}\n{facts}{source}\nReport schema {SCHEMA} | record: {_value(f.record_path_display)}{f.record_note}"

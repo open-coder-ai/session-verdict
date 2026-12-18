@@ -1,6 +1,7 @@
 """Decide the verdict from the judged claims, the re-runs and the attribution, and say why and what was not seen."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -159,12 +160,23 @@ def decide(*, judged: Judged, attribution: Attribution, reruns: tuple[RerunResul
     if setting is None and setting_gap is not None and setting_gap.code == "no_setting":
         # nothing detected: the top line says so and names the optional per-repo file, whatever else it says
         why = f"{_one_line(setting_gap.text.rstrip('.'))}; {why}"
+    why = _environment_why(verdict, why, reruns)
     if len(why) > MAX_WHY:
         why = why[:MAX_WHY - 3].rstrip() + "..."
         why += "`" if why.count("`") % 2 else ""
     claims = {j.claim.id: claim_text(j.claim.text) for j in judged.judgements}
     lines = tuple(dict.fromkeys(_line(s, claims) for s in seen))
     return Decision(verdict, why, _attention(judged, reruns, attribution, copy), lines, tuple(dict.fromkeys(gaps)))
+
+
+def _environment_why(verdict: Verdict, why: str, reruns: tuple[RerunResult, ...]) -> str:
+    """The why line with the first environment cause of a re-run that could not run added as its own sentence, apart
+    from how the transcript was read. It never changes the verdict."""
+    named = next((r for r in reruns if r.environment and r.outcome == "could_not_run"), None)
+    if named is None or verdict is Verdict.DONE:
+        return why
+    cause = re.split(r"; | \(|, so ", plain(redact(named.reason)), maxsplit=1)[0]
+    return f"{why.rstrip('.')}. {cause[:1].upper()}{cause[1:]}."
 
 
 def _one_line(text: str) -> str:

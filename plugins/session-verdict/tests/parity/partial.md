@@ -41,6 +41,6 @@ Write the PR description. After the check, write it with the skill's Next step f
 
 ---
 Earlier claims: 0.
-The re-run is not a sandbox, and cleanup of what it started is best effort.
+The re-run is not a sandbox, and cleanup of what it started is best effort. A clean checkout is not a sandbox either: the re-run runs the code of the repo itself.
 Session e1a1... | repo branch main | head be6a757 | tree 6f74aeb | base 409c586 (from `--base`) | run independently
 Report schema 1 | record: …/state/session-verdict/e1a1.../record.json

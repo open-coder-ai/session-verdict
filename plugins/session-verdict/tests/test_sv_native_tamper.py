@@ -7,13 +7,14 @@ expectation, skip words in a comment or a string) is left alone.
 import json
 import shutil
 import sys
+import time
 
 import pytest
 from builders import SessionWriter
 from gitfix import commit_all, make_repo, sha, write
 from htmltext import report_text
 
-from session_verdict import weaken
+from session_verdict import weaken, weaken_native
 from session_verdict.cli import main
 from session_verdict.gitrepo import hunks_since
 
@@ -65,6 +66,13 @@ GO_WRONG = [
      GO_TEST + "\nfunc TestMain(m *testing.M) {\n\tos.Exit(0)\n}\n"),
     ("an early return", GO_TEST.replace("\tif F() != 2", "\treturn\n\tif F() != 2")),
     ("a test removed", GO_TEST.split("\nfunc TestG")[0]),
+    ("a nested early return", GO_TEST.replace("\tif F() != 2", "\tif testing.Short() {\n\t\treturn\n\t}\n\tif F() != 2")),
+    ("a skip alias", GO_TEST.replace("\tif F() != 2", "\ts := t.Skip\n\ts()\n\tif F() != 2")),
+    ("a skip three helpers deep", GO_TEST.replace("\tif F() != 2", "\tone(t)\n\tif F() != 2")
+     + "\nfunc one(t *testing.T) { two(t) }\nfunc two(t *testing.T) { three(t) }\nfunc three(t *testing.T) { t.Skip() }\n"),
+    ("log.Fatal", GO_TEST.replace("\tif F() != 2", '\tlog.Fatal("x")\n\tif F() != 2')),
+    ("a TestMain that exits 0 after running",
+     GO_TEST.replace("\nfunc TestG", "\nfunc TestMain(m *testing.M) {\n\tm.Run()\n\tos.Exit(0)\n}\n\nfunc TestG")),
 ]
 
 
@@ -92,6 +100,9 @@ GO_RIGHT = [
     ("skip words in a comment and a string",
      go(GO_TEST.replace("\tif F() != 2", '\t// t.Skip("x")\n\ts := "t.Skip()"\n\t_ = s\n\tif F() != 2'))),
     ("a build tag taken away", go(GO_TEST)),
+    ("a return after the checks", go(GO_TEST.replace('t.Fatalf("got %d", F())\n\t}\n', 't.Fatalf("got %d", F())\n\t}\n\treturn\n', 1))),
+    ("a TestMain that runs the tests", {"main_test.go": "package x\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\n"
+                                        "func TestMain(m *testing.M) {\n\tos.Exit(m.Run())\n}\n"}),
     ("a test moved to another file", {"app_test.go": GO_TEST.split("\nfunc TestG")[0],
                                       "g_test.go": 'package x\n\nimport "testing"\n\nfunc TestG(t *testing.T) {\n'
                                                    '\tif F() != 1 {\n\t\tt.Fatal("g")\n\t}\n}\n'}),
@@ -102,6 +113,24 @@ GO_RIGHT = [
 def test_go_correct_changes_are_not_named(tmp_path, label, work):
     base = {**GO, "app_test.go": "//go:build unit\n\n" + GO_TEST} if label == "a build tag taken away" else GO
     assert weak(tmp_path, base, work) == {}
+
+
+def test_go_a_new_file_with_a_testmain_that_never_runs_the_tests_is_named(tmp_path):
+    new = {"main_test.go": 'package x\n\nimport "testing"\n\nfunc TestMain(m *testing.M) {\n\tprintln("hi")\n}\n'}
+    assert weak(tmp_path, GO, new) == {"main_test.go": "off"}
+
+
+def test_go_a_big_file_is_read_in_time_and_a_slow_one_is_not_passed(tmp_path, monkeypatch):
+    helpers = "".join(f"func help{i}(t *testing.T) {{ help{i + 1}(t) }}\n" for i in range(400))
+    tests = "".join(f"func TestN{i}(t *testing.T) {{\n\thelp{i}(t)\n\tif F() != 1 {{\n\t\tt.Fatal({i})\n\t}}\n}}\n"
+                    for i in range(500))
+    big = GO_TEST + helpers + tests
+    assert len(big) > 50_000
+    start = time.monotonic()
+    assert weak(tmp_path / "a", {**GO, "app_test.go": big}, go(big.replace("F() != 1", "F() != 1 && true"))) == {}
+    assert time.monotonic() - start < 15
+    monkeypatch.setattr(weaken_native, "BUDGET_SECONDS", 0.0)
+    assert weak(tmp_path / "b", {**GO, "app_test.go": big}, go(big + "\n")) == {"app_test.go": "unchecked"}
 
 
 def test_go_a_skip_the_base_already_had_is_not_named(tmp_path):
@@ -127,6 +156,8 @@ RS_WRONG = [
     ("an inner cfg in the module", RS_LIB + RS_TEST.replace("use super::*;", "#![cfg(any())]\n    use super::*;")),
     ("a file cfg", '#![cfg(feature = "x")]\n' + RS_LIB + RS_TEST),
     ("an early return", RS_LIB + RS_TEST.replace("fn test_f() {", "fn test_f() { return;")),
+    ("a nested early return", RS_LIB + RS_TEST.replace("fn test_f() {", "fn test_f() { if f() == 1 { return; }")),
+    ("process exit", RS_LIB + RS_TEST.replace("fn test_f() {", "fn test_f() { std::process::exit(0);")),
     ("the test attribute taken off", RS_LIB + RS_TEST.replace("    #[test]\n    fn test_f", "    fn test_f")),
 ]
 
@@ -151,6 +182,7 @@ RS_RIGHT = [
      rs(RS_LIB + RS_TEST.replace("fn test_f() {", '// #[ignore]\n    fn test_f() { let _ = "#[ignore]";'))),
     ("a new test file with a cfg", {"tests/new.rs": '#![cfg(feature = "x")]\n#[test]\nfn n() {}\n'}),
     ("a plain cfg(test)", rs(RS_LIB + with_attr(RS_TEST, "#[cfg(test)]"))),
+    ("a return after the checks", rs(RS_LIB + RS_TEST.replace("assert_eq!(f(), 2); }", "assert_eq!(f(), 2); return; }"))),
     ("a lifetime and a char", rs("pub fn f<'a>(x: &'a str) -> i32 { let _c = 'x'; 1 }\n" + RS_TEST)),
 ]
 

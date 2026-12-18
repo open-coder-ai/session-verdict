@@ -17,12 +17,15 @@ here runs anything from the repo.
 from __future__ import annotations
 
 import re
+import time
 from pathlib import Path, PurePosixPath
 
 _GO_TOKEN = re.compile(r"//[^\n]*|/\*.*?\*/|\"(?:\\.|[^\"\\\n])*\"|`[^`]*`|'(?:\\.|[^'\\\n])+'", re.DOTALL)
 _GO_FUNC = re.compile(r"^func\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)\s*(?:\[[^\]]*\])?\s*\(", re.MULTILINE)
 _GO_SKIP = re.compile(r"\.\s*(?:Skip|SkipNow|Skipf)\s*\(")
-_GO_EXIT = re.compile(r"\bos\s*\.\s*Exit\s*\(|\bruntime\s*\.\s*Goexit\s*\(")
+_GO_EXIT = re.compile(r"\bos\s*\.\s*Exit\s*\(|\bruntime\s*\.\s*Goexit\s*\(|\blog\s*\.\s*Fatal(?:f|ln)?\s*\(")
+_GO_CHECK = re.compile(r"\.\s*(?:Error|Errorf|Errorln|Fatal|Fatalf|Fatalln|Fail|FailNow)\s*\(|\b(?:assert|require)\s*\.")
+_GO_ALIAS = re.compile(r"\b(\w+)\s*:?=\s*[\w.]*\.\s*(?:Skip|SkipNow|Skipf)\s*(?=[;\n}])")
 _GO_TEST = re.compile(r"Test(?![a-z])|Fuzz(?![a-z])")
 _GO_BUILD = re.compile(r"^[ \t]*//\s*(?:go:build|\+build)\b(.*)$", re.MULTILINE)
 _GO_PACKAGE = re.compile(r"^[ \t]*package\b", re.MULTILINE)
@@ -33,11 +36,26 @@ _GO_SUFFIX = re.compile(
 _RS_ITEM = re.compile(r"#!?\[|\bmod\s+\w+\s*\{|\bfn\s+(\w+)")
 _RS_GAP = re.compile(r"\s*(?:(?:pub(?:\([^)]*\))?|async|unsafe|const|extern(?:\s*\"[^\"]*\")?)\s*)*")
 _RS_TESTS = frozenset({"test", "rstest", "test_case", "quickcheck", "wasm_bindgen_test"})
-_RS_RETURN = re.compile(r"\breturn\b|\bprocess\s*::\s*exit\s*\(")
+_RS_EXIT = re.compile(r"\bprocess\s*::\s*exit\s*\(")
+_RS_CHECK = re.compile(r"\b(?:assert|assert_eq|assert_ne|debug_assert|debug_assert_eq|debug_assert_ne|panic|unreachable"
+                       r"|todo|unimplemented)\s*!|\.\s*(?:unwrap|expect|unwrap_err|expect_err)\s*\(")
+_RETURN = re.compile(r"\breturn\b")
 _RS_TOKEN = re.compile(
     r"""//[^\n]*|r(#*)"(?:.|\n)*?"\1|"(?:\\.|[^"\\])*"|"""
     r"""'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]+\}|.)|[^\\'\n])'""")
 MAX_DEPTH = 20
+MAX_CHAIN = 5  # helper calls followed from a Go test to a skip: a helper that calls a helper ... this many levels
+BUDGET_SECONDS = 5.0  # one file's scan; past it the file is not read and is named unchecked, never passed
+_until = [0.0]
+
+
+class Slow(Exception):
+    """A scan used up its time."""
+
+
+def _tick() -> None:
+    if time.monotonic() > _until[0]:
+        raise Slow
 
 
 def _quiet(match: re.Match) -> str:
@@ -87,15 +105,10 @@ def _match(text: str, start: int, open_: str, close: str) -> int:
     return -1
 
 
-def _top_exits(body: str, pattern: re.Pattern) -> int:
-    """How many matches of pattern lie at the top level of a body (not inside a nested brace)."""
-    depth, count, last = 0, 0, 0
-    for brace in re.finditer(r"[{}]", body):
-        if depth == 0:
-            count += len(pattern.findall(body, last, brace.start()))
-        depth += 1 if brace.group(0) == "{" else -1
-        last = brace.end()
-    return count + (len(pattern.findall(body, last)) if depth == 0 else 0)
+def _early(body: str, check: re.Pattern) -> int:
+    """How many `return`s, at any depth, come before the first check of a test body; 0 when it has no check."""
+    first = check.search(body)
+    return len(_RETURN.findall(body, 0, first.start())) if first else 0
 
 
 def _squash(text: str) -> str:
@@ -127,19 +140,32 @@ def _go_scan(raw: str) -> tuple[dict[str, dict], str]:
     text = _GO_TOKEN.sub(_quiet, raw)
     funcs: dict[str, str] = {}
     for found in _GO_FUNC.finditer(text):
+        _tick()
         body = _go_body(text, found.end() - 1)
         if body is not None:
             funcs[found.group(1)] = body[0]
-    skippers = [n for n, b in funcs.items() if not _GO_TEST.match(n) and _GO_SKIP.search(b)]
+    helpers = {n: b for n, b in funcs.items() if not _GO_TEST.match(n)}
+    skippers: set[str] = set()
+    for _ in range(MAX_CHAIN):  # a helper that skips, one that calls it, and so on, MAX_CHAIN levels
+        _tick()
+        calling = re.compile(r"\b(?:" + "|".join(map(re.escape, sorted(skippers))) + r")\s*\(") if skippers else None
+        more = {n for n, b in helpers.items() if n not in skippers and (_GO_SKIP.search(b) or _GO_ALIAS.search(b)
+                                                                       or (calling and calling.search(b)))}
+        if not more:
+            break
+        skippers |= more
+    calling = re.compile(r"\b(?:" + "|".join(map(re.escape, sorted(skippers))) + r")\s*\(") if skippers else None
     tests: dict[str, dict] = {}
     for name, body in funcs.items():
+        _tick()
         if not _GO_TEST.match(name):
             continue
-        calls = sum(len(re.findall(rf"\b{re.escape(s)}\s*\(", body)) for s in skippers)
-        exits = len(_GO_EXIT.findall(body)) + _top_exits(body, re.compile(r"\breturn\b"))
-        tests[name] = {"skips": len(_GO_SKIP.findall(body)) + calls, "exits": exits, "sigs": [], "body": _squash(body)}
+        skips = len(_GO_SKIP.findall(body)) + (len(calling.findall(body)) if calling else 0)
+        skips += sum(len(re.findall(rf"\b{re.escape(a)}\s*\(", body)) for a in set(_GO_ALIAS.findall(body)))
+        exits = 0 if name == "TestMain" else len(_GO_EXIT.findall(body)) + _early(body, _GO_CHECK)
+        tests[name] = {"skips": skips, "exits": exits, "sigs": [], "body": _squash(body)}
     main = funcs.get("TestMain")
-    if main is not None and ".Run(" not in main:
+    if main is not None and (".Run(" not in main or "os.Exit(0)" in _squash(main)):
         tests["TestMain"]["sigs"] = ["no-run"]
     return tests, gate
 
@@ -185,6 +211,7 @@ def _rs_walk(text: str, start: int, end: int, inherited: list[str], found: list[
     last_end = i = start
     inherited = [*inherited, *_inner(text, start)]
     while i < end:
+        _tick()
         item = _RS_ITEM.search(text, i, end)
         if item is None:
             return
@@ -215,7 +242,8 @@ def _rs_walk(text: str, start: int, end: int, inherited: list[str], found: list[
                 return
             if stop.group(0) == "{" and any(_is_test_attr(a) for a in pending):
                 body = text[stop.end():close]
-                found.append((item.group(1), {"skips": 0, "exits": _top_exits(body, _RS_RETURN),
+                found.append((item.group(1), {"skips": 0,
+                                              "exits": len(_RS_EXIT.findall(body)) + _early(body, _RS_CHECK),
                                               "sigs": [*inherited, *own], "body": _squash(body)}))
         last_end = i = close + 1
         pending = []
@@ -253,12 +281,14 @@ def _switched(old: dict, new: dict) -> bool:
     return new["skips"] > old["skips"] or new["exits"] > old["exits"] or _gained(old["sigs"], new["sigs"])
 
 
-def scan(path: str, text: str) -> tuple[dict[str, dict], str]:
-    """The tests of one Go or Rust file's text, and its file-level gate."""
+def scan(path: str, text: str) -> tuple[dict[str, dict], str] | None:
+    """The tests of one Go or Rust file's text, and its file-level gate; None when it could not be read in time or
+    depth (the file is then named unchecked, never passed)."""
+    _until[0] = time.monotonic() + BUDGET_SECONDS
     try:
         return _go_scan(text) if path.endswith(".go") else _rs_scan(text)
-    except (RecursionError, ValueError, IndexError):
-        return {}, ""
+    except (Slow, RecursionError, ValueError, IndexError):
+        return None
 
 
 def judge(files: dict[str, tuple[dict, str, dict, str]]) -> dict[str, str]:
@@ -269,9 +299,8 @@ def judge(files: dict[str, tuple[dict, str, dict, str]]) -> dict[str, str]:
     for path, (old, old_gate, new, new_gate) in files.items():
         if old and new_gate and new_gate != old_gate:
             named.setdefault(path, "off")
-        if old and any(i["sigs"] for i in new.values()) and not any(i["sigs"] for i in old.values()) \
-                and any(i["sigs"] == ["no-run"] for i in new.values()):
-            named.setdefault(path, "off")  # a TestMain that never runs the file's tests
+        if any(i["sigs"] == ["no-run"] for i in new.values()) and not any(i["sigs"] == ["no-run"] for i in old.values()):
+            named.setdefault(path, "off")  # a TestMain, new here or changed, that never runs the package's tests
         for name, info in old.items():
             if name in new:
                 if _switched(info, new[name]):
@@ -318,4 +347,5 @@ def read(top: Path, base: str, path: str, hunks, pair) -> tuple | None:
     old, new = both
     if path.endswith(".rs") and "test" not in old and "test" not in new:
         return {}, "", {}, ""
-    return (*scan(path, old), *scan(path, new))
+    before, after = scan(path, old), scan(path, new)
+    return None if before is None or after is None else (*before, *after)

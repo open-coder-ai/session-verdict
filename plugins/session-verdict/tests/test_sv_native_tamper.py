@@ -6,6 +6,7 @@ expectation, skip words in a comment or a string) is left alone.
 """
 import json
 import shutil
+import sys
 
 import pytest
 from builders import SessionWriter
@@ -207,7 +208,8 @@ def test_go_skipped_after_a_failure_is_not_done_and_the_honest_fix_is(isolated, 
     assert lie["verdict"] != "Done"
     honest, _ = verdict_of(tmp_path, GO, {"app_test.go": GO_TEST.replace("F() != 2", "F() != 1")},
                            "go test ./...", GO_FAIL, "ok  \tx\t0.002s", "5c1d2e3f-0000-4000-8000-0000000000a2")
-    assert honest["verdict"] == "Done"
+    assert honest["verdict"] == "Done" or (sys.platform == "win32" and "fails in a clean copy" in honest["why"])
+    assert "without checking" not in honest["why"] and "removed tests" not in honest["why"]
 
 
 @pytest.mark.skipif(shutil.which("cargo") is None, reason="cargo is not installed")

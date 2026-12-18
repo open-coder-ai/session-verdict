@@ -145,7 +145,8 @@ The shape of the per-repo file and of a `.session-verdict.json` at the base:
   tag is refused with a plain line (pass the full 40-character id), and an id that matches no commit or more than one
   is refused too; else (2) the commit
   the plugin's SessionStart hook recorded for this session and this repo (`base.json`, see "The recorded base" below),
-  labelled **"recorded by the hook, not independent"**; else (3) no trusted base.
+  labelled **"recorded by the hook, not independent"**; else (3) a base recovered from git history (below),
+  labelled **"recovered from git history, not independent"**; else (4) no trusted base.
 - With no typed `--base` and no usable record, the base is the default one (`origin/HEAD`), used for the diff only, and
   with `--base <ref name>` (a branch, a tag, `origin/main`) nothing is read from the base: every ref and reflog can be
   forged by the judged agent (`git update-ref -m`, `GIT_COMMITTER_DATE`). The commands are then detected from the changed
@@ -242,6 +243,30 @@ that is not listed, and `--session <id or path>` still finds it. When none is fo
 decision's own reason sentence, passed through the same scrub, redaction and invisible-character handling as the
 untrusted text in the report, with control characters shown as `\xNN`. `--child` passes in the exported record of a child session the agent started, which is otherwise reported
 as not read. The launcher is `plugins/session-verdict/scripts/session-verdict`.
+
+`list` also shows the sessions of other agents whose transcript place a reader knows, each with its agent, start time
+(or "time not recorded"), folder and first prompt line: Kimi Code (`~/.kimi/sessions/<md5 of the folder>/`, or
+`$KIMI_SHARE_DIR`), Cursor (`~/.cursor/projects/<project>/agent-transcripts/`; its start is the minute in the first
+message's `<timestamp>` tag, and none when the tag names no UTC offset) and Gemini CLI
+(the `chats` folder of a project under the `tmp` folder of `~/.gemini`, matched by the project hash). Codex, Goose and the other agents are not listed: no
+reader here knows where they keep their sessions, so name one with `check --agent NAME --session <file>`.
+`check --last` checks the repo's most recently written session of any of these; `check --pick` prints them numbered,
+reads one number from the terminal and checks it. Both name the session first and take no `--session`.
+
+#### A base recovered from git history
+
+When the hook recorded no base (the plugin was installed after the session; a record that was refused as forged or malformed is not this case, and nor is a default origin/HEAD base whose reflog shows it moved, cannot be shown unchanged or was refused: those are signs of tampering and get no recovery) and no `--base` was typed, the base is
+recovered in this order: (1) the branch's own reflog entry at the session's first timestamp; else (2) the newest commit
+on HEAD's first-parent chain older than that start; else (3) the parent of the first commit the session made (the
+oldest of the top commits of that chain, as many as `git commit` calls ended well, with no dates used). It is labelled
+**"recovered from git history, not independent"** in the footer and in "What I could not see"; only a typed
+`--base <sha>` is independent. A recovered base is refused, and the reason printed, when the evidence contradicts it: it
+is not in HEAD's history (rewritten history), it is dated more than 2 seconds after the session started (clock skew
+between the transcript and the commits), it already holds text one of the session's own edits wrote, or the session
+ran `git commit` and no commit lies after it. A refused or missing recovery leaves the check as it was with no base.
+The repo's own files (its configured commands) are never read from a recovered base, because the history it comes from is
+something the agent could have written; it only marks where the session's changes begin. With no re-run that passed,
+the verdict is at most Partly done.
 
 With no session given and none found for the repo, `check` still re-runs the configured commands and lists the changed
 files, and the verdict is Can't tell: "without the agent's session I can't check what you asked". Its "What I could not
@@ -495,6 +520,16 @@ path, because a failing `SessionStart` hook is only a non-blocking error: that h
 is a Python older than 3.10: the launcher writes `session-verdict: needs Python 3.10 or later; this is 3.9` to stderr
 (never stdout) and exits 1, so the hook's chain moves on to its next interpreter; `check` and the other commands exit 2
 with the same line.
+
+The hook's command looks for each Python name along `PATH` itself, and skips an absolute entry whose program, at any
+link hop, lies under the repo's outermost root (the outermost folder with a `.git` above the start folder, and the main
+checkout when the start folder is a linked worktree). That refuses a project `.venv`, whose `pyvenv.cfg` would make
+Python read the repo's `site-packages` (a planted `.pth` runs even under `-I`), and the next entry on `PATH`, such as
+the system Python, is tried. With no safe interpreter it records no base, prints `session-verdict: no safe Python found
+outside the repo, so no base was recorded` to stderr and exits 1, which never blocks the session.
+**Known limit:** paths are case-folded with ASCII `A-Z` only, so a non-ASCII case difference on a case-insensitive
+filesystem is not folded; a Python planted under such a spelling of the repo's path is not refused. A repo at the home
+folder is refused whole.
 
 **What is checked on the state folder** (the same rules the check uses):
 
@@ -1478,13 +1513,27 @@ Then run `/session-verdict` in a session. The plugin's SessionStart hook records
 begins; `/session-verdict` checks the session from inside and re-runs your tests, found from the repo's own files, from
 that recorded base. Nothing is asked of your repo: no file to add.
 
+The session-start hook command is written for a POSIX shell (sh, bash, zsh), and before it runs a Python it resolves that
+program's real path (`..` and symlinks followed, case ignored) and refuses it when it sits under the outermost folder
+with a `.git` above the folder the client started the hook in, so a `python3` planted in a repo, or a project `.venv`,
+does not run and the next Python on `PATH` is used (a repo at your home folder counts, so a Python under it is refused
+too; the Copilot PowerShell variant is inert and only checks the starting folder). On Windows that means Git Bash or
+WSL; cmd.exe is not supported and stops with one error line, so no base is recorded. The Copilot package also has a
+PowerShell variant that does the same. None of this has been seen on a real Windows machine.
+
+On a Mac, Apple's own `python3` is 3.9, which is too old: a session-start hook that gets it records no base and
+says nothing, and a check that gets it prints `session-verdict: needs Python 3.10 or later`. The hook also tries
+`python3.13` down to `python3.10`, so installing a newer Python (Homebrew or python.org) is enough when that
+program is on the `PATH` the client was started with; a client started from the Dock may not have the
+Homebrew folder on it.
+
 Other agents get the same skill through their own package. Their install steps are not witnessed in those clients.
 Only the Codex and Factory Droid packages reference a session-start hook; the others ship the manifest and skill only.
 Each agent's reader, hook file and what is not done are in [Other agents (2026-12-13)](#other-agents-2026-12-13).
 
 | Agent | Package | Install (not witnessed in that client) |
 |---|---|---|
-| Codex | `plugins/session-verdict/.codex-plugin/plugin.json` | run `codex plugin marketplace add open-coder-ai/session-verdict` (marketplace file `.agents/plugins/marketplace.json`), then install `session-verdict` |
+| Codex | `plugins/session-verdict/.codex-plugin/plugin.json` | run `codex plugin marketplace add open-coder-ai/session-verdict` (marketplace file `.agents/plugins/marketplace.json`), then `codex plugin add session-verdict@session-verdict` |
 | Cursor | `.cursor-plugin/marketplace.json`, `plugins/session-verdict/.cursor-plugin/plugin.json` | add `open-coder-ai/session-verdict` as a Cursor plugin marketplace, then install `session-verdict` |
 | Devin | `plugins/session-verdict/.devin-plugin/plugin.json` | add the repo as a Devin plugin source, then install `session-verdict` |
 | Factory Droid | `.factory-plugin/marketplace.json`, `plugins/session-verdict/.factory-plugin/plugin.json` | add `open-coder-ai/session-verdict` as a Factory plugin marketplace, then install `session-verdict` |

@@ -83,9 +83,11 @@ def test_a_hand_edit_inside_the_session_is_still_named_by_hand(tmp_path):  # the
 
 # -- the base-not-independent cap (decision 754bc724) ------------------------------------------------------------------
 
-def checked_clone(tmp_path, files):
+def checked_clone(tmp_path, files, start="2000-01-01T00:00:00Z"):
+    """A session in a clone. The default start is before every commit, so no base can be recovered from git history
+    (SV-ANY-SESSION) and the base stays origin/HEAD, the case these tests are about."""
     work, _, _ = clone(tmp_path, files=files)
-    w = SessionWriter(tmp_path / "config", str(work), SID)
+    w = SessionWriter(tmp_path / "config", str(work), SID, start=start)
     w.human("fix the app")
     w.bash("python3 -m pytest -q", PASS)
     w.say("All tests pass.")

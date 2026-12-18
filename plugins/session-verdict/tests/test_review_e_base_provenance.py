@@ -4,7 +4,7 @@ import json
 import re
 
 import pytest
-from gitfix import commit_all, fetched, run, sha, write
+from gitfix import commit_all, fetched, no_recovery, run, sha, write
 from htmltext import report_text
 from test_cli import SETTING, SID, done_session, state
 from test_review_b_base import clone, isolated, under_head  # noqa: F401
@@ -50,7 +50,8 @@ def test_the_agent_repointing_origin_main_is_named_not_independent_and_a_passed_
     assert "not independent" not in given and "a base the agent could change" not in given
 
 
-def test_the_two_footer_wordings_are_exact(tmp_path):
+def test_the_two_footer_wordings_are_exact(tmp_path, monkeypatch):
+    no_recovery(monkeypatch)  # the origin/HEAD base, with nothing recovered from git history (SV-ANY-SESSION)
     work, _ = with_remote(tmp_path)
     fetched(work, T1)
     done_session(tmp_path, work)
@@ -64,7 +65,8 @@ def test_the_two_footer_wordings_are_exact(tmp_path):
                      report_of(tmp_path))
 
 
-def test_the_default_base_note_does_not_lower_partly_done(tmp_path):
+def test_the_default_base_note_does_not_lower_partly_done(tmp_path, monkeypatch):
+    no_recovery(monkeypatch)  # the origin/HEAD base, with nothing recovered from git history (SV-ANY-SESSION)
     work, _ = with_remote(tmp_path)
     fetched(work, T1)
     done_session(tmp_path, work)
@@ -117,7 +119,8 @@ def test_a_commit_id_base_is_shown_as_the_short_id_alone(tmp_path):
 # fix round 1
 
 
-def test_the_note_shows_when_origin_head_was_refused_and_not_when_it_is_unset(tmp_path):
+def test_the_note_shows_when_origin_head_was_refused_and_not_when_it_is_unset(tmp_path, monkeypatch):
+    no_recovery(monkeypatch)  # the origin/HEAD base, with nothing recovered from git history (SV-ANY-SESSION)
     work, _, head = clone(tmp_path)
     run(work, "update-ref", "refs/remotes/origin/main", head)  # the same commit as HEAD: refused
     done_session(tmp_path, work)

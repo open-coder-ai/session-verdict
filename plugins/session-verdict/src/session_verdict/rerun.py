@@ -416,7 +416,7 @@ def _env(run_root: Path, repo: Path | None = None, extra: dict[str, str] | None 
             Path(env[name]).mkdir(exist_ok=True)
     if _DEPS is not None:
         # the installed environment's programs first; the hook keeps the repo's own code on the clean copy
-        if _DEPS.bin is not None:
+        if _DEPS.bin is not None:  # None too when a foreign toolchain runs (rerun_deps.bin_first): the venv never shadows it
             env["PATH"] = str(_DEPS.bin) + os.pathsep + env["PATH"]
         env.update(rerun_deps.env_vars(_DEPS, run_root, rerun_deps.install_hook(run_root)))
     return {**env, **toolchain_env(os.environ), **(extra or {})}
@@ -1327,7 +1327,8 @@ def rerun_all(repo: Path, setting: Setting, base: str | None = None, session_sta
                         refused = found.refused
                     elif found is not None:
                         own, roots = rerun_deps.own_names(tree, found)
-                        _DEPS = dataclasses.replace(found, own=own, roots=roots)
+                        bin_first = rerun_deps.bin_first(tree, [step.argv for step in names])
+                        _DEPS = dataclasses.replace(found, own=own, roots=roots, path_bin=bin_first)
                         rerun_deps.link_node_modules(_DEPS, tree)
                         info = dataclasses.replace(info, deps=_DEPS.line())
                 site_env = _env(run_root, repo)

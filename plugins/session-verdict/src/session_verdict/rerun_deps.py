@@ -18,18 +18,28 @@ import base64
 import csv
 import dataclasses
 import hashlib
+import io
 import os
 import re
 import shlex
 import shutil
+import stat
 import sys
-from collections.abc import Iterable, Mapping
+import time
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
 from .gitrepo import GitError, git
 
 _MAX_FILES = 3_000_000
 _SKEW_NS = 2_000_000_000
+_INSPECT_SECONDS = 30.0  # the whole look at the installed environment; past it the environment is refused
+# toolchains whose installed folders never go ahead of the system PATH: a `bin` of a virtualenv may supply only Python's tools
+_FOREIGN_TOOLS = frozenset({"go", "cargo", "rustc", "rustup", "mvn", "mvnw", "gradle", "gradlew", "dotnet"})
+_FOREIGN_MANIFESTS = ("go.mod", "Cargo.toml", "pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle",
+                      "settings.gradle.kts", "global.json")
+_FOREIGN_SUFFIXES = (".csproj", ".fsproj", ".vbproj", ".sln")
+_CACHES = (".cache", ".vite", ".vitest")  # written by test runs: each is an empty folder in the copy, never the original
 _MANIFESTS = ("requirements*.txt", "pyproject.toml", "setup.py", "setup.cfg", "Pipfile", "Pipfile.lock", "poetry.lock",
               "uv.lock", "pdm.lock", "package.json", "package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml",
               "yarn.lock", "bun.lock")
@@ -56,11 +66,12 @@ class Deps:
     roots: tuple[str, ...] = ()  # folders of the copy that must come first on the path (see own_names)
     refused: str | None = None
     allowed: tuple[str, ...] = ()  # packages added during the session that a manifest or lockfile change explains
+    path_bin: bool = True  # whether the virtualenv's program folder goes first on the step's PATH (see bin_first)
 
     @property
     def bin(self) -> Path | None:
-        """The virtualenv's program folder."""
-        if self.root is None:
+        """The virtualenv's program folder, when it may go first on the PATH."""
+        if self.root is None or not self.path_bin:
             return None
         return self.root / ("Scripts" if os.name == "nt" else "bin")
 
@@ -235,10 +246,52 @@ def installs(events: Iterable) -> list[str]:
     return out
 
 
-def _newer(root: Path, start_ns: int) -> list[str]:
+class EnvError(Exception):
+    """The installed environment cannot be inspected, so it is refused (the message says why, with no full path)."""
+
+
+def _deadline() -> float:
+    return time.monotonic() + _INSPECT_SECONDS
+
+
+def _tick(deadline: float | None) -> None:
+    """Raise when the look at the installed environment has run past its time bound."""
+    if deadline is not None and time.monotonic() > deadline:
+        raise EnvError(f"the look at it did not finish within {_INSPECT_SECONDS:.0f} seconds")
+
+
+def _is_regular(path: str | Path) -> bool:
+    """Whether path is a regular file, without opening it: a FIFO, device or link is never read."""
+    try:
+        return stat.S_ISREG(os.lstat(path).st_mode)
+    except OSError:
+        return False
+
+
+def _read_text(path: Path, strict: bool = True) -> str:
+    """The text of a metadata file, read only when it is a regular file. Strict UTF-8 by default; with strict=False the
+    bytes that are not UTF-8 are replaced, as METADATA always was. Raises OSError when it is missing, EnvError when it is
+    not a regular file or (strict) not valid UTF-8."""
+    shown = f"{path.parent.name}/{path.name}"
+    if not _is_regular(path):
+        if not os.path.lexists(path):
+            raise FileNotFoundError(shown)
+        raise EnvError(f"{shown} is not a regular file")
+    with open(path, "rb") as f:
+        data = f.read()
+    if not strict:
+        return data.decode("utf-8", errors="replace")
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise EnvError(f"{shown} is not valid UTF-8") from None
+
+
+def _newer(root: Path, start_ns: int, deadline: float | None = None) -> list[str]:
     """Paths of the files under root (links not followed) whose modification or status-change time is after start_ns."""
     found, seen, stack = [], 0, [str(root)]
     while stack:
+        _tick(deadline)
         try:
             with os.scandir(stack.pop()) as it:
                 for e in it:
@@ -256,12 +309,15 @@ def _newer(root: Path, start_ns: int) -> list[str]:
     return found
 
 
-def _digest_matches(path: str, spec: str) -> bool:
+def _digest_matches(path: str, spec: str, deadline: float | None = None) -> bool:
     algo, _, want = spec.partition("=")
+    if not _is_regular(path):
+        return False
     try:
         h = hashlib.new(algo)
         with open(path, "rb") as f:
             for chunk in iter(lambda: f.read(1 << 20), b""):
+                _tick(deadline)
                 h.update(chunk)
     except (OSError, ValueError):
         return False
@@ -295,6 +351,8 @@ def _own_pyc(path: str, facts: tuple[bytes, str] | None, start_ns: int) -> bool:
     if os.path.basename(head) != "__pycache__" or rest != f"{tag}.pyc":
         return False
     src = os.path.join(os.path.dirname(head), stem + ".py")
+    if not _is_regular(path):
+        return False
     try:
         st = os.lstat(src)
         if max(st.st_mtime_ns, st.st_ctime_ns) > start_ns:
@@ -308,30 +366,49 @@ def _own_pyc(path: str, facts: tuple[bytes, str] | None, start_ns: int) -> bool:
             and int.from_bytes(header[12:16], "little") == st.st_size & 0xFFFFFFFF)
 
 
-def _installed(root: Path, top: Path) -> tuple[dict[str, tuple[str, str]], dict[str, set[str]], set[str]]:
+def _installed(root: Path, top: Path, deadline: float | None = None
+               ) -> tuple[dict[str, tuple[str, str]], dict[str, set[str]], set[str]]:
     """From the dist-info folders of the environment: each listed file's real path with its distribution and recorded hash,
-    each distribution's requirements, and the distributions that are an editable install of this repo itself."""
+    each distribution's requirements, and the distributions that are an editable install of this repo itself. Metadata is
+    read only as regular files, as strict UTF-8; a file that cannot be read that way raises EnvError (a missing one is
+    skipped, as before)."""
     files: dict[str, tuple[str, str]] = {}
     needs: dict[str, set[str]] = {}
     own: set[str] = set()
     for site in _sites(root):
         for info in site.glob("*.dist-info"):
+            _tick(deadline)
             name = _norm(info.name.removesuffix(".dist-info").rsplit("-", 1)[0])
             files[os.path.realpath(info / "RECORD")] = (name, "")
             try:
-                with open(info / "RECORD", encoding="utf-8", newline="") as f:
-                    for row in csv.reader(f):
-                        if row:
-                            files[os.path.realpath(os.path.join(site, row[0]))] = (name, row[1] if len(row) > 1 else "")
-                meta = (info / "METADATA").read_text(encoding="utf-8", errors="replace")
-                needs[name] = {_norm(m.group(1)) for m in re.finditer(r"^Requires-Dist:\s*([A-Za-z0-9][A-Za-z0-9._-]*)(?![^\n]*extra\s*==)",
-                                                                      meta, re.MULTILINE)}
-                direct = (info / "direct_url.json").read_text(encoding="utf-8") if (info / "direct_url.json").is_file() else ""
-                if '"editable": true' in direct.replace('":true', '": true') and (
-                        "file://" in direct and os.path.realpath(top).replace(os.sep, "/").lstrip("/") in direct.replace("%20", " ")):
-                    own.add(name)
-            except (OSError, csv.Error):
+                record = _read_text(info / "RECORD")
+            except FileNotFoundError:
                 continue
+            except OSError:
+                raise EnvError(f"{info.name}/RECORD could not be read") from None
+            try:
+                for row in csv.reader(io.StringIO(record, newline="")):
+                    if row:
+                        files[os.path.realpath(os.path.join(site, row[0]))] = (name, row[1] if len(row) > 1 else "")
+            except csv.Error:
+                raise EnvError(f"{info.name}/RECORD is not a readable CSV") from None
+            try:
+                meta = _read_text(info / "METADATA", strict=False)
+            except FileNotFoundError:
+                continue
+            except OSError:
+                raise EnvError(f"{info.name}/METADATA could not be read") from None
+            needs[name] = {_norm(m.group(1)) for m in re.finditer(r"^Requires-Dist:\s*([A-Za-z0-9][A-Za-z0-9._-]*)(?![^\n]*extra\s*==)",
+                                                                  meta, re.MULTILINE)}
+            try:
+                direct = _read_text(info / "direct_url.json")
+            except FileNotFoundError:
+                direct = ""
+            except OSError:
+                raise EnvError(f"{info.name}/direct_url.json could not be read") from None
+            if '"editable": true' in direct.replace('":true', '": true') and (
+                    "file://" in direct and os.path.realpath(top).replace(os.sep, "/").lstrip("/") in direct.replace("%20", " ")):
+                own.add(name)
     return files, needs, own
 
 
@@ -347,6 +424,8 @@ def _editable_file(path: str, top: Path) -> bool:
     name = os.path.basename(path)
     if os.path.dirname(path).endswith(".dist-info"):
         return name in _INFO_FILES
+    if not _is_regular(path):
+        return False
     try:
         text = Path(path).read_text(encoding="utf-8", errors="replace")
     except OSError:
@@ -404,8 +483,11 @@ def _package_of(path: str, node: Path) -> str | None:
 def _node_needs(node: Path, name: str) -> set[str]:
     import json
     for base in (node / name, *node.glob(f".pnpm/*/node_modules/{name}")):
+        manifest = base / "package.json"
+        if not _is_regular(manifest):
+            continue
         try:
-            data = json.loads((base / "package.json").read_text(encoding="utf-8"))
+            data = json.loads(manifest.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
         return {_norm(k) for k in {**(data.get("dependencies") or {}), **(data.get("optionalDependencies") or {})}}
@@ -430,11 +512,12 @@ def check(deps: Deps, start: float | None, session_installs: Iterable[str], base
     start_ns = int(start * 1e9) - _SKEW_NS
     touched: dict[str, list[str]] = {}
     loose: list[str] = []
+    deadline = _deadline()
     try:
         if deps.root is not None:
             facts = _py_facts(deps.root)
-            files, needs, mine = _installed(deps.root, deps.top)
-            for path in _newer(deps.root, start_ns):
+            files, needs, mine = _installed(deps.root, deps.top, deadline)
+            for path in _newer(deps.root, start_ns, deadline):
                 real = os.path.realpath(path)
                 base_name = os.path.basename(path)
                 if path.endswith(".pyc") and _own_pyc(path, facts, start_ns):
@@ -444,7 +527,7 @@ def check(deps: Deps, start: float | None, session_installs: Iterable[str], base
                 owner = files.get(real)
                 if owner is None:
                     loose.append(os.path.relpath(path, deps.root))
-                elif owner[1] and not _digest_matches(real, owner[1]):
+                elif owner[1] and not _digest_matches(real, owner[1], deadline):
                     loose.append(os.path.relpath(path, deps.root) + " (differs from the install record)")
                 else:
                     touched.setdefault(owner[0], []).append(path)
@@ -465,7 +548,7 @@ def check(deps: Deps, start: float | None, session_installs: Iterable[str], base
         js_names: list[str] = []
         if deps.node is not None:
             found: dict[str, int] = {}
-            for path in _newer(deps.node, start_ns):
+            for path in _newer(deps.node, start_ns, deadline):
                 rel = Path(os.path.relpath(path, deps.node)).parts
                 if rel and rel[0] in _JS_QUIET:
                     continue
@@ -486,7 +569,7 @@ def check(deps: Deps, start: float | None, session_installs: Iterable[str], base
                         todo.append(dep)
             loose += [f"node_modules/{n} (not named by a manifest or lockfile change)" for n in sorted(found) if n not in grown]
             js_names = sorted(n for n in found if n in grown)
-    except OverflowError as exc:
+    except (OverflowError, EnvError) as exc:
         return dataclasses.replace(deps, refused=f"the installed environment could not be checked ({exc})")
     if loose:
         shown = ", ".join(loose[:3]) + (f" and {len(loose) - 3} more" if len(loose) > 3 else "")
@@ -495,10 +578,30 @@ def check(deps: Deps, start: float | None, session_installs: Iterable[str], base
     return dataclasses.replace(deps, allowed=tuple(dict.fromkeys([*py_names, *js_names]))[:8])
 
 
+def bin_first(tree: Path, argvs: Iterable[Sequence[str]]) -> bool:
+    """Whether the virtualenv's program folder may go first on the step's PATH. It may not when a step runs a foreign
+    toolchain (go, cargo, mvn, gradle, dotnet: a `.venv/bin/go` would shadow the real one) or the clean copy holds one of
+    their manifests (a `make` that calls `go` is then no exception). Looked at in the copy, which holds the repo's tracked
+    files; the walk is bounded in depth and skips what is not the repo's own."""
+    for argv in argvs:
+        if argv and re.split(r"[\\/]", argv[0])[-1].lower().removesuffix(".exe") in _FOREIGN_TOOLS:
+            return False
+    skip = {".git", "node_modules", "site-packages", "venv", ".venv", "vendor"}
+    for dirpath, dirnames, filenames in os.walk(tree):
+        depth = len(Path(dirpath).relative_to(tree).parts)
+        dirnames[:] = sorted(d for d in dirnames if d not in skip) if depth < 4 else []
+        for name in filenames:
+            if name in _FOREIGN_MANIFESTS or name.endswith(_FOREIGN_SUFFIXES):
+                return False
+    return True
+
+
 def link_node_modules(deps: Deps, dest: Path) -> None:
-    """Give the clean copy a node_modules made of links to the installed one. A link that points back into the real repo
-    (a workspace package, a `.bin` entry for it) is pointed at the copy instead, so the repo's own modules never come from
-    the working tree. Nothing is linked when the copy has one, or a link cannot be made (the strict behaviour)."""
+    """Give the clean copy a node_modules made of links to the installed one. Nothing under the copy's node_modules may
+    reach the real repo: a link into the repo (a workspace package, a `.bin` entry for it) is pointed at the copy, and a
+    real folder that holds such a link is made of links itself (so a link inside it is pointed at the copy too). A test
+    cache is an empty folder in the copy, so a test run writes into the run folder and never into the original. Nothing
+    is linked when the copy has one, or a link cannot be made (the strict behaviour)."""
     node = deps.node
     target = dest / "node_modules"
     if node is None or os.path.lexists(target):
@@ -506,22 +609,49 @@ def link_node_modules(deps: Deps, dest: Path) -> None:
     real_top = os.path.realpath(deps.top)
     real_node = os.path.realpath(node)
 
-    def point(entry: Path) -> str:
-        if entry.is_symlink():
-            there = os.path.realpath(entry)
-            if there.startswith(real_top + os.sep) and not there.startswith(real_node + os.sep):
-                return os.path.join(dest, os.path.relpath(there, real_top))
-        return str(entry)
+    def inside(path: str, root: str) -> bool:
+        return path == root or path.startswith(root + os.sep)
+
+    def reaches_repo(there: str) -> bool:
+        return inside(there, real_top) and not inside(there, real_node)
+
+    def escapes(folder: Path) -> bool:
+        """Whether a link under folder (links not followed, only listed) reaches the repo outside node_modules."""
+        for dirpath, dirnames, filenames in os.walk(folder):
+            for name in (*dirnames, *filenames):
+                path = os.path.join(dirpath, name)
+                if os.path.islink(path) and reaches_repo(os.path.realpath(path)):
+                    return True
+        return False
+
+    def make(src: Path, out: Path, depth: int) -> None:
+        if depth > 16:
+            raise OSError("node_modules is nested too deeply to link")
+        if src.is_symlink():
+            there = os.path.realpath(src)
+            if reaches_repo(there):
+                os.symlink(os.path.join(dest, os.path.relpath(there, real_top)), out)
+            elif os.path.isdir(there) and escapes(Path(there)):
+                folder(Path(there), out, depth + 1)
+            else:
+                os.symlink(str(src), out)
+        elif src.is_dir() and escapes(src):
+            folder(src, out, depth + 1)
+        else:
+            os.symlink(str(src), out)
+
+    def folder(src: Path, out: Path, depth: int) -> None:
+        out.mkdir()
+        for child in sorted(src.iterdir()):
+            make(child, out / child.name, depth)
 
     try:
         target.mkdir()
         for entry in sorted(node.iterdir()):
-            if entry.name.startswith("@") or entry.name == ".bin":
+            if entry.name in _CACHES:
                 (target / entry.name).mkdir()
-                for inner in sorted(entry.iterdir()):
-                    os.symlink(point(inner), target / entry.name / inner.name)
             else:
-                os.symlink(point(entry), target / entry.name)
+                make(entry, target / entry.name, 0)
     except OSError:
         shutil.rmtree(target, ignore_errors=True)
 

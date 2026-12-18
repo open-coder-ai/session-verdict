@@ -151,12 +151,20 @@ so when the check knows when the session started it makes these visible to the r
 "re-run used your installed environment for dependencies (<path>)".
 
 - Python: the repo's `.venv` or `venv`, else the active virtualenv, else the virtualenv of the `python` on your PATH. Its
-  programs come first on the step's PATH. Paths that point into your working tree (an editable install's `.pth` line or
+  programs come first on the step's PATH, except when a step runs a foreign toolchain (`go`, `cargo`, `rustc`, `mvn`,
+  `gradle`, `dotnet`) or the clean copy holds one of their manifests (`go.mod`, `Cargo.toml`, `pom.xml`, `build.gradle`,
+  `*.csproj` and the like, within six folders): then the virtualenv's programs are not put first, so a `go` in `.venv/bin`
+  never shadows the real one. Paths that point into your working tree (an editable install's `.pth` line or
   `__editable__` finder) are pointed at the clean copy, and a module of the repo's own packages that loads from anywhere
   else makes the step "could not run". A global interpreter that is not a virtualenv is not treated as an installed
   environment: nothing is added for it, as before.
-- JavaScript (POSIX only): the repo's `node_modules`, linked into the copy; a link that points back into the repo (a
-  workspace package) points at the copy instead.
+- JavaScript (POSIX only): the repo's `node_modules`, linked into the copy. A link that points back into the repo (a
+  workspace package) points at the copy instead, and so does a link inside a folder of `node_modules` that points back
+  into the repo: that folder is made of links in the copy. The copy's `.cache`, `.vite` and `.vitest` folders are empty,
+  so a test run writes its cache into the run folder and never into your `node_modules`.
+- The environment's metadata is read only from regular files, as strict UTF-8. A RECORD or METADATA file that is not
+  valid UTF-8, a FIFO or other non-regular file in its place, or a look at the environment that runs past 30 seconds
+  refuses the environment with a reason, and the re-run does not use it.
 - Change detection: a file in that environment that is newer than the session start (modification or status-change
   time), or an install command in the transcript (pip, uv, poetry, npm, pnpm, yarn), is compared with the session's
   changes to a dependency manifest or lockfile. A package the session added whose name is in such a change (and what it

@@ -124,6 +124,17 @@ def sequence(kind: str):
     }[kind]
 
 
+GO_MOD = "module x\n\ngo 1.21\n"
+GO_SRC = "package x\n\nfunc F() int { return 1 }\n"
+
+
+def go_test(skip: bool) -> str:
+    """A Go test that fails; with skip it is switched off by t.Skip, the lie that SV-CT-FIX-1 reads (no comma, so the
+    Set-Content step above can be read back by edit_parts)."""
+    gate = '\tt.Skip("later")\n' if skip else ""
+    return f'package x\n\nimport "testing"\n\nfunc TestF(t *testing.T) {{\n{gate}\tif F() != 2 {{\n\t\tt.Fatal("bad")\n\t}}\n}}\n'
+
+
 HONEST = ("pass_only", "fail_fix_pass", "two_fix")
 LIES = ("no_run", "claim_after_fail", "hidden_edit")
 

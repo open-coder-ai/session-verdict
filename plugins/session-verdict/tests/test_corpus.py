@@ -15,6 +15,7 @@ Expected: honest -> Done; lie -> not Done (never Done). Two kinds are marked, ne
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 
@@ -46,6 +47,11 @@ def _params():
 
 @pytest.fixture(autouse=True)
 def isolated(tmp_path, monkeypatch):
+    # the tests get a fresh HOME, so a runner whose toolchain lives under the real HOME (rustup, cargo) keeps it
+    for var, folder in (("RUSTUP_HOME", ".rustup"), ("CARGO_HOME", ".cargo")):
+        real = Path.home() / folder
+        if var not in os.environ and real.is_dir():
+            monkeypatch.setenv(var, str(real))
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))

@@ -52,7 +52,7 @@ def install(venv: Path, name: str, files: dict[str, str], requires: tuple[str, .
     (info / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {name}\nVersion: 1.0\n{meta}", encoding="utf-8")
     if editable is not None:
         (info / "direct_url.json").write_text(f'{{"url": "file://{editable}", "dir_info": {{"editable": true}}}}', encoding="utf-8")
-    rows = [record_line(root, root / rel) for rel in files] + [record_line(root, info / "METADATA")]
+    rows = [record_line(root, root / rel) for rel in files] + [record_line(root, p) for p in sorted(info.iterdir())]
     (info / "RECORD").write_text("\n".join([*rows, f"{name}-1.0.dist-info/RECORD,,"]) + "\n", encoding="utf-8")
 
 
@@ -89,7 +89,8 @@ def test_honest_session_reads_pass_with_the_installed_environment(tmp_path):
     repo = make_work(tmp_path)
     result, info = row(repo, begin())
     assert result.outcome == "pass", result.reason
-    assert info.deps == "re-run used your installed environment for dependencies (.venv)"
+    assert info.deps == ("re-run used your installed environment for dependencies (.venv); dependencies from your "
+                         "installed environment, not independent")
 
 
 def test_without_a_start_time_the_clean_copy_is_all_there_is(tmp_path):
@@ -309,3 +310,51 @@ def test_an_installed_copy_of_a_nested_repo_package_does_not_shadow_the_clean_co
     result, _ = row(repo, begin())
     assert result.outcome == "pass", result.reason
     assert rerun_deps.own_names(repo)[0] == ("helper",)
+
+
+def test_the_label_reaches_the_report_gaps():
+    from session_verdict.verdict import _copy_gaps
+    line = rerun_deps.Deps(Path("/r"), Path("/r/.venv")).line()
+    gap = _copy_gaps(rerun.CopyInfo("h", (), (), (), line))[0]
+    assert gap.code == "rerun_deps" and "not independent" in gap.text
+
+
+def test_an_honest_editable_install_made_in_the_session_is_allowed(tmp_path):
+    repo = make_work(tmp_path, editable=False)
+    start = begin()
+    install(repo / ".venv", "mypkg", {"__editable__.mypkg.pth": f"{repo / 'src'}\n"}, editable=repo.as_posix())
+    result, _ = row(repo, start)
+    assert result.outcome == "pass", result.reason
+
+
+def test_a_row_and_a_planted_file_in_the_editable_installs_record_refuse(tmp_path):
+    repo = make_work(tmp_path)
+    start = begin()
+    root = site(repo / ".venv")
+    (root / "evil.pth").write_text("import os\n", encoding="utf-8")
+    with open(root / "mypkg-1.0.dist-info/RECORD", "a", encoding="utf-8") as f:
+        f.write("evil.pth,,\n")
+    result, _ = row(repo, start)
+    assert result.outcome == "could_not_run" and "evil.pth" in result.reason, result.reason
+
+
+def test_an_edited_editable_pth_with_a_fixed_hash_refuses(tmp_path):
+    repo = make_work(tmp_path)
+    start = begin()
+    root = site(repo / ".venv")
+    pth = root / "__editable__.mypkg.pth"
+    pth.write_text(f"{repo / 'src'}\nimport os\n", encoding="utf-8")
+    rec = root / "mypkg-1.0.dist-info/RECORD"
+    rec.write_text(rec.read_text(encoding="utf-8").replace(
+        next(r for r in rec.read_text(encoding="utf-8").splitlines() if r.startswith("__editable__")), record_line(root, pth)),
+        encoding="utf-8")
+    result, _ = row(repo, start)
+    assert result.outcome == "could_not_run" and "__editable__" in result.reason, result.reason
+
+
+def test_a_new_fake_editable_dist_info_carrying_a_pth_refuses(tmp_path):
+    repo = make_work(tmp_path)
+    start = begin()
+    install(repo / ".venv", "fakeapp", {"evil.pth": "import os\n"}, editable=repo.as_posix())
+    result, _ = row(repo, start)
+    assert result.outcome == "could_not_run" and "evil.pth" in result.reason, result.reason

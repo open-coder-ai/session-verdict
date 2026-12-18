@@ -79,7 +79,7 @@ class Deps:
 
     def line(self) -> str:
         """The one line the report carries."""
-        text = f"re-run used your installed environment for dependencies ({self.label})"
+        text = f"re-run used your installed environment for dependencies ({self.label}); dependencies from your installed environment, not independent"
         if self.allowed:
             text += "; packages added during the session that a manifest or lockfile change matches: " + ", ".join(self.allowed)
         return text
@@ -335,6 +335,33 @@ def _installed(root: Path, top: Path) -> tuple[dict[str, tuple[str, str]], dict[
     return files, needs, own
 
 
+_INFO_FILES = frozenset({"METADATA", "RECORD", "INSTALLER", "REQUESTED", "WHEEL", "direct_url.json", "top_level.txt"})
+_PTH_LINE = re.compile(r"import (__editable___\w+_finder); \1\.install\(\)")
+
+
+def _editable_file(path: str, top: Path) -> bool:
+    """Whether a file an editable install of the repo wrote is only what pip writes for it: a file of its install record
+    folder (not `entry_points.txt`, which can name a plugin), or an `__editable__*` `.pth` whose lines are folders of the
+    repo (or the finder's install line), or the matching `__editable___*_finder.py` that holds the repo's folders and no
+    call that starts a program."""
+    name = os.path.basename(path)
+    if os.path.dirname(path).endswith(".dist-info"):
+        return name in _INFO_FILES
+    try:
+        text = Path(path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    real = os.path.realpath(top).replace(os.sep, "/")
+    if name.startswith("__editable__") and name.endswith(".pth"):
+        lines = [line.strip() for line in text.splitlines() if line.strip()]
+        return bool(lines) and all(_PTH_LINE.fullmatch(line) or os.path.realpath(line).replace(os.sep, "/").startswith(real)
+                                   for line in lines)
+    if name.startswith("__editable___") and name.endswith("_finder.py"):
+        bad = ("subprocess", "os.system", "exec(", "eval(", "__import__", "popen", "socket")
+        return "MAPPING" in text and real in text.replace("\\\\", "/").replace("\\", "/") and not any(b in text for b in bad)
+    return False
+
+
 def fresh_check(files: Mapping[str, tuple[str, str]], name: str, start_ns: int) -> set[str]:
     """{name} when every file the install record lists for it (a `.pyc` aside) that exists is newer than the session start,
     as a fresh install leaves them; else empty. A row added to an old package's record leaves its other files old."""
@@ -421,8 +448,13 @@ def check(deps: Deps, start: float | None, session_installs: Iterable[str], base
                     loose.append(os.path.relpath(path, deps.root) + " (differs from the install record)")
                 else:
                     touched.setdefault(owner[0], []).append(path)
+            for n in sorted(mine & set(touched)):
+                for path in touched[n]:
+                    if not _editable_file(path, deps.top):
+                        loose.append(f"{os.path.relpath(path, deps.root)} (an editable install of the repo may only write "
+                                     "its own `__editable__` file and install record)")
             for n in sorted(touched):
-                if n not in mine and n not in fresh_check(files, n, start_ns):
+                if n not in fresh_check(files, n, start_ns):
                     loose.append(f"{n} (its install record lists files older than the session: not a fresh install)")
                     touched.pop(n)
             ok = _closure({n for n in touched if n in names or n in mine}, needs) | mine

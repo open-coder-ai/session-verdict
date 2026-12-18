@@ -59,7 +59,12 @@ run, and stop: do not search for the plugin, copy it or try another path.
 
 ## What you asked
 
-Before the check, list what the user asked for. Write `asks.json` in the folder the check writes to, named by this
+This step is optional. With no `asks.json` the check grades the final claims and the clean re-run alone, the report
+has no "What you asked" section, and the verdict is the same as with a list, because asks do not change it. Only a pytest
+re-run can mark an ask Met; with another runner every ask shows Not shown. When the user asked for things a test can
+show, list them.
+
+Write `asks.json` in the folder the check writes to, named by this
 session's id (it reads the file from there). The script prints that folder (and makes it, private to you, when it is missing), so no shell computes it.
 Run this one command with the Bash tool. It prints one line, the folder's path. Put the repo this session changed
 (its top folder) where `<repo>` is:

@@ -12,7 +12,7 @@ from gitfix import make_repo
 
 PLUGIN = Path(__file__).resolve().parent.parent
 SKILL = (PLUGIN / "skills" / "session-verdict" / "SKILL.md").read_text(encoding="utf-8")
-README = (PLUGIN.parent.parent / "README.md").read_text(encoding="utf-8")
+README = (PLUGIN.parent.parent / "docs" / "reference.md").read_text(encoding="utf-8")  # the install section moved here
 BIN = PLUGIN / "scripts" / "session-verdict"
 PATH = os.pathsep.join([str(Path(sys.executable).parent), str(Path(shutil.which("git")).parent)])
 
@@ -88,7 +88,7 @@ def test_the_readme_codex_step_is_the_command_codex_accepts():
 
 
 def test_the_readme_install_section_names_the_mac_python_limit_and_the_fallback():
-    install = README[README.index("## Install"):README.index("## Other agents")]
+    install = README[README.index("## Install in an agent"):README.index("## Other agents")]
     text = flat(install)
     assert "Apple's own `python3` is 3.9" in text and "needs Python 3.10 or later" in text
     assert "`python3.13` down to `python3.10`" in text

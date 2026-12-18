@@ -4,7 +4,7 @@ import os
 import re
 
 import pytest
-from gitfix import commit_all, run, sha, write
+from gitfix import commit_all, no_recovery, run, sha, write
 from htmltext import report_text
 from test_cli import PASS, PY, SETTING, SID, SID2, WHEN, done_session, isolated, repo_with, state  # noqa: F401
 
@@ -262,7 +262,8 @@ def test_a_detectable_tamper_is_refused_with_its_reason_and_nothing_is_re_run(tm
     assert "recorded by the hook" not in text.split("Session ")[-1] and never_independent(text)
 
 
-def test_an_absent_record_prints_the_reason_and_today_s_rules_apply(tmp_path):
+def test_an_absent_record_prints_the_reason_and_today_s_rules_apply(tmp_path, monkeypatch):
+    no_recovery(monkeypatch)  # the rules with no base at all; the recovered one is tested in test_recover_base.py
     repo, _, _ = work(tmp_path)
     record, text = checked(tmp_path, repo)
     assert record["reruns"] == [] and "base_not_recorded" in codes(record)
@@ -274,7 +275,8 @@ def test_an_absent_record_prints_the_reason_and_today_s_rules_apply(tmp_path):
 
 
 @pytest.mark.parametrize("tamper", [t for t, _ in REFUSED] + [_absent], ids=lambda t: t.__name__.strip("_"))
-def test_a_refused_or_absent_record_leaves_the_verdict_as_no_record_gives_it(tmp_path, tamper):
+def test_a_refused_or_absent_record_leaves_the_verdict_as_no_record_gives_it(tmp_path, tamper, monkeypatch):
+    no_recovery(monkeypatch)  # an absent record is now followed by a recovered base (SV-ANY-SESSION); not here
     repo, base, head = work(tmp_path)
     tamper(tmp_path, repo, base, head)
     record, _ = checked(tmp_path, repo)

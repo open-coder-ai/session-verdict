@@ -3,7 +3,7 @@
 Claude Code's sessions come from locate.py. The others are read from the places the readers' own notes name:
 Kimi Code `<share dir>/sessions/<md5 of the work folder>/<id>/context.jsonl`, Cursor
 `<home>/.cursor/projects/<project>/agent-transcripts/<id>/<id>.jsonl` and Gemini CLI
-`<home>/.gemini/tmp/<project>/chats/session-*.jsonl`. A row says what the transcript itself says: a start time only
+the `chats` folder of a project under the `tmp` folder of `<home>/.gemini`. A row says what the transcript itself says: a start time only
 when a record carries one (Cursor's carry none), a folder only when it can be matched to the repo. A session that
 cannot be matched to the repo is not listed. Nothing here judges anything.
 """

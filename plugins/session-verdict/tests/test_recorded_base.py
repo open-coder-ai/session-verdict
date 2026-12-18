@@ -4,7 +4,7 @@ import os
 import re
 
 import pytest
-from gitfix import commit_all, run, sha, write
+from gitfix import commit_all, no_recovery, run, sha, write
 from htmltext import report_text
 from test_cli import PASS, PY, SETTING, SID, SID2, WHEN, done_session, isolated, repo_with, state  # noqa: F401
 
@@ -55,13 +55,6 @@ def checked(tmp_path, repo, *extra, sid=SID):
     assert main(["check", "--session", sid, "--repo", str(repo), *extra]) == 0
     record = json.loads(state(tmp_path, sid).joinpath("record.json").read_text(encoding="utf-8"))
     return record, " ".join(report_text(state(tmp_path, sid).joinpath("report.html")).split())
-
-
-def no_recovery(monkeypatch):
-    """Make a base from git history unavailable, so a test can pin what happens with no base at all."""
-    from session_verdict import recover
-
-    monkeypatch.setattr(recover, "recover", lambda top, timeline, started=None: recover.Recovered(None, None, "off"))
 
 
 def codes(record):

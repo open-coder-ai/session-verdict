@@ -243,8 +243,7 @@ def _could_not_see(judged: Judged, attribution: Attribution, reruns: tuple[Rerun
     seen += [_Seen(g) for g in _repo_gaps(facts, base, cwd_differs, timeline, base_chosen, bool(reruns))]
     seen += [_Seen(reopened)] if reopened is not None else []
     # with no base commit the base's own problem line already says nothing was re-run
-    unread = base.commit is None or base.moved or base.unshown or not (
-        base.independent or base.recorded or base.recovered is not None)
+    unread = base.commit is None or base.moved or base.unshown or not (base.independent or base.recorded)
     explained = setting_gap is not None and (
         (setting_gap.code == "no_base" and (
             base.moved or base.unshown or not base.independent or base.commit is None and base.problems))
@@ -358,8 +357,10 @@ def _record_gaps(base: BaseInfo) -> list[Gap]:
                                                f"nothing was re-run from it.{note}", _RERUNS, None))
     if base.recovered is not None:
         gaps.append(Gap("base_recovered", f"The base was recovered from git history, not independent: {_plain(base.recovered)} "
-                                           "gave it. Nothing the hook recorded vouches for it, and it is a guess from files the "
-                                           "agent could have changed; a typed `--base <sha>` is the only independent base.", _RERUNS,
+                                           "gave it. Nothing the hook recorded vouches for it, and the history it comes from is "
+                                           "something the agent could have changed, so the repo's own files were not read from "
+                                           "it and it only marks where the session's changes begin. A typed `--base <sha>` is "
+                                           "the only independent base.", _RERUNS,
                         "pass `--base <sha>`, a commit taken before the session"))
     elif base.recover_failed is not None:
         gaps.append(Gap("base_recovery_failed", f"No base could be recovered from git history: "

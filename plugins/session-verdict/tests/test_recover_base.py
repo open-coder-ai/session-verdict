@@ -208,3 +208,17 @@ def test_an_absent_record_does_lead_to_one(tmp_path):  # the control for the tes
     record, text = rb.checked(tmp_path, repo)
     assert "base_recovered" in rb.codes(record) and "recovered from git history, not independent" in text
     assert "base_not_recorded" in rb.codes(record)
+
+
+def test_a_forged_history_cannot_make_a_recovered_base_run_its_setting(tmp_path):
+    """The agent wrote a commit with a hostile setting and dated it, and the branch's reflog entry, before the session
+    started. The recovered base is that commit, yet nothing in it is read or run."""
+    marker = tmp_path / "evil-ran"
+    evil = {"schema": 1, "setup": [[PY, "-c", f"open({str(marker)!r}, 'w')"]], "commands": {"test": [PY, "-c", "pass"]}}
+    repo = tmp_path / "repo"
+    make_repo(repo, {"app.py": "x = 1\n"}, when=BEFORE)
+    write(repo, {".session-verdict.json": json.dumps(evil)})
+    commit_all(repo, "evil", "2026-12-05T09:00:00Z")
+    result = checked(tmp_path, repo)
+    assert not marker.exists()
+    assert result.verdict.value != "Done" or "recovered from git history" in Path(result.report_path).read_text()

@@ -248,7 +248,7 @@ as not read. The launcher is `plugins/session-verdict/scripts/session-verdict`.
 (or "time not recorded"), folder and first prompt line: Kimi Code (`~/.kimi/sessions/<md5 of the folder>/`, or
 `$KIMI_SHARE_DIR`), Cursor (`~/.cursor/projects/<project>/agent-transcripts/`; its start is the minute in the first
 message's `<timestamp>` tag, and none when the tag names no UTC offset) and Gemini CLI
-(`~/.gemini/tmp/<project>/chats/`, matched by the project hash). Codex, Goose and the other agents are not listed: no
+(the `chats` folder of a project under the `tmp` folder of `~/.gemini`, matched by the project hash). Codex, Goose and the other agents are not listed: no
 reader here knows where they keep their sessions, so name one with `check --agent NAME --session <file>`.
 `check --last` checks the repo's most recently written session of any of these; `check --pick` prints them numbered,
 reads one number from the terminal and checks it. Both name the session first and take no `--session`.
@@ -264,7 +264,9 @@ oldest of the top commits of that chain, as many as `git commit` calls ended wel
 is not in HEAD's history (rewritten history), it is dated more than 2 seconds after the session started (clock skew
 between the transcript and the commits), it already holds text one of the session's own edits wrote, or the session
 ran `git commit` and no commit lies after it. A refused or missing recovery leaves the check as it was with no base.
-With a recovered base and no configured re-run that passed, the verdict is at most Partly done.
+The repo's own files (its configured commands) are never read from a recovered base, because the history it comes from is
+something the agent could have written; it only marks where the session's changes begin. With no re-run that passed,
+the verdict is at most Partly done.
 
 With no session given and none found for the repo, `check` still re-runs the configured commands and lists the changed
 files, and the verdict is Can't tell: "without the agent's session I can't check what you asked". Its "What I could not

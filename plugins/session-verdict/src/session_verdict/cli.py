@@ -524,8 +524,7 @@ def _nothing_changed(side: _Side, timeline: Timeline) -> bool:
     """Whether the work tree matches a base that can be trusted and the record shows no edit, write or commit: a session
     that changed nothing. A base that is a ref the agent could change says nothing about what the session did."""
     base = side.base
-    trusted = base.independent or base.recorded or base.recovered is not None
-    if not (side.facts.has_commits and base.commit is not None and trusted
+    if not (side.facts.has_commits and base.commit is not None and (base.independent or base.recorded)
             and not base.moved and not base.unshown):
         return False
     if not timeline.events or any(_work(event, timeline) for event in timeline.events):

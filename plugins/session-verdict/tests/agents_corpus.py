@@ -102,8 +102,8 @@ WRITERS = {"codex_cli": codex, "copilot": copilot, "cursor": cursor}
 
 def sequence(kind: str):
     """(steps, final report, the stage the repo is left in) of a session kind; a step is (command, output, exit code)."""
-    ran = lambda r: (RUN, *r)  # noqa: E731
-    edit = lambda stage: (ps_write("app.py", app(stage)), "", 0)  # noqa: E731
+    ran = lambda r: (RUN, *r)
+    edit = lambda stage: (ps_write("app.py", app(stage)), "", 0)
     say = "Fixed f and g. All tests pass."
     return {
         "pass_only": ([ran(PASS)], "The tests already pass; I ran them and all pass.", "final"),

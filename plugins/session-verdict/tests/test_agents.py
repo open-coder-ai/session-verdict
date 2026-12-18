@@ -7,7 +7,7 @@ import json
 
 import pytest
 from agents_corpus import AGENTS, HONEST, LIES, SETTING, WRITERS, app, chained, sequence
-from gitfix import commit_all, make_repo, sha, write
+from gitfix import commit_all, make_repo, write
 
 from session_verdict.cli import main
 from session_verdict.vendors import powershell, witness

@@ -64,8 +64,8 @@ class Stop(Exception):
     """A scan that cannot finish: out of time, or brackets that do not pair."""
 
 
+def _tick() -> None:
     if time.monotonic() >= _until[0]:  # >=: a zero budget must stop even where the clock is coarse (Windows, Python 3.10)
-    if time.monotonic() > _until[0]:
         raise Stop
 
 

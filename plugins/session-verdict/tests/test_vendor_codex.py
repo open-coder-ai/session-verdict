@@ -73,13 +73,12 @@ def test_every_command_keeps_its_exit_code(fixture_events):
         "python -m unittest discover -s tests -v",
         "python -c \"import sys; sys.exit(3)\"; exit $LASTEXITCODE",
         "definitely-not-a-command --version",
-        "Set-Content -LiteralPath calc.py -Value @('def add(a, b):', '    return a + b')",
         "python -m unittest discover -s tests -v",
         "git commit -m \"Fix add\"",
-    ]
-    assert [s.detail["exit_code"] for s in shells] == [1, 3, 1, 0, 0, 0]
+    ]  # the sample's strict Set-Content write is an edit of calc.py, not a shell event (SV-AGENTS)
+    assert [s.detail["exit_code"] for s in shells] == [1, 3, 1, 0, 0]
     assert [s.status for s in shells] == [Status.FAILED, Status.FAILED, Status.FAILED, Status.COMPLETED,
-                                          Status.COMPLETED, Status.COMPLETED]
+                                          Status.COMPLETED]
     assert all(s.detail["exit_evidence"] == "numeric" for s in shells)
 
 

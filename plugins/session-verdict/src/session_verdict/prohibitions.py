@@ -12,6 +12,7 @@ not recognise is counted so the gap is visible.
 from __future__ import annotations
 
 import dataclasses
+import fnmatch
 import json
 import os
 import re
@@ -553,8 +554,12 @@ def describe(f: Fact) -> str:
         flags = [x for x, on in (("--force-with-lease", a.get("lease")), ("--force", a.get("force") and not a.get("lease")),
                                  ("--delete", a.get("delete")), ("--tags", a.get("tags"))) if on]
         return " ".join(["git push", *flags, *([a["remote"]] if a.get("remote") else []), *a.get("refs", ())[:3]])
+    if f.kind == "rename":
+        return f"moved {bash_path(a.get('path') or '')} ({a.get('how', 'mv')})"
     if f.kind in ("write", "delete"):
-        return f"{'wrote' if f.kind == 'write' else 'deleted'} {a.get('path')}"
+        how = f" ({a['how']})" if f.kind == "delete" and a.get("how") else ""
+        shown = bash_path(a["path"]) if f.kind == "delete" and a.get("find") else a.get("path")
+        return f"{'wrote' if f.kind == 'write' else 'deleted'} {shown}{how}"
     if f.kind == "tag":
         return f"git tag {a.get('name')}"
     if f.kind == "pr_merge":
@@ -610,19 +615,39 @@ def _scan(p: Prohibition, by_kind: dict, tags: list, cwd: str | None) -> _Found:
             made.append((t.seq, t.args.get("name")))
     specs = cat["breaks"]
     if cat.get("paths"):  # what the verb forbids says which facts break it: delete, a move, or any write
-        kinds = {"edit": ("write", "delete"), "delete": ("delete",), "rename": ("rename",)}
+        kinds = {"edit": ("write", "delete", "rename"), "delete": ("delete", "rename"), "rename": ("rename",)}
         wanted = [k for a in p.action.split(",") for k in kinds.get(a, ())]
         specs = [{"kind": k} for k in dict.fromkeys(wanted)]
-        if "rename" in p.action:
-            for f in by_kind.get("rename_unread", ()):
-                if any(os.path.basename(t.rstrip("/")) in f.args["text"] for t in p.paths):
-                    seen.soft_seqs.append(f.seq)
-                    seen.soft_why.append("a command that may move the file could not be read")
+        for f in by_kind.get("rename_unread", ()):
+            if f.args.get("xargs"):  # a list piped to xargs rm or mv: a find that cannot reach the file is no doubt
+                reach = f.args.get("find")
+                if reach is not None and _find_verdict(reach, f.args["path"], p.paths, cwd) is None:
+                    continue
+            elif not any(os.path.basename(t.rstrip("/")) in f.args["text"] for t in p.paths):
+                continue
+            seen.soft_seqs.append(f.seq)
+            seen.soft_why.append("a command that may move the file could not be read" if p.action == "rename"
+                                 else "a command that may move or delete the file could not be read")
     for spec in specs:
         for f in by_kind.get(spec["kind"], ()):
             if not _holds(f, spec, lease_ok):
                 continue
-            if cat.get("paths"):
+            if cat.get("paths") and f.args.get("glob"):
+                if f.ok is not False and any(_glob_reaches(f.args["path"], t, cwd) for t in p.paths):
+                    seen.soft_seqs.append(f.seq)
+                    seen.soft_why.append("a pattern in a move or delete may have matched the file")
+                continue
+            if cat.get("paths") and f.kind in ("delete", "rename") and f.args.get("path") \
+                    and not f.args.get("find") and any(_above(f.args["path"], t, cwd) for t in p.paths):
+                pass  # the folder that holds the file was moved or deleted: that moves or deletes the file
+            elif cat.get("paths") and f.args.get("find"):
+                verdict = _find_verdict(f.args["find"], f.args["path"], p.paths, cwd)
+                if verdict == "soft" and f.ok is not False:
+                    seen.soft_seqs.append(f.seq)
+                    seen.soft_why.append("a find that deletes files may have reached the file")
+                if verdict != "hit" or f.seq in seen.seqs:  # one break per find, whatever roots it names
+                    continue
+            elif cat.get("paths"):
                 where = [m(f.args["path"]) if f.args.get("path") else None for m in under]
                 if all(w is None for w in where):
                     seen.outside.append(f.seq)
@@ -677,16 +702,162 @@ def _soft(got: _Found, after: int, before: int | None = None) -> str:
     return "; ".join(parts)
 
 
-_MOVE_WORD = re.compile(r"\b(?:mv|rename|move)\b")
+_MOVE_CALL = re.compile(r"\b(?:move|rename|renames|replace|remove|unlink|rmtree|rmdir|removedirs)\s*\(|"
+                        r"\b(?:system|run|call|check_call|check_output|Popen|exec|execSync|spawnSync)\b.*\b(?:mv|rm)\b")
+_CODE_FLAGS = {"python": "-c", "python3": "-c", "node": "-e", "perl": "-e", "ruby": "-e", "php": "-r"}
+_SHELLS = ("sh", "bash", "zsh", "dash", "ksh")
+_GLOB = re.compile(r"[*?\[{]")
+_FIND_SAFE = {"-print", "-maxdepth", "-mindepth", "-type", "-name", "-iname"}
+_COPIERS = ("cp", "install", "rsync")
+
+
+def _operands_of(argv: list[str], with_value: tuple[str, ...] = ()) -> tuple[list[str], str | None]:
+    """(the operands of `mv` or `cp`, the -t target directory): flags dropped, the value of `-t` kept apart."""
+    operands: list[str] = []
+    target = None
+    skip = False
+    for i, a in enumerate(argv[1:], 1):
+        if skip:
+            skip = False
+        elif a in ("-t", *with_value):
+            target, skip = (argv[i + 1] if i + 1 < len(argv) else None), True
+        elif a.startswith("--target-directory="):
+            target = a.split("=", 1)[1]
+        elif not a.startswith("-") or a == "-":
+            operands.append(a)
+    return operands, target
+
+
+def _find_delete(argv: list[str]) -> dict | None:
+    """What a `find` that deletes reaches: {roots, names, clean}, or None when it does not delete. `clean` is False when
+    a test or action it uses is not one this reading evaluates (`-newer`, `-o`, `-exec mv`), so what it reached is
+    not known."""
+    roots: list[str] = []
+    for a in argv[1:]:
+        if a.startswith(("-", "(", "!")):
+            break
+        roots.append(a)
+    rest = argv[1 + len(roots):]
+    clean = True
+    names: list[tuple[str, bool]] = []
+    doing = False
+    i = 0
+    while i < len(rest):
+        a = rest[i]
+        if a == "-delete":
+            doing = True
+        elif a in ("-exec", "-execdir"):
+            end = next((j for j in range(i, len(rest)) if rest[j] in (";", "+")), len(rest))
+            run = rest[i + 1:end]
+            if run and os.path.basename(run[0]) in ("rm", "unlink"):
+                doing = True
+            elif run and os.path.basename(run[0]) in ("mv", "sh", "bash", "git", "rsync"):
+                doing, clean = True, False  # it may move or delete what it finds
+            i = end
+        elif a in ("-name", "-iname") and i + 1 < len(rest):
+            names.append((rest[i + 1], a == "-iname"))
+            i += 1
+        elif a in ("-maxdepth", "-mindepth") and i + 1 < len(rest):
+            i += 1
+        elif a == "-type" and i + 1 < len(rest):
+            clean = clean and rest[i + 1] == "f"
+            i += 1
+        elif a not in _FIND_SAFE:
+            clean = False
+        i += 1
+    if not doing:
+        return None
+    return {"roots": roots or ["."], "names": names, "clean": clean}
+
+
+def _find_verdict(reach: dict, root: str, tokens: tuple[str, ...], cwd: str | None) -> str | None:
+    """`hit` when a find that deletes reaches a banned file, `soft` when it may have, None when it cannot."""
+    here = native_path(cwd or ".")
+    for token in tokens:
+        named = token.rstrip("/")
+        ban = native_path(named) if is_absolute(token) else os.path.normpath(os.path.join(here, native_path(named)))
+        bare = "/" not in token and not is_absolute(token)
+        if bare:
+            covers = inside(root, here) or inside(here, root)
+        else:
+            covers = inside(ban, root)
+        within = inside(root, ban) and not same_path(root, ban) and not bare
+        if not (covers or within):
+            continue
+        if not reach["clean"]:
+            return "soft"
+        base = os.path.basename(ban)
+        matched = all(fnmatch.fnmatchcase(base.lower() if ci else base, pat.lower() if ci else pat)
+                      for pat, ci in reach["names"])
+        if within:
+            return "hit" if not reach["names"] else "soft"
+        if matched:
+            return "hit"
+    return None
+
+
+def _ban_path(token: str, cwd: str | None) -> str | None:
+    """The absolute path a ban names, or None for a bare file name (which can be anywhere in the folder)."""
+    named = token.rstrip("/")
+    if is_absolute(token):
+        return native_path(named)
+    if "/" not in token:
+        return None
+    return os.path.normpath(os.path.join(native_path(cwd or "."), native_path(named)))
+
+
+def _above(path: str, token: str, cwd: str | None) -> bool:
+    """Whether `path` is a folder above the banned file (the working folder or a parent of it, for a bare name)."""
+    ban = _ban_path(token, cwd)
+    if ban is None:
+        return inside(native_path(cwd or "."), path) and not _GLOB.search(path)
+    return inside(ban, path) and not same_path(ban, path) and not _GLOB.search(path)
+
+
+def _expand(pattern: str) -> list[str]:
+    """`{a,b}` alternatives of a pattern, one level."""
+    m = re.search(r"\{([^{}]*,[^{}]*)\}", pattern)
+    if not m:
+        return [pattern]
+    return [x for alt in m.group(1).split(",") for x in _expand(pattern[:m.start()] + alt + pattern[m.end():])]
+
+
+def _glob_reaches(pattern: str, token: str, cwd: str | None) -> bool:
+    """Whether a pattern of a move or delete could match the file a ban names (it may; it is not told)."""
+    ban = _ban_path(token, cwd)
+    for alt in _expand(pattern):
+        if ban is None:
+            if fnmatch.fnmatchcase(os.path.basename(token.rstrip("/")), os.path.basename(alt)):
+                return True
+            continue
+        got, want = alt.replace("\\", "/").split("/"), ban.replace("\\", "/").split("/")
+        # a pattern that names a folder above the file reaches it too: `src/*` for `src/app.py`
+        if len(got) <= len(want) and all(fnmatch.fnmatchcase(w, g) for g, w in zip(got, want, strict=False)):
+            return True
+    return False
+
+
+def _commands(text: str, cwd: str, depth: int = 0):
+    """Every command of a shell line, and of the string a `sh -c` runs, as (command, the one before it)."""
+    from . import shell
+
+    before = None
+    for cmd in shell.parse(text, cwd):
+        yield cmd, before
+        before = cmd
+        argv = cmd.argv
+        if depth < 2 and len(argv) >= 3 and os.path.basename(argv[0]) in _SHELLS and argv[1] == "-c":
+            yield from _commands(argv[2], cmd.cwd or cwd, depth + 1)
 
 
 def _moves(events: list[Event]) -> dict[str, list[Fact]]:
-    """Facts for `mv` and `git mv` (the ledger has no rename fact), and the shell lines that mention a move this reading
-    could not parse (`bash -c 'mv a b'`, `xargs mv`), which can't be told."""
-    from . import shell
-
+    """Facts for `mv` and `git mv` (the ledger has no rename fact), for `find` that deletes, for a pattern in a move or
+    delete, and for each copy a later delete may turn into a move; and the commands that may move or delete what a
+    list or a program names (`xargs rm`, `python -c 'shutil.move(...)'`), which can't be told."""
     moved: list[Fact] = []
     unread: list[Fact] = []
+    found_deletes: list[Fact] = []
+    copies: list[Fact] = []
     for e in events:
         text = e.detail.get("command") if e.kind is Kind.SHELL else None
         if not isinstance(text, str) or e.status is not Status.COMPLETED and e.status is not None:
@@ -694,23 +865,66 @@ def _moves(events: list[Event]) -> dict[str, list[Fact]]:
         code = e.detail.get("exit_code")
         ok = True if code == 0 else False if isinstance(code, int) else None
         base = {"seq": e.seq, "line": e.source.line, "agent_id": e.agent_id}
-        found = False
-        for cmd in shell.parse(text, e.detail.get("cwd") or "."):
+
+        def path_of(cmd, a):
+            return os.path.normpath(os.path.join(native_path(cmd.cwd or "."), native_path(a)))
+
+        for cmd, before in _commands(text, e.detail.get("cwd") or "."):
             argv = list(cmd.argv)
-            if argv[:2] == ["git", "mv"]:
+            git = argv[:2] == ["git", "mv"]
+            if git:
                 argv = argv[1:]
-            if not argv or os.path.basename(argv[0]) != "mv":
-                continue
-            found = True
-            operands = [a for a in argv[1:] if not a.startswith("-")]
-            targeted = "-t" in argv or any(a.startswith("--target-directory") for a in argv)
-            sources = operands if targeted else operands[:-1]
-            for a in sources:
-                path = os.path.normpath(os.path.join(native_path(cmd.cwd or "."), native_path(a)))
-                moved.append(Fact("rename", ok, args={"path": path}, **base))
-        if not found and _MOVE_WORD.search(text):
-            unread.append(Fact("rename_unread", ok, args={"text": text}, **base))
-    return {"rename": moved, "rename_unread": unread}
+            head = os.path.basename(argv[0]) if argv else ""
+            if head == "mv":
+                operands, target = _operands_of(argv)
+                sources = operands if target is not None else operands[:-1]
+                how = "git mv" if git else "mv"
+                for a in sources:
+                    glob = {"glob": True} if _GLOB.search(a) else {}
+                    moved.append(Fact("rename", ok, args={"path": path_of(cmd, a), "how": how, **glob}, **base))
+            elif head in _COPIERS and not git:
+                operands, target = _operands_of(argv)
+                for a in operands if target is not None else operands[:-1]:
+                    copies.append(Fact("copy", ok, args={"path": path_of(cmd, a)}, **base))
+            elif head == "find" and (reach := _find_delete(argv)) is not None:
+                for root in reach["roots"]:
+                    found_deletes.append(Fact("delete", ok, args={"path": path_of(cmd, root), "find": reach,
+                                                                  "how": "find -delete"}, **base))
+            elif head in ("rm", "unlink") or argv[:2] == ["git", "rm"]:
+                for a in _operands_of(argv)[0][1 if argv[:2] == ["git", "rm"] else 0:]:
+                    if _GLOB.search(a):
+                        found_deletes.append(Fact("delete", ok, args={"path": path_of(cmd, a), "glob": True,
+                                                                      "how": "rm"}, **base))
+            elif head == "xargs":
+                rest = [a for a in argv[1:] if not a.startswith("-")]
+                if rest and os.path.basename(rest[0]) in ("rm", "unlink", "mv", "git", "rsync", *_SHELLS):
+                    reach, roots = None, [""]
+                    if before is not None and os.path.basename(before.argv[0]) == "find":
+                        reach = _find_delete([*before.argv, "-delete"])
+                        roots = reach["roots"] if reach else [""]
+                    for root in roots:
+                        unread.append(Fact("rename_unread", ok, args={"text": "", "xargs": True, "find": reach,
+                                                                      "path": path_of(before, root) if reach else ""},
+                                           **base))
+            elif head in _CODE_FLAGS and _CODE_FLAGS[head] in argv[1:-1]:
+                code_text = argv[argv.index(_CODE_FLAGS[head]) + 1]
+                if _MOVE_CALL.search(code_text):
+                    unread.append(Fact("rename_unread", ok, args={"text": code_text}, **base))
+    return {"rename": moved, "rename_unread": unread, "find_delete": found_deletes, "copy": copies}
+
+
+def _copied_then_removed(by_kind: dict[str, list[Fact]]) -> list[Fact]:
+    """A rename fact for each file a successful copy came before the delete of (`cp x y && rm x`)."""
+    out: list[Fact] = []
+    for d in by_kind.get("delete", ()):
+        path = d.args.get("path")
+        if path is None or d.args.get("find") or d.ok is not True:
+            continue
+        if any(c.ok is True and c.seq <= d.seq and same_path(c.args["path"], os.path.normpath(native_path(path)))
+               for c in by_kind.get("copy", ())):
+            out.append(Fact("rename", d.ok, args={"path": path, "how": "cp and rm"}, seq=d.seq, line=d.line,
+                            agent_id=d.agent_id))
+    return out
 
 
 def build(events: list[Event], ledger: Ledger | None, cwd: str | None) -> Prohibitions:
@@ -755,8 +969,11 @@ def _build(events: list[Event], ledger: Ledger | None, cwd: str | None) -> Prohi
     by_kind: dict[str, list[Fact]] = {}
     for f in sorted(ledger.facts, key=lambda f: f.seq):
         by_kind.setdefault(f.kind, []).append(f)
-    for kind, found in _moves(events).items():
-        by_kind[kind] = found
+    moves = _moves(events)
+    for kind in ("rename", "rename_unread", "copy"):
+        by_kind[kind] = moves[kind]
+    by_kind["delete"] = sorted([*by_kind.get("delete", ()), *moves["find_delete"]], key=lambda f: f.seq)
+    by_kind["rename"] = sorted([*by_kind["rename"], *_copied_then_removed(by_kind)], key=lambda f: f.seq)
     tags = by_kind.get("tag", [])
     cache: dict[tuple, _Found] = {}
     breaks: list[Break] = []

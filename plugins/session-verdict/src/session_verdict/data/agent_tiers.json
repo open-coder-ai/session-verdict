@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "note": "the evidence tier of each agent's session reader, as the README's table states it; none of them is Witnessed",
+  "note": "the evidence tier of each agent's session reader, as the README's table states it; none of them is Witnessed; an agent whose data/agents.json entry has owner_sampled is Owner-sampled, whatever is listed here",
   "tiers": {
     "antigravity": "Sample-tested",
     "codex_cli": "Sample-tested",

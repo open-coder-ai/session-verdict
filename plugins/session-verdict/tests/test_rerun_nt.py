@@ -73,7 +73,10 @@ def test_windows_env_copies_the_system_variables_and_sets_the_profile_to_the_run
     assert env["ComSpec"] == r"C:\Windows\cmd.exe"
     assert env["HOME"] == env["USERPROFILE"] == str(tmp_path / "home")
     assert env["TEMP"] == env["TMP"] == str(tmp_path / "tmp")
-    assert set(env) == {"SystemRoot", "SYSTEMDRIVE", "PATHEXT", "ComSpec", "HOME", "USERPROFILE", "TEMP", "TMP"}
+    # the app-data variables are the run folder's own: Go needs LOCALAPPDATA for its build cache; the real ones are not passed
+    assert env["LOCALAPPDATA"] == str(tmp_path / "local") and env["APPDATA"] == str(tmp_path / "roaming")
+    assert set(env) == {"SystemRoot", "SYSTEMDRIVE", "PATHEXT", "ComSpec", "HOME", "USERPROFILE", "TEMP", "TMP",
+                        "LOCALAPPDATA", "APPDATA"}
 
 
 def test_windows_env_finds_a_system_variable_whatever_its_case(tmp_path):
@@ -105,7 +108,8 @@ def test_a_step_sees_the_run_folder_as_its_profile_and_no_other_profile_variable
     seen = json.loads(raw.output.strip().splitlines()[-1])
     for name in ("HOME", "USERPROFILE", "TEMP", "TMP", "TMPDIR"):
         assert Path(seen[name]).parent == rr
-    assert "APPDATA" not in seen and "LOCALAPPDATA" not in seen
+    for name in ("APPDATA", "LOCALAPPDATA"):  # the run folder's own, never the real profile's
+        assert Path(seen[name]).parent == rr
 
 
 # the program lookup and the .cmd refusal

@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from session_verdict import rerun
 from session_verdict.rerun import run_step
 from session_verdict.setting import Step
 
@@ -40,3 +41,9 @@ def test_a_failing_go_test_still_fails_in_the_rerun_environment(tmp_path):
     raw = run_step(GO, module(tmp_path, False), tmp_path / "run")
     assert raw.exit_code == 1 and "FAIL" in raw.output, raw.output
 
+
+
+def test_the_windows_env_gives_a_step_a_cache_location_inside_the_run_folder(tmp_path):
+    env = rerun.windows_env(tmp_path, {"LOCALAPPDATA": r"D:\real\local", "APPDATA": r"D:\real\roaming"})
+    assert env["LOCALAPPDATA"] == str(tmp_path / "local")
+    assert env["APPDATA"] == str(tmp_path / "roaming")

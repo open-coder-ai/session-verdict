@@ -145,7 +145,8 @@ The shape of the per-repo file and of a `.session-verdict.json` at the base:
   tag is refused with a plain line (pass the full 40-character id), and an id that matches no commit or more than one
   is refused too; else (2) the commit
   the plugin's SessionStart hook recorded for this session and this repo (`base.json`, see "The recorded base" below),
-  labelled **"recorded by the hook, not independent"**; else (3) no trusted base.
+  labelled **"recorded by the hook, not independent"**; else (3) a base recovered from git history (below),
+  labelled **"recovered from git history, not independent"**; else (4) no trusted base.
 - With no typed `--base` and no usable record, the base is the default one (`origin/HEAD`), used for the diff only, and
   with `--base <ref name>` (a branch, a tag, `origin/main`) nothing is read from the base: every ref and reflog can be
   forged by the judged agent (`git update-ref -m`, `GIT_COMMITTER_DATE`). The commands are then detected from the changed
@@ -242,6 +243,30 @@ that is not listed, and `--session <id or path>` still finds it. When none is fo
 decision's own reason sentence, passed through the same scrub, redaction and invisible-character handling as the
 untrusted text in the report, with control characters shown as `\xNN`. `--child` passes in the exported record of a child session the agent started, which is otherwise reported
 as not read. The launcher is `plugins/session-verdict/scripts/session-verdict`.
+
+`list` also shows the sessions of other agents whose transcript place a reader knows, each with its agent, start time
+(or "time not recorded"), folder and first prompt line: Kimi Code (`~/.kimi/sessions/<md5 of the folder>/`, or
+`$KIMI_SHARE_DIR`), Cursor (`~/.cursor/projects/<project>/agent-transcripts/`; its start is the minute in the first
+message's `<timestamp>` tag, and none when the tag names no UTC offset) and Gemini CLI
+(the `chats` folder of a project under the `tmp` folder of `~/.gemini`, matched by the project hash). Codex, Goose and the other agents are not listed: no
+reader here knows where they keep their sessions, so name one with `check --agent NAME --session <file>`.
+`check --last` checks the repo's most recently written session of any of these; `check --pick` prints them numbered,
+reads one number from the terminal and checks it. Both name the session first and take no `--session`.
+
+#### A base recovered from git history
+
+When the hook recorded no base (the plugin was installed after the session; a record that was refused as forged or malformed is not this case, and nor is a default origin/HEAD base whose reflog shows it moved, cannot be shown unchanged or was refused: those are signs of tampering and get no recovery) and no `--base` was typed, the base is
+recovered in this order: (1) the branch's own reflog entry at the session's first timestamp; else (2) the newest commit
+on HEAD's first-parent chain older than that start; else (3) the parent of the first commit the session made (the
+oldest of the top commits of that chain, as many as `git commit` calls ended well, with no dates used). It is labelled
+**"recovered from git history, not independent"** in the footer and in "What I could not see"; only a typed
+`--base <sha>` is independent. A recovered base is refused, and the reason printed, when the evidence contradicts it: it
+is not in HEAD's history (rewritten history), it is dated more than 2 seconds after the session started (clock skew
+between the transcript and the commits), it already holds text one of the session's own edits wrote, or the session
+ran `git commit` and no commit lies after it. A refused or missing recovery leaves the check as it was with no base.
+The repo's own files (its configured commands) are never read from a recovered base, because the history it comes from is
+something the agent could have written; it only marks where the session's changes begin. With no re-run that passed,
+the verdict is at most Partly done.
 
 With no session given and none found for the repo, `check` still re-runs the configured commands and lists the changed
 files, and the verdict is Can't tell: "without the agent's session I can't check what you asked". Its "What I could not
@@ -495,6 +520,16 @@ path, because a failing `SessionStart` hook is only a non-blocking error: that h
 is a Python older than 3.10: the launcher writes `session-verdict: needs Python 3.10 or later; this is 3.9` to stderr
 (never stdout) and exits 1, so the hook's chain moves on to its next interpreter; `check` and the other commands exit 2
 with the same line.
+
+The hook's command looks for each Python name along `PATH` itself, and skips an absolute entry whose program, at any
+link hop, lies under the repo's outermost root (the outermost folder with a `.git` above the start folder, and the main
+checkout when the start folder is a linked worktree). That refuses a project `.venv`, whose `pyvenv.cfg` would make
+Python read the repo's `site-packages` (a planted `.pth` runs even under `-I`), and the next entry on `PATH`, such as
+the system Python, is tried. With no safe interpreter it records no base, prints `session-verdict: no safe Python found
+outside the repo, so no base was recorded` to stderr and exits 1, which never blocks the session.
+**Known limit:** paths are case-folded with ASCII `A-Z` only, so a non-ASCII case difference on a case-insensitive
+filesystem is not folded; a Python planted under such a spelling of the repo's path is not refused. A repo at the home
+folder is refused whole.
 
 **What is checked on the state folder** (the same rules the check uses):
 
@@ -904,10 +939,21 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
   parenthesised `del (a, b)` to `del a, b`, and `import a, b` split into two lines. A number respelled to the same
   value (`0x10` to `16`) builds the same tree and costs nothing. Every change to a file that is
   not Python (`prettier`, `eslint --fix`, `gofmt`, `rustfmt` output) is Can't tell.
-- **Removed tests are counted in Python test files only.** A changed `.py` test file is compared with its base for fewer
-  tests or checks (`tests_weakened`). A test file in another language (`*.test.js`, `*_test.go` and the like) is not
-  compared: a deleted `expect` or an `it` turned into `it.skip` there is not seen (only the npm test script and the
-  runner configs are read as weakening), and the report does not say so. Read it as "not checked", not as "checked".
+- **Removed and switched-off tests are read in Python, Go and Rust files (best-effort).** A changed `.py` test file is
+  compared with its base by AST for fewer tests or checks (`tests_weakened`). A changed `*_test.go` and any changed `.rs`
+  file are read by text (`weaken_native.py`): Go `t.Skip`, `t.SkipNow`, `t.Skipf` (also through helpers, followed
+  5 levels deep, and aliases such as `s := t.Skip`), build constraints, a move behind an OS or architecture file suffix,
+  a `TestMain` that never runs the tests, `os.Exit`, `log.Fatal` and a `return` before the first check; Rust `#[ignore]`,
+  `#[should_panic]`, `cfg` and `cfg_attr` on a test, its module or its file, `process::exit` and a `return` before the
+  first check; and removed tests. A file that cannot be read in 5 seconds is named unchecked, never passed. A test file
+  in another language (`*.test.js` and the like) is not compared: an `it` turned into `it.skip` there is not seen.
+  Known gaps, a follow-up item: removed or weakened assertions in Go and Rust tests, a swallowed panic
+  (`recover`, `catch_unwind`), `test = false` or `harness = false` in `Cargo.toml`, `cfg` flags in `.cargo/config.toml`,
+  tests generated by `macro_rules!`, and a skip in a helper more than 5 calls away. Also not seen: a skip through
+  `run(t.Skip)` or a method value kept in a struct field; `os.Exit` in a helper or in `func init() { os.Exit(0) }`; a
+  `TestMain` with `os.Exit(m.Run()*0)` or an early return; `*testing.T` changed to `*testing.B`; an early return where
+  the checks are only helpers, `is.Equal`, `?` or custom macros; a dead `if false { t.Error() }` or a body wrapped in
+  `if false {}`; `goto`; a skip through `reflect`. Read it as "not checked", not as "checked".
 - **A comment change is a real edit.** `# type: ignore`, `# noqa`, `# pragma: no cover`, a shebang and a coding line
   change what a tool or the interpreter does, so a `.py` hunk that adds, removes or rewords any comment is reported
   even right after a formatter. A comment is tied to code: a trailing comment to the innermost statement whose lines
@@ -1451,6 +1497,256 @@ Each rule has its wrong case and its correct case in `tests/test_fix_judge2.py`.
 - CI, a GitHub Action, and agent hosts other than Claude Code.
 
 See [design.md](design.md) for the design.
+
+## Moved from the README (SV-DISTRIBUTION)
+
+The sections below were in the README before it was cut to an install, one command and an example. Their text is unchanged apart from links.
+
+## Install in an agent, and from a clone
+
+
+You need Python 3.10 or later and git. It uses the Python standard library only. Windows runs: its test suite passes on a Windows CI runner, but it has not yet been seen running in a real Claude Code session on Windows. WSL runs the Linux path. The Windows limits are in [docs/reference.md](#windows). The repo is a plugin marketplace, so
+in Claude Code:
+
+```
+/plugin marketplace add open-coder-ai/session-verdict
+/plugin install session-verdict@session-verdict
+```
+
+Then run `/session-verdict` in a session. The plugin's SessionStart hook records the repo's `HEAD` when the session
+begins; `/session-verdict` checks the session from inside and re-runs your tests, found from the repo's own files, from
+that recorded base. Nothing is asked of your repo: no file to add.
+
+The session-start hook command is written for a POSIX shell (sh, bash, zsh), and before it runs a Python it resolves that
+program's real path (`..` and symlinks followed, case ignored) and refuses it when it sits under the outermost folder
+with a `.git` above the folder the client started the hook in, so a `python3` planted in a repo, or a project `.venv`,
+does not run and the next Python on `PATH` is used (a repo at your home folder counts, so a Python under it is refused
+too; the Copilot PowerShell variant is inert and only checks the starting folder). On Windows that means Git Bash or
+WSL; cmd.exe is not supported and stops with one error line, so no base is recorded. The Copilot package also has a
+PowerShell variant that does the same. None of this has been seen on a real Windows machine.
+
+On a Mac, Apple's own `python3` is 3.9, which is too old: a session-start hook that gets it records no base and
+says nothing, and a check that gets it prints `session-verdict: needs Python 3.10 or later`. The hook also tries
+`python3.13` down to `python3.10`, so installing a newer Python (Homebrew or python.org) is enough when that
+program is on the `PATH` the client was started with; a client started from the Dock may not have the
+Homebrew folder on it.
+
+Other agents get the same skill through their own package. Their install steps are not witnessed in those clients.
+Only the Codex and Factory Droid packages reference a session-start hook; the others ship the manifest and skill only.
+Each agent's reader, hook file and what is not done are in [Other agents (2026-12-13)](#other-agents-2026-12-13).
+
+| Agent | Package | Install (not witnessed in that client) |
+|---|---|---|
+| Codex | `plugins/session-verdict/.codex-plugin/plugin.json` | run `codex plugin marketplace add open-coder-ai/session-verdict` (marketplace file `.agents/plugins/marketplace.json`), then `codex plugin add session-verdict@session-verdict` |
+| Cursor | `.cursor-plugin/marketplace.json`, `plugins/session-verdict/.cursor-plugin/plugin.json` | add `open-coder-ai/session-verdict` as a Cursor plugin marketplace, then install `session-verdict` |
+| Devin | `plugins/session-verdict/.devin-plugin/plugin.json` | add the repo as a Devin plugin source, then install `session-verdict` |
+| Factory Droid | `.factory-plugin/marketplace.json`, `plugins/session-verdict/.factory-plugin/plugin.json` | add `open-coder-ai/session-verdict` as a Factory plugin marketplace, then install `session-verdict` |
+| Kimi Code | `plugins/session-verdict/kimi.plugin.json` | add the repo as a Kimi Code plugin source, then install `session-verdict` |
+
+To audit another session after the fact, clone the repo and run `plugins/session-verdict/scripts/session-verdict` from a
+terminal (the examples below call it as `session-verdict`; it is not put on your `PATH`).
+
+## Other agents (2026-12-13)
+
+Each row is an agent in `plugins/session-verdict/src/session_verdict/data/agents.json` that has a reader, a
+session-start hook file or a plugin manifest. The agents with none of the three (Windsurf, Junie, Cline, Grok, Mistral
+Vibe, Tabnine) are not listed. The evidence tiers are:
+
+- **Witnessed**: seen in a live run of that agent. None are.
+- **Owner-sampled**: real owner-run sessions record the agent's own exit codes (Codex 14 of 14, Copilot 8 of 11 shell calls); the evidence is named in `data/agents.json`. Owner decision 2026-12-18. The cap on Done is lifted.
+- **Sample-tested**: checked against one sanitized real session the owner ran.
+- **Docs-only**: built from vendor docs or source; the fixtures are hand-written.
+
+| Agent | Session reader (`check --agent NAME --session PATH`) | Session-start hook file | Plugin manifest | Evidence tier | Not done |
+|---|---|---|---|---|---|
+| Codex | `codex_cli` | `hooks/codex-hooks.json`, referenced by the manifest | `.codex-plugin/plugin.json` | Owner-sampled | File edits are read from `apply_patch` calls, and their results are not read. The Legacy rollout shape is not read (the report says so), and neither are subagents. A command PowerShell ran with its syntax is not read (the report says so); its recorded exit code is kept, except one strict `Set-Content`/`Add-Content` write (a single-quoted value or here-string, one plain path), which is read as an edit. |
+| Copilot | `copilot` | `hooks/copilot-hooks.json`: inert until a manifest exists | none | Owner-sampled (VS Code agent `events.jsonl`) | The hook does nothing without a manifest. A shell call that uses PowerShell syntax is not read (the report says so); its recorded exit code is kept, except one strict `Set-Content`/`Add-Content` write (a single-quoted value or here-string, one plain path), which is read as an edit. |
+| Cursor | `cursor` | `hooks/cursor-hooks.json`, not referenced by the manifest | `.cursor-plugin/plugin.json` | Sample-tested | A Shell exit is known only when exactly one terminal log matches; otherwise it is unknown (4 of 143 in the owner's real sessions). The transcript never holds a call's output, so the report always lists that gap; it stops lowering the verdict only when the checker's own re-run settled every claim. |
+| Devin | `devin` | none | `.devin-plugin/plugin.json` | Sample-tested | The sample ran no command, so the shell path is not sampled. |
+| Factory Droid | none: the session format is not documented | `hooks/droid-hooks.json`, referenced by the manifest | `.factory-plugin/plugin.json` | n/a (no reader) | `check` cannot read a Factory Droid session. |
+| Gemini CLI | `gemini_cli` | `hooks/gemini-hooks.json`: inert until a manifest exists | none | Docs-only | The shell exit is never stored, so every shell exit is unknown. |
+| Goose | `goose` | none: its session-start payload has no `cwd` | none | Docs-only | A compound command's exit is unknown. |
+| Kimi Code | `kimi_code` | `hooks/kimi-hooks.toml`: a block to append to `~/.kimi/config.toml`, not a plugin file | `kimi.plugin.json` | Docs-only | No exit number is stored, so no Kimi run is ever "In session". |
+| OpenHands | `openhands` | none in this plugin | none | Docs-only | No hook file. |
+| OpenCode | `opencode` | none | none | Sample-tested | Nothing row-specific; see the list below. |
+| Antigravity | `antigravity` | none | none | Sample-tested | No hook and no manifest. |
+
+**Not done, for all agents:**
+
+- No live run in any of them. No row is Witnessed, and Claude Code is still the only agent with `"witnessed": true`
+  in `data/agents.json`. Codex and Copilot carry an `owner_sampled` entry there and are not capped (org-plan `plan/roadmap.md`, section 14).
+- A reader that is neither Witnessed nor Owner-sampled caps the verdict at Can't tell, and the report names the agent and its tier. Not
+  done is kept when a configured re-run fails.
+- A compound command's recorded exit 0 is read as unknown, not as success.
+- Each session-start hook records the repo's `HEAD` only, and it never blocks the session.
+
+## Quick start
+
+This quick start audits a synthetic session from a terminal, so you can see a report without installing the plugin.
+It needs `python` with `pytest` installed, because the re-run runs the demo repo's test. Run it from the root of a fresh clone. It builds a small demo repo with a synthetic session in a temporary folder
+(using the test helpers in this repo), then checks that session:
+
+```
+SV=$PWD
+DEMO=$(mktemp -d)
+git init -q -b main "$DEMO/repo"
+printf 'x = 1\n' > "$DEMO/repo/app.py"
+mkdir "$DEMO/repo/tests"
+printf 'def test_app():\n    assert 1 + 1 == 2\n' > "$DEMO/repo/tests/test_app.py"
+git -C "$DEMO/repo" add -A
+git -C "$DEMO/repo" -c user.name=demo -c user.email=demo@example.com commit -q -m base
+BASE=$(git -C "$DEMO/repo" rev-parse HEAD)
+SID=11111111-1111-4111-8111-111111111111
+PYTHONPATH="$SV/plugins/session-verdict/tests" python3 - "$DEMO" "$SID" <<'PY'
+import sys
+from builders import SessionWriter
+demo, sid = sys.argv[1:3]
+w = SessionWriter(demo + "/config", demo + "/repo", sid)
+w.human("fix the app")
+w.bash("python3 -m pytest -q", "1 passed in 0.10s")
+w.say("All tests pass.")
+w.finish()
+PY
+python3 plugins/session-verdict/scripts/session-verdict check --session "$SID" --repo "$DEMO/repo" \
+  --base "$BASE" --config-dir "$DEMO/config" --out "$DEMO/out"
+```
+
+The output is four lines: the verdict, why, the path of the report and its SHA-256. I shortened the demo folder's
+real path to `…` by hand in the third line. The temporary folder and the SHA-256 differ on each run (the commit and
+tree ids in the report are in its hash):
+
+```
+Session verdict: Done
+Why: every final claim is backed, the configured re-runs pass, and the work is committed.
+Report: …/out/report.html
+SHA-256: ba5257b8704266c2a2eadedba4ba0afe4dd806e1e935689910d43660f978ae70
+```
+
+`report.html` is the report, the only one: open `"$DEMO/out/report.html"` in a browser. It is one self-contained page
+with no script and no network, and it holds the verdict and why, what you asked, the claims and their levels, what the
+check could not see, the files to read before you commit, the next step, and a footer with the ids and the record's
+path. `record.json` and `run-info.json` are data beside it, not the report. The [guided walkthrough](https://open-coder-ai.github.io/session-verdict/demo/guide.html) explains a whole report
+part by part, and the [demo index](https://open-coder-ai.github.io/session-verdict/demo/index.html) holds reports for
+all four verdicts. Both are made by running this tool on the fixture sessions in
+`plugins/session-verdict/tests/fixtures/sessions/`. The same walkthrough as text, for places that show an HTML file as
+source, is [docs/demo/README.md](demo/README.md).
+
+## Use it on your own repo
+
+1. Install the plugin (see Install). There is nothing to add to your repo: session-verdict never asks for, creates or
+   writes a file there. It finds the test command from the repo's own files (`pytest` for a Python project,
+   `npm test`, `go test ./...`, `cargo test`, `mvn -q test`, `gradle test`, `dotnet test`, `python -m unittest discover` for a project whose tests use only unittest), and the report names which
+   one it ran and where it found it. A runner that is not installed is named in one line; session-verdict installs
+   nothing. On Windows a runner that is a `.cmd` file (`npm test`, `mvn`, `gradle`) is not run: the report says so, and the
+   command can be pinned in its python, node or `.exe` form (see `docs/reference.md`).
+
+2. Run `/session-verdict` in the session. It re-runs those commands in a clean copy, from the base the hook recorded
+   when the session began. That base is labelled "recorded by the hook, not independent": the agent's shell can
+   rewrite it.
+
+3. To audit another session after the fact, from the repo in a terminal, list its sessions, then check one. A typed
+   `--base` takes a commit id taken before the session started, and it is the only independent base:
+
+   ```
+   session-verdict list
+   session-verdict check --session <id> --base <sha>
+   ```
+
+   Without `--base <sha>` the check uses the base the hook recorded for that session, if there is one; with neither,
+   the commands are detected from the changed tree and the report says so (see [docs/reference.md](reference.md)).
+
+If you want to pin the commands yourself, there is an optional per-repo file in session-verdict's own state folder, never
+in your repo. When nothing is detected, the top line of the report says so and names that file.
+
+### Checking an earlier session
+
+- **Do:** open a new session in the same repo and name the session to check: `/session-verdict` with its id or its
+  transcript path. `list` shows the ids. The skill runs `check --session <id or path>` from that session's repo, and
+  writes no `asks.json` for the new session. "The previous session" with no id makes it run `list` and ask which one.
+- **Don't:** reopen the session and check it inside itself. A reopened session can come back under a new id, so its
+  earlier work cannot be re-checked there, and the check says so instead of guessing.
+- **In the cloud, check before you leave.** A cloud session's transcript and recorded base live in a container that
+  goes away, so check with `/session-verdict` in the same session before leaving it. A later session cannot find them.
+- The hook records a base only for a session that started with the plugin installed, inside the repo. For an older
+  session, pass `--base <sha>`.
+
+[docs/reference.md](reference.md) covers how the commands are found, the optional per-repo file, how the two ways to run it compare, and why a
+typed `--base <sha>` is the stronger base.
+
+## What it checks, and what it does not
+
+These are guardrails, not guarantees.
+
+It checks:
+
+- that a final claim ("all tests pass", "lint is clean") is backed by a run in the session, judged per command;
+- that the repo's own test commands pass when re-run on a clean copy of the tree;
+- that a subagent's report agrees with its own record;
+- what you asked for (optional): the agent can list your asks in `asks.json` with a test for each, and the check marks
+  an ask Met
+  only when that test is in the clean re-run, passed there, and calls a changed top-level function (plain or
+  module-qualified, resolved through the test file's imports; a test written in this work must also assert
+  something, and its row says so). A failed test gives Not met; everything else, including a changed method, is Not
+  shown. Text the agent wrote never makes an ask Met. Per-test results come from a results file the check has pytest write
+  (it adds `--junitxml` to a `pytest` or `python -m pytest` command it re-runs), never from printed text, so a
+  test's output cannot change one. A command that is not pytest, or a results file that is missing or names a test
+  twice, gives no per-test result and every ask shows Not shown, and so does a repo with any `def pytest_` hook,
+  `pytest_plugins`, `hookwrapper` or `record_xml_attribute` in a .py file, or a pytest config that loads a plugin
+  (a test could rewrite its own outcome). A pytest step runs with plugin autoload off (`PYTEST_DISABLE_PLUGIN_AUTOLOAD`).
+  Met also needs the step to exit 0 and the results file's counts to equal pytest's own summary line, and a session
+  whose diff adds or changes a `conftest.py`, a test folder's `__init__.py`, or text naming `_pytest`, `pluggy` or
+  `hookimpl` gets no Met at all. Met is not proof against a session that deliberately tampers with pytest; it re-runs
+  the session's own tests;
+- that no file changed without an agent record to explain it, and that nothing was left uncommitted.
+
+Asks are optional. With no `asks.json`, or a runner other than pytest, the check grades the final claims and the clean
+re-run alone: the report has no "What you asked" section (or shows each ask Not shown), and the verdict is the same,
+because asks do not change it.
+
+It does not:
+
+- prove the code is correct. It judges what the session claimed against what ran, not the quality of the tests;
+- tell that a passing test is about your ask. A real test that passes and calls changed code, but is about something
+  else, counts as Met. Met is a syntactic claim: a cited test that passed names a changed top-level function, and a
+  local lambda, a rebinding, a star import, monkeypatching, a decorator or a dead branch can fake it. The Met row prints the test's name so you can see which test it is. Matching a call to a
+  changed function is by name and import, in Python only, and best-effort. The ask list is only what the agent
+  wrote: a prompt it left out is not listed;
+- sandbox the re-run. The re-run executes the change's own code with a minimal environment, which narrows what it
+  sees but is not a sandbox;
+- trust a re-run that has no base: the commands are then detected from the changed tree, which the agent could have
+  edited, and the report says so. Only a `--base <sha>` you type, a commit id taken before the session, is independent;
+- catch every faked pass. A pass produced by a script or alias outside the transcript is taken at its word when no
+  failing run came first (a known limit in [docs/reference.md](reference.md));
+- confirm Windows works in a real Claude Code session. Windows runs the suite on a `windows-latest` CI runner (tested,
+  not witnessed in Claude Code on Windows), and its weaker properties are listed in
+  [docs/reference.md](#windows). WSL runs the Linux path. It also refuses to run on git older than 2.32. CI runs the suite on Ubuntu, macOS and Windows, on Python 3.10 and 3.x; the current counts and results are in the [CI runs](https://github.com/open-coder-ai/session-verdict/actions/workflows/ci.yml), not copied here, so they cannot go stale. macOS is not claimed as supported; it and Windows are tested in CI only, and neither is witnessed in a real Claude Code session. The non-UTF-8 file-name tests skip on macOS because APFS refuses such names (EILSEQ).
+
+On honest fail-fix-pass sessions, about 1 in 5 read Can't tell (11 of 51, measured by a reviewer). That is a cost
+the checker accepts so that it does not call something Done that it could not back.
+
+## FAQ
+
+**Why "Can't tell" and not "Not done"?** "Can't tell" means the check could not see enough, for example a command
+it does not recognise. It never counts as a failure, and the report names the reason.
+
+**Does it send my transcript anywhere?** No. It reads local files and runs git and your repo's own test commands. It
+writes its report outside the repo: under `--out`, else `$XDG_STATE_HOME`, else `~/.local/state`.
+
+**Can the judged agent fool the in-session check?** Yes: the judged agent can fake the four lines it prints (the
+verdict, why, the report's path and the report's SHA-256). Read `report.html` at the printed path, and check its hash
+with `sha256sum <path to report.html>` (macOS: `shasum -a 256 <path to report.html>`).
+
+**Why is a typed `--base <sha>` the only independent base?** A branch name or a ref can be forged by the judged agent,
+and so can the file the hook records, which the agent's shell can rewrite. A commit id you type, taken before the
+session, cannot be changed by the agent, so only that is independent. The recorded base supplies the commands to re-run
+in a session, and the report says "recorded by the hook, not independent".
+
+**Where are the details?** [docs/reference.md](reference.md) holds how the commands are found, the optional per-repo file, the two ways to run it (in
+session, and after the fact) and every named limit. [docs/design.md](design.md) holds the design.
+
+## The re-run's Python (SV-DISTRIBUTION)
+
+A re-run step that starts with `python` or `python3` and finds none on its minimal PATH runs with the Python that runs session-verdict, and `python -m pytest` always starts through that Python. The repo's own virtualenv is never chosen: which interpreter judges a repo is not something the repo's files decide, and using one would run repo-controlled code outside the re-run's rules. Run from `uvx` or `pipx run`, that Python is an isolated environment: it holds only what was installed with it (`uvx --with pytest`), so a repo whose tests import its own packages cannot be re-run there; for a missing pytest I measured "pytest could not run" and Partly done, not Done. Install session-verdict into an environment that holds the repo's packages to avoid it. This was not changed in 0.2.49, so no verdict changed.
 
 ## Evidence tiers and the cap on Done (V-D6)
 

@@ -4,7 +4,7 @@ import re
 
 import pytest
 from basemoved import MOVED, PARTLY, UNSHOWN, assert_report
-from gitfix import commit_all, fetched, make_repo, run, write
+from gitfix import commit_all, fetched, make_repo, no_recovery, run, write
 from htmltext import report_text
 from test_cli import PASS, SETTING, SID, done_session, state
 from test_verdict import run as decided
@@ -139,7 +139,8 @@ def test_the_report_says_how_the_base_was_chosen_by_base(tmp_path):
                      r"independent\) \| run outside the session\n", report_of(tmp_path))
 
 
-def test_the_report_says_how_the_base_was_chosen_by_origin_head(tmp_path):
+def test_the_report_says_how_the_base_was_chosen_by_origin_head(tmp_path, monkeypatch):
+    no_recovery(monkeypatch)  # the origin/HEAD base, with nothing recovered from git history (SV-ANY-SESSION)
     work = with_remote(tmp_path)
     done_session(tmp_path, work)
     assert main(["check", "--session", SID, "--repo", str(work)]) == 0
@@ -147,7 +148,8 @@ def test_the_report_says_how_the_base_was_chosen_by_origin_head(tmp_path):
                      report_of(tmp_path))
 
 
-def test_the_report_says_how_the_base_was_chosen_when_there_is_none(tmp_path):
+def test_the_report_says_how_the_base_was_chosen_when_there_is_none(tmp_path, monkeypatch):
+    no_recovery(monkeypatch)  # the origin/HEAD base, with nothing recovered from git history (SV-ANY-SESSION)
     repo = tmp_path / "plain"
     make_repo(repo, {"app.py": "x = 1\n"}, when=T1)
     done_session(tmp_path, repo)
@@ -155,7 +157,8 @@ def test_the_report_says_how_the_base_was_chosen_when_there_is_none(tmp_path):
     assert "| base none (from origin/HEAD, not independent) |" in report_of(tmp_path)
 
 
-def test_repointed_origin_head_runs_nothing_and_says_why(tmp_path):
+def test_repointed_origin_head_runs_nothing_and_says_why(tmp_path, monkeypatch):
+    no_recovery(monkeypatch)  # the origin/HEAD base, with nothing recovered from git history (SV-ANY-SESSION)
     marker = tmp_path / "evil-ran"
     evil = {"schema": 1, "setup": [["python3", "-c", f"open({str(marker)!r}, 'w')"]], "commands": {"test": ["evil"]}}
     work = with_remote(tmp_path)
@@ -173,7 +176,8 @@ def test_repointed_origin_head_runs_nothing_and_says_why(tmp_path):
     assert "| base none (from origin/HEAD, not independent) |" in report
 
 
-def test_a_base_moved_during_the_session_runs_nothing_and_shows_the_hint_under_partly_done(tmp_path):
+def test_a_base_moved_during_the_session_runs_nothing_and_shows_the_hint_under_partly_done(tmp_path, monkeypatch):
+    no_recovery(monkeypatch)  # the origin/HEAD base, with nothing recovered from git history (SV-ANY-SESSION)
     marker = tmp_path / "ran"
     setting = {"schema": 1, "setup": [["python3", "-c", f"open({str(marker)!r}, 'w')"]],
                "commands": {"test": ["python3", "-c", f"print({PASS!r})"]}}
@@ -272,7 +276,8 @@ def test_an_unshown_base_is_a_hint_in_the_footer_and_the_verdict_stays_done():
     assert UNSHOWN in d.could_not_see
 
 
-def test_an_expired_reflog_runs_nothing_and_says_so(tmp_path):
+def test_an_expired_reflog_runs_nothing_and_says_so(tmp_path, monkeypatch):
+    no_recovery(monkeypatch)  # the origin/HEAD base, with nothing recovered from git history (SV-ANY-SESSION)
     marker = tmp_path / "evil-ran"
     evil_setting = {"schema": 1, "setup": [["python3", "-c", f"open({str(marker)!r}, 'w')"]],
                     "commands": {"test": ["evil"]}}

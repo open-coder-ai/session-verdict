@@ -366,7 +366,7 @@ def test_the_gap_names_each_call_that_is_not_read(tmp_path):
 
 def test_every_reader_has_the_tier_the_readme_table_gives_it():
     table = {}
-    for line in README.read_text(encoding="utf-8").splitlines():
+    for line in (README.parent / "docs" / "reference.md").read_text(encoding="utf-8").splitlines():  # the table moved there
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
         match = re.fullmatch(r"`(\w+)`", cells[1]) if len(cells) == 6 else None
         if match:

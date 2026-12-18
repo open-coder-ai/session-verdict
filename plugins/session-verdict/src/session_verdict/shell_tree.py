@@ -23,6 +23,9 @@ class SimpleCommand:
     unparsed: bool = False
     groups: tuple[str, ...] = ()
     env: tuple[str, ...] = ()
+    # the texts of the `$( )`, backtick and `<( )` substitutions in the command's other words and redirect targets:
+    # each runs a command of its own (`echo $(git push -f)`); the judge's reader leaves them in their words
+    subs: tuple[str, ...] = ()
 
 
 def _tree(toks, i, closer, depth=0):

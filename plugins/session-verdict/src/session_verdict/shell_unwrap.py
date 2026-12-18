@@ -180,6 +180,12 @@ def _open(cmds: list[SimpleCommand], via: tuple[str, ...], stdin: bool, out: lis
         if len(out) >= _LIMITS["max_segments"]:
             out.append(Unwrapped(c, via, unreadable="too many commands", stdin_args=stdin))
             return
+        # a reserved word or `!` before the command is no part of it: `if ! git push -f`, `do git push -f`
+        words = list(c.argv)
+        while words and words[0] in _KEYWORDS["leading"]:
+            words.pop(0)
+        if words and len(words) < len(c.argv):
+            c = replace(c, argv=tuple(words))
         head = os.path.basename(c.argv[0]) if c.argv else ""
         dyn = bool(c.argv) and _expansion(c.argv[0])
         inner: list[tuple[str, str]] = []  # (label, the text the wrapper runs)
@@ -213,6 +219,17 @@ def _open(cmds: list[SimpleCommand], via: tuple[str, ...], stdin: bool, out: lis
         if why is None and not inner:
             why = opaque(c, defined)
         out.append(Unwrapped(c, via, dyn, why, stdin, mine, ends))
+        for text in c.subs:
+            # the command inside `$( )`, backticks or `<( )` in this command's words runs ahead of it
+            if depth >= _LIMITS["max_wrapper_depth"]:
+                out[-1] = replace(out[-1], unreadable="too many wrappers")
+                break
+            found, why_not = _read(text, c.cwd)
+            if why_not is not None:
+                out[-1] = replace(out[-1], unreadable=out[-1].unreadable or why_not)
+                continue
+            more = running_functions(found, function_names(text))
+            _open(found, (*via, "$( )"), stdin, out, depth + 1, False, False, pipefail, defined | more)
         for label, text in inner:
             found, why_not = _read(text, c.cwd)
             if why_not is not None:

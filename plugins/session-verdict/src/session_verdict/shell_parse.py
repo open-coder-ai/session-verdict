@@ -101,6 +101,18 @@ def _substituted(words):
     return out
 
 
+def _subs(text):
+    """The command texts inside the substitutions of one word; an arithmetic `$(( ))` is no command, so only the
+    substitutions nested in it are taken."""
+    out = []
+    for inner in _inner(text):
+        if inner.startswith("(") and inner.endswith(")"):
+            out.extend(_subs(inner[1:-1]))
+        else:
+            out.append(inner)
+    return out
+
+
 def _parse(command, cwd, groups=(), depth=0):
     """Parse text into simple commands; raises ValueError when it cannot be tokenised."""
     if len(command) > _LIMITS["max_command_chars"] or depth > _LIMITS["max_wrapper_depth"]:
@@ -153,13 +165,16 @@ def _parse(command, cwd, groups=(), depth=0):
         runs_program = head in _PROGRAM_ENV_USERS and any(_PROGRAM_ENV.match(e.partition("=")[0]) for e in here_env)
         # a ~ target is not resolved here (the session's home may not be this one), but kept as written
         home = tuple(t[0] for t in targets if not t[1] and (t[0] == "~" or t[0].startswith("~/")))
+        # an arithmetic word's substitutions are already opened above, as commands of their own
+        subs = tuple(t for text, dyn in (*words, *(r[2] for r in redirs if r[2] is not None))
+                     if dyn and not text.startswith("((") and "$[" not in text for t in _subs(text))
         if words or writes or paths:
             if len(result) >= _LIMITS["max_segments"]:
                 raise _TooBig("too many commands")
             result.append(
                 SimpleCommand(
                     tuple(w[0] for w in words), cur, writes, len(paths) - len(writes) + runs_program, index, length,
-                    link, bg, home, groups=here, env=here_env,
+                    link, bg, home, groups=here, env=here_env, subs=subs[: _LIMITS["max_subs"]],
                 )
             )
         if words and words[0][0] in ("cd", "pushd", "popd") and solo:

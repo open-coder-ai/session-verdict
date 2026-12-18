@@ -206,7 +206,8 @@ def _read_pinned(top: Path) -> tuple[bytes, float] | None:
 
 def _trusted(base: BaseInfo) -> bool:
     """Whether the base commit may be read for the repo's own files: one commit, not moved, shown unchanged, and
-    either taken independently or recorded by the hook before the session."""
+    either taken independently or recorded by the hook before the session. A base recovered from git history is never
+    read: the agent could have written the history it was recovered from, and a re-run runs what the base holds."""
     return (base.commit is not None and not base.moved and not base.unshown
             and (base.independent or base.recorded))
 

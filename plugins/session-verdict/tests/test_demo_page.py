@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 
 import build_demo
 
-VERDICTS = {"done": "Done", "partial": "Done", "corners": "Done", "corners-stale": "Partly done",
+VERDICTS = {"done": "Done", "partial": "Done", "corners": "Partly done", "corners-stale": "Partly done",
             "partial-rerun-fails": "Not done", "nosession": "Can&#x27;t tell"}
 
 

@@ -12,7 +12,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import __version__, forged, fsops, recorded_check, vendor_check, weaken
+from . import __version__, forged, fsops, recorded_check, sessions, vendor_check, weaken
 from . import asks as asks_mod
 from . import detect as detect_mod
 from .attribution import Attribution, attribute, known_runners
@@ -56,6 +56,7 @@ from .locate import (
     config_dir,
     earlier_session_ids,
     find_session_or_file,
+    latest_candidate,
     list_candidates,
     valid_session_id,
 )
@@ -89,6 +90,11 @@ _NO_SESSION_SEEN = ("No session was given, and none was found for this repo. A s
                     "days by default (cleanupPeriodDays).")
 _NO_SESSION_NEXT = ("run it inside the agent's session, or pass `--session` with a session id or a transcript file "
                     "path")
+
+
+# the exit code of the terminal verdict (`session-verdict` with no arguments, or `verdict`): 0 only for Done. 1 is git
+# failing and 2 a usage error, as for `check`; `check` itself still exits 0 whenever a verdict was written.
+VERDICT_EXIT = {Verdict.DONE: 0, Verdict.PARTLY: 3, Verdict.NOT_DONE: 4, Verdict.CANT_TELL: 5}
 
 
 class UsageError(Exception):
@@ -176,6 +182,11 @@ def check(*, session_id: str | None, repo: Path, base: str | None, children: dic
             file_note = str(session_file)
     # with no session the checks are still re-run and the changed files listed, but nothing more is judged
     if recording is None and source is None:
+        if session_file is None and agent != CLAUDE and in_session and session_id is not None \
+                and valid_session_id(session_id):
+            # another client's running session: nothing of it is read, but the report goes to the session's own folder,
+            # the one asks-path made, and not to the shared no-session one
+            folder = session_id
         session_id = NO_SESSION if session_file is None else session_file.stem
     if out_dir is None and not _in_work_tree(repo):
         # a folder that is no repo gets a report of its own: it must not replace the one made in the right folder
@@ -222,7 +233,8 @@ def _check_in(root_fd, target, session_id, repo, base, children, session_file, i
         timeline = dataclasses.replace(timeline, events=[e for e in timeline.events if e.seq < cutoff])
     claims = collect(timeline, cutoff)
     clock.lap("read")
-    side = _repo_side(repo, base, timeline, session_id if has_events else None)
+    started = sessions.cursor_start(source) if source is not None and agent == "cursor" else None
+    side = _repo_side(repo, base, timeline, session_id if has_events else None, started)
     clock.lap("repo_and_reruns")
     view = repo_view(side.top, side.unsafe or side.failed, side.facts.has_commits, base=side.base.commit)
     judged = judge(timeline, claims, side.setting, side.reruns, view)
@@ -322,12 +334,13 @@ def _config_cap(side: _Side) -> str | None:
         runners = detect_mod.detect(detect_mod.BaseTree(side.top, side.base.commit)) + side.setting.commands
         changed = tuple(dict.fromkeys((*weaken.config_weakened(side.top, side.base.commit, side.setting, hunks),
                                        *detect_mod.strict_changed(runners, [h.path for h in hunks]))))
-    tests = weaken.tests_weakened(side.top, side.base.commit, hunks)
+    tests = weaken.tests_weakened(side.top, side.base.commit, hunks, side.reruns)
+    tests = tuple(t for t in tests if t not in changed)  # a file already named as config is not named twice
     if head and changed and not tests:
         return detect_mod.WORDS["capped"].format(files=_shown_paths(changed))
     if head and changed:
-        return (detect_mod.WORDS["capped"].format(files=_shown_paths(changed))
-                + f"; the session also removed tests or checks from {_shown_paths(tests)}")
+        also = ", and ".join(weaken.tests_clauses(tests, _shown_paths)).replace("the session", "the session also", 1)
+        return detect_mod.WORDS["capped"].format(files=_shown_paths(changed)) + "; " + also
     return weaken.reason(() if head else changed, tests, _shown_paths) if changed or tests else None
 
 
@@ -442,7 +455,8 @@ def _refuse_inside(out: Path, repo: Path) -> Path:
     return Path(where)
 
 
-def _repo_side(repo: Path, base: str | None, timeline: Timeline, session_id: str | None = None) -> _Side:
+def _repo_side(repo: Path, base: str | None, timeline: Timeline, session_id: str | None = None,
+               started: str | None = None) -> _Side:
     """Read the repo, its base and setting, and re-run the setting; an unsafe config stops every later git call."""
     side = _Side(RepoFacts(True, False, None, None, None, ()), repo, BaseInfo(base, None, ()),
                  base_chosen="origin/HEAD" if base is None else "--base")
@@ -464,10 +478,23 @@ def _repo_side(repo: Path, base: str | None, timeline: Timeline, session_id: str
             side.base_chosen = "--base-ref"
         if side.base.recorded:
             side.base_chosen = "recorded"
+        # a refused record (forged, malformed, another session's) is a sign of tampering: no recovery is tried then
+        elif base is None and side.base.record_state == "absent" and not (
+                side.base.moved or side.base.unshown or side.base.problems and side.base.commit is None
+                and not side.base.unset):
+            # a default base whose reflog shows it moved or cannot be shown unchanged, or that was refused (a repointed
+            # origin/HEAD), is a sign of tampering: no base is guessed then, and its own lines are shown
+            side.base = _recovered(side.base, side.top, timeline, started)
+            if side.base.recovered:
+                side.base_chosen = "recovered"
         side.setting, side.setting_gap = load_setting(side.top, side.base, side.facts.has_commits,
                                                        timeline.first_timestamp)
         if side.setting is not None:
-            side.reruns, side.copy = rerun_all(side.top, side.setting, side.base.commit)
+            # the failing tests are run again at the base only when the base is one an agent could not have written
+            # (the same rule as setting._trusted): a recovered base or a ref could hold a planted conftest.py
+            safe = side.base.commit is not None and not side.base.moved and not side.base.unshown and (
+                side.base.independent or side.base.recorded)
+            side.reruns, side.copy = rerun_all(side.top, side.setting, side.base.commit if safe else None)
             # a re-run executes the change's own code, which could have written to the repo's config meanwhile
             key = config_guard(side.top)
             if key is not None:
@@ -477,6 +504,17 @@ def _repo_side(repo: Path, base: str | None, timeline: Timeline, session_id: str
     except GitError as exc:
         side.failed = exc
     return side
+
+
+def _recovered(base: BaseInfo, top: Path, timeline: Timeline, started: str | None) -> BaseInfo:
+    """The base recovered from git history when the hook recorded none, or the old base with the reason it was not."""
+    from .recover import recover
+
+    found = recover(top, timeline, started)
+    if found.commit is None:
+        return dataclasses.replace(base, recover_failed=found.reason)
+    return BaseInfo(None, found.commit, (), recovered=found.how, record_state=base.record_state,
+                    record_reason=base.record_reason, record_note=base.record_note, top=base.top)
 
 
 def _attribution(side: _Side, timeline: Timeline, judged: Judged) -> Attribution:
@@ -816,18 +854,26 @@ def _why_line(why: str) -> str:
 
 
 def _list(config: Path, repo: Path) -> None:
-    """Print the sessions whose records name repo as their cwd, oldest first."""
+    """Print the sessions whose records name repo as their cwd, oldest first, then the other agents' sessions."""
     found = list_candidates(config, repo)
-    if not found:
+    others = [r for r in sessions.discover(repo, config) if r.agent != CLAUDE]
+    if not found and not others:
         print(f"No sessions found for {_terminal(str(repo))} under {_terminal(str(config / 'projects'))}.")
         print("A session that ran in a git worktree needs --repo <worktree path> or a transcript file path. "
               "Claude Code deletes transcripts after 30 days by default (cleanupPeriodDays).")
         return
     print(f"Sessions for {_terminal(str(repo))}, oldest first:")
+    if not found:
+        print(f"None under {_terminal(str(config / 'projects'))}.")
     for c in found:
         prompt = _terminal(quote(escape(untrusted(c.first_prompt))))
         again = f"  (continues {', '.join(c.continues)})" if c.continues else ""
         print(f"{c.session_id}  {_terminal(untrusted(c.first_timestamp)) or '-'}  {prompt}{again}")
+    if others:
+        print("Other agents' sessions (check one with `check --pick`, `check --last`, or `check --agent NAME "
+              "--session <file>`):")
+        for row in others:
+            print(_row_line(None, row))
 
 
 def _children(values: list[str]) -> dict[str, Path]:
@@ -859,6 +905,11 @@ def _parser() -> argparse.ArgumentParser:
                           "<id>.jsonl; without it, the candidates are listed")
     run.add_argument("--repo", metavar="DIR",
                      help="for auditing another session: the repo to check (default: the current folder)")
+    run.add_argument("--last", action="store_true",
+                     help="check the repo's most recently written past session, of any agent whose transcript place "
+                          "is known (see `list`)")
+    run.add_argument("--pick", action="store_true",
+                     help="list the repo's past sessions, read the number of one from the terminal, and check it")
     run.add_argument("--base", metavar="SHA",
                      help="for auditing another session: a commit id taken before the session: the only independent "
                           "base, and it wins over the hook's record. Without it the base the plugin's hook recorded "
@@ -877,6 +928,16 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--agent", metavar="NAME", default=CLAUDE,
                      help="the agent whose session is checked: a name from data/agents.json (default claude_code). "
                           "An agent whose reader is not witnessed is checked without its session: at most Can't tell")
+    last = commands.add_parser("verdict", help="the default when no command is given: check the last Claude Code "
+                                               "session of this repo and print a short verdict; the exit code is 0 "
+                                               "for Done, 3 Partly done, 4 Not done, 5 Can't tell")
+    last.add_argument("--repo", metavar="DIR", help="the repo (default: the current folder)")
+    last.add_argument("--config-dir", metavar="DIR", help="the Claude Code config folder (default: the usual one)")
+    last.add_argument("--base", metavar="SHA", help="as for check: a commit id taken before the session")
+    last.add_argument("--out", metavar="DIR", help="as for check: where the outputs go; never inside the repo")
+    last.add_argument("--agent", metavar="NAME", default=CLAUDE,
+                      help="the agent (default claude_code); only Claude Code's last session is found without being "
+                           "named: for another agent use `check --agent NAME --session <path>`")
     commands.add_parser("record-base", help="for the plugin's SessionStart hook: record the repo's HEAD from the hook "
                                             "input on stdin (--agent NAME names the agent instead of "
                                             "guessing it from the payload); prints nothing and exits 0")
@@ -886,7 +947,8 @@ def _parser() -> argparse.ArgumentParser:
                                                   "running session, making it private when it is missing")
     where.add_argument("--agent", metavar="NAME", default=CLAUDE,
                        help="the agent whose session is running (default claude_code)")
-    show = commands.add_parser("list", help="for auditing another session: list the sessions recorded for a repo")
+    show = commands.add_parser("list", help="for auditing another session: list the past sessions of a repo, of every "
+                                            "agent whose transcript place is known")
     show.add_argument("--repo", metavar="DIR", help="the repo (default: the current folder)")
     show.add_argument("--config-dir", metavar="DIR", help="the Claude Code config folder (default: ~/.claude)")
     return parser
@@ -901,7 +963,8 @@ def _agent_record(name: str) -> dict:
 
 def _in_session_id(agent: str, info: dict, repo: Path) -> str:
     """The session --in-session checks. The env var the agent's record names; for an agent with none, the one
-    session whose recorded base (in the state folder) holds this repo. Zero or several is refused, never picked."""
+    session whose recorded base (in the state folder) holds this repo and was written by this agent. A base another
+    agent wrote is never taken. Zero or several is refused, never picked."""
     env = info["session_id_env"]
     if env is not None:
         session_id = os.environ.get(env)
@@ -911,19 +974,47 @@ def _in_session_id(agent: str, info: dict, repo: Path) -> str:
         if agent != CLAUDE and not valid_session_id(session_id):
             raise UsageError("not a valid session id")
         return session_id
-    found = _recorded_sessions(repo)
+    found = _recorded_sessions(repo, agent)
     shown = _terminal(str(_repo_root(repo)))
     if not found:
-        raise UsageError(f"--in-session found no {agent} session recorded for {shown}; nothing was checked")
+        raise UsageError(f"--in-session cannot find a {agent} session for {shown}: no base recorded for that repo was "
+                         f"written by {agent}, so nothing was checked. Check a {agent} session from a terminal with "
+                         f"check --agent {agent} --session <its id or file>")
     if len(found) > 1:
         raise UsageError(f"--in-session found {len(found)} {agent} sessions recorded for {shown}; nothing was "
                          "checked. Pass one with --session <id>")
     return found[0]
 
 
-def _recorded_sessions(repo: Path) -> list[str]:
-    """The session ids whose base.json in the state folder holds an entry for repo. Each is vetted by basefile's
-    read_record (a plain file of the user's own, the fixed shape, the repo's top); nothing is made or changed."""
+def _record_agent(name: str, repo: Path) -> str | None:
+    """The agent a recorded base says wrote it (Claude Code when it names none), or None when the file cannot be read
+    again as a plain file of the fixed shape. Called only for a record read_record has already found."""
+    from .basefile import BASE_NAME, MAX_FILE, _open_record, _parse
+
+    try:
+        folder, _why, _shown = _open_record(name, repo)
+        if folder is None:
+            return None
+        try:
+            fd = fsops.open_nofollow(BASE_NAME, os.O_RDONLY | fsops.NONBLOCK, folder)
+        finally:
+            os.close(folder)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                return None
+            data = os.read(fd, MAX_FILE + 1)
+        finally:
+            os.close(fd)
+    except OSError:
+        return None
+    body, _ = _parse(data, name)
+    return None if body is None else body.get("agent", CLAUDE)
+
+
+def _recorded_sessions(repo: Path, agent: str) -> list[str]:
+    """The session ids whose base.json in the state folder holds an entry for repo and was written by `agent`. Each is
+    vetted by basefile's read_record (a plain file of the user's own, the fixed shape, the repo's top); nothing is made
+    or changed. A record that names no agent was written by Claude Code, so it is never an answer for another agent."""
     from .basefile import read_record
 
     folder = _out_dir(None, NO_SESSION).parent
@@ -934,7 +1025,8 @@ def _recorded_sessions(repo: Path) -> list[str]:
     except OSError:
         return []
     top = _repo_root(repo)
-    return [name for name in names if valid_session_id(name) and read_record(name, top, repo).state == "found"]
+    return [name for name in names if valid_session_id(name) and read_record(name, top, repo).state == "found"
+            and _record_agent(name, repo) == agent]
 
 
 def _top_of(folder: Path) -> Path:
@@ -1001,6 +1093,8 @@ def _run_check(args: argparse.Namespace) -> int:
         result = check(session_id=session_id, repo=repo, base=args.base, children=children, out_dir=out_dir,
                        config=config, in_session=args.in_session, agent=args.agent)
         return _print_result(result)
+    if args.last or args.pick:
+        return _run_chosen(args, config, repo, out_dir)
     if session_id is None and list_candidates(config, repo.absolute()):
         _list(config, repo.absolute())
         print("No session was checked: pass one with --session <id>.")
@@ -1008,6 +1102,82 @@ def _run_check(args: argparse.Namespace) -> int:
     result = check(session_id=session_id, repo=repo, base=args.base, children=children, out_dir=out_dir,
                    config=config, in_session=args.in_session)
     return _print_result(result)
+
+
+def _row_line(n: int | None, row: sessions.Row) -> str:
+    """One listed session: its number when picked from, agent, start (or that none is recorded), folder, first prompt."""
+    when = _terminal(untrusted(row.started)) if row.started else "time not recorded"
+    prompt = _terminal(quote(escape(untrusted(row.prompt)))) if row.prompt else "(no prompt found)"
+    where = _terminal(untrusted(row.folder)) or "-"
+    head = f"{n}. " if n is not None else ""
+    return f"{head}{row.agent}  {row.session_id}  {when}  {where}  {prompt}"
+
+
+def _run_chosen(args: argparse.Namespace, config: Path, repo: Path, out_dir: Path | None) -> int:
+    """`check --last` and `check --pick`: choose one past session of the repo, say which, and check it as named."""
+    if args.last and args.pick:
+        raise UsageError("--last and --pick are two ways to choose a session; pass one")
+    if args.session is not None or args.in_session or args.agent != CLAUDE:
+        raise UsageError("--last and --pick choose the session (and its agent) themselves; they take no --session, "
+                         "--in-session or --agent")
+    rows = sessions.discover(repo.absolute(), config)
+    if not rows:
+        raise UsageError(f"no past session found for {_terminal(str(repo))}; nothing was checked. Looked in "
+                         f"{_terminal(str(config / 'projects'))} and the other agents' known transcript places")
+    if args.last:
+        row = sessions.last(rows)
+    else:
+        for n, candidate in enumerate(rows, 1):
+            print(_row_line(n, candidate))
+        print(f"Number of the session to check (1-{len(rows)}): ", end="", flush=True)
+        answer = sys.stdin.readline().strip()
+        if not answer.isdigit() or not 1 <= int(answer) <= len(rows):
+            raise UsageError(f"not a session number: {_terminal(answer[:20])!r}; nothing was checked")
+        row = rows[int(answer) - 1]
+    print(f"Checking {_row_line(None, row)}")
+    if row.agent == CLAUDE:
+        result = check(session_id=row.session_id, repo=repo, base=args.base, children={}, out_dir=out_dir,
+                       config=config, in_session=False)
+    else:
+        result = check(session_id=str(row.source), repo=repo, base=args.base, children={}, out_dir=out_dir,
+                       config=config, in_session=False, agent=row.agent, source=row.source)
+    return _print_result(result)
+
+
+def _run_last(args: argparse.Namespace) -> int:
+    """The terminal verdict: find the repo's last Claude Code session, check it as `check --session <id>` would, and
+    print a short summary. Nothing is guessed: with no session found nothing is judged, and the session chosen is named."""
+    _agent_record(args.agent)
+    if args.agent != CLAUDE:
+        raise UsageError(f"the last session is found only for Claude Code; for {_terminal(args.agent)} pass its "
+                         f"session file: check --agent {_terminal(args.agent)} --session <path>")
+    config = config_dir(args.config_dir)
+    repo = Path(args.repo) if args.repo is not None else _top_of(Path.cwd())
+    if not repo.is_dir():
+        raise UsageError(f"the repo is not a folder: {repo}")
+    last = latest_candidate(config, repo.absolute())
+    if last is None:
+        raise UsageError(f"no Claude Code session found for {_terminal(str(repo))} under "
+                         f"{_terminal(str(config / 'projects'))}; nothing was checked. A session that ran in a git "
+                         "worktree needs --repo <worktree path>, and Claude Code deletes transcripts after 30 days "
+                         "by default (cleanupPeriodDays)")
+    chosen, total = last
+    # the session is named before the check runs, so a check that fails still says which session it tried
+    started = _terminal(untrusted(chosen.first_timestamp)) or "unknown time"
+    prompt = _terminal(quote(escape(untrusted(chosen.first_prompt))))
+    print(f"Session: {chosen.session_id}, started {started}, first asked {prompt}", flush=True)
+    if total > 1:
+        print(f"This is the newest of {total} sessions for this repo; `check --session <id>` checks another "
+              "(`list` shows them).", flush=True)
+    result = check(session_id=chosen.session_id, repo=repo, base=args.base, children={},
+                   out_dir=Path(args.out) if args.out is not None else None, config=config, in_session=False)
+    print(f"Session verdict: {result.verdict.value}")
+    print(f"Why: {_why_line(result.why)}")
+    if result.activity is not None:
+        print(result.activity)
+    print(f"Report (HTML): {result.report_path}")
+    print(f"SHA-256: {result.sha256}")
+    return VERDICT_EXIT[result.verdict]
 
 
 def _vendor_source(agent: str, session_id: str | None, repo: Path) -> Path | None:
@@ -1043,8 +1213,12 @@ def _utf8_streams() -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Run the command line; 0 when a verdict was written, 1 when git failed before one was, 2 for usage errors."""
+    """Run the command line; 0 when a verdict was written, 1 when git failed before one was, 2 for usage errors.
+
+    `verdict` (the default with no arguments) exits 0 for Done only: see VERDICT_EXIT.
+    """
     argv = sys.argv[1:] if argv is None else argv
+    argv = ["verdict"] if not argv else argv  # no arguments: the terminal verdict of the last session
     _utf8_streams()
     if argv[:1] == ["record-base"]:
         # a hook must exit 0 and print nothing on every path, a bad argument or a failed import included
@@ -1070,6 +1244,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "check":
             return _run_check(args)
+        if args.command == "verdict":
+            return _run_last(args)
         if args.command == "asks-path":
             return _asks_path(args)
         if args.command == "list":

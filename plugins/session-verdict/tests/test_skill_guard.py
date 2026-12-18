@@ -252,18 +252,47 @@ def started(tmp_path, home, repo):
     return repo
 
 
-@pytest.mark.parametrize(("client", "agent"), [r for r in _agent_rows() if r[1] and r[1] != "kimi_code"],
-                         ids=lambda v: str(v))
-def test_each_clients_asks_path_and_check_find_the_session_with_its_own_agent_flag(client, agent, started, tmp_path,
-                                                                                  home):
-    folder, err = _run(_fill(_command("asks-path"), SKILL, started, agent), tmp_path, home)
+def _cursor_started(tmp_path, home, repo):
+    """A session start from a Cursor-shaped payload, which the hook labels `cursor`, run in the skill's shell kind."""
+    payload = {"conversation_id": SID, "session_id": SID, "hook_event_name": "sessionStart",
+               "workspace_roots": [str(repo)], "cwd": str(repo), "is_background_agent": False,
+               "composer_mode": "agent", "transcript_path": None}
+    stdin = tmp_path / "cursor-input.json"
+    stdin.write_text(json.dumps(payload), encoding="utf-8")
+    script = PLUGIN / "scripts" / "session-verdict"
+    return _run(f"'{_q(sys.executable)}' -I '{_q(script)}' record-base < '{_q(stdin)}'", tmp_path, home)
+
+
+NON_CLAUDE = [r for r in _agent_rows() if r[1] and r[1] != "kimi_code"]
+
+
+@pytest.mark.parametrize(("client", "agent"), [r for r in NON_CLAUDE if r[1] == "cursor"], ids=lambda v: str(v))
+def test_a_client_finds_the_session_its_own_hook_recorded_with_its_own_agent_flag(client, agent, repo, tmp_path, home):
+    out, err = _cursor_started(tmp_path, home, repo)
+    assert out == "SHELL-ALIVE\n", (out, err)
+    folder, err = _run(_fill(_command("asks-path"), SKILL, repo, agent), tmp_path, home)
     first = folder.splitlines()[0]
     assert folder.splitlines()[-1] == "SHELL-ALIVE" and SID in first, (client, folder, err)
-    check, _ = _run(_fill(_command("check --in-session"), SKILL, started, agent), tmp_path, home)
+    check, _ = _run(_fill(_command("check --in-session"), SKILL, repo, agent), tmp_path, home)
     assert check.splitlines()[0].startswith("Session verdict: "), (client, check)
     # without its flag the same client stops at the Claude Code variable: the failure this table removes
-    plain, err = _run(_fill(_command("asks-path"), SKILL, started), tmp_path, home)
+    plain, err = _run(_fill(_command("asks-path"), SKILL, repo), tmp_path, home)
     assert "needs CLAUDE_CODE_SESSION_ID" in plain + err and SID not in plain
+
+
+@pytest.mark.parametrize(("client", "agent"), [r for r in NON_CLAUDE if r[1] != "cursor"], ids=lambda v: str(v))
+def test_a_client_never_takes_a_base_claude_code_recorded_and_the_skill_says_what_to_do(client, agent, started,
+                                                                                      tmp_path, home):
+    """The reproduced case: the only recorded base was written by Claude Code (a Claude-shaped payload)."""
+    before = sorted(str(p.relative_to(home)) for p in (home / "state").rglob("*"))
+    assert any(p.endswith("base.json") for p in before)  # the Claude Code base is there, and stays untouched
+    for kind in ("asks-path", "check --in-session"):
+        out, err = _run(_fill(_command(kind), SKILL, started, agent), tmp_path, home)
+        text = out + err
+        assert f"--in-session cannot find a {agent} session" in text, (client, kind, text)
+        assert f"check --agent {agent} --session <its id or file>" in text
+        assert "Session verdict:" not in text and "Report:" not in text
+    assert sorted(str(p.relative_to(home)) for p in (home / "state").rglob("*")) == before
 
 
 def test_kimi_code_asks_path_and_check_use_its_session_variable(started, tmp_path, home):

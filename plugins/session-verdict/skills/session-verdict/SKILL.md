@@ -33,11 +33,20 @@ on every command below that has `<agent>`. Claude Code is the default: pass noth
 | Devin | `--agent devin` |
 | Factory Droid | `--agent factory_droid` |
 | Kimi Code | `--agent kimi_code` |
-| Gemini CLI | `--agent gemini_cli` |
-| Copilot | `--agent copilot` |
 
 For any other client, pass `--agent` with its name from the `agents.json` file in the plugin's `data` folder. Never
 guess one.
+
+**What the in-session check can do outside Claude Code.** Only Claude Code gets a verdict on the running session from
+`--in-session`: it is the one client whose session the check reads. In every other client in the table, `--in-session`
+does not read the session (not even Kimi Code's, when the session-id variable its check names is set). It re-runs the
+repo's own tests and prints `Can't tell`, because it has no record of what the agent asked or said. The report and the
+`asks.json` you wrote are in the session's own folder, but the asks are not judged. For those clients the check also has
+to find the running session among the bases recorded for this repo: it takes only one written by that same client, and
+never one another client recorded. When it cannot find exactly one, it prints one `session-verdict:` line and checks
+nothing. Either way, say plainly that the in-session check cannot judge this client's session. A verdict on it needs the
+terminal command, which works in every client that has a reader (see "Checking an earlier session"):
+`check --agent <agent> --session <the session's id or its file>`.
 
 **Time.** The check runs the repo's own tests, so it lasts as long as they do. Run it with the Bash tool's timeout set to
 the most that tool allows (Claude Code: 600000 ms). When the tests may take longer than that, or you do not know,
@@ -45,12 +54,17 @@ start it in the background with the tool's background option, wait until it has 
 it early and never start it a second time while it runs.
 
 If the command prints a line that starts `session-verdict:` and no report path (the script is not in this shell, the
-Python is too old, or the folder is not a git repo), print that line unchanged, say the check did not run, and stop: do
-not search for the plugin, copy it or try another path.
+Python is too old, or no session of this client could be found), print that line unchanged, say the check did not
+run, and stop: do not search for the plugin, copy it or try another path.
 
 ## What you asked
 
-Before the check, list what the user asked for. Write `asks.json` in the folder the check writes to, named by this
+This step is optional. With no `asks.json` the check grades the final claims and the clean re-run alone, the report
+has no "What you asked" section, and the verdict is the same as with a list, because asks do not change it. Only a pytest
+re-run can mark an ask Met; with another runner every ask shows Not shown. When the user asked for things a test can
+show, list them.
+
+Write `asks.json` in the folder the check writes to, named by this
 session's id (it reads the file from there). The script prints that folder (and makes it, private to you, when it is missing), so no shell computes it.
 Run this one command with the Bash tool. It prints one line, the folder's path. Put the repo this session changed
 (its top folder) where `<repo>` is:
@@ -117,7 +131,8 @@ This section applies only when the user names another session: a session id, or 
   unchanged and say that it failed.
 - **The user says "the previous session" or "the last session" with no id.** Do not guess which one. Run `list` from the
   top of the repo, show the candidates it prints, and ask the user which one to check. Run `check --session` only after
-  the user names one.
+  the user names one. `list` reads Claude Code's sessions only, and takes no agent flag: in any other client do not run
+  it; ask the user for the session's id or the path of its file, and run `check --session` with that.
 
   ```
   cd -- '<repo>' && python3 -I '<base>/../../scripts/session-verdict' list

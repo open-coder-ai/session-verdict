@@ -15,8 +15,8 @@ WHEN = "2026-12-01T09:00:00Z"
 PY = sys.executable
 
 
-def diag(output, code=1, found=True, failures=None, env=(), argv=("npm", "test")):
-    return rerun_env.diagnose(argv, output, code, found, failures, env)
+def diag(output, code=1, found=True, failures=None, env=(), argv=("npm", "test"), passed=None, local=None):
+    return rerun_env.diagnose(argv, output, code, found, failures, env, passed, local)
 
 
 def test_missing_program_is_named():
@@ -131,3 +131,26 @@ def test_slow_suite_affected_failure_is_a_failure(tmp_path):
     step = Step("pytest", (PY, "-m", "pytest", "-q", "-p", "no:cacheprovider"), 8)
     results, _ = rerun_all(repo, Setting((), (step,)), base)
     assert results[0].outcome == "failed" and "only the affected tests were re-run" in results[0].reason
+
+
+def test_missing_package_with_no_test_run_is_the_environment_but_a_real_run_is_not():
+    node = "Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'vite' imported from /x/vite.config.ts\n"
+    assert "`vite` is not installed" in diag(node, 1, passed=None)
+    py = "E   ModuleNotFoundError: No module named 'freezegun'\n"
+    assert "`freezegun` is not installed" in diag(py, 2, failures=1, passed=None)
+    assert diag(py, 1, failures=1, passed=5) is None  # tests did run: a failing import inside one is the work's
+    local = "Error: Cannot find module './util'\n"
+    assert diag(local, 1, passed=None) is None  # a relative path is the work's own file
+
+
+def test_rerun_pytest_collection_missing_module_is_named(tmp_path):
+    repo = _repo(tmp_path, {"test_a.py": "import nopkg_xyz\n\ndef test_a():\n    pass\n"})
+    results, _ = rerun_all(repo, Setting((), (Step("pytest", (PY, "-m", "pytest", "-q", "-p", "no:cacheprovider"), 60),)))
+    got = results[0]
+    assert got.outcome == "could_not_run" and got.environment and "`nopkg_xyz` is not installed" in got.reason, got.reason
+
+
+def test_a_module_of_the_repo_itself_that_does_not_load_is_the_works():
+    out = "E   ModuleNotFoundError: No module named 'app.helpers'\n"
+    assert diag(out, 2, failures=1, passed=None, local=lambda n: n == "app") is None
+    assert diag(out, 2, failures=1, passed=None, local=lambda n: False) is not None

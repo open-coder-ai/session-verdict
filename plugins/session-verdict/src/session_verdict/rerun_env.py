@@ -30,6 +30,7 @@ _CONFIG = re.compile(
     r"|Error: Environment variable not found: |Set the \S+ environment variable|\.env file (?:not found|is missing)",
     re.IGNORECASE)
 _REAL_FAILURE = re.compile(r"AssertionError|\bassert\b|Expected: |expect\(|--- FAIL|FAILED .*(?:assert|!=)", re.IGNORECASE)
+_MODULE = re.compile(r"No module named '([A-Za-z_][\w.]*)'|Cannot find (?:module|package) '([@A-Za-z_][^'/]*(?:/[^'/]+)?)'")
 _RETRY = re.compile(r"retry|retrying|will retry|reconnect|warn", re.IGNORECASE)
 _ERRORISH = re.compile(r"^\s*E\s+\S|\b\w*(?:Error|Exception)\b|^\s*(?:FAIL|FAILED|ERROR)\b|[✕●]|\bTraceback\b")
 _ENV_FILE = re.compile(r"^(?:\.env(?:\.[\w.-]+)?|[\w.-]*\.env|\.envrc|\.dev\.vars|[\w.-]*\.local\.(?:json|ya?ml|toml))$")
@@ -51,7 +52,7 @@ def _names(names: tuple[str, ...]) -> str:
 
 
 def diagnose(argv: tuple[str, ...], output: str, exit_code: int | None, program_found: bool,
-             failures: int | None, ignored_env: tuple[str, ...]) -> str | None:
+             failures: int | None, ignored_env: tuple[str, ...], passed: int | None = None, local=None) -> str | None:
     """The reason (starting "could not re-run: ") when the run's failure is the environment's; None when the work
     may be at fault. `failures` is the count of failing tests the output reports, None when it reports none."""
     if exit_code is None:
@@ -65,6 +66,14 @@ def diagnose(argv: tuple[str, ...], output: str, exit_code: int | None, program_
                     "(for example a gitignored node_modules or .venv), so the tests never ran; "
                     "add an install step as the setup command")
         return None
+    found = _MODULE.search(output)
+    if exit_code != 0 and not passed and found is not None:
+        # no test ran and a package the code imports is not there: the clean copy lacks the repo's dependencies
+        name = found.group(1) or found.group(2)
+        if local is not None and local(name.split('.')[0]):
+            return None  # a module of the repo itself that does not load: the work's
+        return (f"{PREFIX}`{name}` is not installed in the clean copy (the repo's own dependencies are not there), "
+                "so the tests never ran; add an install step as the setup command")
     if exit_code == 0 or _REAL_FAILURE.search(output) or not failures:
         return None  # best effort: with no count of failing tests there is nothing to match each cause line against
     lines = [ln for ln in output.splitlines() if not _RETRY.search(ln)]

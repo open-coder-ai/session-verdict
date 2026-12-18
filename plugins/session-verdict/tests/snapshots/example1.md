@@ -38,6 +38,6 @@ Nothing.
 
 ---
 Earlier claims: 31, not judged (listed in the record).
-The re-run is not a sandbox, and cleanup of what it started is best effort.
+The re-run is not a sandbox, and cleanup of what it started is best effort. A clean checkout is not a sandbox either: the re-run runs the code of the repo itself.
 Session 7b1e... | repo branch feature/x | head 1c2d3e4 | tree 9a8b7c6 | base main @ 5f6e7d8 (from `--base`) | run independently
 Report schema 1 | record: ~/.local/state/session-verdict/7b1e.../record.json

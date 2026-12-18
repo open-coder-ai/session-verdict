@@ -19,7 +19,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import fsops, stream
+from . import fsops, rerun_env, stream
 from .detect import _DATA as _DETECT
 from .detect import WORDS, default_ignored
 from .gitrepo import (
@@ -1334,7 +1334,7 @@ def rerun_all(repo: Path, setting: Setting, base: str | None = None) -> tuple[tu
                     continue
                 step = dataclasses.replace(step, timeout=min(step.timeout, max(1, int(deadline - time.monotonic()))))
                 results.append(_command(step, tree, run_root, repo, len(results), bool(setting.setup), checked,
-                                        deadline))
+                                        deadline, base))
                 running = None
             if base is not None and tainted is not None and any(r.outcome == "failed" for r in results):
                 # a setup step changed what the Python starts with, and the base run starts with it too: whether the
@@ -1435,7 +1435,7 @@ def _limit(position: int, started: float) -> str | None:
 
 
 def _command(step: Step, tree: Path, run_root: Path, repo: Path, n: int, setup_configured: bool, checked: str,
-             deadline: float | None = None) -> RerunResult:
+             deadline: float | None = None, base: str | None = None) -> RerunResult:
     """One command's row. A pytest step runs with plugin autoload off first, which gives trusted per-test results; one
     that does not pass that way runs again as the user has it, and that run decides."""
     tree = _below(tree, step.cwd)
@@ -1454,6 +1454,83 @@ def _command(step: Step, tree: Path, run_root: Path, repo: Path, n: int, setup_c
         plugins = outcome == "pass"
         reason = PLUGIN_RUN if plugins else reason
     summary = summarize(raw.output)
+    environment = False
+    if outcome != "pass" and not plugins:
+        cause = _environment(raw, step, tree, run_root, repo, summary)
+        if cause is not None:
+            # a reason the re-run already gave for a runner that is not installed is kept as it is
+            keep = outcome == "could_not_run" and "is not installed" in reason
+            outcome, reason, environment = "could_not_run", reason if keep else cause, True
+    if outcome == "could_not_run" and raw.timed_out and not environment:
+        narrowed = _affected_only(step, tree, run_root, repo, n, setup_configured, checked, deadline, reason, base)
+        if narrowed is not None:
+            return narrowed
     per_test = ((), False) if outcome == "could_not_run" or plugins else _per_test(xml, tree, raw.output)
     return RerunResult(step.name, step.argv, outcome, reason, raw.exit_code, raw.signal, summary.passed, summary.failed,
-                       checked, summary.skipped, *per_test)
+                       checked, summary.skipped, *per_test, environment=environment)
+
+
+def _environment(raw: RawRun, step: Step, tree: Path, run_root: Path, repo: Path, summary) -> str | None:
+    """The reason a run that did not pass could not run because of its environment (see rerun_env), else None."""
+    argv = raw.ran or step.argv
+    # the PATH a step saw, built without touching the run folder: a step may have deleted it
+    found = bool(raw.ran) or _on_path(argv[0], {"PATH": absolute_path(repo, (run_root,), links=True),
+                                                "PATHEXT": os.environ.get("PATHEXT", "")}, tree)
+    failures = (summary.failed or 0) + (summary.errors or 0) if (summary.failed or summary.errors) else None
+    ignored = rerun_env.missing_env_files(repo) if raw.exit_code not in (None, 0, 126, 127) else ()
+    return rerun_env.diagnose(argv, raw.output, raw.exit_code, found, failures, ignored, summary.passed,
+                              lambda name: (tree / f"{name}.py").is_file() or (tree / name).is_dir())
+
+
+def _affected_only(step: Step, tree: Path, run_root: Path, repo: Path, n: int, setup_configured: bool, checked: str,
+                   deadline: float | None, why: str, base: str | None) -> RerunResult | None:
+    """A pytest suite that timed out is run again on the tests the change touched, when the base is known and that is
+    safe: a failure there is a real failure; a pass there is never a pass of the suite, so it stays could_not_run, says
+    which tests were run and that the rest was not, and so can never make a verdict Done. None when it does not apply."""
+    files = affected_tests(repo, tree, base) if base and _is_pytest(step.argv) is not None else ()
+    if not files:
+        return None
+    small = _clipped(dataclasses.replace(step, argv=(*step.argv, *files)), deadline)
+    if small.timeout <= 0:
+        return None
+    small = dataclasses.replace(small, timeout=min(small.timeout, max(60, step.timeout // 4)))
+    run, xml = _with_results(small, run_root, n + 2000)
+    raw = run_step(run, _below(tree, step.cwd), run_root, repo, _NO_AUTOLOAD if xml is not None else None)
+    outcome, reason = _judge(raw, small, _below(tree, step.cwd), xml, setup_configured)
+    summary = summarize(raw.output)
+    named = ", ".join(f"`{f}`" for f in files[:5]) + (f" and {len(files) - 5} more" if len(files) > 5 else "")
+    if outcome == "failed":
+        per_test = _per_test(xml, tree, raw.output)
+        return RerunResult(step.name, step.argv, "failed", f"{reason}; only the affected tests were re-run ({named}) "
+                           f"because the whole suite {why}", raw.exit_code, raw.signal, summary.passed, summary.failed,
+                           checked, summary.skipped, *per_test)
+    if outcome == "pass":
+        return RerunResult(step.name, step.argv, "could_not_run",
+                           f"{rerun_env.PREFIX}the whole suite {why}; only the affected tests were re-run ({named}) "
+                           "and they passed; the rest of the suite was not re-run", raw.exit_code, raw.signal,
+                           summary.passed, summary.failed, checked, summary.skipped, environment=True)
+    return None
+
+
+
+def affected_tests(repo: Path, tree: Path, base: str) -> tuple[str, ...]:
+    """The test files the change since base touched, and the test files named for the modules it touched (foo.py ->
+    test_foo.py or foo_test.py anywhere in the copy). Files only, in the copy, never outside it; sorted."""
+    try:
+        changed = [p for p in git(repo, "diff", "--name-only", "-z", "--diff-filter=AMR", base, "HEAD").split("\0") if p]
+    except GitError:
+        return ()
+    names = set()
+    for rel in changed:
+        stem = rel.rsplit("/", 1)[-1]
+        if not stem.endswith(".py"):
+            continue
+        stem = stem[:-3]
+        if stem.startswith("test_") or stem.endswith("_test"):
+            names.add(rel)
+            continue
+        for pattern in (f"test_{stem}.py", f"{stem}_test.py"):
+            for hit in tree.rglob(pattern):
+                if hit.is_file() and not hit.is_symlink():
+                    names.add(hit.relative_to(tree).as_posix())
+    return tuple(sorted(p for p in names if (tree / p).is_file() and not (tree / p).is_symlink()))

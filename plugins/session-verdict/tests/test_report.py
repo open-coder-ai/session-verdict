@@ -200,7 +200,7 @@ def test_footer_with_missing_facts():
     o = replace(EXAMPLES[1], facts=facts, earlier_claims=1)
     footer = render(o).split("\n---\n")[1]
     assert footer == ("Earlier claims: 1, not judged (listed in the record).\n"
-                      "The re-run is not a sandbox, and cleanup of what it started is best effort.\n"
+                      "The re-run is not a sandbox, and cleanup of what it started is best effort. A clean checkout is not a sandbox either: the re-run runs the code of the repo itself.\n"
                       "Session 7b1e... | repo no branch | head none | tree none | base none "
                       "(from origin/HEAD, not independent) | run in-session\n"
                       "Report schema 1 | record: r.json\n")

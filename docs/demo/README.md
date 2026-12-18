@@ -121,7 +121,7 @@ Send the agent a fix message. After the check, write it with the skill's Next st
 ### 9. The footer
 
 Earlier claims: 0.\
-The re-run is not a sandbox, and cleanup of what it started is best effort.\
+The re-run is not a sandbox, and cleanup of what it started is best effort. A clean checkout is not a sandbox either: the re-run runs the code of the repo itself.\
 Commands from .session-verdict.json on the base.\
 Session e1a1... | repo branch main | head 696b191 | tree 7f29c1b | base c178823 (from `--base`) | run independently\
 Report schema 1 | record: …/state/session-verdict/e1a1.../record.json

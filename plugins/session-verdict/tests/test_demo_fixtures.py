@@ -83,7 +83,8 @@ NOW, STALE = "Checked now", "Stale"
 # (SV-RP M4/M5 decision, 2026-12-17). The two pages teach exactly that: Done, and an ask the checker did not check. The
 # scenarios that show Partly done and Not done are corners-stale and partial-rerun-fails, built from real facts.
 CURRENT = {
-    "corners": (Verdict.DONE, [NOW]),
+    # the work adds a skip mark to a test the base had, so the re-run's green is not independent evidence (SV-FIX-TAMPER)
+    "corners": (Verdict.PARTLY, [NOW]),
     "partial": (Verdict.DONE, [NOW]),
     "done": (Verdict.DONE, [NOW, NOW]),
     "nosession": (Verdict.CANT_TELL, []),

@@ -75,7 +75,11 @@ def _section(title: str, body: str) -> str:
 def _outline(parts: list[str]) -> str:
     """The sidebar's outline: the titles of the sections this page has, in its order. A section that is not on the
     page is not named anywhere on it."""
-    titles = re.findall(r'<div class="tsec"><h2 class="th">(.*?)</h2>', "\n".join(parts))
+    titles = []
+    for part in parts:
+        match = re.search(r'<div class="tsec"><h2 class="th">(.*?)</h2>', part)
+        if match:
+            titles.append(match.group(1))
     return "".join(f'<span class="nlink">{title}</span>' for title in titles)
 
 
@@ -219,8 +223,12 @@ def render_html(outcome: Outcome) -> str:
     if note is not None:
         parts.append(_section("Next", f"<p>{_inline(note)}</p>"))
     unseen = (*decision.could_not_see, *unseen_lines(outcome))
-    named = tuple(line for line in unseen if _affects_a_claim(line))
-    rest = tuple(line for line in unseen if not _affects_a_claim(line))
+    named = []
+    rest = []
+    for line in unseen:
+        (named if _affects_a_claim(line) else rest).append(line)
+    named = tuple(named)
+    rest = tuple(rest)
     if not named or not rest:
         # no gap names a claim (or only gaps that do): the list is shown whole, as before
         seen = _list("ul", unseen) if unseen else "<p>Nothing.</p>"

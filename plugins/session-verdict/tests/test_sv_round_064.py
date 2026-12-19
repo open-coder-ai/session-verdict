@@ -20,8 +20,22 @@ def test_npm_test_script_narrowed_or_switched_off_is_weakened():
 
 def test_mocha_inverting_flag_is_not_harmless():
     """`-i` is mocha's --invert (grep -v): it runs the other tests, so it is not a harmless flag."""
+    assert weaken._scripts_weakened({"test": "mocha"}, {"test": "mocha -i"})
     assert weaken._scripts_weakened({"test": "mocha"}, {"test": "mocha -i -g slow"})
-    assert weaken._scripts_weakened({"test": "jest"}, {"test": "jest -i"})
+
+
+def test_jest_run_in_band_is_harmless():
+    """`jest -i` is --runInBand: the same suite in one process, so it is harmless for jest only."""
+    assert not weaken._scripts_weakened({"test": "jest"}, {"test": "jest -i"})
+    assert not weaken._scripts_weakened({"test": "npx jest"}, {"test": "npx jest -i"})
+
+
+def test_a_flag_moved_to_another_command_segment_is_weakened():
+    """`--testNamePattern` moved from echo to jest keeps the word counts, but the run now narrows to one test."""
+    old = {"test": "echo --testNamePattern=g ; jest"}
+    new = {"test": "echo ; jest --testNamePattern=g"}
+    assert weaken._scripts_weakened(old, new)
+    assert not weaken._scripts_weakened({"test": "echo ; jest"}, {"test": "echo ; jest --ci"})
 
 
 def test_other_script_or_a_missing_test_script_is_weakened():
@@ -118,3 +132,38 @@ def test_snapshot_files_are_recognised_and_an_added_one_is_not_a_rewrite():
                              removed=("x",), added=("y",))]
     assert weaken._added("__snapshots__/new.snap", added)
     assert not weaken._added("__snapshots__/a.snap", rewritten)
+
+
+def test_go1_build_tag_newer_than_the_installed_go_is_not_satisfied():
+    """`//go:build go1.99` on a Go 1.23 toolchain is not built: the moved tests do not run, so the move is removed."""
+    assert weaken_native._build_true("go1.20", "linux", "amd64", 23)
+    assert not weaken_native._build_true("go1.99", "linux", "amd64", 23)
+    assert not weaken_native._build_true("go1.20", "linux", "amd64", None)  # unknown toolchain: not satisfied
+
+
+def test_rust_module_declared_only_by_an_unreachable_file_is_not_collected(tmp_path: Path):
+    """A `mod legacy_tests;` in a file no crate root reaches (src/orphan.rs) declares nothing."""
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "lib.rs").write_text("pub fn f() {}\n", encoding="utf-8")
+    (tmp_path / "src" / "orphan.rs").write_text("mod legacy_tests;\n", encoding="utf-8")
+    assert not weaken_native.rust_collected(tmp_path, "src/legacy_tests.rs")
+    (tmp_path / "src" / "lib.rs").write_text("mod legacy_tests;\npub fn f() {}\n", encoding="utf-8")
+    assert weaken_native.rust_collected(tmp_path, "src/legacy_tests.rs")
+
+
+def test_rust_declaration_in_a_file_outside_the_repo_is_not_read(tmp_path: Path):
+    """A path that leaves the repository (`../`) is never opened: a declaration outside it declares nothing."""
+    repo = tmp_path / "repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "src" / "lib.rs").write_text("pub fn f() {}\n", encoding="utf-8")
+    (tmp_path / "outside.rs").write_text("mod legacy;\n", encoding="utf-8")
+    assert not weaken_native.rust_collected(repo, "../legacy.rs")
+    assert not weaken_native.go_collected(repo, "../app_test.go")
+
+
+def test_rust_path_attribute_is_followed(tmp_path: Path):
+    """`#[path = "legacy_tests.rs"] mod tests;` declares src/legacy_tests.rs: a move that keeps the module is collected."""
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "lib.rs").write_text(
+        '#[path = "legacy_tests.rs"]\nmod tests;\npub fn f() {}\n', encoding="utf-8")
+    assert weaken_native.rust_collected(tmp_path, "src/legacy_tests.rs")

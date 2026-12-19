@@ -150,7 +150,16 @@ def next_note(outcome: Outcome) -> str | None:
     its first line only, so the message stays short; the items themselves are printed once, in their own section."""
     if outcome.decision.verdict not in (Verdict.PARTLY, Verdict.NOT_DONE) or not outcome.decision.attention:
         return None
-    items = [" ".join(item.split("\n\n")[0].split()) for item in outcome.decision.attention]
+    # Extract first line of each item and strip markdown formatting for pasting
+    items = []
+    for item in outcome.decision.attention:
+        # Get first line (before blank line)
+        first_line = item.split("\n\n")[0]
+        # Remove markdown formatting: **text** -> text, `code` -> code
+        clean = first_line.replace("**", "").replace("`", "")
+        # Normalize whitespace
+        clean = " ".join(clean.split())
+        items.append(clean)
     named = " ".join(f"({n}) {text}" for n, text in enumerate(items, 1))
     return ("Fix these, then re-run the checks and report the exact result: " + named)
 

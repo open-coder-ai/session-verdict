@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -186,6 +187,14 @@ def read_first_parts(read_first: ReadFirst) -> tuple[list[tuple[str, str, str]],
     return listed, tail
 
 
+def _not_read(items) -> list[str]:
+    """One "Not read" line per distinct text, in the order first seen, with "(n times)" after one that came n times, so a
+    line a script repeats is not printed again and again."""
+    counts = Counter(items)
+    return [f"Not read: {plain(untrusted(u))}." + (f" ({counts[u]} times)" if counts[u] > 1 else "")
+            for u in dict.fromkeys(items)]
+
+
 def ledger_parts(ledger: Ledger) -> tuple[list[tuple[str, str, str]], list[str]]:
     """The ledger's rows as (level, the claim's sentence, its evidence or reason) in report text, and the sentences after.
 
@@ -205,7 +214,7 @@ def ledger_parts(ledger: Ledger) -> tuple[list[tuple[str, str, str]], list[str]]
     if ledger.script_runs:
         tail.append(f"{ledger.script_runs} shell line{'s' * (ledger.script_runs != 1)} ran a script; "
                     "what it did is not read.")
-    tail += [f"Not read: {plain(untrusted(u))}." for u in ledger.unread]
+    tail += _not_read(ledger.unread)
     return rows, tail
 
 
@@ -263,7 +272,7 @@ def prohibition_parts(found: Prohibitions, limit: int = 60) -> tuple[list[tuple[
     tail.append("An action done by a script, another session or a person is not seen"
                 + (f"; {found.script_runs} shell line{'s' * (found.script_runs != 1)} ran a script." if found.script_runs
                    else "."))
-    tail += [f"Not read: {plain(untrusted(u))}." for u in found.unread]
+    tail += _not_read(found.unread)
     return rows, tail
 
 

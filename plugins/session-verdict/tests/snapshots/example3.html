@@ -29,11 +29,11 @@ h1,h2,h3,p,ol,ul{margin:0}
 .word span{font-weight:400;color:var(--muted)}
 .wrap{max-width:1240px;margin:0 auto 24px;padding:0}
 .shell{display:grid;grid-template-columns:250px minmax(0,1fr);background:var(--page);box-shadow:var(--shadow-frame);border-radius:12px;overflow:hidden}
-.side{order:-1;position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;background:var(--side);color:var(--side-ink);padding:20px 12px 28px;display:flex;flex-direction:column;gap:18px}
+.rail{order:-1;position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;background:var(--side);color:var(--side-ink);padding:20px 12px 28px;display:flex;flex-direction:column;gap:18px}
 .snav{display:flex;flex-direction:column;gap:2px}
 .snav .label{color:var(--side-label);padding:4px 10px}
 .nlink{display:block;padding:6px 10px;border-radius:8px;color:var(--side-ink);font-size:13.5px;line-height:1.35;overflow-wrap:anywhere}
-.side .panel{background:var(--card);color:var(--ink)}
+.rail .panel{background:var(--card);color:var(--ink)}
 .main{min-width:0;display:flex;flex-direction:column;gap:18px;padding:28px 32px 40px}
 .vbox{background:var(--card);border:1px solid var(--line);border-top:3px solid var(--accent);border-radius:12px;box-shadow:var(--shadow-card);padding:20px 24px;display:flex;flex-direction:column;gap:12px}
 .verdict{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center}
@@ -78,7 +78,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}
 th,td{text-align:left;vertical-align:baseline;padding:6px 14px 6px 0;overflow-wrap:anywhere;border-bottom:1px solid var(--line)}
 th{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
 .foot{border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:4px;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
-@media (max-width:820px){.shell{grid-template-columns:minmax(0,1fr)}.side{position:static;max-height:none}.main{padding:18px 16px 28px}}
+@media (max-width:820px){.shell{grid-template-columns:minmax(0,1fr)}.rail{position:static;max-height:none}.main{padding:18px 16px 28px}}
 @media (max-width:560px){.trow{grid-template-columns:minmax(0,1fr)}.trow .ev{grid-column:1}table,thead,tbody,tr,th,td{display:block}thead{display:none}td{padding:2px 0;border:0}tr{padding:4px 0;border-bottom:1px solid var(--line)}}
 </style>
 </head>
@@ -104,7 +104,7 @@ th{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;
 </div>
 </div>
 </main>
-<nav class="side" aria-label="Report sections">
+<aside class="rail">
 <section class="panel"><h2 class="label">How strong is the evidence</h2>
 <div class="key">
 <div><span class="badge k-now">Checked now</span><p>The check ran it itself, just now, on your current code.</p></div>
@@ -116,7 +116,7 @@ th{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;
 <div><span class="badge k-failed">Mismatch</span><p>A subagent's report disagrees with its own record.</p></div>
 </div>
 </section>
-</nav>
+</aside>
 </div>
 </div>
 </body>

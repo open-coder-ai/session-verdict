@@ -539,10 +539,12 @@ def _conftest_fixtures(top: Path, paths: list[str], roots: list[str],
 
 
 def _native(top: Path, base: str, hunks: list[Hunk], named: dict[str, str]) -> None:
-    """Add the changed Go test files and Rust files whose tests were switched off or removed (weaken_native.py)."""
-    paths = sorted({h.path for h in hunks if weaken_native.is_native_test(h.path)})
+    """Add the changed Go test files and Rust files whose tests were switched off or removed (weaken_native.py), the
+    Cargo manifests whose [lib] or [[test]] target was set to `test = false`, and the changed Jest test files that gained
+    a form which runs fewer tests (`test.skip`, `it.only`, `xtest`, `test.failing`)."""
+    changed = weaken_native.native_paths(top, hunks)
     files, spent = {}, 0
-    for index, path in enumerate(paths):
+    for index, path in enumerate(changed):
         both = weaken_native.read(top, base, path, hunks, _read_pair) if index < MAX_TEST_FILES else None
         if both is not None:
             spent += (top / path).stat().st_size if (top / path).is_file() else 0
@@ -550,9 +552,25 @@ def _native(top: Path, base: str, hunks: list[Hunk], named: dict[str, str]) -> N
             named.setdefault(path, "unchecked")  # a file that could not be read is named, never passed
             continue
         files[path] = both
+    for path in weaken_native.sibling_paths(top, hunks):  # unchanged: read for the switches a helper edit causes
+        both = weaken_native.read(top, base, path, hunks, _read_pair) if len(files) < MAX_TEST_FILES else None
+        if both is not None:
+            files[path] = both
     for path, kind in weaken_native.judge(files, top).items():
         if kind == "removed" or path not in named:
             named[path] = kind
+    for path in sorted({h.path for h in hunks if PurePosixPath(h.path).name == "Cargo.toml"}):
+        both = _read_pair(top, base, path, hunks)
+        if both is None:
+            named.setdefault(path, "unchecked")
+        elif weaken_native.cargo_test_off(both[1]) > weaken_native.cargo_test_off(both[0]):
+            named[path] = "off"
+    for path in sorted({h.path for h in hunks if weaken_native.is_js_test(h.path)}):
+        both = _read_pair(top, base, path, hunks)
+        if both is None:
+            named.setdefault(path, "unchecked")
+        elif weaken_native.js_switched(*both):
+            named[path] = "off"
 
 
 def tests_weakened(top: Path, base: str, hunks: list[Hunk], reruns=()) -> tuple[Named, ...]:

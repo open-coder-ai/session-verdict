@@ -445,6 +445,20 @@ def test_a_folder_that_is_a_repo_with_no_work_is_judged_on_its_own_and_the_first
     assert good and record["verdict"] == "Done"
 
 
+@pytest.mark.xfail(strict=True, reason="report folder is per session, not per repo: a second repo checked under the "
+                   "same session id overwrites the first report")
+def test_a_second_repo_checked_under_the_same_session_keeps_the_first_report(tmp_path, capsys):
+    work = {"app.py": "def f():\n    return 2\n", "tests/test_app.py": TEST_APP.replace("assert f() == 1", "assert f() == 2")}
+    repo, start = worked(tmp_path, BASE, work)
+    checked(tmp_path, repo, "--base", start, text="All tests pass.", writes=work)
+    first = (tmp_path / "state" / "session-verdict" / SID / "report.html").read_bytes()
+    capsys.readouterr()
+    plain = tmp_path / "plain"
+    make_repo(plain, {"README.md": "x\n"}, when=WHEN)
+    main(["check", "--session", SID, "--repo", str(plain)])
+    assert (tmp_path / "state" / "session-verdict" / SID / "report.html").read_bytes() == first
+
+
 def test_a_real_repo_never_takes_the_not_a_repo_path(tmp_path):
     repo, start = worked(tmp_path, BASE, {"app.py": "def f():\n    return 2\n"})
     _, record = checked(tmp_path, repo, "--base", start, text="All tests pass.")

@@ -431,20 +431,18 @@ def test_a_session_that_changed_something_has_no_such_line(tmp_path):
 
 # -- v L5, p M3: a folder that is no repo -----------------------------------------------------------------------------------
 
-def test_a_folder_that_is_no_repo_is_refused_with_a_plain_reason_and_writes_nothing(tmp_path, capsys):
+def test_a_folder_that_is_a_repo_with_no_work_is_judged_on_its_own_and_the_first_verdict_stands(tmp_path, capsys):
     work = {"app.py": "def f():\n    return 2\n", "tests/test_app.py": TEST_APP.replace("assert f() == 1", "assert f() == 2")}
     repo, start = worked(tmp_path, BASE, work)
     good, record = checked(tmp_path, repo, "--base", start, text="All tests pass.", writes=work)
-    first = (tmp_path / "state" / "session-verdict" / SID / "report.html").read_bytes()
     capsys.readouterr()
     plain = tmp_path / "plain"
-    plain.mkdir()
-    assert main(["check", "--session", SID, "--repo", str(plain)]) != 0
-    err = capsys.readouterr().err
-    assert "is not a git repository" in err and "Nothing was written" in err
-    assert (tmp_path / "state" / "session-verdict" / SID / "report.html").read_bytes() == first
+    make_repo(plain, {"README.md": "x\n"}, when=WHEN)
+    assert main(["check", "--session", SID, "--repo", str(plain)]) == 0
+    printed = capsys.readouterr().out
+    assert "Session verdict: Can't tell" in printed
+    assert "a gap in the record touches" not in printed
     assert good and record["verdict"] == "Done"
-    assert not (tmp_path / "state" / "session-verdict" / f"{SID}-not-a-repo").exists()
 
 
 def test_a_real_repo_never_takes_the_not_a_repo_path(tmp_path):

@@ -126,5 +126,36 @@
     "node",
     "ruby",
     "perl"
+  ],
+  "approval_heads": [
+    "yes",
+    "yeah",
+    "yep",
+    "ok",
+    "okay",
+    "sure",
+    "go",
+    "push",
+    "merge",
+    "merged",
+    "i merged",
+    "lgtm",
+    "approved",
+    "correct",
+    "right",
+    "thanks",
+    "do it",
+    "sounds good",
+    "looks good"
+  ],
+  "negations": [
+    "not",
+    "never",
+    "no",
+    "don't",
+    "do not",
+    "must not",
+    "shouldn't",
+    "won't"
   ]
 }

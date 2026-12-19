@@ -68,6 +68,18 @@ def test_scripts_and_unread_text_are_named_in_the_section():
     assert any(line.startswith("Not read: line 2") for line in tail)
 
 
+SHELL_FN = "line 86: 'run' is a shell function this text defines that runs its arguments, and is not read"
+
+
+def test_a_repeated_not_read_line_is_printed_once_with_its_count():
+    """A line a script repeats (the same shell function run twelve times) is one "Not read" line, marked with its count."""
+    base = ledger(sh(1, "python3 do.py"), text(9, "Pushed it."))
+    repeated = replace(base, unread=(SHELL_FN,) * 12 + ("line 7: another one",))
+    _, tail = ledger_parts(repeated)
+    not_read = [line for line in tail if line.startswith("Not read:")]
+    assert not_read == [f"Not read: {SHELL_FN}. (12 times)", "Not read: line 7: another one."]
+
+
 def test_text_in_a_claim_is_redacted_and_escaped():
     """A secret or markup in a claimed sentence cannot reach the page as written."""
     page = render_html(with_ledger(2, ledger(text(9, f"Wrote <b>x</b> {SECRET} docs/a.md."))))

@@ -12,7 +12,7 @@ from .model import Judgement, Level, Mismatch, RerunResult, Verdict
 from .prohibitions import Prohibitions
 from .risk import ReadFirst, shown
 from .text import inline, plain, redact, scrub, short_id, untrusted
-from .verdict import Decision, claim_text
+from .verdict import Decision
 
 SCHEMA = 1
 _NEXT = json.loads((Path(__file__).with_name("data") / "next.json").read_text(encoding="utf-8"))

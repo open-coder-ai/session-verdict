@@ -4,10 +4,9 @@ from pathlib import Path
 
 import pytest
 from htmltext import html_text
-from test_report import EXAMPLES, judgement
+from test_report import EXAMPLES
 
 from session_verdict.html_report import render_html
-from session_verdict.model import Level
 from session_verdict.report import next_note
 
 SKILL = Path(__file__).resolve().parent.parent / "skills" / "session-verdict" / "SKILL.md"

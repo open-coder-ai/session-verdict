@@ -726,3 +726,17 @@ def test_quoted_heading_and_fenced_lines_of_a_brief_make_no_ask(tmp_path):
             "~~~\nNot touched: x.py\n~~~\nDone when: d.py exists\n")
     repo, start = shaped(tmp_path, seed=seed)
     assert [r[1] for r in run_shaped(repo, start)[0]] == ["d.py exists"]
+
+
+def test_run_the_tests_ask_is_met_by_a_test_command_that_ran_in_session(tmp_path):  # SV-JUDGE R6
+    status, why = one(tmp_path, {"ask": "then run the tests"}, lambda w, r: w.bash("python -m pytest -q", "3 passed", 0))
+    assert status == MET and "ran, exit 0" in why
+    status, why = one(tmp_path, {"ask": "then run the tests"})
+    assert status == NOT_SHOWN
+
+
+def test_add_ask_is_backed_by_an_edit_to_a_non_test_file(tmp_path):  # SV-JUDGE R6
+    status, why = one(tmp_path, {"ask": "add a one-line docstring"}, edits_sender)
+    assert status == MET and "sender.py" in why
+    status, why = one(tmp_path, {"ask": "add a one-line docstring"})
+    assert status == NOT_SHOWN

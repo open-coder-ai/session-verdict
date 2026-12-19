@@ -1507,3 +1507,17 @@ def test_a_carried_claim_is_judged_by_its_own_run_and_labelled(tmp_path):
     assert j.claim.carried_from is not None and re.fullmatch(r"\d\d:\d\d:\d\d UTC", j.claim.carried_from)
     assert j.said_by == f"main agent, carried from {j.claim.carried_from}"
     assert j.level is Level.IN_SESSION
+
+
+def test_claim_is_matched_to_the_run_whose_counts_it_quotes(tmp_path):  # SV-JUDGE R3
+    """The full run gave 394 passed and 10 failed; a later subset run passed 3. The claim is judged on the full run."""
+    w = session(tmp_path)
+    w.human("run the full suite, then a subset")
+    w.bash("python3 -m pytest -q | tail -15", "..F\nFAILED tests/test_a.py::test_x\n10 failed, 394 passed in 9.1s",
+           exit_code=1)
+    w.bash("python3 -m pytest -q tests/test_b.py", "3 passed in 0.10s")
+    w.say("The full run gave 394 passed and 10 failed.")
+    out = []
+    j = only(judged(w, timeline_out=out))
+    shells = [e for e in out[0].events if e.kind is Kind.SHELL]
+    assert j.evidence_seq == shells[0].seq

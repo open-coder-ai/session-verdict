@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "session-verdict"
-version = "0.2.68"
+version = "0.2.70"
 requires-python = ">=3.10"
 license = {text = "Apache-2.0"}
 

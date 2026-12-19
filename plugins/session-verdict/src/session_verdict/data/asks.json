@@ -93,7 +93,9 @@
     "stale_cmd": "command that can write",
     "pr_other_base": "the pull request was opened against {got}, not {base}",
     "pr_base": "the pull request is not shown to be against {base}",
-    "un_may_write": "the file is not in the base commit (or the pattern is a glob), and a command that can write ran at line {line}"
+    "un_may_write": "the file is not in the base commit (or the pattern is a glob), and a command that can write ran at line {line}",
+    "intent_ran": "ran, exit {code}, in session",
+    "intent_edit": "is changed since the base, not a test"
   },
   "no_match_heads": [
     "grep",

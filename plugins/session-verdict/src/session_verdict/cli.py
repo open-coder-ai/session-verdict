@@ -195,10 +195,11 @@ def check(*, session_id: str | None, repo: Path, base: str | None, children: dic
         # fallback would otherwise name this folder as the repo that the state folder is inside
         raise UsageError(f"{repo} is not a git repository. Run session-verdict from your project's folder (the one "
                          "with .git), or pass --repo <path>. Nothing was written.")
-    target = _out_dir(out_dir, folder)
     root_fd = None
     if out_dir is None:
-        root_fd = _open_state_root(_state_split(target)[0], repo)
+        root_fd = _open_state_root(_state_split(_out_dir(None, folder))[0], repo)
+        folder = _owned_folder(root_fd, folder, repo, claim=True)
+    target = _out_dir(out_dir, folder)
     try:
         # one byte budget for every untracked file this check reads
         with untracked_budget():
@@ -448,6 +449,38 @@ def _repo_root(repo: Path) -> Path:
     """The nearest folder at or above repo that holds a .git entry, found without running git; else repo."""
     real = Path(os.path.realpath(repo))
     return next((d for d in (real, *real.parents) if os.path.lexists(d / ".git")), real)
+
+
+def _repo_key(repo: Path) -> str:
+    """A short hash of the repo's top path: what tells one repo's report folder from another's."""
+    return hashlib.sha256(os.fsencode(os.path.realpath(_repo_root(repo)))).hexdigest()[:12]
+
+
+def _report_folder(name: str, repo: Path) -> str:
+    """The report folder of a repo other than the one the plain folder belongs to: the name plus the repo's key."""
+    return f"{name}-{_repo_key(repo)}"
+
+
+def _owned_folder(root_fd: int, name: str, repo: Path, claim: bool) -> str:
+    """The report folder's name for a session or file folder name and a repo, given the open state root.
+
+    The plain name belongs to the first repo checked under it: a marker beside the folder (<name>.repo) holds that
+    repo's key, so single-repo reports keep their old paths. A second repo gets _report_folder, and its report never
+    overwrites the first. With claim, the plain name is recorded for this repo when no repo owns it yet.
+    """
+    key = _repo_key(repo)
+    marker = f"{name}.repo"
+    try:
+        fd = fsops.open_nofollow(marker, os.O_RDONLY, root_fd)
+    except FileNotFoundError:
+        if claim:
+            _write(root_fd, marker, key.encode("ascii"))
+        return name
+    except OSError:
+        return _report_folder(name, repo)  # a link or an unreadable marker belongs to nobody: never reused
+    with os.fdopen(fd, "rb") as f:
+        owner = f.read(64).decode("ascii", "replace").strip()
+    return name if owner == key else _report_folder(name, repo)
 
 
 def _refuse_inside(out: Path, repo: Path) -> Path:
@@ -1054,10 +1087,11 @@ def _asks_path(args: argparse.Namespace) -> int:
     session_id = _in_session_id(args.agent, info, repo)
     if not valid_session_id(session_id):
         raise UsageError("not a valid session id")
-    target = _out_dir(None, session_id)
-    root = _state_split(target)
+    root = _state_split(_out_dir(None, session_id))
     root_fd = _open_state_root(root[0], repo)
     try:
+        target = _out_dir(None, _owned_folder(root_fd, session_id, repo, claim=False))
+        root = _state_split(target)
         _vet_state(*root)
         out = _refuse_inside(target, repo)
         os.close(_open_state(root_fd, *root))

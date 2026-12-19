@@ -196,16 +196,18 @@ def check(*, session_id: str | None, repo: Path, base: str | None, children: dic
         raise UsageError(f"{repo} is not a git repository. Run session-verdict from your project's folder (the one "
                          "with .git), or pass --repo <path>. Nothing was written.")
     root_fd = None
+    claim = None
     if out_dir is None:
         root, parts = _state_split(_out_dir(None, folder))
         root_fd = _open_state_root(root, repo)
-        folder = _owned_folder(root_fd, root, parts[:-1], folder, repo, claim=True)
+        claim = (root, parts[:-1], folder, repo)
+        folder = _owned_folder(root_fd, root, parts[:-1], folder, repo)
     target = _out_dir(out_dir, folder)
     try:
         # one byte budget for every untracked file this check reads
         with untracked_budget():
             return _check_in(root_fd, target, session_id, repo, base, children, session_file, in_session, clock,
-                             file_note, agent, recording, source)
+                             file_note, agent, recording, source, claim)
     finally:
         if root_fd is not None:
             os.close(root_fd)
@@ -213,10 +215,13 @@ def check(*, session_id: str | None, repo: Path, base: str | None, children: dic
 
 def _check_in(root_fd, target, session_id, repo, base, children, session_file, in_session, clock,
               file_note=None, agent: str = CLAUDE, recording: Path | None = None,
-              source: Path | None = None) -> CheckResult:
-    """The check proper; root_fd is the state root opened once, or None for an explicit --out."""
+              source: Path | None = None, claim: tuple | None = None) -> CheckResult:
+    """The check proper; root_fd is the state root opened once, or None for an explicit --out. claim names the plain
+    report folder this repo may own; it is recorded once the state root is vetted."""
     if root_fd is not None:
         _vet_state(*_state_split(target))
+        if claim is not None:
+            _claim_folder(root_fd, *claim)
     out = _refuse_inside(target, repo)
     # a report folder that cannot be written is refused here, before the re-run, not after it (POSIX only: on Windows
     # the write itself says so, and main turns that into one line)
@@ -462,29 +467,41 @@ def _report_folder(name: str, repo: Path) -> str:
     return f"{name}-{_repo_key(repo)}"
 
 
-def _owned_folder(root_fd: int, root: Path, parents: tuple[str, ...], name: str, repo: Path, claim: bool) -> str:
-    """The report folder's name for a session or file folder name and a repo, given the open state root.
+def _owned_folder(root_fd: int, root: Path, parents: tuple[str, ...], name: str, repo: Path) -> str:
+    """The report folder's name for a session or file folder name and a repo, read without making anything.
 
     The plain name belongs to the first repo checked under it: a marker beside the folder (<name>.repo) holds that
     repo's key, so single-repo reports keep their old paths. A second repo gets _report_folder, and its report never
-    overwrites the first. With claim, the plain name is recorded for this repo when no repo owns it yet.
+    overwrites the first. A folder with no marker yet is the plain name; _claim_folder records the claim after the vet.
     """
     key = _repo_key(repo)
-    marker = f"{name}.repo"
-    # the marker sits beside the report folders, in the folder that holds them (the state root's session-verdict folder)
-    holder = _open_state(root_fd, root, parents)
+    if not os.path.lexists(root.joinpath(*parents)):
+        return name  # nothing written under this state root yet, so no repo owns the plain name
+    holder = _open_state(root_fd, root, parents)  # the folder exists: opened and vetted, never created here
     try:
         try:
-            fd = fsops.open_nofollow(marker, os.O_RDONLY, holder)
+            fd = fsops.open_nofollow(f"{name}.repo", os.O_RDONLY, holder)
         except FileNotFoundError:
-            if claim:
-                _write(holder, marker, key.encode("ascii"))
             return name
         except OSError:
             return _report_folder(name, repo)  # a link or an unreadable marker belongs to nobody: never reused
         with os.fdopen(fd, "rb") as f:
             owner = f.read(64).decode("ascii", "replace").strip()
         return name if owner == key else _report_folder(name, repo)
+    finally:
+        os.close(holder)
+
+
+def _claim_folder(root_fd: int, root: Path, parents: tuple[str, ...], name: str, repo: Path) -> None:
+    """Record that the repo owns the plain report folder, when no repo does yet. Called after the state root is vetted."""
+    holder = _open_state(root_fd, root, parents)
+    try:
+        try:
+            os.close(fsops.open_nofollow(f"{name}.repo", os.O_RDONLY, holder))
+        except FileNotFoundError:
+            _write(holder, f"{name}.repo", _repo_key(repo).encode("ascii"))
+        except OSError:
+            pass  # a link or an unreadable marker: the report folder is then the hashed one, never this one
     finally:
         os.close(holder)
 
@@ -1096,7 +1113,7 @@ def _asks_path(args: argparse.Namespace) -> int:
     root, parts = _state_split(_out_dir(None, session_id))
     root_fd = _open_state_root(root, repo)
     try:
-        target = _out_dir(None, _owned_folder(root_fd, root, parts[:-1], session_id, repo, claim=False))
+        target = _out_dir(None, _owned_folder(root_fd, root, parts[:-1], session_id, repo))
         root = _state_split(target)
         _vet_state(*root)
         out = _refuse_inside(target, repo)

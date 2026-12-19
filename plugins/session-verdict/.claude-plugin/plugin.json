@@ -1,6 +1,6 @@
 {
   "name": "session-verdict",
-  "version": "0.2.68",
+  "version": "0.2.71",
   "description": "Judges whether a Claude Code session's work was really done, from its transcript and a clean re-run.",
   "license": "Apache-2.0",
   "author": {

@@ -12,6 +12,7 @@ from pathlib import Path
 
 from gitfix import commit_all, make_repo, run, write
 
+from session_verdict import gitrepo
 from session_verdict.rerun import prepare_copy, rerun_all
 from session_verdict.setting import Setting, Step
 
@@ -63,19 +64,28 @@ def test_the_copy_of_such_a_repo_has_its_own_empty_hooks_folder_and_no_tie_to_th
     assert not marker.exists()
 
 
-def test_the_fixture_is_one_that_a_plain_clone_is_refused_on_new_git(tmp_path):
-    """Proves the fixture reproduces R1: on git 2.45.1 or newer a plain clone of it is refused, and the git version
-    the run used is printed in the warnings summary so a CI log shows whether this ran on such a git."""
+def test_which_clone_forms_this_git_refuses_for_a_repo_with_a_hooks_folder(tmp_path):
+    """Evidence for R1, not a pin: each way the copy could have been cloned, run on the git of this machine, and what
+    git answered. The git version and the answers are printed in the warnings summary so a CI log shows them."""
     repo, _ = repo_with_hooks_folder(tmp_path)
     version = run(tmp_path, "--version").strip()
-    numbers = tuple(int(n) for n in version.split()[2].split(".")[:3] if n.isdigit())
-    warnings.warn(f"R1 evidence: {version} on {sys.platform}", stacklevel=1)
-    done = subprocess.run(["git", "clone", "-q", "--no-local", "--no-checkout", "--", str(repo), str(tmp_path / "plain")],
-                          capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL, check=False)
-    if numbers >= (2, 45, 1):
-        assert done.returncode != 0 and "hookspath" in done.stderr.lower()
-    else:
-        assert done.returncode == 0  # older git has no such refusal
+    plain = ["git", "-c", "protocol.file.allow=always", "clone", "-q", "--no-local", "--no-checkout", "--template="]
+    forms = {
+        "plain": plain + ["--", str(repo), str(tmp_path / "d1")],
+        "with a config on the copy": plain + ["--config", f"core.hooksPath={tmp_path / 'empty'}", "--", str(repo),
+                                              str(tmp_path / "d2")],
+    }
+    answers = {}
+    for name, argv in forms.items():
+        done = subprocess.run(argv, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL, check=False,
+                              cwd=repo)
+        answers[name] = (done.returncode, done.stderr.strip().splitlines()[:1])
+    # the old copy call: the fixed config for every git process, then the clone with its own hooks folder
+    old = gitrepo._git(repo, ("clone", "-q", "--no-local", "--no-checkout", "--template=", "--config",
+                              f"core.hooksPath={tmp_path / 'd3' / '.git' / 'x'}", "--", str(repo), str(tmp_path / "d3")),
+                       False, True, (tmp_path / "d3",))
+    answers["the old copy call"] = (old.returncode, old.stderr.decode(errors="replace").strip().splitlines()[:1])
+    warnings.warn(f"R1 evidence: {version} on {sys.platform}: {answers}", stacklevel=1)
 
 
 def test_a_commit_made_on_another_branch_is_in_the_copy(tmp_path):

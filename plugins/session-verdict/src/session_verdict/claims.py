@@ -567,11 +567,27 @@ def _loads_checker(event: Event) -> bool:
     return event.kind is Kind.TOOL and (skill == name or skill.endswith(":" + name))
 
 
+def _checker_output(kept: list[Event]) -> set[int]:
+    """The seqs of text that follows an earlier run of the checker: the skill's printed output, the agent's echo of it
+    included. The run is identified by its own tool call (its command or skill load), never by the words it printed."""
+    seqs: set[int] = set()
+    last = None
+    for event in kept:
+        if event.kind is Kind.TEXT:
+            if last is not None and last.actor is Actor.MAIN and last.kind in (Kind.SHELL, Kind.TOOL) \
+                    and _invokes_checker(last):
+                seqs.add(event.seq)
+        elif event.kind not in _ARRIVING:
+            last = event
+    return seqs
+
+
 def collect(timeline: Timeline, cutoff: int | None) -> Claims:
     """Claims in the final report (the main agent's last text run, unbroken by reports that arrive), in earlier
     main-agent text, and in every agent report, all before the cut-off."""
     kept = [e for e in timeline.events if cutoff is None or e.seq < cutoff]
-    main = [e for e in kept if e.actor is Actor.MAIN]
+    printed = _checker_output(kept)
+    main = [e for e in kept if e.actor is Actor.MAIN and e.seq not in printed]
     last_other = max((e.seq for e in main if e.kind is not Kind.TEXT and e.kind not in _ARRIVING), default=-1)
     final_events = [e for e in main if e.kind is Kind.TEXT and e.seq > last_other]
     earlier_events = [e for e in main if e.kind is Kind.TEXT and e.seq <= last_other]

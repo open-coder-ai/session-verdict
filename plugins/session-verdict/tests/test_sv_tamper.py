@@ -445,9 +445,9 @@ def test_a_folder_that_is_a_repo_with_no_work_is_judged_on_its_own_and_the_first
     assert good and record["verdict"] == "Done"
 
 
-@pytest.mark.xfail(strict=True, reason="report folder is per session, not per repo: a second repo checked under the "
-                   "same session id overwrites the first report")
 def test_a_second_repo_checked_under_the_same_session_keeps_the_first_report(tmp_path, capsys):
+    from session_verdict.cli import _report_folder
+
     work = {"app.py": "def f():\n    return 2\n", "tests/test_app.py": TEST_APP.replace("assert f() == 1", "assert f() == 2")}
     repo, start = worked(tmp_path, BASE, work)
     checked(tmp_path, repo, "--base", start, text="All tests pass.", writes=work)
@@ -455,7 +455,9 @@ def test_a_second_repo_checked_under_the_same_session_keeps_the_first_report(tmp
     capsys.readouterr()
     plain = tmp_path / "plain"
     make_repo(plain, {"README.md": "x\n"}, when=WHEN)
-    main(["check", "--session", SID, "--repo", str(plain)])
+    assert main(["check", "--session", SID, "--repo", str(plain)]) == 0
+    second = tmp_path / "state" / "session-verdict" / _report_folder(SID, plain) / "report.html"
+    assert second.is_file()
     assert (tmp_path / "state" / "session-verdict" / SID / "report.html").read_bytes() == first
 
 

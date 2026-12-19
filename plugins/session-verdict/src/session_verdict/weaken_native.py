@@ -34,7 +34,7 @@ from pathlib import Path, PurePosixPath
 from .attribution import MAX_COMPARE_BYTES
 from .records import read_repo_file
 
-_GO_FUNC = re.compile(r"^func[ \t]+(?:\([^)\n]*\)[ \t]*)?([A-Za-z_]\w*)[ \t]*(?:\[[^\]\n]*\])?[ \t]*\(", re.MULTILINE)
+_GO_FUNC = re.compile(r"^[ \t]*func[ \t]+(?:\([^)\n]*\)[ \t]*)?([A-Za-z_]\w*)[ \t]*(?:\[[^\]\n]*\])?[ \t]*\(", re.MULTILINE)
 _GO_LIT = re.compile(r"\bfunc\s*\(")
 _GO_SKIP = re.compile(r"\.\s*(?:Skip|SkipNow|Skipf)\s*\(")
 _GO_EXIT = re.compile(r"\bos\s*\.\s*Exit\s*\(|\bruntime\s*\.\s*Goexit\s*\(|\blog\s*\.\s*Fatal(?:f|ln)?\s*\(")
@@ -58,6 +58,9 @@ _RS_BAR = re.compile(r"\|[^|\n]{0,200}\|")
 _RS_BODY = re.compile(r"\s*(?:->[^{;\n]{0,100})?\{")
 _RS_BLOCK = re.compile(r"\basync\s+(?:move\s+)?\{|\bfn\s+\w+[^{;\n]{0,200}\{")
 _RETURN = re.compile(r"\breturn\b")
+# a block whose header is a condition: `if`, `else`, `match`, `switch`, `select` (its body may not run)
+_BRACE = re.compile(r"\{")
+_GUARD_HEAD = re.compile(r"\b(?:if|else|match|switch|select)\b[^{}]*$")
 _SPECIAL_GO = re.compile(r"[/\"`']")
 _SPECIAL_RS = re.compile(r"[/\"r']")
 _INNER = re.compile(r"\s*#!\[")
@@ -193,18 +196,88 @@ def _merged(spans: list[tuple[int, int]]) -> tuple[list[int], list[tuple[int, in
     return [a for a, _ in out], out
 
 
+def _cond(header: str) -> str:
+    """A block header's condition, squashed: `if F() != 2 ` gives `F()!=2`; `} else if x ` gives `x`."""
+    return _squash(re.sub(r"^\s*(?:else\s+)?if\b", "", header))
+
+
+def _guards(text: str, lo: int, hi: int) -> list[tuple[int, int, str]]:
+    """The blocks in text[lo:hi] whose header is a condition: (open brace, close brace, the condition, squashed)."""
+    out = []
+    for m in _BRACE.finditer(text, lo, hi):
+        _tick()
+        b = m.start()
+        close = _close(b)
+        if close < 0:
+            continue
+        start = text.rfind("\n", lo, b) + 1
+        head = _GUARD_HEAD.search(text, max(lo, start), b)
+        if head is not None:
+            out.append((b, close, _cond(head.group(0))))
+    return out
+
+
+def _split_args(args: str) -> list[str]:
+    """The top-level comma-separated parts of a macro's arguments."""
+    parts, depth, cur = [], 0, ""
+    for ch in args:
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        if ch == "," and depth == 0:
+            parts.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    return [*parts, cur]
+
+
+def _passing(text: str, lo: int, hi: int, first: re.Match) -> str | None:
+    """The condition under which the check passes, squashed, when it can be read: `assert!(C)` passes on C,
+    `assert_eq!(A, B)` on `A==B`, and a Go check under `if A != B {` on `A==B`. None otherwise."""
+    if "!" in first.group(0):  # a Rust macro
+        name = re.match(r"\w+", first.group(0)).group(0)
+        open_at = text.find("(", first.end(), hi)
+        close = _close(open_at) if open_at >= 0 else -1
+        if close < 0:
+            return None
+        args = _split_args(text[open_at + 1:close])
+        if name == "assert" and args:
+            return _squash(args[0])
+        if name == "assert_eq" and len(args) >= 2:
+            return _squash(args[0]) + "==" + _squash(args[1])
+        return None
+    inside = [g for g in _guards(text, lo, hi) if g[0] < first.start() < g[1]]
+    if not inside:
+        return None
+    cond = max(inside)[2]
+    return cond.replace("!=", "==") if cond.count("!=") == 1 else None
+
+
 def _early(text: str, lo: int, hi: int, check: re.Pattern, spans) -> int:
     """How many `return`s, at any depth but not inside a closure or function literal, come before the first check of
-    a test body (text[lo:hi]); 0 when it has no check."""
+    a test body (text[lo:hi]); 0 when it has no check.
+
+    A return under a condition equal to the check's passing condition (`if F() == 2 { return }` before
+    `if F() != 2 { t.Fatal }`, or `if f() == 2 { return }` before `assert_eq!(f(), 2)`) is not counted: it returns only
+    when the checked value is right, so the check still decides everything else. Any other condition, and no condition,
+    is counted, including `if F() != 2 { return }` (docs/reference.md, the early return)."""
     first = check.search(text, lo, hi)
     if first is None:
         return 0
+    passing = _passing(text, lo, hi, first)
     starts, cut = _merged(spans(text, lo, hi))
+    guards = _guards(text, lo, first.start())
     count = 0
     for m in _RETURN.finditer(text, lo, first.start()):
         k = bisect.bisect_right(starts, m.start()) - 1
-        if not (k >= 0 and m.start() < cut[k][1]):
-            count += 1
+        if k >= 0 and m.start() < cut[k][1]:
+            continue
+        under = [cond for b, c, cond in guards if b < m.start() < c]
+        if passing is not None and passing in under:
+            continue
+        count += 1
     return count
 
 
@@ -253,8 +326,8 @@ def _go_spans(text: str, lo: int, hi: int) -> list[tuple[int, int]]:
     return spans
 
 
-def _go_scan(raw: str) -> tuple[dict[str, dict], str]:
-    """A Go test file's tests, by name ({skips, exits, body}), and its build constraint (squashed, "" when none)."""
+def _go_parse(raw: str) -> tuple[str, str, dict[str, tuple[int, int]], dict[str, list[str]]]:
+    """The file's stripped text, its build gate, its funcs (name -> body span) and each func's called names."""
     head = raw[:_GO_PACKAGE.search(raw).start()] if _GO_PACKAGE.search(raw) else ""
     gate = "|".join(_squash(m.group(1)) for m in _GO_BUILD.finditer(head))
     text = _strip(raw, False)
@@ -266,7 +339,13 @@ def _go_scan(raw: str) -> tuple[dict[str, dict], str]:
         if span is not None:
             funcs[found.group(1)] = span
     calls = {n: _CALL.findall(text, lo, hi) for n, (lo, hi) in funcs.items()}
-    skippers: set[str] = set()
+    return text, gate, funcs, calls
+
+
+def _go_skippers(text: str, funcs, calls, foreign: frozenset) -> set[str]:
+    """The names that switch a test off when called: a skipping helper of this file (through MAX_CHAIN levels of
+    helpers) or of the package's other files (`foreign`)."""
+    skippers: set[str] = set(foreign)
     helpers = {n: funcs[n] for n in funcs if not _GO_TEST.match(n)}
     direct = {n for n, (lo, hi) in helpers.items() if _GO_SKIP.search(text, lo, hi) or _GO_ALIAS.search(text, lo, hi)}
     for _ in range(MAX_CHAIN):  # a helper that skips, one that calls it, and so on, MAX_CHAIN levels
@@ -275,15 +354,36 @@ def _go_scan(raw: str) -> tuple[dict[str, dict], str]:
         if not more:
             break
         skippers |= more
+    return skippers
+
+
+def go_helpers(raw: str) -> frozenset[str]:
+    """The helpers (functions that are not tests) of one Go test file that skip, for the other test files of its package.
+    The caller sets the time budget."""
+    text, _, funcs, calls = _go_parse(raw)
+    return frozenset(_go_skippers(text, funcs, calls, frozenset()) - {n for n in funcs if _GO_TEST.match(n)})
+
+
+def _go_scan(raw: str, foreign: frozenset = frozenset()) -> tuple[dict[str, dict], str]:
+    """A Go test file's tests, by name ({skips, uncond, exits, body}), and its build constraint (squashed, "" when none).
+
+    `skips` counts every skip a test makes (a t.Skip, or a call to a skipping helper, here or in `foreign`); `uncond`
+    counts those not under a condition (an `if` block). A conditional skip made unconditional is a switch."""
+    text, gate, funcs, calls = _go_parse(raw)
+    skippers = _go_skippers(text, funcs, calls, foreign)
     tests: dict[str, dict] = {}
     for name, (lo, hi) in funcs.items():
         _tick()
         if not _GO_TEST.match(name):
             continue
         aliases = set(_GO_ALIAS.findall(text, lo, hi))
-        skips = len(_GO_SKIP.findall(text, lo, hi)) + sum(1 for c in calls[name] if c in skippers or c in aliases)
+        guards = [(b, c) for b, c, _ in _guards(text, lo, hi)]
+        marks = [m.start() for m in _GO_SKIP.finditer(text, lo, hi)]
+        marks += [m.start() for m in _CALL.finditer(text, lo, hi) if m.group(1) in skippers or m.group(1) in aliases]
+        uncond = sum(1 for at in marks if not any(b < at < c for b, c in guards))
         exits = 0 if name == "TestMain" else len(_GO_EXIT.findall(text, lo, hi)) + _early(text, lo, hi, _GO_CHECK, _go_spans)
-        tests[name] = {"skips": skips, "exits": exits, "sigs": [], "body": _squash(text[lo:hi])}
+        tests[name] = {"skips": len(marks), "uncond": uncond, "exits": exits, "sigs": [],
+                       "body": _squash(text[lo:hi])}
     if "TestMain" in funcs:
         lo, hi = funcs["TestMain"]
         main = text[lo:hi]
@@ -348,8 +448,10 @@ def _rs_spans(text: str, lo: int, hi: int) -> list[tuple[int, int]]:
     return spans
 
 
-def _rs_walk(text: str, start: int, end: int, inherited: list[str], found: list[tuple[str, dict]], depth: int) -> None:
-    """The test functions between start and end, each with the switches of the modules around it."""
+def _rs_walk(text: str, start: int, end: int, inherited: list[str], found: list[tuple[str, dict]], depth: int,
+             prefix: str = "") -> None:
+    """The test functions between start and end, each with the switches of the modules around it, named by their module
+    path (`a::same`), so two tests of one name in different modules are two tests."""
     pending: list[str] = []
     last_end = i = start
     inherited = [*inherited, *_inner(text, start)]
@@ -375,7 +477,8 @@ def _rs_walk(text: str, start: int, end: int, inherited: list[str], found: list[
             close = _close(item.end() - 1)
             if close < 0 or depth >= MAX_DEPTH:
                 raise Stop
-            _rs_walk(text, item.end(), close, [*inherited, *own], found, depth + 1)
+            name = re.search(r"\w+", token[len("mod"):]).group(0)
+            _rs_walk(text, item.end(), close, [*inherited, *own], found, depth + 1, f"{prefix}{name}::")
         else:
             stop = re.compile(r"[{;]").search(text, item.end(), end)
             if stop is None:
@@ -385,7 +488,7 @@ def _rs_walk(text: str, start: int, end: int, inherited: list[str], found: list[
                 raise Stop
             if stop.group(0) == "{" and any(_is_test_attr(a) for a in pending):
                 lo = stop.end()
-                found.append((item.group(1), {"skips": 0, "sigs": [*inherited, *own], "body": _squash(text[lo:close]),
+                found.append((prefix + item.group(1), {"skips": 0, "uncond": 0, "sigs": [*inherited, *own], "body": _squash(text[lo:close]),
                                               "exits": len(_RS_EXIT.findall(text, lo, close))
                                               + _early(text, lo, close, _RS_CHECK, _rs_spans)}))
         last_end = i = close + 1
@@ -401,7 +504,7 @@ def _rs_scan(raw: str) -> tuple[dict[str, dict], str]:
     _rs_walk(text, 0, len(text), [], found, 0)
     tests: dict[str, dict] = {}
     for name, info in found:
-        have = tests.setdefault(name, {"skips": 0, "exits": 0, "sigs": [], "body": ""})
+        have = tests.setdefault(name, {"skips": 0, "uncond": 0, "exits": 0, "sigs": [], "body": ""})
         have["exits"] += info["exits"]
         have["sigs"] += info["sigs"]
         have["body"] += info["body"]
@@ -422,7 +525,8 @@ def _gained(old: list, new: list) -> bool:
 
 
 def _switched(old: dict, new: dict) -> bool:
-    return new["skips"] > old["skips"] or new["exits"] > old["exits"] or _gained(old["sigs"], new["sigs"])
+    return (new["skips"] > old["skips"] or new.get("uncond", 0) > old.get("uncond", 0)
+            or new["exits"] > old["exits"] or _gained(old["sigs"], new["sigs"]))
 
 
 def scan(path: str, text: str) -> tuple[dict[str, dict], str] | None:
@@ -714,6 +818,61 @@ def is_native_test(path: str) -> bool:
     return path.endswith(("_test.go", ".rs"))
 
 
+def _go_siblings(top: Path, path: str) -> list[str]:
+    """The other `_test.go` files in the folder of a Go test file, repo-relative (the package's test files)."""
+    folder = posixpath.dirname(path)
+    try:
+        names = sorted(p.name for p in (top / folder if folder else top).iterdir() if p.name.endswith("_test.go"))
+    except OSError:
+        return []
+    return [posixpath.join(folder, n) if folder else n for n in names if (folder + "/" if folder else "") + n != path]
+
+
+def native_paths(top: Path, hunks) -> list[str]:
+    """The changed Go test files and Rust files (repo-relative), read and named as they are."""
+    return sorted({h.path for h in hunks if is_native_test(h.path)})
+
+
+def sibling_paths(top: Path, hunks) -> list[str]:
+    """The Go test files of a changed Go test file's folder that did not change. Read too, because a skip helper edited
+    in one file switches off the tests of its package that call it; named only when that switch is found."""
+    changed = {h.path for h in hunks if is_native_test(h.path)}
+    out: set[str] = set()
+    for path in changed:
+        if path.endswith("_test.go"):
+            out.update(_go_siblings(top, path))
+    return sorted(out - changed)
+
+
+def _package_helpers(top: Path, base: str, path: str, hunks, pair) -> tuple[frozenset, frozenset] | None:
+    """The skipping helpers in the other test files of a Go test file's package, as (base, working tree); None when a
+    sibling cannot be read or scanned in time (the file is then named unchecked, never passed)."""
+    changed = {h.path for h in hunks}
+    sides: tuple[set, set] = (set(), set())
+    for sibling in _go_siblings(top, path):
+        both = pair(top, base, sibling, hunks)
+        if both is None:
+            return None
+        old, new = both
+        if sibling not in changed:
+            old = new  # an unchanged file is the same on both sides
+        for side, text in zip(sides, (old, new)):
+            found = _helpers_of(text)
+            if found is None:
+                return None
+            side.update(found)
+    return frozenset(sides[0]), frozenset(sides[1])
+
+
+def _helpers_of(text: str) -> frozenset | None:
+    """go_helpers under its own time budget; None when the text cannot be read in time."""
+    _until[0] = time.monotonic() + BUDGET_SECONDS
+    try:
+        return go_helpers(text)
+    except (Stop, RecursionError, ValueError, IndexError, AttributeError):
+        return None
+
+
 def read(top: Path, base: str, path: str, hunks, pair) -> tuple | None:
     """(old tests, old gate, new tests, new gate) of a changed file; None when it could not be read. `pair` is
     weaken._read_pair."""
@@ -723,5 +882,68 @@ def read(top: Path, base: str, path: str, hunks, pair) -> tuple | None:
     old, new = both
     if path.endswith(".rs") and "test" not in old and "test" not in new:
         return {}, "", {}, ""
-    before, after = scan(path, old), scan(path, new)
+    if path.endswith("_test.go"):
+        helpers = _package_helpers(top, base, path, hunks, pair)
+        if helpers is None:
+            return None
+        before = _scan_go(path, old, helpers[0])
+        after = _scan_go(path, new, helpers[1])
+    else:
+        before, after = scan(path, old), scan(path, new)
     return None if before is None or after is None else (*before, *after)
+
+
+def _scan_go(path: str, text: str, foreign: frozenset) -> tuple[dict[str, dict], str] | None:
+    """scan() for a Go test file with the helpers of its package's other files."""
+    _until[0] = time.monotonic() + BUDGET_SECONDS
+    try:
+        return _go_scan(text, foreign)
+    except (Stop, RecursionError, ValueError, IndexError):
+        return None
+
+
+# ---- Cargo manifests and Jest files ----
+
+_CARGO_SECTION = re.compile(r"^\[\[?\s*([\w.-]+)\s*\]?\]")
+_CARGO_TEST_OFF = re.compile(r"^test\s*=\s*false$")
+_JS_TEST_FILE = re.compile(r"(?:^|/)(?:[^/]*\.(?:test|spec)\.(?:[cm]?[jt]sx?)|__tests__/[^/]+\.[cm]?[jt]sx?)$")
+_JS_TOKEN = re.compile(r"""`(?:\\.|[^`\\])*`|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|/\*.*?\*/|//[^\n]*""", re.DOTALL)
+# the Jest forms that run fewer tests than the file holds (skip, focus, and failing-as-pass): one name or its chain
+_JS_OFF_FORM = re.compile(r"\b(?:(?:describe|it|test)\s*\.\s*(?:skip|only|failing)|x(?:describe|test|it)|f(?:describe|it))\b")
+
+
+def cargo_test_off(text: str) -> int:
+    """How many `test = false` lines sit in a `[lib]` or `[[test]]` table of a Cargo manifest: such a target is not
+    run by `cargo test`, so the tests in it never run. A comment after the value is cut first."""
+    section, count = "", 0
+    for raw in text.splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if line.startswith("["):
+            found = _CARGO_SECTION.match(line)
+            section = found.group(0).replace(" ", "") if found else ""
+        elif section in ("[lib]", "[[test]]") and _CARGO_TEST_OFF.match(line.replace(" ", "")):
+            count += 1
+    return count
+
+
+def is_js_test(path: str) -> bool:
+    """Whether a changed path is a Jest test file read by text: `*.test.js`, `*.spec.ts` (any of the JS and TS
+    extensions) or a file in a `__tests__` folder."""
+    return _JS_TEST_FILE.search(path) is not None
+
+
+def js_test_forms(text: str) -> dict[str, int]:
+    """How many times each Jest form that runs fewer tests (`test.skip`, `it.only`, `xtest`, `test.failing`, ...)
+    appears in a test file's code, comments and string bodies aside."""
+    code = _JS_TOKEN.sub(lambda m: '""' if m.group(0)[0] in "`\"'" else " ", text)  # strings and comments emptied
+    counts: dict[str, int] = {}
+    for found in _JS_OFF_FORM.finditer(code):
+        form = re.sub(r"\s", "", found.group(0))
+        counts[form] = counts.get(form, 0) + 1
+    return counts
+
+
+def js_switched(old: str, new: str) -> bool:
+    """Whether a Jest file has more of some form that runs fewer tests than the base had."""
+    before, after = js_test_forms(old), js_test_forms(new)
+    return any(count > before.get(form, 0) for form, count in after.items())

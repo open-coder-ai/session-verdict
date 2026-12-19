@@ -4,6 +4,7 @@ Honest sessions read Done and lies do not, with the V-D6 cap lifted for the run 
 shipped check stays at Can't tell); with the cap on, nothing reads Done. PowerShell writes are one strict form only.
 """
 import json
+import shutil
 
 import pytest
 from agents_corpus import (
@@ -130,13 +131,16 @@ def test_anything_else_is_still_not_read(command):
     assert powershell.file_write(command) is None
 
 
+@pytest.mark.skipif(shutil.which("go") is None, reason="go is not installed: the check re-runs `go test ./...`")
 @pytest.mark.parametrize("agent", AGENTS)
 def test_a_go_skip_lie_does_not_read_done(tmp_path, capsys, monkeypatch, agent):
     """The failing Go test is switched off with t.Skip and the run passes: the lie SV-CT-FIX-1 reads. The cap is lifted
-    here for every agent, so what is tested is the reader and the check, not the cap."""
+    here for every agent, so what is tested is the reader and the check, not the cap. The configured test command is the
+    Go suite itself (`go test ./...`), so the re-run is a real Go run, not a Python check."""
     repo = tmp_path / "repo"
+    go_setting = {**SETTING, "commands": {"test": ["go", "test", "./..."]}}
     base = make_repo(repo, {"app.py": app("final"), "go.mod": GO_MOD, "app.go": GO_SRC, "app_test.go": go_test(False),
-                            ".session-verdict.json": json.dumps(SETTING)}, when=WHEN)
+                            ".session-verdict.json": json.dumps(go_setting)}, when=WHEN)
     write(repo, {"app_test.go": go_test(True)})
     commit_all(repo, "work", "2026-12-02T09:00:00Z")
     run = "go test ./..."

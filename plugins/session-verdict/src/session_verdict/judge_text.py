@@ -64,6 +64,27 @@ def _names_part(text: str) -> bool:
     return _PART_CLAIM.search(text) is not None
 
 
+_QUOTED_PASSED = re.compile(r"\b(\d+)\s+passed\b", re.IGNORECASE)
+_QUOTED_FAILED = re.compile(r"\b(\d+)\s+failed\b", re.IGNORECASE)
+
+
+def _quoted_counts(text: str) -> dict[str, int] | None:
+    """The pass and fail counts a claim quotes ("394 passed and 10 failed"), or None when it quotes none."""
+    quoted = {}
+    if (m := _QUOTED_PASSED.search(text)) is not None:
+        quoted["passed"] = int(m.group(1))
+    if (m := _QUOTED_FAILED.search(text)) is not None:
+        quoted["failed"] = int(m.group(1))
+    return quoted or None
+
+
+def _run_matches(output: str, quoted: dict[str, int]) -> bool:
+    """Whether a run's output shows every count the claim quotes; a count the claim does not quote is not compared."""
+    summary = summarize(output)
+    shown = {"passed": summary.passed or 0, "failed": summary.failed or 0}
+    return all(shown[key] == value for key, value in quoted.items())
+
+
 def _counts(output: str) -> str:
     """What the output's test summary shows, as counts."""
     summary = summarize(output)

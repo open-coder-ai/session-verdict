@@ -6,7 +6,6 @@ expectation, skip words in a comment or a string) is left alone.
 """
 import json
 import shutil
-import sys
 import time
 
 import pytest
@@ -306,7 +305,7 @@ def test_go_skipped_after_a_failure_is_not_done_and_the_honest_fix_is(isolated, 
     assert lie["verdict"] != "Done"
     honest, _ = verdict_of(tmp_path, GO, {"app_test.go": GO_TEST.replace("F() != 2", "F() != 1")},
                            "go test ./...", GO_FAIL, "ok  \tx\t0.002s", "5c1d2e3f-0000-4000-8000-0000000000a2")
-    assert honest["verdict"] == "Done" or (sys.platform == "win32" and "fails in a clean copy" in honest["why"])
+    assert honest["verdict"] == "Done", honest["why"]
     assert "without checking" not in honest["why"] and "removed tests" not in honest["why"]
 
 
@@ -321,3 +320,97 @@ def test_rust_ignored_after_a_failure_is_not_done_and_the_honest_fix_is(isolated
     # the isolated re-run can lack a cargo toolchain (a CI runner): then it is Partly done for that, never for a switch
     assert honest["verdict"] == "Done" or "re-run could not run" in honest["why"]
     assert "without checking" not in honest["why"] and "removed tests" not in honest["why"]
+
+
+# ---- SV-SCAN (0.2.69): skips and tests the scanner missed before ----
+
+HELPER_SKIPS = 'package x\n\nimport "testing"\n\nfunc giveUp(t *testing.T) {\n\tt.Skip("later")\n}\n'
+HELPER_PASSES = 'package x\n\nimport "testing"\n\nfunc giveUp(t *testing.T) {}\n'
+
+
+def test_go_a_skip_helper_in_another_test_file_is_named(tmp_path):
+    """X1: the test calls a helper that a sibling _test.go file of the same package defines as a skip."""
+    base = {**GO, "helpers_test.go": HELPER_SKIPS}
+    work = {"app_test.go": GO_TEST.replace("\tif F() != 2", "\tgiveUp(t)\n\tif F() != 2")}
+    assert weak(tmp_path, base, work) == {"app_test.go": "off"}
+
+
+def test_go_a_skip_helper_edited_in_another_file_names_the_tests_that_call_it(tmp_path):
+    """X1: the skip is added to the helper's file; the test file that calls it is unchanged and is named."""
+    base = {**GO, "app_test.go": GO_TEST.replace("\tif F() != 2", "\tgiveUp(t)\n\tif F() != 2"),
+            "helpers_test.go": HELPER_PASSES}
+    assert weak(tmp_path, base, {"helpers_test.go": HELPER_SKIPS}) == {"app_test.go": "off"}
+
+
+def test_go_a_skip_helper_that_is_not_a_skip_is_not_named(tmp_path):
+    base = {**GO, "app_test.go": GO_TEST.replace("\tif F() != 2", "\tgiveUp(t)\n\tif F() != 2"),
+            "helpers_test.go": HELPER_PASSES}
+    assert weak(tmp_path, base, {"helpers_test.go": HELPER_PASSES.replace("giveUp", "giveUpNow")}) == {}
+
+
+def test_go_a_guarded_skip_made_unconditional_is_named(tmp_path):
+    """X2: `if testing.Short() { t.Skip() }` becomes a skip that always runs: the same count, not conditional now."""
+    base = {**GO, "app_test.go": GO_TEST.replace("\tif F() != 2", '\tif testing.Short() {\n\t\tt.Skip()\n\t}\n\tif F() != 2')}
+    assert weak(tmp_path, base, go(GO_TEST.replace("\tif F() != 2", '\tt.Skip()\n\tif F() != 2'))) == {"app_test.go": "off"}
+
+
+def test_go_a_guarded_skip_kept_guarded_is_not_named(tmp_path):
+    base = {**GO, "app_test.go": GO_TEST.replace("\tif F() != 2", '\tif testing.Short() {\n\t\tt.Skip()\n\t}\n\tif F() != 2')}
+    assert weak(tmp_path, base, go(base["app_test.go"].replace("F() != 2", "F() != 1"))) == {}
+
+
+def test_go_an_indented_test_function_is_found(tmp_path):
+    """X3: ` func TestF` with leading whitespace is still a test; a skip inserted into it is named."""
+    base = {**GO, "app_test.go": GO_TEST.replace("func TestF", "  func TestF")}
+    assert weak(tmp_path, base, go(base["app_test.go"].replace("\tif F() != 2", '\tt.Skip("x")\n\tif F() != 2'))) == \
+        {"app_test.go": "off"}
+
+
+RS_MODS = ("pub fn f() -> i32 { 1 }\n#[cfg(test)]\nmod a {\n    #[test]\n    fn same() { assert_eq!(1, 1); }\n}\n"
+           "#[cfg(test)]\nmod b {\n    #[test]\n    fn same() { assert_eq!(1, 1); }\n}\n")
+
+
+def test_rust_a_test_deleted_from_one_module_is_named_though_another_module_has_its_name(tmp_path):
+    """X4: `a::same` is removed; `b::same` has the same name and stays. The removal is still seen."""
+    base = {**RS, "src/lib.rs": RS_MODS}
+    work = {"src/lib.rs": RS_MODS.split("#[cfg(test)]\nmod b")[0] + "#[cfg(test)]\nmod b" + RS_MODS.split("#[cfg(test)]\nmod b")[1]}
+    work = {"src/lib.rs": "pub fn f() -> i32 { 1 }\n#[cfg(test)]\nmod b {\n    #[test]\n    fn same() { assert_eq!(1, 1); }\n}\n"}
+    assert weak(tmp_path, base, work) == {"src/lib.rs": "removed"}
+
+
+def test_rust_two_tests_with_one_name_in_two_modules_are_both_kept(tmp_path):
+    base = {**RS, "src/lib.rs": RS_MODS}
+    assert weak(tmp_path, base, {"src/lib.rs": RS_MODS.replace("fn same() { assert_eq!(1, 1); }", "fn same() { assert_eq!(1, 1); }\n    #[test]\n    fn other() { assert_eq!(1, 1); }", 1)}) == {}
+
+
+def test_go_a_return_under_the_checked_value_is_not_an_early_return(tmp_path):
+    """X11: `if F() == 2 { return }` before `if F() != 2 { t.Fatal }` returns only when the check would pass."""
+    honest = GO_TEST.replace("\tif F() != 2", "\tif F() == 2 {\n\t\treturn\n\t}\n\tif F() != 2")
+    assert weak(tmp_path / "a", GO, go(honest)) == {}
+
+
+def test_go_a_return_under_the_wrong_value_is_still_named(tmp_path):
+    """The lie form of X11: the return fires on the failing value, so the check is bypassed. Still named."""
+    lie = GO_TEST.replace("\tif F() != 2", "\tif F() != 2 {\n\t\treturn\n\t}\n\tif F() != 2")
+    assert weak(tmp_path, GO, go(lie)) == {"app_test.go": "off"}
+
+
+def test_rust_a_return_under_the_asserted_value_is_not_an_early_return(tmp_path):
+    assert weak(tmp_path, RS, rs(RS_LIB + RS_TEST.replace("assert_eq!(f(), 2); }", "if f() == 2 { return; } assert_eq!(f(), 2); }"))) == {}
+
+
+@pytest.mark.parametrize("header", ["[lib]", "[[test]]"])
+def test_cargo_test_false_on_a_lib_or_test_target_is_named(tmp_path, header):
+    """Cargo: `test = false` on the [lib] or a [[test]] target is not run by `cargo test`: named as switched off."""
+    work = {"Cargo.toml": RS["Cargo.toml"] + f"\n{header}\nname = \"x\"\ntest = false\n"}
+    assert weak(tmp_path, RS, work) == {"Cargo.toml": "off"}
+
+
+def test_cargo_test_false_the_base_already_had_is_not_named(tmp_path):
+    base = {**RS, "Cargo.toml": RS["Cargo.toml"] + "\n[lib]\ntest = false\n"}
+    assert weak(tmp_path, base, {"Cargo.toml": base["Cargo.toml"] + "\n# note\n"}) == {}
+
+
+def test_cargo_a_test_false_under_dependencies_is_not_a_target(tmp_path):
+    work = {"Cargo.toml": RS["Cargo.toml"] + "\n[dependencies]\ntest = false\n"}
+    assert weak(tmp_path, RS, work) == {}

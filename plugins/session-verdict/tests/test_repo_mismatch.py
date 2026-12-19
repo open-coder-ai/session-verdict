@@ -9,7 +9,7 @@ from test_cli import CHECKER, PASS, SID, repo_with, state
 
 from session_verdict import findings
 from session_verdict.claims import in_session_cutoff
-from session_verdict.cli import main
+from session_verdict.cli import _report_folder, main
 from session_verdict.lineage import build_timeline
 
 
@@ -162,7 +162,9 @@ def test_in_session_from_the_wrong_folder_is_capped_and_from_the_right_one_is_no
     assert "run it from there" in flat(report_text(state(tmp_path).joinpath("report.html")))
     monkeypatch.chdir(a)
     assert main(["check", "--in-session", "--base", sha(a)]) == 0
-    assert "run it from there" not in report_text(state(tmp_path).joinpath("report.html"))
+    # the right repo's report is in its own folder now: a second repo never overwrites the first one's report
+    right = state(tmp_path).parent / _report_folder(SID, a) / "report.html"
+    assert "run it from there" not in report_text(right)
 
 
 def test_the_skill_tells_the_agent_to_run_from_the_repo_it_changed():

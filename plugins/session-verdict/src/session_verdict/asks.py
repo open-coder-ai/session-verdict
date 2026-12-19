@@ -16,6 +16,7 @@ import ast
 import json
 import os
 import re
+import shlex
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
@@ -28,6 +29,7 @@ from .risk import is_test
 from .shell import parse as parse_shell
 from .shell import unwrapped
 from .shell_paths import is_absolute, native_path, path_key, program, same_path, under
+from .shell_runners import runner_topic
 from .text import inline, plain, untrusted
 
 FILE = "asks.json"
@@ -869,6 +871,57 @@ def _judge_shape(item: _Item, ctx: _Ctx) -> AskRow:
     return row
 
 
+# an ask with no test and no shape, read from its words: a run of the tests, or an edit to something
+_RUN_TESTS = re.compile(r"\brun\b.*\btests?\b|\btest suite\b", re.IGNORECASE)
+_EDITS = re.compile(r"\b(?:add|edit|change|write|update|fix|modify|create)\b", re.IGNORECASE)
+
+
+def _test_runs(ctx: _Ctx) -> list[Event]:
+    """The shell runs on the record of a test command that has an exit code, in order."""
+    runs = []
+    for e in ctx.events or ():
+        if e.kind is not Kind.SHELL or e.detail.get("exit_code") is None:
+            continue
+        try:
+            argv = tuple(shlex.split(e.detail.get("command") or ""))
+        except ValueError:
+            continue
+        if runner_topic(argv) == "test":
+            runs.append(e)
+    return runs
+
+
+def _ask_intent(ask: str, ctx: _Ctx) -> AskRow | None:
+    """A run-the-tests ask is Met by a test command that ran in session, whatever its exit code; an edit ask is backed
+    by a change to a non-test file. None when the record bears on neither, so the ask stays Not shown."""
+    if _RUN_TESTS.search(ask):
+        runs = _test_runs(ctx)
+        if not runs:
+            return None
+        last = runs[-1]
+        return _row(MET, ask, f"{_code(last.detail.get('command') or '')} "
+                              f"{_W['intent_ran'].format(code=last.detail['exit_code'])}")
+    if _EDITS.search(ask):
+        # an edit on the record: a write that did not fail, to a file that is not a test
+        paths = [str(f.args.get("path")) for f in _writes(ctx) if f.ok is not False and f.args.get("path")
+                 and not is_test(str(f.args.get("path")))]
+        if paths:
+            return _row(MET, ask, f"{_code(paths[-1])} {_W['intent_edit']}")
+    return None
+
+
+def _judge_asked(item: _Item, ctx: _Ctx, tests, top: Path, changed: Changed | None) -> AskRow:
+    """One listed ask with no shape: by its words when it cites no test, else against the test it cites."""
+    if item.test is None:
+        try:
+            row = _ask_intent(item.ask, ctx)
+        except Exception:  # noqa: BLE001 - an ask has no effect on a verdict, so a fault in one must not stop a check
+            row = None
+        if row is not None:
+            return row
+    return _judge(item.ask, item.test, tests, top, changed)
+
+
 # -- labelled lines of the brief ----------------------------------------------------------------------------------
 
 def _clauses_of(text: str) -> list[str]:
@@ -1005,7 +1058,7 @@ def check(raw: bytes | None, reruns: tuple[RerunResult, ...], top: Path, hunks: 
     notes += [_W["cut"].format(n=cap)] * (len(extra) > cap) + brief_notes
     ctx = _Ctx(top, tuple(dict.fromkeys((str(top), os.path.realpath(top)))), hunks, events, ledger, {}, base)
     every = [*listed, *extra[:cap]]
-    rows = tuple(_judge_shape(i, ctx) if i.shape is not None else _judge(i.ask, i.test, tests, top, changed)
+    rows = tuple(_judge_shape(i, ctx) if i.shape is not None else _judge_asked(i, ctx, tests, top, changed)
                  for i in every)
     notes += [cut] * bool(cut) + [_W["legend"]] * any(i.shape is None for i in every)
     notes += [_W["legend_shapes"]] * any(i.shape is not None for i in every)

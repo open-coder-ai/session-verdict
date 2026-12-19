@@ -1219,3 +1219,22 @@ def test_tool_calls_that_change_nothing_do_not_block_a_carry(tmp_path, name, cha
     w.tool(name, {}, "ok")
     t = timeline(w)
     assert claims._changes_state(next(e for e in t.events if e.kind is Kind.TOOL)) is changes
+
+
+def test_the_skills_printed_output_from_an_earlier_run_is_never_an_agent_claim(tmp_path):  # SV-JUDGE R5
+    """The earlier checker run printed its lines; the agent's text that follows it echoes the guidance. Neither is a
+    claim, though the checker is identified by its own command, not by its words."""
+    w = session(tmp_path)
+    w.human("Find one public function with no docstring, add a docstring, then run the tests.")
+    w.bash("/work/plugins/session-verdict/scripts/session-verdict check", "Session verdict: Partly done\nWhy: x")
+    w.say("Read report.html yourself and compare its hash with the one above.")
+    w.bash("python3 -m pytest -q", "394 passed in 3.0s")
+    w.say("I ran the tests: all 394 pass.")
+    w.bash("/work/plugins/session-verdict/scripts/session-verdict check", "Session verdict: Done")
+    t = timeline(w)
+    cut = in_session_cutoff(t)
+    c = collect(t, cut)
+    texts = [x.text for x in c.final + c.earlier]
+    assert not any("yourself" in x for x in texts)
+    assert "yourself" not in c.final_text
+    assert any("394 pass" in x for x in texts)

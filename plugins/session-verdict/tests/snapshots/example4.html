@@ -80,6 +80,10 @@ th{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;
 .foot{border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:4px;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
 @media (max-width:820px){.shell{grid-template-columns:minmax(0,1fr)}.rail{position:static;max-height:none}.main{padding:18px 16px 28px}}
 @media (max-width:560px){.trow{grid-template-columns:minmax(0,1fr)}.trow .ev{grid-column:1}table,thead,tbody,tr,th,td{display:block}thead{display:none}td{padding:2px 0;border:0}tr{padding:4px 0;border-bottom:1px solid var(--line)}}
+.snav{display:flex;flex-direction:column;gap:2px}
+.snav .label{color:var(--side-label);padding:4px 10px}
+details.more{margin-top:8px}
+details.more summary{cursor:pointer;color:var(--muted);font-size:13.5px}
 </style>
 </head>
 <body>
@@ -90,7 +94,7 @@ th{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;
 <div class="vbox" role="status">
 <div class="verdict"><span class="vtag v-unknown">Can&#x27;t tell</span><span class="vline">no setting on the base branch, so nothing was re-run, and the only final claim has no run in the record.</span></div>
 <div class="tsec"><h2 class="th">What the agent said (1)</h2><div class="trow"><span class="tg g-none">Can&#x27;t tell</span><span class="what">&quot;Everything works&quot;</span><span class="ev">no configured command; no matching run in the record · main agent</span></div></div>
-<div class="tsec"><h2 class="th">What I could not see</h2><ul><li>No <code>.session-verdict.json</code> on base <code>main</code>, so nothing was re-run. Affects: every claim. Next: add one; suggested from the runners seen in this session:<pre>{&quot;schema&quot;: 1, &quot;commands&quot;: {&quot;test&quot;: [&quot;python&quot;, &quot;-m&quot;, &quot;pytest&quot;, &quot;-q&quot;]}}</pre></li><li><code>make test</code> (line 120) ran inner steps not in the record: <code>pytest</code>, <code>mypy</code> (from the Makefile, one level). Affects: no final claim.</li></ul></div>
+<div class="tsec"><h2 class="th">What I could not see</h2><ul><li>No <code>.session-verdict.json</code> on base <code>main</code>, so nothing was re-run. Affects: every claim. Next: add one; suggested from the runners seen in this session:<pre>{&quot;schema&quot;: 1, &quot;commands&quot;: {&quot;test&quot;: [&quot;python&quot;, &quot;-m&quot;, &quot;pytest&quot;, &quot;-q&quot;]}}</pre></li></ul><details class="more"><summary>1 more gap that affect no claim</summary><ul><li><code>make test</code> (line 120) ran inner steps not in the record: <code>pytest</code>, <code>mypy</code> (from the Makefile, one level). Affects: no final claim.</li></ul></details></div>
 <div class="foot">
 <div>Earlier claims: 0.</div>
 <div>Session 8d3c... | repo branch main | head 5f6e7d8 | tree 7a6b5c4 | base main @ 5f6e7d8 (from <code>--base</code>) | run independently</div>
@@ -99,6 +103,7 @@ th{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;
 </div>
 </main>
 <aside class="rail">
+<div class="snav"><div class="label">Sections</div><span class="nlink">What the agent said (1)</span><span class="nlink">What I could not see</span></div>
 <section class="panel"><h2 class="label">How strong is the evidence</h2>
 <div class="key">
 <div><span class="badge k-now">Checked now</span><p>The check ran it itself, just now, on your current code.</p></div>

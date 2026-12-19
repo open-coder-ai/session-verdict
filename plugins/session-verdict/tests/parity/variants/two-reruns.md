@@ -27,10 +27,6 @@
 
 Every report matches its own record.
 
-## Next
-
-Write the PR description. After the check, write it with the skill's Next step from the Final claims rows "All 46 tests pass" and "Lint is clean", the Re-runs table and the Read before you commit table.
-
 ## What I could not see
 
 Nothing.

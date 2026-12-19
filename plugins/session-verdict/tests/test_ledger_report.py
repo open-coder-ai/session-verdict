@@ -1,4 +1,5 @@
 """The ledger section of report.html: shown only when there are claim rows, and nothing else on the page changes."""
+import re
 from dataclasses import replace
 
 import pytest
@@ -36,7 +37,9 @@ def test_a_ledger_with_claims_adds_one_section_and_changes_no_other_part():
     assert page.count('<h2 class="th">') == base.count('<h2 class="th">') + 1
     start = page.index('<div class="tsec"><h2 class="th">Actions claimed')
     end = page.index('<div class="tsec">', start + 10)
-    assert page[:start] + page[end:] == base
+    # the sidebar names the section it now has: that entry is part of the section, so it is taken out here
+    sidebar = re.compile(r'<span class="nlink">Actions claimed \(\d+\)</span>')
+    assert page[:start] + sidebar.sub("", page[end:]) == base
     for want in ("In session", "Failed", "Can&#x27;t tell", "1 matched, 1 failed, 1 can&#x27;t tell",
                  "They do not change the verdict", "not judged as missing"):
         assert want in page

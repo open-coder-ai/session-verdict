@@ -100,7 +100,7 @@ Met is not proof against a session that deliberately tampers with pytest; it re-
 
 ### 7. Next
 
-Send the agent a fix message. After the check, write it with the skill's Next step from Needs your attention item 1 and the What the agent said row "I added tests for the export and they pass".
+Fix these, then re-run the checks and report the exact result: (1) **`test` fails now.** Passed in session (record line 8), fails in a clean copy: exit 1. The session run likely depended on something outside the repo.
 
 > **Shows.** What to do now. With Partly done or Not done: send the agent a fix message. With Done: write the PR description. It names the rows to write from (here, item 1 of Needs your attention and one claim row). It is printed only when it can name a row.
 >
@@ -109,6 +109,8 @@ Send the agent a fix message. After the check, write it with the skill's Next st
 > **You.** Send the fix message to the agent, or use the PR description. Compare either with the rows it names.
 
 ### 8. What I could not see
+
+No gap affects a claim.
 
 - 3 asks were not checked (Not shown or Can't tell): "CSV export of the invoices table", "Include the tax column", "Export only rows matching the 'filters'". Affects: no final claim.
 

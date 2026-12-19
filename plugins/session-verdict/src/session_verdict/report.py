@@ -145,35 +145,14 @@ def _numbers_text(texts: list[str]) -> str:
 
 
 def next_note(outcome: Outcome) -> str | None:
-    """The NEXT line: which rows a fix message or PR description is written from. No message is built here.
-
-    The words themselves come from the skill, each line quoting a row; this only names the rows (an attention item by its number, a claim by its quoted text), so each
-    row's text is printed once, where it already is. Can't tell has no NEXT; so has a verdict with no row to name.
-    """
-    verdict = outcome.decision.verdict
-    judged = outcome.judgements
-    if verdict in (Verdict.PARTLY, Verdict.NOT_DONE):
-        kind, rows = "fix", []
-        if outcome.decision.attention:
-            rows.append(_named(_NEXT["attention"], list(range(1, len(outcome.decision.attention) + 1))))
-        bad = [claim_text(j.claim.text) for j in judged
-               if j.level in (Level.FAILED, Level.STALE, Level.NOT_BACKED)]
-        if bad:
-            rows.append(_quoted(_NEXT["claims_fix"], bad))
-    elif verdict is Verdict.DONE:
-        kind, rows = "pr", []
-        good = [claim_text(j.claim.text) for j in judged if j.level in (Level.CHECKED_NOW, Level.IN_SESSION)]
-        if good:
-            rows.append(_quoted(_NEXT["claims_pr"], good))
-        if outcome.reruns:
-            rows.append(_NEXT["reruns"])
-        if outcome.read_first is not None and outcome.read_first.rows:
-            rows.append(_NEXT["read_first"])
-    else:
+    """The NEXT section: a message the person can paste to the agent, built from the Needs your attention items, or
+    None when there is nothing to ask (a Done verdict, or no attention item). Each item is named by its number and
+    its first line only, so the message stays short; the items themselves are printed once, in their own section."""
+    if outcome.decision.verdict not in (Verdict.PARTLY, Verdict.NOT_DONE) or not outcome.decision.attention:
         return None
-    if not rows:
-        return None
-    return _NEXT[kind].format(rows=", ".join(rows[:-1]) + (" and " if len(rows) > 1 else "") + rows[-1])
+    items = [" ".join(item.split("\n\n")[0].split()) for item in outcome.decision.attention]
+    named = " ".join(f"({n}) {text}" for n, text in enumerate(items, 1))
+    return ("Fix these, then re-run the checks and report the exact result: " + named)
 
 
 def read_first_parts(read_first: ReadFirst) -> tuple[list[tuple[str, str, str]], list[str]]:

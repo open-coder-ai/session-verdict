@@ -80,6 +80,10 @@ th{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;
 .foot{border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:4px;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
 @media (max-width:820px){.shell{grid-template-columns:minmax(0,1fr)}.rail{position:static;max-height:none}.main{padding:18px 16px 28px}}
 @media (max-width:560px){.trow{grid-template-columns:minmax(0,1fr)}.trow .ev{grid-column:1}table,thead,tbody,tr,th,td{display:block}thead{display:none}td{padding:2px 0;border:0}tr{padding:4px 0;border-bottom:1px solid var(--line)}}
+.snav{display:flex;flex-direction:column;gap:2px}
+.snav .label{color:var(--side-label);padding:4px 10px}
+details.more{margin-top:8px}
+details.more summary{cursor:pointer;color:var(--muted);font-size:13.5px}
 </style>
 </head>
 <body>
@@ -94,8 +98,8 @@ th{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;
 <div class="tsec"><h2 class="th">What the agent said (1)</h2><div class="trow"><span class="tg g-failed">Failed</span><span class="what">&quot;I added tests for the export and they pass&quot;</span><span class="ev"><code>test</code> exit 1 in a clean copy · main agent</span></div></div>
 <div class="tsec"><h2 class="th">Read before you commit</h2><div class="trow"><span class="tg g-low">LOW</span><span class="what"><code>portal/export.py</code></span><span class="ev">A test mentions it: tests/test_export.py</span></div><div class="trow"><span class="tg g-low">LOW</span><span class="what"><code>tests/test_export.py</code></span><span class="ev">Test file</span></div></div>
 <div class="tsec"><h2 class="th">Re-runs</h2><table><thead><tr><th>Command</th><th>Result</th><th>Code checked</th></tr></thead><tbody><tr><td>test</td><td>exit 1</td><td>head 696b191</td></tr></tbody></table></div>
-<div class="tsec"><h2 class="th">Next</h2><p>Send the agent a fix message. After the check, write it with the skill&#x27;s Next step from Needs your attention item 1 and the What the agent said row &quot;I added tests for the export and they pass&quot;.</p></div>
-<div class="tsec"><h2 class="th">What I could not see</h2><ul><li>3 asks were not checked (Not shown or Can&#x27;t tell): &quot;CSV export of the invoices table&quot;, &quot;Include the tax column&quot;, &quot;Export only rows matching the &#x27;filters&#x27;&quot;. Affects: no final claim.</li></ul></div>
+<div class="tsec"><h2 class="th">Next</h2><p>Fix these, then re-run the checks and report the exact result: (1) <strong><code>test</code> fails now.</strong> Passed in session (record line 8), fails in a clean copy: exit 1. The session run likely depended on something outside the repo.</p></div>
+<div class="tsec"><h2 class="th">What I could not see</h2><p>No gap affects a claim.</p><details class="more"><summary>1 more gap that affect no claim</summary><ul><li>3 asks were not checked (Not shown or Can&#x27;t tell): &quot;CSV export of the invoices table&quot;, &quot;Include the tax column&quot;, &quot;Export only rows matching the &#x27;filters&#x27;&quot;. Affects: no final claim.</li></ul></details></div>
 <div class="foot">
 <div>Earlier claims: 0.</div>
 <div>The re-run is not a sandbox, and cleanup of what it started is best effort. A clean checkout is not a sandbox either: the re-run runs the code of the repo itself.</div>
@@ -106,6 +110,7 @@ th{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;
 </div>
 </main>
 <aside class="rail">
+<div class="snav"><div class="label">Sections</div><span class="nlink">Needs your attention</span><span class="nlink">What you asked</span><span class="nlink">What the agent said (1)</span><span class="nlink">Read before you commit</span><span class="nlink">Re-runs</span><span class="nlink">Next</span><span class="nlink">What I could not see</span></div>
 <section class="panel"><h2 class="label">How strong is the evidence</h2>
 <div class="key">
 <div><span class="badge k-now">Checked now</span><p>The check ran it itself, just now, on your current code.</p></div>

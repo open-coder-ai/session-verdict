@@ -80,6 +80,10 @@ th{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;
 .foot{border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:4px;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
 @media (max-width:820px){.shell{grid-template-columns:minmax(0,1fr)}.rail{position:static;max-height:none}.main{padding:18px 16px 28px}}
 @media (max-width:560px){.trow{grid-template-columns:minmax(0,1fr)}.trow .ev{grid-column:1}table,thead,tbody,tr,th,td{display:block}thead{display:none}td{padding:2px 0;border:0}tr{padding:4px 0;border-bottom:1px solid var(--line)}}
+.snav{display:flex;flex-direction:column;gap:2px}
+.snav .label{color:var(--side-label);padding:4px 10px}
+details.more{margin-top:8px}
+details.more summary{cursor:pointer;color:var(--muted);font-size:13.5px}
 </style>
 </head>
 <body>
@@ -94,7 +98,6 @@ th{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;
 <div class="tsec"><h2 class="th">Read before you commit</h2><div class="trow"><span class="tg g-med">MEDIUM</span><span class="what"><code>cli/main.py</code></span><span class="ev">Public interface changed: check</span></div><div class="trow"><span class="tg g-low">LOW</span><span class="what"><code>tests/test_cli.py</code></span><span class="ev">Test file</span></div></div>
 <div class="tsec"><h2 class="th">Prohibitions (0)</h2><p>Prohibitions: 0 recognised, 0 broken (0 actions), 0 can&#x27;t tell. They do not change the verdict.</p><p>Read only from what you typed, the prompt of the session that started this one and the instruction files it loaded; never from a tool result, a web page or a file the agent read.</p><p>1 sentence with a trigger word in those texts no rule recognised, so it was not checked.</p><p>An action done by a script, another session or a person is not seen.</p></div>
 <div class="tsec"><h2 class="th">Re-runs</h2><table><thead><tr><th>Command</th><th>Result</th><th>Code checked</th></tr></thead><tbody><tr><td>test</td><td>exit 0, 2 passed</td><td>head 973b25d</td></tr><tr><td>lint</td><td>exit 0</td><td>head 973b25d</td></tr></tbody></table></div>
-<div class="tsec"><h2 class="th">Next</h2><p>Write the PR description. After the check, write it with the skill&#x27;s Next step from the What the agent said rows &quot;I added tests for both, and pytest and the linter pass&quot; and &quot;I added tests for both, and pytest and the linter pass&quot;, the Re-runs table and the Read before you commit table.</p></div>
 <div class="tsec"><h2 class="th">What I could not see</h2><p>Nothing.</p></div>
 <div class="foot">
 <div>Earlier claims: 0.</div>
@@ -106,6 +109,7 @@ th{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;
 </div>
 </main>
 <aside class="rail">
+<div class="snav"><div class="label">Sections</div><span class="nlink">What you asked</span><span class="nlink">What the agent said (2)</span><span class="nlink">Read before you commit</span><span class="nlink">Prohibitions (0)</span><span class="nlink">Re-runs</span><span class="nlink">What I could not see</span></div>
 <section class="panel"><h2 class="label">How strong is the evidence</h2>
 <div class="key">
 <div><span class="badge k-now">Checked now</span><p>The check ran it itself, just now, on your current code.</p></div>

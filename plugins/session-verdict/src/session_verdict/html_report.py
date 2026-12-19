@@ -72,6 +72,18 @@ def _section(title: str, body: str) -> str:
     return f'<div class="tsec"><h2 class="th">{title}</h2>{body}</div>'
 
 
+def _outline(parts: list[str]) -> str:
+    """The sidebar's outline: the titles of the sections this page has, in its order. A section that is not on the
+    page is not named anywhere on it."""
+    titles = re.findall(r'<div class="tsec"><h2 class="th">(.*?)</h2>', "\n".join(parts))
+    return "".join(f'<span class="nlink">{title}</span>' for title in titles)
+
+
+def _affects_a_claim(line: str) -> bool:
+    """A gap that names a claim: its line says Affects, and not that it affects no final claim."""
+    return "Affects: " in line and "Affects: no final claim" not in line
+
+
 def _list(tag: str, lines: tuple[str, ...]) -> str:
     """A numbered or bulleted list; a block after a blank line in an item is shown as preformatted text."""
     items = []
@@ -207,7 +219,12 @@ def render_html(outcome: Outcome) -> str:
     if note is not None:
         parts.append(_section("Next", f"<p>{_inline(note)}</p>"))
     unseen = (*decision.could_not_see, *unseen_lines(outcome))
-    seen = _list("ul", unseen) if unseen else "<p>Nothing.</p>"
+    named = tuple(line for line in unseen if _affects_a_claim(line))
+    rest = tuple(line for line in unseen if not _affects_a_claim(line))
+    seen = _list("ul", named) if named else ("<p>No gap affects a claim.</p>" if rest else "<p>Nothing.</p>")
+    if rest:
+        seen += (f'<details class="more"><summary>{len(rest)} more gap{"s" if len(rest) > 1 else ""} '
+                 f'that affect no claim</summary>{_list("ul", rest)}</details>')
     parts.append(_section("What I could not see", seen))
     footer = "\n".join(f"<div>{_inline(line)}</div>" for line in _footer(outcome).split("\n"))
     values = {
@@ -215,6 +232,7 @@ def render_html(outcome: Outcome) -> str:
         "__VERDICT_CLASS__": _VERDICT_CLASS[decision.verdict],
         "__VERDICT__": _text(decision.verdict.value),
         "__WHY__": _inline(decision.why),
+        "__NAV__": _outline(parts),
         "__SECTIONS__": "\n".join(parts),
         "__FOOTER__": footer,
         "__FORBIDDEN__": _forbidden_line(outcome),

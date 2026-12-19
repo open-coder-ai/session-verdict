@@ -5,7 +5,9 @@ which is every repo that carries git hooks of its own. The copy is made by an em
 """
 import os
 import stat
+import subprocess
 import sys
+import warnings
 from pathlib import Path
 
 from gitfix import commit_all, make_repo, run, write
@@ -59,6 +61,21 @@ def test_the_copy_of_such_a_repo_has_its_own_empty_hooks_folder_and_no_tie_to_th
     assert run(dest, "remote").strip() == ""
     assert run(dest, "tag").split() == ["v1"]  # the real repo's tags and branches are in the copy
     assert not marker.exists()
+
+
+def test_the_fixture_is_one_that_a_plain_clone_is_refused_on_new_git(tmp_path):
+    """Proves the fixture reproduces R1: on git 2.45.1 or newer a plain clone of it is refused, and the git version
+    the run used is printed in the warnings summary so a CI log shows whether this ran on such a git."""
+    repo, _ = repo_with_hooks_folder(tmp_path)
+    version = run(tmp_path, "--version").strip()
+    numbers = tuple(int(n) for n in version.split()[2].split(".")[:3] if n.isdigit())
+    warnings.warn(f"R1 evidence: {version} on {sys.platform}", stacklevel=1)
+    done = subprocess.run(["git", "clone", "-q", "--no-local", "--no-checkout", "--", str(repo), str(tmp_path / "plain")],
+                          capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+    if numbers >= (2, 45, 1):
+        assert done.returncode != 0 and "hookspath" in done.stderr.lower()
+    else:
+        assert done.returncode == 0  # older git has no such refusal
 
 
 def test_a_commit_made_on_another_branch_is_in_the_copy(tmp_path):

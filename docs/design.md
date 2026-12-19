@@ -354,7 +354,7 @@ checker's own tool calls and everything after the call are left out of the judge
   allow=always` on a partial clone ran a shell in the lazy fetch. Instead of a longer deny list every git process
   gets `GIT_CONFIG_COUNT/KEY/VALUE` (command-line config outranks the repo's own): `core.fsmonitor=false`,
   `core.hooksPath=<empty folder>`, `protocol.allow=never`, `protocol.ext.allow=never`, `protocol.file.allow=never`
-  (`user` only for the one local clone the re-run copy makes), the global ignore file; plus `GIT_NO_LAZY_FETCH=1`
+  (`user` only for the one local fetch the re-run copy makes), the global ignore file; plus `GIT_NO_LAZY_FETCH=1`
   (git 2.44 and later; older git is covered by the protocol keys). A diff that needs a missing partial-clone object
   now fails as git failed rather than fetching. A repo's `.git/config` itself cannot be ignored by git, so the
   deny-list guard stays and now runs on every call. The flaky 3.10 `test_planted_repo_config_runs_nothing[filter.x.clean]`
@@ -378,6 +378,17 @@ checker's own tool calls and everything after the call are left out of the judge
   a blob held only by a planted alternate was readable in the copy). The clone is now `--no-local`, which sends the
   objects through the pack transport; the copy has no alternates file and holds its own objects. A repo whose own
   objects live in an alternate still copies.
+- **The copy is an empty repo and a fetch, not a clone (SV-REAL-2, R1).** Changed 2026-12-19: newer git (2.45.1 and
+  later) refuses to clone a repo whose own config sets a hooks folder ("active core.hooksPath found in the local
+  repository config"), which is every repo that carries git hooks of its own; on the first real Windows run (0.2.63) the
+  re-run never ran there. The copy is now `git init --template=` into the new folder (no template, so no sample hooks),
+  the copy's own `core.hookspath` set to its empty folder, and one `git fetch` of the real repo's `HEAD`, branches and
+  tags through the same pack transport (`--no-tags`, `--no-write-fetch-head`, `protocol.file.allow=user` for that one
+  call). Chosen over a clone with other flags because the fetch reads nothing from the real repo's config, so no key of
+  it can refuse the copy or reach it; a fetch writes no `origin` remote, no `FETCH_HEAD`, no alternates and (the reflog
+  is removed as before) no line saying where it came from. The hooks folder is never set to the repo's value, no hook
+  runs, and no `protocol.*.allow=never` setting is relaxed beyond the one `user` it already had. A test builds a repo
+  whose config names a folder of hooks that leave a marker, and runs the re-run: it runs, and no marker exists.
 - **No git hooks in the copy.** Every git command on the copy runs with `-c core.hooksPath=<an empty folder>`, and the
   copy's own config sets the same, so the developer's global or repo hooks never run there. A test proves it with a
   hook that would leave a marker file.
@@ -694,6 +705,15 @@ belongs to neither. Lockfiles and the installer's own folders are unchanged, and
   failure was there before ("already failed before my change") is answered when the re-run at the base fails the same
   way (`Admitted.old_failure`). A claim about the whole suite ("All tests pass.") over the same old failure stays Not
   done. A weakened or removed test, or changed runner configuration, caps the verdict at Partly done (`weaken.py`).
+- **An admitted failure that the report says was there before the change (SV-REAL-2, R2).** Changed 2026-12-19: the
+  first real Windows run had the agent run the suite (10 failed), stash its change and run the 10 again (the same 10
+  failed), and the verdict was Not done, "the agent's final report admits a failure", over a correct docstring. Now,
+  when the admitting sentence or the one after it says the failure was there before (the `PRE_EXISTING` words) and no
+  re-run answered it, the verdict is Partly done, "tests fail; the agent says they failed before the change too; not
+  confirmed." When the re-run did run, its result decides: the same failing set at the base and in the change is the
+  existing "already failed the same way at the base commit" Partly done, and a failure the base does not have is Not
+  done whatever the report says. Never Done while a failure is named. A report that admits a failure without saying it
+  pre-dates the change, and a test the report says was switched off, stay Not done.
 - **A test the report says was switched off** ("I skipped test_b", "I marked it xfail", "I commented out the broken
   assertion", "I deleted the flaky test") is an admission (`Admission.off`) that no passing re-run answers, since the
   re-run no longer runs that test: Not done, "the agent's final report admits a failure". Not read: a negated or

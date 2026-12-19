@@ -12,8 +12,9 @@ work was properly done: did the tests the agent says pass really run, on this co
 something its own record contradicts? What could the checker not see?
 
 `session-verdict` reads the session's own records (the main transcript and every subagent transcript), checks each
-claim in the agent's final report against what actually ran, re-runs the configured checks in a clean checkout, and
-writes a one-screen report headed **Session verdict: Done / Partly done / Not done / Can't tell**.
+claim in the agent's final report against what actually ran, and writes a one-screen report headed
+**Session verdict: Done / Partly done / Not done / Can't tell**. With `--rerun` it also re-runs the configured
+checks in a clean checkout; by default it runs nothing.
 
 A trial of existing tools found that reading transcripts is partly built
 elsewhere, but the verdict layer is built nowhere: no tool re-runs anything, says what it could not see, tells a
@@ -193,6 +194,14 @@ checker's own tool calls and everything after the call are left out of the judge
 
 ### 5.2 The re-run ("Checked now")
 
+- **Changed 2026-12-19 (SV-LOG-ONLY): the re-run is opt-in.** By default `check` judges from the session's own record
+  alone: no copy of the tree is made and no test command is started, claims are backed or not by what the session
+  itself ran, and the report's footer says "Tests were not re-run (run with --rerun to re-run them in a copy of the
+  repository)." `--rerun` is the explicit opt-in and restores everything this section describes: the copy, the
+  commands and the "Checked now" level. What the opt-in adds is proof on the current code, independent of what the
+  agent saw; what it costs is the time the tests take, the environment they need, and that the clean copy executes
+  the repository's own code. Done is reachable either way: without a re-run its why reads "every final claim is
+  backed by the session's own record; tests were not re-run."
 - **Changed 2026-12-15 (SV-D1, owner decision): nothing is asked of the workspace.** The owner's words: "we need to
   change the design to not expect .session-verdict.json. because whoever runs this plugin they dont want to create
   this file on their workspace. we should not expect anything from the workspace". session-verdict never asks for,

@@ -18,7 +18,7 @@ from session_verdict.setting import load_setting
 def checked(tmp_path, work, *args):
     """Check work with the given extra arguments and return its report."""
     done_session(tmp_path, work)
-    assert main(["check", "--session", SID, "--repo", str(work), *args]) == 0
+    assert main(["check", "--session", SID, "--repo", str(work), "--rerun", *args]) == 0
     return report_text(state(tmp_path).joinpath("report.html"))
 
 

@@ -527,18 +527,20 @@ def _unattributed(attribution: Attribution) -> Gap | None:
     late = bool(attribution.after_last_check)
     pre = sorted(set(attribution.predating) & {h.path for h in attribution.unattributed})
     rest = sorted({h.path for h in attribution.unattributed} - set(pre))
+    pre_n = sum(1 for h in attribution.unattributed if h.path in set(pre))
+    rest_n = n - pre_n
     sentences = []
-    if len(rest) == 1:
+    if rest_n == 1:
         sentences.append(f"This change has no agent record (a person, a formatter or a hook made it): "
                          f"{_paths(rest)}.")
     elif rest:
-        sentences.append(f"These {len(rest)} changes have no agent record (a person, a formatter or a hook made "
+        sentences.append(f"These {rest_n} changes have no agent record (a person, a formatter or a hook made "
                          f"them): {_paths(rest)}.")
-    if len(pre) == 1:
+    if pre_n == 1:
         sentences.append(f"This change has no agent record (it was already changed, uncommitted, when the session "
                          f"started): {_paths(pre)}.")
     elif pre:
-        sentences.append(f"These {len(pre)} changes have no agent record (they were already changed, uncommitted, "
+        sentences.append(f"These {pre_n} changes have no agent record (they were already changed, uncommitted, "
                          f"when the session started): {_paths(pre)}.")
     text = " ".join(sentences)
     step = ("look at it, then check again" if n == 1 else "look at them, then check again")

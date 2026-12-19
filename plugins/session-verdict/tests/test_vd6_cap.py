@@ -73,7 +73,7 @@ def _codex(path, repo, lint_exit=0):
 def _check(tmp_path, repo, base, session, capsys, agent="codex_cli"):
     out = tmp_path / "out"
     assert main(["check", "--agent", agent, "--session", str(session), "--repo", str(repo), "--base", base,
-                 "--out", str(out)]) == 0
+                 "--rerun", "--out", str(out)]) == 0
     text = capsys.readouterr().out
     page = " ".join((out / "report.html").read_text(encoding="utf-8").split())
     return text, page, json.loads((out / "record.json").read_text(encoding="utf-8"))

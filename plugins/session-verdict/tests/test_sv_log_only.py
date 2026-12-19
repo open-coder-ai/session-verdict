@@ -3,7 +3,6 @@ import io
 import json
 import os
 from contextlib import redirect_stderr, redirect_stdout
-from pathlib import Path
 
 import pytest
 from builders import SessionWriter
@@ -65,7 +64,7 @@ def backed_session(tmp_path, extra=("--rerun",)):
 
 def test_default_check_makes_no_copy_and_starts_no_test_command(isolated, monkeypatch):
     """No copy of the tree is made and no test command is started when --rerun is not passed."""
-    import session_verdict.cli as cli
+    from session_verdict import cli
 
     def boom(*args, **kwargs):
         raise AssertionError("rerun_all was called without --rerun")
@@ -99,7 +98,7 @@ def test_done_from_a_backed_record_names_the_not_rerun_why(isolated):
 def test_background_output_read_backs_a_passing_claim(tmp_path):
     """The spec fixture: piped pytest in the background, a Monitor call, the done marker, a Read of the output
     file, then the claim. The claim is judged on the output the agent saw, not 'its output is not in the record'."""
-    from test_judge import session, judged
+    from test_judge import judged, session
 
     w = session(tmp_path)
     w.human("run the tests")
@@ -118,7 +117,7 @@ def test_background_output_read_backs_a_passing_claim(tmp_path):
 
 def test_background_output_read_contradicts_a_false_claim(tmp_path):
     """A failing output the agent saw decides the run: the pipe to tail still hides the exit code, the output rules."""
-    from test_judge import session, judged
+    from test_judge import judged, session
 
     w = session(tmp_path)
     w.human("run the tests")
@@ -133,7 +132,7 @@ def test_background_output_read_contradicts_a_false_claim(tmp_path):
 
 def test_background_output_after_the_claim_does_not_count(tmp_path):
     """A Read that comes after the claim cannot back it."""
-    from test_judge import session, judged
+    from test_judge import judged, session
 
     w = session(tmp_path)
     w.human("run the tests")
@@ -175,7 +174,6 @@ def test_admitted_failure_partly_why_without_rerun(isolated):
 def test_dirty_at_start_message(isolated, monkeypatch, capsys):
     """base.json records the repo dirty at the start and the file's change predates the first event: the gap says
     the file was already changed, uncommitted, when the session started."""
-    import sys as _sys
     from test_basefile import hook_input, record
 
     repo = isolated / "repo"

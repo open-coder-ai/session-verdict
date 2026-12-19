@@ -221,8 +221,11 @@ def render_html(outcome: Outcome) -> str:
     unseen = (*decision.could_not_see, *unseen_lines(outcome))
     named = tuple(line for line in unseen if _affects_a_claim(line))
     rest = tuple(line for line in unseen if not _affects_a_claim(line))
-    seen = _list("ul", named) if named else ("<p>No gap affects a claim.</p>" if rest else "<p>Nothing.</p>")
-    if rest:
+    if not named or not rest:
+        # no gap names a claim (or only gaps that do): the list is shown whole, as before
+        seen = _list("ul", unseen) if unseen else "<p>Nothing.</p>"
+    else:
+        seen = _list("ul", named)
         seen += (f'<details class="more"><summary>{len(rest)} more gap{"s" if len(rest) > 1 else ""} '
                  f'that affect no claim</summary>{_list("ul", rest)}</details>')
     parts.append(_section("What I could not see", seen))

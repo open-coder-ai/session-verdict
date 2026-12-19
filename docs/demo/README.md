@@ -110,8 +110,6 @@ Fix these, then re-run the checks and report the exact result: (1) **`test` fail
 
 ### 8. What I could not see
 
-No gap affects a claim.
-
 - 3 asks were not checked (Not shown or Can't tell): "CSV export of the invoices table", "Include the tax column", "Export only rows matching the 'filters'". Affects: no final claim.
 
 > **Shows.** Everything the tool could not check, one line each, and what it affects. Here: Nothing.

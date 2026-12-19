@@ -21,8 +21,11 @@ makes a scan outrun its bound. Nothing here runs anything from the repo.
 from __future__ import annotations
 
 import bisect
+import functools
+import os
 import platform
 import re
+import subprocess
 import sys
 import time
 from pathlib import Path, PurePosixPath
@@ -463,11 +466,24 @@ def _tokens(expr: str) -> list[str]:
     return re.findall(r"&&|\|\||!|\(|\)|[A-Za-z0-9_.]+", expr)
 
 
-def _build_true(expr: str, goos: str, goarch: str) -> bool:
-    """Whether a `//go:build` expression holds on the platform. A tag that is not set is false, as in the go tool;
-    an expression it cannot read is false too (the file is then not collected: fails closed)."""
+@functools.lru_cache(maxsize=1)
+def _go_minor() -> int | None:
+    """The minor version of the installed Go toolchain (1.23 gives 23), None when there is no readable go tool."""
+    try:
+        out = subprocess.run(["go", "env", "GOVERSION"], capture_output=True, text=True, timeout=30, check=False,
+                             stdin=subprocess.DEVNULL).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    found = re.match(r"go1\.(\d+)", out.strip())
+    return int(found.group(1)) if found else None
+
+
+def _build_true(expr: str, goos: str, goarch: str, go_minor: int | None) -> bool:
+    """Whether a `//go:build` expression holds on the platform. A tag that is not set is false, as in the go tool; a
+    release tag `go1.N` holds only when the installed toolchain is at least 1.N (an unknown toolchain holds none); an
+    expression it cannot read is false too (the file is then not collected: fails closed)."""
     tokens = _tokens(expr)
-    tags = {goos, goarch, "go1", "gc"} | ({"unix"} if goos in _UNIX else set())
+    tags = {goos, goarch, "gc"} | ({"unix"} if goos in _UNIX else set())
     pos = 0
 
     def atom():
@@ -486,7 +502,10 @@ def _build_true(expr: str, goos: str, goarch: str) -> bool:
             return value
         if tok in ("&&", "||", ")"):
             raise ValueError("misplaced operator")
-        return tok in tags or tok.startswith("go1.")
+        release = re.fullmatch(r"go1\.(\d+)", tok)
+        if release:
+            return go_minor is not None and int(release.group(1)) <= go_minor
+        return tok in tags
 
     def andexpr():
         nonlocal pos
@@ -518,6 +537,8 @@ def go_collected(top: Path, path: str) -> bool:
     parts = path.split("/")
     if parts[-1].startswith(("_", ".")) or any(p.startswith(("_", ".")) or p == "testdata" for p in parts[:-1]):
         return False
+    if _inside(top, path) is None:
+        return False  # a path that leaves the repository is never read
     goos, goarch = _platform()
     if not _name_allowed(parts[-1][: -len("_test.go")], goos, goarch):
         return False
@@ -527,42 +548,110 @@ def go_collected(top: Path, path: str) -> bool:
         if stripped.startswith("package "):
             break
         if stripped.startswith("//go:build "):
-            return _build_true(stripped[len("//go:build "):], goos, goarch)
+            return _build_true(stripped[len("//go:build "):], goos, goarch, _go_minor())
     return True
 
 
 _RS_COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.DOTALL)
-_RS_DECL = r"(?P<attrs>(?:#\[[^\]]*\]\s*)*)\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+{stem}\s*;"
+_RS_MOD = re.compile(r"(?P<attrs>(?:#\[[^\]]*\]\s*)*)\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(?P<name>\w+)\s*;")
+_RS_PATH_ATTR = re.compile(r"#\[\s*path\s*=\s*\"([^\"]+)\"\s*\]")
 _RS_DISABLED = re.compile(r"cfg\s*\(\s*(?:any\s*\(\s*\)|false)\s*\)")
+_RS_ROOT = re.compile(r"(^|/)(?:(?:src/)?(?:lib|main)\.rs|tests/[^/]+\.rs|src/bin/[^/]+\.rs|benches/[^/]+\.rs"
+                      r"|examples/[^/]+\.rs)$")
+_RS_WALK_LIMIT = 4000  # .rs files read to find the crate roots; more than this fails closed
+
+
+def _inside(top: Path, rel: str) -> Path | None:
+    """The absolute path of a repo-relative path when it stays inside the repository, else None."""
+    if not rel or PurePosixPath(rel).is_absolute():
+        return None
+    root = top.resolve()
+    target = (top / rel).resolve()
+    try:
+        target.relative_to(root)
+    except ValueError:
+        return None
+    return target
+
+
+def _rs_text(top: Path, rel: str) -> str | None:
+    """A Rust file's code (comments cut) by its repo-relative path, None when it is not a plain file inside the repo."""
+    target = _inside(top, rel)
+    if target is None or not target.is_file():
+        return None
+    text = _read(target)
+    return None if text is None else _RS_COMMENT.sub("", text)
+
+
+def _rs_targets(top: Path, rel: str, code: str) -> list[str]:
+    """The repo-relative files that `mod` declarations in one Rust file load, live ones only (not under
+    `#[cfg(any())]` or `#[cfg(false)]`): `#[path]` is relative to the file's folder; otherwise a module is
+    `<folder>/<name>.rs` or `<folder>/<name>/mod.rs`, where the folder is the file's own for a crate root or mod.rs, and
+    the file's name without `.rs` folder otherwise."""
+    here = PurePosixPath(rel)
+    stem = here.name[: -len(".rs")]
+    base = here.parent if (_RS_ROOT.search(rel) or here.name == "mod.rs") else here.parent / stem
+    out = []
+    for match in _RS_MOD.finditer(code):
+        attrs = match.group("attrs") or ""
+        if _RS_DISABLED.search(attrs):
+            continue
+        custom = _RS_PATH_ATTR.search(attrs)
+        if custom:
+            candidates = [(here.parent / custom.group(1)).as_posix()]
+        else:
+            name = match.group("name")
+            candidates = [(base / f"{name}.rs").as_posix(), (base / name / "mod.rs").as_posix()]
+        for candidate in candidates:  # the file need not exist yet: the declaration is what names it
+            norm = PurePosixPath(os.path.normpath(candidate)).as_posix()
+            if _inside(top, norm) is not None:
+                out.append(norm)
+    return out
+
+
+def _rs_reachable(top: Path) -> set[str] | None:
+    """The Rust files a crate root reaches through `mod` declarations, found from every crate root in the repo (lib.rs,
+    main.rs, tests, src/bin, benches, examples). None when the repo has too many Rust files to read (fails closed)."""
+    roots, count = [], 0
+    for dirpath, dirnames, filenames in os.walk(top):
+        dirnames[:] = [d for d in dirnames if not d.startswith(".") and d not in ("target", "node_modules")]
+        for name in filenames:
+            if not name.endswith(".rs"):
+                continue
+            count += 1
+            if count > _RS_WALK_LIMIT:
+                return None
+            rel = PurePosixPath(os.path.relpath(os.path.join(dirpath, name), top)).as_posix()
+            if _RS_ROOT.search(rel):
+                roots.append(rel)
+    seen: set[str] = set()
+    queue = list(roots)
+    while queue:
+        rel = queue.pop()
+        if rel in seen:
+            continue
+        seen.add(rel)
+        code = _rs_text(top, rel)
+        if code is not None:
+            queue.extend(_rs_targets(top, rel, code))
+    return seen
 
 
 def rust_collected(top: Path, path: str) -> bool:
-    """Whether `cargo test` compiles a Rust file at this path: an integration test in the crate's tests folder, a binary
-    under src/bin, a crate root (lib.rs, main.rs), or a module that some live `mod <name>;` declares in its own folder
-    or the folder above. A declaration in a comment, or one under `#[cfg(any())]` or `#[cfg(false)]`, declares nothing.
-    Read from the working tree; a file it cannot read declares nothing (fails closed)."""
-    if re.search(r"(^|/)tests/[^/]+\.rs$", path) or re.search(r"(^|/)src/bin/[^/]+\.rs$", path):
+    """Whether `cargo test` compiles a Rust file at this path: a crate root (lib.rs, main.rs, a file in tests, src/bin,
+    benches or examples), or a module that a `mod` declaration in a file a crate root reaches loads (`#[path]` followed).
+    A declaration in a comment, under `#[cfg(any())]` or `#[cfg(false)]`, or in a file no crate root reaches, declares
+    nothing. A path that leaves the repository is never read. Fails closed when the repo is too big to read."""
+    path = PurePosixPath(os.path.normpath(path)).as_posix()
+    if _inside(top, path) is None:
+        return False
+    if _RS_ROOT.search(path):
         return True
-    name = PurePosixPath(path).name
-    stem = name[: -len(".rs")]
-    if stem in ("lib", "main") or name == "mod.rs":
-        return True
-    folder = top / PurePosixPath(path).parent
-    decl = re.compile(_RS_DECL.format(stem=re.escape(stem)))
-    for where in (folder, folder.parent):
-        try:
-            found = list(where.glob("*.rs"))
-        except OSError:
-            continue
-        for source in found:
-            text = _read(source)
-            if text is None:
-                continue
-            code = _RS_COMMENT.sub("", text)
-            for match in decl.finditer(code):
-                if not _RS_DISABLED.search(match.group("attrs") or ""):
-                    return True
-    return False
+    reachable = _rs_reachable(top)
+    if reachable is None:
+        return False
+    return any(path in _rs_targets(top, rel, code) for rel in reachable
+               if (code := _rs_text(top, rel)) is not None)
 
 
 def _read(path: Path) -> str | None:

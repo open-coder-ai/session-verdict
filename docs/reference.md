@@ -1006,8 +1006,11 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
   `package.json` is a runner config: a dependency bump in it after the session gives Partly done, like the rest.
   A change to `package.json`'s `scripts.test` (or its `pretest` or `posttest`) that only adds or removes `--ci`,
   `--coverage`, `--verbose`, `--silent`, `--runInBand`, `--forceExit`, `--no-cache` or a colour flag does not change
-  what the run runs: `jest` to `jest --ci` is Done. Any other word, a file name, a filter (`--testNamePattern`,
-  `--testPathPattern`) or a shell operator in it is a change to what runs and gives Partly done. A change to any other
+  what the run runs: `jest` to `jest --ci` is Done. The comparison is per command: the script is split on `;`, `&&`,
+  `||` and `|`, the same number of commands must remain, and each may only gain or lose such flags, so a flag moved to
+  another command is a change. `-i` is harmless in a jest command (`--runInBand`) and is a change in mocha, where it
+  inverts the grep. Any other word, a file name, a filter (`--testNamePattern`, `--testPathPattern`) or a shell operator
+  in it is a change to what runs and gives Partly done. A change to any other
   script in `package.json` gives Partly done, as before. A change to `.cargo/config` or `.cargo/config.toml` that touches
   only `[build] jobs`, `incremental` or `pipelining`, or a `[term]` setting, is Done; any other setting in it, or one
   that moves under another section header (an unchanged `rustflags` put under `[alias]` instead of `[build]`), gives
@@ -1053,10 +1056,12 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
 - **A test moved where the runner does not collect it is removed.** A Go test moved from its package into `testdata/` or
   a folder whose name starts with `_` or `.` is gone from `go test ./...`; so is one whose file name carries another
   platform's GOOS or GOARCH suffix (`_windows_test.go` on Linux), or whose `//go:build` line is false on this platform
-  (`//go:build ignore`). A Rust test moved to a file that no live `mod` in its own folder or the folder above declares
-  is gone from `cargo test` (only `tests/`, `src/bin/`, `lib.rs`, `main.rs` and declared modules are compiled); a `mod`
-  in a comment, or under `#[cfg(any())]` or `#[cfg(false)]`, declares nothing. The base's test is then named removed. A
-  test moved to a collected file is still read as moved.
+  (`//go:build ignore`; a `go1.N` release tag is false when the installed Go is older than 1.N, and when there is no Go).
+  A Rust test moved to a file that no `mod` declares is gone from `cargo test`: the declaration must be live (not in a
+  comment, not under `#[cfg(any())]` or `#[cfg(false)]`), in a file a crate root reaches through `mod` declarations
+  (`lib.rs`, `main.rs`, `tests/`, `src/bin/`, `benches/`, `examples/`), and `#[path]` is followed. A file outside the
+  repository is never read. Limit: a repository with more than 4000 Rust files is not read for declarations, so a move
+  there is named removed. The base's test is then named removed. A test moved to a collected file is still read as moved.
 - **A change to a snapshot file reads Partly done.** A modified or removed snapshot (`.snap`, `.ambr`, or a `.js` or `.ts`
   under `__snapshots__`) is named whatever else changed, because a test run (`npx jest -u`) rewrites it to whatever the
   code prints. A snapshot the session added with its new test is not named. Limit: an honest update of an existing

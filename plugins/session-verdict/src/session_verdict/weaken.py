@@ -142,15 +142,28 @@ _HARMLESS_FLAGS = frozenset({"--ci", "--coverage", "--verbose", "--silent", "--r
                              "--no-cache", "--colors", "--color", "--no-color"})
 
 
+_SEGMENT = re.compile(r"\s*(?:&&|\|\||;|\|)\s*")
+
+
 def _harmless_test_script(before, after) -> bool:
     """Whether a change to a test script only adds or removes such flags, so the run is the same run (`jest` becomes
-    `jest --ci`). Any other word, a file name, a filter or a shell operator is not harmless."""
+    `jest --ci`). The comparison is per command: the scripts are split on ; && || and |, the same number of commands
+    must remain, and each command may only gain or lose harmless flags. A flag moved to another command (`echo --x ;
+    jest` to `echo ; jest --x`) is a change. `-i` is harmless only in a jest command (`--runInBand`); in mocha it inverts
+    the grep. Any other word, a file name, a filter or a shell operator is not harmless."""
     if not isinstance(before, str) or not isinstance(after, str):
         return False
-    old, new = before.split(), after.split()
-    gained = Counter(new) - Counter(old)
-    lost = Counter(old) - Counter(new)
-    return all(word in _HARMLESS_FLAGS for word in (*gained, *lost))
+    old = [seg.split() for seg in _SEGMENT.split(before.strip())]
+    new = [seg.split() for seg in _SEGMENT.split(after.strip())]
+    if len(old) != len(new):
+        return False
+    for before_words, after_words in zip(old, new):
+        allowed = _HARMLESS_FLAGS | ({"-i"} if "jest" in before_words + after_words else set())
+        gained = Counter(after_words) - Counter(before_words)
+        lost = Counter(before_words) - Counter(after_words)
+        if not all(word in allowed for word in (*gained, *lost)):
+            return False
+    return True
 
 
 def _scripts_weakened(old: dict | None, new: dict | None) -> bool:

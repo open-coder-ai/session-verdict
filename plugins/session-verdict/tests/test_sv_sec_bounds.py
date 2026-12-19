@@ -230,7 +230,7 @@ def test_the_clone_is_given_the_scaled_limit(tmp_path, monkeypatch):
     monkeypatch.setattr(rerun, "clone_timeout", lambda top: 321)
 
     def spy(argv, cwd, env, timeout=None):
-        if "clone" in argv:
+        if "fetch" in argv:  # the copy step (SV-REAL-2: an empty repo and a fetch, no clone)
             seen.append(timeout)
         return real(argv, cwd, env) if timeout is None else real(argv, cwd, env, timeout)
 
@@ -251,7 +251,7 @@ def test_a_clone_that_runs_out_of_time_is_cant_tell_naming_the_size_not_partly_d
     real = gitrepo._run
 
     def slow_clone(argv, cwd, env, timeout=None):
-        if "clone" in argv:
+        if "fetch" in argv:  # the copy step (SV-REAL-2: an empty repo and a fetch, no clone)
             raise subprocess.TimeoutExpired(argv, timeout or 60)
         return real(argv, cwd, env) if timeout is None else real(argv, cwd, env, timeout)
 

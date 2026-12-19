@@ -88,6 +88,35 @@ def test_which_clone_forms_this_git_refuses_for_a_repo_with_a_hooks_folder(tmp_p
     warnings.warn(f"R1 evidence: {version} on {sys.platform}: {answers}", stacklevel=1)
 
 
+def test_a_template_folder_that_sets_a_hooks_folder_reaches_neither_the_copy_nor_the_re_run(tmp_path, monkeypatch):
+    """git's clone protection fires when the new repo's own config gets a hooks folder, as an init.templateDir whose config
+    sets one would do. The user's global config names such a template; the copy is made with no template at all."""
+    repo, marker = repo_with_hooks_folder(tmp_path)
+    marker.unlink(missing_ok=True)
+    template = tmp_path / "template"
+    (template / "hooks").mkdir(parents=True)
+    (template / "githooks").mkdir()
+    (template / "config").write_text(f"[core]\n\thooksPath = {(template / 'githooks').as_posix()}\n", newline="\n")
+    for name in HOOKS:  # hooks of the template, in both its hooks folder and the folder its config names
+        for folder in ("hooks", "githooks"):
+            (template / folder / name).write_text(f"#!/bin/sh\necho template-{name} >> '{marker.as_posix()}'\n", newline="\n")
+            (template / folder / name).chmod(0o755)
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / ".gitconfig").write_text(f"[init]\n\ttemplateDir = {template.as_posix()}\n", newline="\n")
+    for name in ("HOME", "USERPROFILE", "GIT_CONFIG_GLOBAL"):
+        monkeypatch.setenv(name, str(home / ".gitconfig") if name == "GIT_CONFIG_GLOBAL" else str(home))
+    dest = tmp_path / "copy"
+    results, info = rerun_all(repo, Setting((), (Step("t", (PY, "-c", "pass"), 30),)))
+    assert info is not None and [r.outcome for r in results] == ["pass"]
+    prepare_copy(repo, dest)
+    config = (dest / ".git" / "config").read_text()
+    folder = Path(config.split("hookspath = ")[1].splitlines()[0])
+    assert folder.is_dir() and list(folder.iterdir()) == [] and template.as_posix() not in config
+    assert not list((dest / ".git" / "hooks").glob("*"))  # no template hook was copied in
+    assert not marker.exists()
+
+
 def test_a_commit_made_on_another_branch_is_in_the_copy(tmp_path):
     repo, marker = repo_with_hooks_folder(tmp_path)
     run(repo, "switch", "-q", "-c", "other")

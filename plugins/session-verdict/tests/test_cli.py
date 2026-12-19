@@ -1031,7 +1031,7 @@ def transcript_copy(tmp_path, repo, where: Path) -> Path:
 def path_folders(tmp_path) -> list[str]:
     """The state folders written so far."""
     root = tmp_path / "state" / "session-verdict"
-    return sorted(p.name for p in root.iterdir()) if root.exists() else []
+    return sorted(p.name for p in root.iterdir() if p.is_dir()) if root.exists() else []
 
 
 def test_session_may_be_a_transcript_file_path_and_the_report_names_the_file(tmp_path):

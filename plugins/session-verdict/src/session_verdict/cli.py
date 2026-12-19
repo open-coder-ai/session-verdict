@@ -336,8 +336,10 @@ def _config_cap(side: _Side) -> str | None:
     else:
         # files a runner reads that the base's lines cannot judge (`.npmrc`, `.cargo/config.toml`) count if changed
         runners = detect_mod.detect(detect_mod.BaseTree(side.top, side.base.commit)) + side.setting.commands
+        strict = detect_mod.strict_changed(runners, [h.path for h in hunks])
         changed = tuple(dict.fromkeys((*weaken.config_weakened(side.top, side.base.commit, side.setting, hunks),
-                                       *detect_mod.strict_changed(runners, [h.path for h in hunks]))))
+                                       *weaken.strict_runner_files_weakened(side.top, side.base.commit, strict,
+                                                                            hunks))))
     tests = weaken.tests_weakened(side.top, side.base.commit, hunks, side.reruns)
     tests = tuple(t for t in tests if t not in changed)  # a file already named as config is not named twice
     if head and changed and not tests:

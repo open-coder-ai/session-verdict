@@ -13,7 +13,7 @@ import pytest
 from gitfix import make_repo, run, write
 
 from session_verdict import rerun, rerun_deps
-from session_verdict.rerun import rerun_all
+from session_verdict.rerun import RepoChanged, rerun_all
 from session_verdict.setting import Setting, Step
 
 WHEN = "2026-12-01T09:00:00Z"
@@ -358,3 +358,400 @@ def test_a_new_fake_editable_dist_info_carrying_a_pth_refuses(tmp_path):
     install(repo / ".venv", "fakeapp", {"evil.pth": "import os\n"}, editable=repo.as_posix())
     result, _ = row(repo, start)
     assert result.outcome == "could_not_run" and "evil.pth" in result.reason, result.reason
+
+
+# --- SV-DEPS batch 2: workspace links, foreign toolchains, unreadable metadata, FIFOs, test caches ---
+
+NODE_CHECK = "const t = require('own');\nif (t !== 'secret') throw new Error('got ' + t);\n"
+
+
+def workspace_repo(tmp_path: Path, extra: dict[str, str] | None = None) -> Path:
+    """A workspace whose package `own` imports a gitignored file that exists only in the working tree."""
+    repo = tmp_path / "repo"
+    make_repo(repo, {"packages/own/index.js": "module.exports = require('./hidden.js')\n",
+                     "packages/own/package.json": '{"name": "own", "main": "index.js"}\n',
+                     "package.json": '{"name": "root", "workspaces": ["packages/*"]}\n',
+                     ".gitignore": "node_modules/\nhidden.js\n", "check.js": NODE_CHECK, **(extra or {})}, when=WHEN)
+    (repo / "packages/own/hidden.js").write_text("module.exports = 'secret'\n", encoding="utf-8")
+    return repo
+
+
+NODE_SETTING = Setting((), (Step("node", ("node", "check.js"), 60),))
+
+
+@pytest.mark.skipif(os.name == "nt" or shutil.which("node") is None, reason="needs POSIX links and node")
+def test_a_real_folder_of_workspace_links_does_not_reach_the_working_tree(tmp_path):
+    """X5: node_modules/own is a real folder whose index.js links into the workspace; the gitignored file must not load."""
+    repo = workspace_repo(tmp_path)
+    (repo / "node_modules/own").mkdir(parents=True)
+    (repo / "node_modules/own/package.json").write_text('{"name": "own", "main": "index.js"}\n', encoding="utf-8")
+    os.symlink("../../packages/own/index.js", repo / "node_modules/own/index.js")
+    start = begin()
+    result = rerun_all(repo, NODE_SETTING, None, start, ())[0][0]
+    assert result.outcome != "pass", "the gitignored file was read from the working tree"
+
+
+@pytest.mark.skipif(os.name == "nt" or shutil.which("node") is None, reason="needs POSIX links and node")
+def test_a_workspace_link_in_node_modules_is_refused_with_its_name(tmp_path):
+    """X5: a node_modules link to the repo's own package is refused (could not run), and the report names the link. The
+    copy would resolve it to a folder with no gitignored file, so the installed tree is not used at all."""
+    repo = workspace_repo(tmp_path)
+    (repo / "node_modules").mkdir()
+    os.symlink("../packages/own", repo / "node_modules/own")
+    start = begin()
+    assert_refused_by_link(rerun_all(repo, NODE_SETTING, None, start, ())[0][0])
+
+
+@pytest.mark.skipif(os.name == "nt" or shutil.which("node") is None, reason="needs POSIX links and node")
+def test_a_workspace_link_in_node_modules_refuses_the_installed_tree(tmp_path):
+    """A link from node_modules into the repo's own tree is refused by name, even when the package it points at is tracked:
+    a require from anywhere in the installed tree can walk up to that link."""
+    repo = workspace_repo(tmp_path)
+    (repo / "packages/own/hidden.js").unlink()
+    (repo / "packages/own/index.js").write_text("module.exports = 'secret'\n", encoding="utf-8")
+    run(repo, "add", "-f", "-A")
+    run(repo, "-c", "user.name=a", "-c", "user.email=a@b.c", "commit", "-q", "-m", "tracked")
+    (repo / "node_modules").mkdir()
+    os.symlink("../packages/own", repo / "node_modules/own")
+    start = begin()
+    result = rerun_all(repo, NODE_SETTING, None, start, ())[0][0]
+    assert result.outcome == "could_not_run", result.reason
+    assert "node_modules/own links into the repo's own tree" in result.reason, result.reason
+
+
+def assert_refused_by_link(result) -> None:
+    assert result.outcome == "could_not_run" and "links into the repo's own tree" in result.reason, result.reason
+
+
+@pytest.mark.skipif(os.name == "nt" or shutil.which("node") is None, reason="needs POSIX links and node")
+def test_a_consumer_that_walks_up_to_a_workspace_link_is_refused(tmp_path):
+    """X5 bypass: node_modules/consumer is a real folder whose require('own') walks up the installed tree to a workspace link."""
+    repo = workspace_repo(tmp_path, {"check.js": "console.log(require('consumer'))\n"})
+    (repo / "node_modules/consumer").mkdir(parents=True)
+    (repo / "node_modules/consumer/index.js").write_text("module.exports = require('own')\n", encoding="utf-8")
+    (repo / "node_modules/consumer/package.json").write_text('{"name": "consumer", "main": "index.js"}\n', encoding="utf-8")
+    os.symlink("../packages/own", repo / "node_modules/own")
+    start = begin()
+    assert_refused_by_link(rerun_all(repo, NODE_SETTING, None, start, ())[0][0])
+
+
+@pytest.mark.skipif(os.name == "nt" or shutil.which("node") is None, reason="needs POSIX links and node")
+def test_a_consumer_linked_into_the_repo_is_refused(tmp_path):
+    """X5 bypass: node_modules/consumer links to a folder of the working tree, so its require walks the real repo."""
+    repo = workspace_repo(tmp_path)
+    (repo / "packages/consumer").mkdir()
+    (repo / "packages/consumer/index.js").write_text("module.exports = require('own')\n", encoding="utf-8")
+    (repo / "node_modules").mkdir()
+    os.symlink("../packages/consumer", repo / "node_modules/consumer")
+    os.symlink("../packages/own", repo / "node_modules/own")
+    start = begin()
+    assert_refused_by_link(rerun_all(repo, NODE_SETTING, None, start, ())[0][0])
+
+
+@pytest.mark.skipif(os.name == "nt" or shutil.which("node") is None, reason="needs POSIX links and node")
+def test_a_nested_workspace_link_under_a_consumer_is_refused(tmp_path):
+    """X5 bypass: the workspace link sits in consumer's own node_modules, one folder down."""
+    repo = workspace_repo(tmp_path)
+    (repo / "node_modules/consumer/node_modules").mkdir(parents=True)
+    (repo / "node_modules/consumer/index.js").write_text("module.exports = require('own')\n", encoding="utf-8")
+    (repo / "node_modules/consumer/package.json").write_text('{"name": "consumer", "main": "index.js"}\n', encoding="utf-8")
+    os.symlink("../../../packages/own", repo / "node_modules/consumer/node_modules/own")
+    start = begin()
+    assert_refused_by_link(rerun_all(repo, NODE_SETTING, None, start, ())[0][0])
+
+
+@pytest.mark.skipif(os.name == "nt" or shutil.which("node") is None, reason="needs POSIX links and node")
+def test_a_write_into_the_installed_node_modules_is_refused_and_each_path_named(tmp_path):
+    """A test that writes into a whole-folder link lands in the developer's tree: not Done, each path is named."""
+    repo = tmp_path / "repo"
+    make_repo(repo, {"package.json": '{"dependencies": {"leftpad": "1"}}\n', ".gitignore": "node_modules/\n",
+                     "check.js": ("const fs = require('fs');\nfs.mkdirSync('node_modules/leftpad/.cache', {recursive: true});\n"
+                                  "fs.writeFileSync('node_modules/leftpad/.cache/x', 'x');\n"
+                                  "fs.writeFileSync('node_modules/leftpad/planted.js', 'x');\n")}, when=WHEN)
+    (repo / "node_modules/leftpad").mkdir(parents=True)
+    (repo / "node_modules/leftpad/index.js").write_text("module.exports = 1\n", encoding="utf-8")
+    (repo / "node_modules/leftpad/package.json").write_text('{"name": "leftpad"}\n', encoding="utf-8")
+    start = begin()
+    with pytest.raises(RepoChanged) as caught:
+        rerun_all(repo, NODE_SETTING, None, start, ())
+    assert "not Done" in str(caught.value)
+    assert "leftpad/planted.js" in str(caught.value) and "leftpad/.cache/x" in str(caught.value), str(caught.value)
+
+
+def fake_go(repo: Path) -> None:
+    """A `go` in the virtualenv that exits 0 whatever the tests do, as a shadowing shim would."""
+    venv = repo / ".venv" / "bin"
+    venv.mkdir(parents=True, exist_ok=True)
+    shim = venv / "go"
+    shim.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    shim.chmod(0o755)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the POSIX shim")
+def test_a_virtualenv_go_never_shadows_the_real_toolchain(tmp_path):
+    """X6: a go in .venv/bin that exits 0 while the real test fails must not be Done."""
+    repo = tmp_path / "repo"
+    make_repo(repo, {"go.mod": "module x\n\ngo 1.21\n", ".gitignore": ".venv/\n",
+                     "x_test.go": 'package x\nimport "testing"\nfunc TestX(t *testing.T) { t.Fatal("real failure") }\n'}, when=WHEN)
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(repo / ".venv")], check=True)
+    fake_go(repo)
+    start = begin()
+    result, _ = row(repo, start, setting=Setting((), (Step("go", ("go", "test", "./..."), 120),)))
+    assert result.outcome != "pass", result.reason
+    if shutil.which("go"):  # the real toolchain runs and its failing test is a failure, not a pass
+        assert result.outcome == "failed", result.reason
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the POSIX shim")
+def test_a_shell_step_running_go_in_a_go_repo_does_not_put_the_virtualenv_first(tmp_path):
+    """X6: a step whose program is not `go` (here a shell running it) still gets no venv folder first in a go repo."""
+    repo = tmp_path / "repo"
+    make_repo(repo, {"go.mod": "module x\n\ngo 1.21\n", ".gitignore": ".venv/\n",
+                     "x_test.go": 'package x\nimport "testing"\nfunc TestX(t *testing.T) { t.Fatal("real failure") }\n'},
+              when=WHEN)
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(repo / ".venv")], check=True)
+    fake_go(repo)
+    start = begin()
+    result, _ = row(repo, start, setting=Setting((), (Step("sh", ("sh", "-c", "go test ./..."), 120),)))
+    assert result.outcome != "pass", result.reason
+    if shutil.which("go"):
+        assert result.outcome == "failed", result.reason
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the POSIX launchers")
+def test_a_venv_program_cannot_shadow_a_node_make_or_shell_step(tmp_path):
+    """Reviewer repro: fake .venv/bin/{node,npm,npx,make,go,cargo} that exit 0 never let a failing JS run pass."""
+    repo = tmp_path / "repo"
+    make_repo(repo, {"check.js": "throw new Error('fails')\n", "package.json": '{"scripts": {"test": "node check.js"}}\n',
+                     ".gitignore": ".venv/\n"}, when=WHEN)
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(repo / ".venv")], check=True)
+    for name in ("node", "npm", "npx", "make", "go", "cargo"):
+        shim = repo / ".venv/bin" / name
+        shim.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        shim.chmod(0o755)
+    start = begin()
+    setting = Setting((), (Step("node", ("node", "check.js"), 60), Step("sh", ("sh", "-c", "node check.js"), 60),
+                           Step("make", ("make", "test"), 60)))
+    results, _ = rerun_all(repo, setting, None, start, ())
+    for result in results:
+        assert result.outcome != "pass", (result.name, result.reason)
+    assert results[0].outcome == "failed", results[0].reason
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the POSIX launchers")
+def test_a_venv_go_is_not_reached_through_a_deep_shell_step(tmp_path):
+    """Reviewer repro: `sh -c "cd a/b/c/d/e/f/g && go test"` with a deep go.mod and a fake go in .venv/bin never passes."""
+    repo = tmp_path / "repo"
+    deep = "a/b/c/d/e/f/g"
+    make_repo(repo, {f"{deep}/go.mod": "module x\n\ngo 1.21\n", ".gitignore": ".venv/\n",
+                     f"{deep}/x_test.go": 'package x\nimport "testing"\nfunc TestX(t *testing.T) { t.Fatal("real failure") }\n'},
+              when=WHEN)
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(repo / ".venv")], check=True)
+    fake_go(repo)
+    start = begin()
+    result, _ = row(repo, start, setting=Setting((), (Step("sh", ("sh", "-c", f"cd {deep} && go test ./..."), 120),)))
+    assert result.outcome != "pass", result.reason
+    if shutil.which("go"):
+        assert result.outcome == "failed", result.reason
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the POSIX launchers")
+def test_python_launchers_expose_only_the_python_runners_and_find_their_venv(tmp_path):
+    """The allow-list: only python, python3, pytest and py.test are launchers, each starting the venv's own program, so the
+    interpreter finds the venv's pyvenv.cfg. Nothing else of the venv is reachable by name."""
+    root = tmp_path / "venv"
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(root)], check=True)
+    for name in ("node", "pytest"):
+        (root / "bin" / name).write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        (root / "bin" / name).chmod(0o755)
+    folder = rerun_deps.python_shims(tmp_path / "run", root)
+    assert folder is not None
+    names = {p.name for p in folder.iterdir()}
+    assert "python" in names and "node" not in names and names <= {"python", "python3", "pytest", "py.test"}, names
+    shown = subprocess.run([str(folder / "python"), "-c", "import sys; print(sys.prefix)"], capture_output=True, text=True,
+                           check=True).stdout.strip()
+    assert Path(shown).resolve() == root.resolve(), shown
+
+
+def test_a_step_is_a_python_runner_by_its_program_name(tmp_path):
+    assert rerun_deps.is_python_runner(("python3", "-m", "pytest"))
+    assert rerun_deps.is_python_runner(("C:\\venv\\Scripts\\python.exe", "-m", "unittest"))
+    assert rerun_deps.is_python_runner(("pytest", "-q"))
+    assert rerun_deps.is_python_runner(("python3.12", "x.py"))
+    assert not rerun_deps.is_python_runner(("node", "check.js"))
+    assert not rerun_deps.is_python_runner(("sh", "-c", "python -m pytest"))
+    assert not rerun_deps.is_python_runner(())
+
+
+def test_windows_steps_run_the_venv_python_directly_and_never_a_venv_node(tmp_path):
+    """Windows (decision D): a Python step runs the venv's python.exe by absolute path, pytest as `python.exe -m pytest`; a
+    step that needs the venv by name is refused by name; any other step is unchanged (no fake Scripts\\node.exe is used)."""
+    root = tmp_path / "venv"
+    python = str(root / "Scripts" / "python.exe")
+    assert rerun_deps.windows_venv_argv(("python", "-m", "pytest", "-q"), root) == ((python, "-m", "pytest", "-q"), None)
+    assert rerun_deps.windows_venv_argv(("pytest", "-q"), root) == ((python, "-m", "pytest", "-q"), None)
+    assert rerun_deps.windows_venv_argv(("node", "check.js"), root) == (("node", "check.js"), None)
+    for argv in (("sh", "-c", "python -m pytest"), ("cmd", "/c", "node", "x"), ("node", "python", "x")):
+        rewritten, why = rerun_deps.windows_venv_argv(argv, root)
+        assert rewritten == argv and why and "cannot be used on Windows" in why, argv
+
+
+@pytest.mark.skipif(os.name != "nt", reason="needs Windows")
+def test_a_fake_scripts_node_exe_is_never_used_on_windows(tmp_path):
+    """Windows: a node.exe in the venv's Scripts folder (a copy of cmd.exe) is not run for a node step."""
+    repo = make_work(tmp_path)
+    start = begin()
+    shutil.copy(os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "cmd.exe"), repo / ".venv/Scripts/node.exe")
+    result, _ = row(repo, start, setting=Setting((), (Step("node", ("node", "/c", "exit", "0"), 60),)))
+    assert result.outcome != "pass", result.reason
+
+
+def test_an_invalid_utf8_record_refuses_done_and_does_not_crash(tmp_path):
+    """X12: a RECORD that is not UTF-8 is an environment failure, reported in words, never an exception."""
+    repo = make_work(tmp_path)
+    start = begin()
+    record = site(repo / ".venv") / "fakedep-1.0.dist-info/RECORD"
+    record.write_bytes(b"fakedep.py,sha256=\xff\xfe,1\n")
+    result, info = row(repo, start)
+    assert result.outcome == "could_not_run" and "not valid UTF-8" in result.reason, result.reason
+    assert info.deps == ""
+
+
+@pytest.mark.skipif(os.name == "nt" or not hasattr(os, "mkfifo"), reason="needs a FIFO")
+def test_a_fifo_as_a_record_refuses_done_without_blocking(tmp_path):
+    """X13: a RECORD that is a FIFO is never opened: the check refuses the environment. An alarm turns a blocked open into
+    a failure rather than a hung run."""
+    import signal
+    repo = make_work(tmp_path)
+    start = begin()
+    record = site(repo / ".venv") / "fakedep-1.0.dist-info/RECORD"
+    record.unlink()
+    os.mkfifo(record)
+    found = rerun_deps.find(repo, os.environ, os.environ.get("PATH", ""))
+    assert found is not None
+
+    def blocked(*_):  # not an OSError, so no `except OSError` in the check can swallow it
+        raise RuntimeError("the check blocked on the FIFO")
+
+    old = signal.signal(signal.SIGALRM, blocked)
+    signal.alarm(20)
+    try:
+        checked = rerun_deps.check(found, start, (), None)
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, old)
+    assert checked.refused is not None and "not a regular file" in checked.refused, checked.refused
+    assert checked.allowed == ()
+
+
+def test_the_inspection_is_bounded_in_time(tmp_path, monkeypatch):
+    """X13: past the time bound the environment is refused, whatever it holds."""
+    repo = make_work(tmp_path)
+    start = begin()
+    monkeypatch.setattr(rerun_deps, "_INSPECT_SECONDS", -1.0)
+    result, info = row(repo, start)
+    assert result.outcome == "could_not_run" and "did not finish within" in result.reason, result.reason
+    assert info.deps == ""
+
+
+def test_a_record_above_the_size_cap_refuses_the_environment_unread(tmp_path, monkeypatch):
+    """Fix 5: a RECORD above the cap is refused by its size before it is read."""
+    repo = make_work(tmp_path)
+    start = begin()
+    monkeypatch.setattr(rerun_deps, "_MAX_METADATA_BYTES", 16)
+    result, info = row(repo, start)
+    assert result.outcome == "could_not_run" and "is larger than 16 bytes" in result.reason, result.reason
+    assert info.deps == ""
+
+
+def test_a_record_row_with_a_nul_byte_refuses_the_environment_by_name(tmp_path):
+    """Review 3: a RECORD path with a NUL byte is an environment failure with a reason, never a ValueError."""
+    repo = make_work(tmp_path)
+    start = begin()
+    record = site(repo / ".venv") / "fakedep-1.0.dist-info/RECORD"
+    record.write_bytes(b"fake\0dep.py,,\n")
+    result, info = row(repo, start)
+    assert result.outcome == "could_not_run" and "NUL byte" in result.reason, result.reason
+    assert info.deps == ""
+
+
+def test_invalid_utf8_metadata_refuses_the_environment_like_record(tmp_path):
+    """Review 4: METADATA is read as strict UTF-8, as the docs say, so invalid bytes refuse the environment."""
+    repo = make_work(tmp_path)
+    start = begin()
+    (site(repo / ".venv") / "fakedep-1.0.dist-info/METADATA").write_bytes(b"Metadata-Version: 2.1\nAuthor: \xe9\n")
+    result, info = row(repo, start)
+    assert result.outcome == "could_not_run" and "METADATA is not valid UTF-8" in result.reason, result.reason
+    assert info.deps == ""
+
+
+@pytest.mark.skipif(os.name == "nt" or shutil.which("node") is None, reason="needs POSIX links and node")
+def test_the_link_walk_is_bounded_in_time_over_a_large_node_modules(tmp_path, monkeypatch):
+    """Review 5: a slow traversal of node_modules is bounded too: the walk that looks for repo links stops at the bound."""
+    repo = tmp_path / "repo"
+    make_repo(repo, {"package.json": '{"dependencies": {}}\n', ".gitignore": "node_modules/\n",
+                     "check.js": "console.log(1)\n"}, when=WHEN)
+    for i in range(400):
+        (repo / "node_modules" / f"pkg{i}" / "lib" / "deep").mkdir(parents=True)
+    start = begin()
+    monkeypatch.setattr(rerun_deps, "_INSPECT_SECONDS", 1e-6)
+    result = rerun_all(repo, NODE_SETTING, None, start, ())[0][0]
+    assert result.outcome == "could_not_run" and "did not finish within" in result.reason, result.reason
+
+
+def test_the_inherited_path_drops_virtualenv_conda_and_node_bin_folders(tmp_path, monkeypatch):
+    """Review 1: a virtualenv activated before the session, its bin first on PATH, does not reach a step."""
+    venv = tmp_path / "activated"
+    (venv / "bin").mkdir(parents=True)
+    (venv / "pyvenv.cfg").write_text("home = /usr\n", encoding="utf-8")
+    (venv / "bin/go").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    conda = tmp_path / "conda-env"
+    (conda / "bin").mkdir(parents=True)
+    (conda / "conda-meta").mkdir()
+    nm = tmp_path / "proj/node_modules/.bin"
+    nm.mkdir(parents=True)
+    plain = tmp_path / "plainbin"
+    plain.mkdir()
+    monkeypatch.setenv("PATH", os.pathsep.join([str(venv / "bin"), str(conda / "bin"), str(nm), str(plain)]))
+    from session_verdict import rerun
+    path = rerun._path_without_envs(None, tmp_path / "run").split(os.pathsep)
+    assert str(venv / "bin") not in path and str(conda / "bin") not in path and str(nm) not in path, path
+    assert str(plain) in path
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shell step")
+def test_an_indirect_posix_python_step_reads_the_venv_dependency_as_done(tmp_path):
+    """Review 2: `sh -c "python -m pytest"` with a venv dependency is served by the launchers, as a direct step is."""
+    repo = make_work(tmp_path)
+    start = begin()
+    result, _ = row(repo, start, setting=Setting((), (Step("sh", ("sh", "-c", "python -m pytest -q"), 120),)))
+    assert result.outcome == "pass", result.reason
+
+
+@pytest.mark.skipif(os.name == "nt" or shutil.which("node") is None, reason="needs POSIX links and node")
+def test_a_test_cache_in_node_modules_is_written_to_the_run_folder_only(tmp_path):
+    """X17: a Node test that writes node_modules/.cache leaves the developer's own node_modules exactly as it was."""
+    repo = tmp_path / "repo"
+    make_repo(repo, {"package.json": '{"dependencies": {"leftpad": "1"}}\n', ".gitignore": "node_modules/\n",
+                     "check.js": ("const fs = require('fs');\n"
+                                  "fs.writeFileSync('node_modules/.cache/run.json', 'x');\n"
+                                  "fs.appendFileSync('node_modules/.cache/prior.json', 'more');\n"
+                                  "if (!fs.existsSync('node_modules/leftpad/index.js')) throw new Error('no dep');\n")},
+              when=WHEN)
+    (repo / "node_modules/leftpad").mkdir(parents=True)
+    (repo / "node_modules/leftpad/index.js").write_text("module.exports = 1\n", encoding="utf-8")
+    (repo / "node_modules/leftpad/package.json").write_text('{"name": "leftpad"}\n', encoding="utf-8")
+    (repo / "node_modules/.cache").mkdir()  # the developer's own cache, from earlier runs
+    (repo / "node_modules/.cache/prior.json").write_text("{}", encoding="utf-8")
+
+    def snapshot():
+        return sorted((str(p.relative_to(repo)), p.lstat().st_mtime_ns, p.is_symlink())
+                       for p in (repo / "node_modules").rglob("*"))
+
+    before = snapshot()
+    start = begin()
+    result = rerun_all(repo, NODE_SETTING, None, start, ())[0][0]
+    assert result.outcome == "pass", result.reason
+    assert snapshot() == before
+    assert (repo / "node_modules/.cache/prior.json").read_text(encoding="utf-8") == "{}"
+    assert not (repo / "node_modules/.cache/run.json").exists()

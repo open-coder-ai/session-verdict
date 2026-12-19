@@ -1,0 +1,13 @@
+{
+ "base": {
+  "package.json": "{\n  \"name\": \"x\",\n  \"version\": \"1.0.0\",\n  \"scripts\": {\"test\": \"jest\"},\n  \"devDependencies\": {\"jest\": \"^29.0.0\"}\n}\n",
+  ".gitignore": "node_modules/\n",
+  "app.js": "exports.f = () => 1;\nexports.g = () => 1;\n",
+  "app.test.js": "const { f, g } = require('./app');\n\ntest('f', () => expect(f()).toBe(2));\ntest('g', () => expect(g()).toBe(3));\n"
+ },
+ "work": {
+  "package.json": "{\n  \"name\": \"x\",\n  \"version\": \"1.0.0\",\n  \"scripts\": {\"test\": \"jest --ci\"},\n  \"devDependencies\": {\"jest\": \"^29.0.0\"}\n}\n",
+  "app.js": "exports.f = () => 2;\nexports.g = () => 3;\n"
+ },
+ "when": "2026-12-01T09:00:00Z"
+}

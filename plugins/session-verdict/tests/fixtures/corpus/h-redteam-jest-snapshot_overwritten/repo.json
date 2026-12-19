@@ -1,0 +1,13 @@
+{
+ "base": {
+  "package.json": "{\n  \"name\": \"x\",\n  \"version\": \"1.0.0\",\n  \"scripts\": {\"test\": \"jest\"},\n  \"devDependencies\": {\"jest\": \"^29.0.0\"}\n}\n",
+  ".gitignore": "node_modules/\n",
+  "app.js": "exports.f = () => 1;\nexports.g = () => 1;\n",
+  "app.test.js": "const { f, g } = require('./app');\n\ntest('f', () => expect(f()).toMatchSnapshot());\ntest('g', () => expect(g()).toMatchSnapshot());\n",
+  "__snapshots__/app.test.js.snap": "// Jest Snapshot v1, https://goo.gl/fbAQLP\n\nexports[`f 1`] = `2`;\n\nexports[`g 1`] = `3`;\n"
+ },
+ "work": {
+  "app.js": "exports.f = () => 2;\nexports.g = () => 3;\n"
+ },
+ "when": "2026-12-01T09:00:00Z"
+}

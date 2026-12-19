@@ -153,6 +153,8 @@ INHERIT_ONLY_IO = 0x08 | 0x03  # CREATOR OWNER on a profile: it grants the creat
 AUTHENTICATED_USERS = "S-1-5-11"
 
 
+# These pin the existing rules; they pass on the base too. They do NOT show the owner's false refusal fixed: that
+# needs the exact error and the folder's access list from the owner's machine.
 def test_a_default_per_user_folder_passes_with_its_inherited_entries(stub):
     # the access list of a folder made in a normal user's %LOCALAPPDATA%: the user, SYSTEM and Administrators in full,
     # CREATOR OWNER for what is made inside, and the read-and-execute grants of the profile's parents

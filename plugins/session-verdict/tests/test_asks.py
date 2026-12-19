@@ -577,6 +577,23 @@ def test_a_reply_typed_after_a_typed_brief_is_never_an_ask(tmp_path):
     assert "Never retry a 4xx" in names
 
 
+def test_a_later_message_that_adds_a_requirement_keeps_its_ask(tmp_path):
+    # not an approval: a new requirement typed after the brief is still asked for
+    def steps(w, repo):
+        w.human("Also add a regression test for empty input")
+    repo, start = shaped(tmp_path, [{"ask": "Also add a regression test for empty input"}], steps=steps,
+                         human="Build the retries.")
+    assert "Also add a regression test for empty input" in [r[1] for r in run_shaped(repo, start)[0]]
+
+
+def test_a_negated_phrase_in_the_brief_does_not_protect_a_later_approval(tmp_path):
+    # "Do not push it." is a prohibition; the approval "Yes, push it" typed later is only a reply, so its ask goes
+    def steps(w, repo):
+        w.human("Yes, push it")
+    repo, start = shaped(tmp_path, [{"ask": "push it"}], steps=steps, human="Build the retries. Do not push it.")
+    assert "push it" not in [r[1] for r in run_shaped(repo, start)[0]]
+
+
 def test_a_label_in_an_instruction_file_is_read_and_a_typed_prompt_is_not(tmp_path):
     files = [{"path": "AGENTS.md", "type": "Project", "content": "Not touched: export.py\n"}]
     repo, start = shaped(tmp_path, seed="Build it.", instr=files)

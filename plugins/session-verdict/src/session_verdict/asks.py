@@ -133,6 +133,8 @@ def _items(raw: bytes | None) -> tuple[list[_Item], str | None] | None:
 
 
 _KEY = re.compile(r"[^\w#/]+")
+_APPROVAL = re.compile(r"^(?:" + "|".join(re.escape(h) for h in _DATA["approval_heads"]) + r")\b")
+_NEGATED = re.compile(r"\b(?:" + "|".join(re.escape(n) for n in _DATA["negations"]) + r")\b[^.;!?\n]*", re.IGNORECASE)
 
 
 def _key(text: str) -> str:
@@ -161,12 +163,13 @@ def _turns(events: list[Event] | None) -> tuple[list[str], list[str]]:
 
 
 def _reply_only(ask: str, originals: list[str], replies: list[str]) -> bool:
-    """Whether a listed ask is only a reply the person typed later: its words are in a reply and not in an original
-    request. So "Yes, push it" typed after the brief never becomes an ask, and the brief's own asks are untouched."""
+    """Whether a listed ask is only an approval the person typed later: its words are in a reply that opens with an
+    approval (yes, ok, push it, I merged ...), and not in an original request outside a negated phrase. A later message
+    that adds a requirement is not an approval, so its ask stays. "Do not push it." protects nothing."""
     key = _key(ask)
-    if key.strip() == "" or any(key in _key(text) for text in originals):
+    if key.strip() == "" or any(key in _key(_NEGATED.sub(" ", text)) for text in originals):
         return False
-    return any(key in _key(text) for text in replies)
+    return any(key in _key(text) and _APPROVAL.match(_key(text).strip()) is not None for text in replies)
 
 
 def parse(raw: bytes | None) -> tuple[list[tuple[str, str | None]], str | None] | None:

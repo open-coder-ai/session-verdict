@@ -208,7 +208,7 @@
     "head": "detected from the changed tree",
     "pinned": "from the per-repo file in session-verdict's state folder",
     "file": "from .session-verdict.json on the base",
-    "missing_module": "{module} is not installed for the Python that runs session-verdict, so the re-run could not start; nothing was installed",
+    "missing_module": "{module} is not installed for {interpreter}, so the re-run could not start; nothing was installed",
     "head_gap": "The re-run commands were detected from the changed tree, so the agent could have edited the files they came from",
     "nothing": "no test command was detected in the repo (looked for pytest, npm test, go, cargo, mvn, gradle, dotnet and unittest files), so nothing was re-run; the optional per-repo file {path} pins commands",
     "no_commit": "nothing was re-run: the repo has no commit to detect commands from",

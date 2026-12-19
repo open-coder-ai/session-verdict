@@ -908,8 +908,8 @@ def _toolchain_missing(output: str) -> bool:
 
 
 def _missing_module(argv: tuple[str, ...], raw: RawRun) -> str | None:
-    """For `python -m <module>` that stopped because the module is not installed: the one line saying so. Nothing is
-    installed by a re-run."""
+    """For `python -m <module>` that stopped because the module is not installed: the one line saying so, naming the
+    interpreter that ran. Nothing is installed by a re-run."""
     at = 2 if argv[1:2] == ("-3",) else 1
     if len(argv) < at + 2 or argv[at] != "-m" or not _is_python(argv[0]):
         return None
@@ -919,7 +919,9 @@ def _missing_module(argv: tuple[str, ...], raw: RawRun) -> str | None:
     summary = summarize(raw.output)
     if summary.passed is not None or summary.failed is not None:
         return None  # tests ran: the text came from a test, not from the runner failing to start
-    return WORDS["missing_module"].format(module=module)
+    own = os.path.normcase(os.path.normpath(argv[0])) == os.path.normcase(os.path.normpath(sys.executable))
+    interpreter = "the Python that runs session-verdict" if own else " ".join(argv[:at])
+    return WORDS["missing_module"].format(module=module, interpreter=interpreter)
 
 
 def _is_pytest(argv: tuple[str, ...]) -> int | None:

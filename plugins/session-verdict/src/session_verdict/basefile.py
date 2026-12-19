@@ -499,6 +499,7 @@ class RecordRead:
     reflog_count: int | None = None
     mtime: float | None = None
     note: str | None = None  # the hook's `note` when the record holds no entry for this repo (a refused record)
+    dirty: bool | None = None  # the repo held uncommitted changes when the hook recorded the session's start
 
 
 def _no(reason: str, note: str | None = None) -> RecordRead:
@@ -665,5 +666,7 @@ def read_record(session_id: str, top: Path, repo: Path) -> RecordRead:
     head, count = entry["head"], entry.get("reflog_count")
     if not _HEX40.fullmatch(head):
         return _no("the recorded base is not a commit id")
+    dirty = entry.get("dirty")
     return RecordRead("found", None, head, body["source"], body["at"],
-                      count if isinstance(count, int) and not isinstance(count, bool) else None, info.st_mtime)
+                      count if isinstance(count, int) and not isinstance(count, bool) else None, info.st_mtime,
+                      dirty=dirty if isinstance(dirty, bool) else None)

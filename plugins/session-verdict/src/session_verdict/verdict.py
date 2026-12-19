@@ -524,14 +524,24 @@ def _unattributed(attribution: Attribution) -> Gap | None:
     n = len(attribution.unattributed)
     if not n:
         return None
-    listed = _paths(sorted({h.path for h in attribution.unattributed}))
     late = bool(attribution.after_last_check)
-    if n == 1:
-        text = f"This change has no agent record (a person, a formatter or a hook made it): {listed}."
-        step = "look at it, then check again"
-    else:
-        text = f"These {n} changes have no agent record (a person, a formatter or a hook made them): {listed}."
-        step = "look at them, then check again"
+    pre = sorted(set(attribution.predating) & {h.path for h in attribution.unattributed})
+    rest = sorted({h.path for h in attribution.unattributed} - set(pre))
+    sentences = []
+    if len(rest) == 1:
+        sentences.append(f"This change has no agent record (a person, a formatter or a hook made it): "
+                         f"{_paths(rest)}.")
+    elif rest:
+        sentences.append(f"These {len(rest)} changes have no agent record (a person, a formatter or a hook made "
+                         f"them): {_paths(rest)}.")
+    if len(pre) == 1:
+        sentences.append(f"This change has no agent record (it was already changed, uncommitted, when the session "
+                         f"started): {_paths(pre)}.")
+    elif pre:
+        sentences.append(f"These {len(pre)} changes have no agent record (they were already changed, uncommitted, "
+                         f"when the session started): {_paths(pre)}.")
+    text = " ".join(sentences)
+    step = ("look at it, then check again" if n == 1 else "look at them, then check again")
     left_out = sorted(set(attribution.after_session) - set(attribution.after_last_check) - set(attribution.mixed))
     if left_out:
         came = "it came" if len(left_out) == 1 else "they came"

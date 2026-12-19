@@ -137,6 +137,7 @@ class Attribution:
     uncompared: tuple[str, ...] = ()
     after_session: tuple[str, ...] = ()
     mixed: tuple[str, ...] = ()
+    predating: tuple[str, ...] = ()  # uncommitted paths whose change predates the session's first event
 
 
 @dataclass(frozen=True)
@@ -152,7 +153,7 @@ class _Writer:
 
 
 def attribute(repo: Path, timeline: Timeline, last_check_time: str | None, *, base: str | None = None,
-              runners: tuple[str, ...] | None = None) -> Attribution:
+              runners: tuple[str, ...] | None = None, dirty_at_start: bool = False) -> Attribution:
     """Find the hunks since the session start that no linked agent's edit or command explains."""
     try:
         top = Path(git(repo, "rev-parse", "--show-toplevel").rstrip("\n"))
@@ -202,7 +203,27 @@ def attribute(repo: Path, timeline: Timeline, last_check_time: str | None, *, ba
             *_after_gaps(after, {h.path for h in later}, clock, timeline),
             *_unlinked_edits(timeline, root, {h.path for h in unattributed})]
     return Attribution(unattributed, tuple(sorted(late)), start, tuple(gaps), tuple(sorted(uncompared)),
-                       tuple(sorted({h.path for h in later})), tuple(sorted(touched)))
+                       tuple(sorted({h.path for h in later})), tuple(sorted(touched)),
+                       tuple(sorted(_predating(root, unattributed, timeline, dirty_at_start))))
+
+
+def _predating(root: str, unattributed: tuple[Hunk, ...], timeline: Timeline, dirty_at_start: bool) -> set[str]:
+    """The unattributed paths whose change predates the session's first event: still in the work tree, with a file
+    time before it. Only the hook's record of a dirty tree at the start proves the change was there when it began."""
+    if not dirty_at_start or not timeline.first_timestamp:
+        return set()
+    try:
+        began = epoch(timeline.first_timestamp)
+    except (ValueError, OverflowError):
+        return set()
+    found = set()
+    for path in {h.path for h in unattributed}:
+        try:
+            if os.path.isfile(os.path.join(root, path)) and os.stat(os.path.join(root, path)).st_mtime < began:
+                found.add(path)
+        except OSError:
+            continue
+    return found
 
 
 def is_writer(argv: tuple[str, ...]) -> bool:

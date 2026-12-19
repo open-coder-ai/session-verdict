@@ -592,8 +592,9 @@ folder is refused whole.
 - `session-verdict/<session-id>` is made one folder at a time, each opened without following a link, and each must be
   owned by you. The root must also not be writable by others, or by a group that is not yours.
 - The resolved root must not lie inside the repo that holds `cwd`. This applies only when `cwd` is in a repo (or git
-  cannot say but a `.git` entry is there): a `cwd` in no repo, a home folder for one, does not stop the usual state
-  folder below it from being used.
+  cannot say but a `.git` entry is there). A `cwd` in no git repo is refused by `check` before anything is written: it
+  prints "<folder> is not a git repository", with a hint to run it from the project's folder or pass `--repo`, and exits
+  non-zero. The `record-base` hook is not affected.
 - On Windows the owner test accepts the user's own SID and the process token's default owner, which is
   the Administrators group when the process is elevated. **A stated limit:** an elevated run therefore trusts a state
   folder owned by Administrators, including one made by another elevated user. Whether others can write to the folder

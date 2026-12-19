@@ -31,7 +31,6 @@ from .findings import (
     wrapper_gaps,
 )
 from .gitrepo import (
-    HOME_REPO,
     BaseInfo,
     GitError,
     GitTooOld,
@@ -43,7 +42,6 @@ from .gitrepo import (
     gitlinks,
     global_ignore,
     hunks_since,
-    is_home,
     iso,
     repo_facts,
     require_git,
@@ -193,8 +191,10 @@ def check(*, session_id: str | None, repo: Path, base: str | None, children: dic
             folder = session_id
         session_id = NO_SESSION if session_file is None else session_file.stem
     if out_dir is None and not _in_work_tree(repo):
-        # a folder that is no repo gets a report of its own: it must not replace the one made in the right folder
-        folder = f"{folder}-not-a-repo"
+        # a folder in no git repo is refused before anything is written: there is no repo to judge, and the repo-root
+        # fallback would otherwise name this folder as the repo that the state folder is inside
+        raise UsageError(f"{repo} is not a git repository. Run session-verdict from your project's folder (the one "
+                         "with .git), or pass --repo <path>. Nothing was written.")
     target = _out_dir(out_dir, folder)
     root_fd = None
     if out_dir is None:
@@ -796,9 +796,6 @@ def _refuse_inside_repo(where: Path, repo: Path) -> None:
     for root in {str(_repo_root(repo)), os.path.realpath(repo)}:
         low = os.path.normcase(root)
         if here == low or here.startswith(low.rstrip(os.sep) + os.sep):
-            if is_home(root):
-                raise UsageError(f"the state folder {where} is inside the repo {root}; nothing was written. "
-                                 + HOME_REPO.format(root=root) + ".")
             raise UsageError(f"the state folder {where} is inside the repo {root}; nothing was written. "
                              "Point XDG_STATE_HOME outside the repo.")
 

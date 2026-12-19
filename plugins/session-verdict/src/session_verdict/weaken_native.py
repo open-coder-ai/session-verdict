@@ -24,6 +24,7 @@ import bisect
 import functools
 import os
 import platform
+import posixpath
 import re
 import subprocess
 import sys
@@ -603,7 +604,7 @@ def _rs_targets(top: Path, rel: str, code: str) -> list[str]:
             name = match.group("name")
             candidates = [(base / f"{name}.rs").as_posix(), (base / name / "mod.rs").as_posix()]
         for candidate in candidates:  # the file need not exist yet: the declaration is what names it
-            norm = PurePosixPath(os.path.normpath(candidate)).as_posix()
+            norm = posixpath.normpath(candidate)
             if _inside(top, norm) is not None:
                 out.append(norm)
     return out
@@ -621,7 +622,7 @@ def _rs_reachable(top: Path) -> set[str] | None:
             count += 1
             if count > _RS_WALK_LIMIT:
                 return None
-            rel = PurePosixPath(os.path.relpath(os.path.join(dirpath, name), top)).as_posix()
+            rel = Path(os.path.relpath(os.path.join(dirpath, name), top)).as_posix()
             if _RS_ROOT.search(rel):
                 roots.append(rel)
     seen: set[str] = set()
@@ -642,7 +643,7 @@ def rust_collected(top: Path, path: str) -> bool:
     benches or examples), or a module that a `mod` declaration in a file a crate root reaches loads (`#[path]` followed).
     A declaration in a comment, under `#[cfg(any())]` or `#[cfg(false)]`, or in a file no crate root reaches, declares
     nothing. A path that leaves the repository is never read. Fails closed when the repo is too big to read."""
-    path = PurePosixPath(os.path.normpath(path)).as_posix()
+    path = posixpath.normpath(path.replace("\\", "/"))
     if _inside(top, path) is None:
         return False
     if _RS_ROOT.search(path):

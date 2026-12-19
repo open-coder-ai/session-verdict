@@ -18,18 +18,24 @@ import base64
 import csv
 import dataclasses
 import hashlib
+import io
 import os
 import re
 import shlex
 import shutil
+import stat
 import sys
-from collections.abc import Iterable, Mapping
+import time
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
 from .gitrepo import GitError, git
 
 _MAX_FILES = 3_000_000
 _SKEW_NS = 2_000_000_000
+_INSPECT_SECONDS = 30.0  # the whole look at the installed environment; past it the environment is refused
+_MAX_METADATA_BYTES = 64 * 1024 * 1024  # a RECORD or METADATA above this size refuses the environment (not read)
+_CACHES = (".cache", ".vite", ".vitest")  # written by test runs: each is an empty folder in the copy, never the original
 _MANIFESTS = ("requirements*.txt", "pyproject.toml", "setup.py", "setup.cfg", "Pipfile", "Pipfile.lock", "poetry.lock",
               "uv.lock", "pdm.lock", "package.json", "package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml",
               "yarn.lock", "bun.lock")
@@ -56,13 +62,7 @@ class Deps:
     roots: tuple[str, ...] = ()  # folders of the copy that must come first on the path (see own_names)
     refused: str | None = None
     allowed: tuple[str, ...] = ()  # packages added during the session that a manifest or lockfile change explains
-
-    @property
-    def bin(self) -> Path | None:
-        """The virtualenv's program folder."""
-        if self.root is None:
-            return None
-        return self.root / ("Scripts" if os.name == "nt" else "bin")
+    shims: Path | None = None  # a folder of launchers for the venv's python runners only (see python_shims); never the venv bin
 
     @property
     def label(self) -> str:
@@ -235,10 +235,52 @@ def installs(events: Iterable) -> list[str]:
     return out
 
 
-def _newer(root: Path, start_ns: int) -> list[str]:
+class EnvError(Exception):
+    """The installed environment cannot be inspected, so it is refused (the message says why, with no full path)."""
+
+
+def _deadline() -> float:
+    return time.monotonic() + _INSPECT_SECONDS
+
+
+def _tick(deadline: float | None) -> None:
+    """Raise when the look at the installed environment has run past its time bound."""
+    if deadline is not None and time.monotonic() > deadline:
+        raise EnvError(f"the look at it did not finish within {_INSPECT_SECONDS:.0f} seconds")
+
+
+def _is_regular(path: str | Path) -> bool:
+    """Whether path is a regular file, without opening it: a FIFO, device or link is never read."""
+    try:
+        return stat.S_ISREG(os.lstat(path).st_mode)
+    except OSError:
+        return False
+
+
+def _read_text(path: Path) -> str:
+    """The text of a metadata file (RECORD, METADATA, direct_url.json), read only when it is a regular file and at most the
+    size cap, as strict UTF-8. Raises OSError when it is missing, EnvError when it is not a regular file, too large, or not
+    valid UTF-8: the environment is refused."""
+    shown = f"{path.parent.name}/{path.name}"
+    if not _is_regular(path):
+        if not os.path.lexists(path):
+            raise FileNotFoundError(shown)
+        raise EnvError(f"{shown} is not a regular file")
+    if os.path.getsize(path) > _MAX_METADATA_BYTES:
+        raise EnvError(f"{shown} is larger than {_MAX_METADATA_BYTES} bytes")
+    with open(path, "rb") as f:
+        data = f.read(_MAX_METADATA_BYTES + 1)
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise EnvError(f"{shown} is not valid UTF-8") from None
+
+
+def _newer(root: Path, start_ns: int, deadline: float | None = None) -> list[str]:
     """Paths of the files under root (links not followed) whose modification or status-change time is after start_ns."""
     found, seen, stack = [], 0, [str(root)]
     while stack:
+        _tick(deadline)
         try:
             with os.scandir(stack.pop()) as it:
                 for e in it:
@@ -256,12 +298,15 @@ def _newer(root: Path, start_ns: int) -> list[str]:
     return found
 
 
-def _digest_matches(path: str, spec: str) -> bool:
+def _digest_matches(path: str, spec: str, deadline: float | None = None) -> bool:
     algo, _, want = spec.partition("=")
+    if not _is_regular(path):
+        return False
     try:
         h = hashlib.new(algo)
         with open(path, "rb") as f:
             for chunk in iter(lambda: f.read(1 << 20), b""):
+                _tick(deadline)
                 h.update(chunk)
     except (OSError, ValueError):
         return False
@@ -295,6 +340,8 @@ def _own_pyc(path: str, facts: tuple[bytes, str] | None, start_ns: int) -> bool:
     if os.path.basename(head) != "__pycache__" or rest != f"{tag}.pyc":
         return False
     src = os.path.join(os.path.dirname(head), stem + ".py")
+    if not _is_regular(path):
+        return False
     try:
         st = os.lstat(src)
         if max(st.st_mtime_ns, st.st_ctime_ns) > start_ns:
@@ -308,30 +355,52 @@ def _own_pyc(path: str, facts: tuple[bytes, str] | None, start_ns: int) -> bool:
             and int.from_bytes(header[12:16], "little") == st.st_size & 0xFFFFFFFF)
 
 
-def _installed(root: Path, top: Path) -> tuple[dict[str, tuple[str, str]], dict[str, set[str]], set[str]]:
+def _installed(root: Path, top: Path, deadline: float | None = None
+               ) -> tuple[dict[str, tuple[str, str]], dict[str, set[str]], set[str]]:
     """From the dist-info folders of the environment: each listed file's real path with its distribution and recorded hash,
-    each distribution's requirements, and the distributions that are an editable install of this repo itself."""
+    each distribution's requirements, and the distributions that are an editable install of this repo itself. Metadata is
+    read only as regular files, as strict UTF-8; a file that cannot be read that way raises EnvError (a missing one is
+    skipped, as before)."""
     files: dict[str, tuple[str, str]] = {}
     needs: dict[str, set[str]] = {}
     own: set[str] = set()
     for site in _sites(root):
         for info in site.glob("*.dist-info"):
+            _tick(deadline)
             name = _norm(info.name.removesuffix(".dist-info").rsplit("-", 1)[0])
             files[os.path.realpath(info / "RECORD")] = (name, "")
             try:
-                with open(info / "RECORD", encoding="utf-8", newline="") as f:
-                    for row in csv.reader(f):
-                        if row:
-                            files[os.path.realpath(os.path.join(site, row[0]))] = (name, row[1] if len(row) > 1 else "")
-                meta = (info / "METADATA").read_text(encoding="utf-8", errors="replace")
-                needs[name] = {_norm(m.group(1)) for m in re.finditer(r"^Requires-Dist:\s*([A-Za-z0-9][A-Za-z0-9._-]*)(?![^\n]*extra\s*==)",
-                                                                      meta, re.MULTILINE)}
-                direct = (info / "direct_url.json").read_text(encoding="utf-8") if (info / "direct_url.json").is_file() else ""
-                if '"editable": true' in direct.replace('":true', '": true') and (
-                        "file://" in direct and os.path.realpath(top).replace(os.sep, "/").lstrip("/") in direct.replace("%20", " ")):
-                    own.add(name)
-            except (OSError, csv.Error):
+                record = _read_text(info / "RECORD")
+            except FileNotFoundError:
                 continue
+            except OSError:
+                raise EnvError(f"{info.name}/RECORD could not be read") from None
+            try:
+                if "\0" in record:  # csv rejects NUL on some Pythons and realpath raises on it: refused the same way on all
+                    raise EnvError(f"{info.name}/RECORD has a NUL byte in a path, so its files cannot be checked")
+                for row in csv.reader(io.StringIO(record, newline="")):
+                    _tick(deadline)
+                    if row:
+                        files[os.path.realpath(os.path.join(site, row[0]))] = (name, row[1] if len(row) > 1 else "")
+            except csv.Error:
+                raise EnvError(f"{info.name}/RECORD is not a readable CSV") from None
+            try:
+                meta = _read_text(info / "METADATA")
+            except FileNotFoundError:
+                continue
+            except OSError:
+                raise EnvError(f"{info.name}/METADATA could not be read") from None
+            needs[name] = {_norm(m.group(1)) for m in re.finditer(r"^Requires-Dist:\s*([A-Za-z0-9][A-Za-z0-9._-]*)(?![^\n]*extra\s*==)",
+                                                                  meta, re.MULTILINE)}
+            try:
+                direct = _read_text(info / "direct_url.json")
+            except FileNotFoundError:
+                direct = ""
+            except OSError:
+                raise EnvError(f"{info.name}/direct_url.json could not be read") from None
+            if '"editable": true' in direct.replace('":true', '": true') and (
+                    "file://" in direct and os.path.realpath(top).replace(os.sep, "/").lstrip("/") in direct.replace("%20", " ")):
+                own.add(name)
     return files, needs, own
 
 
@@ -347,6 +416,8 @@ def _editable_file(path: str, top: Path) -> bool:
     name = os.path.basename(path)
     if os.path.dirname(path).endswith(".dist-info"):
         return name in _INFO_FILES
+    if not _is_regular(path):
+        return False
     try:
         text = Path(path).read_text(encoding="utf-8", errors="replace")
     except OSError:
@@ -404,8 +475,11 @@ def _package_of(path: str, node: Path) -> str | None:
 def _node_needs(node: Path, name: str) -> set[str]:
     import json
     for base in (node / name, *node.glob(f".pnpm/*/node_modules/{name}")):
+        manifest = base / "package.json"
+        if not _is_regular(manifest):
+            continue
         try:
-            data = json.loads((base / "package.json").read_text(encoding="utf-8"))
+            data = json.loads(manifest.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
         return {_norm(k) for k in {**(data.get("dependencies") or {}), **(data.get("optionalDependencies") or {})}}
@@ -430,11 +504,12 @@ def check(deps: Deps, start: float | None, session_installs: Iterable[str], base
     start_ns = int(start * 1e9) - _SKEW_NS
     touched: dict[str, list[str]] = {}
     loose: list[str] = []
+    deadline = _deadline()
     try:
         if deps.root is not None:
             facts = _py_facts(deps.root)
-            files, needs, mine = _installed(deps.root, deps.top)
-            for path in _newer(deps.root, start_ns):
+            files, needs, mine = _installed(deps.root, deps.top, deadline)
+            for path in _newer(deps.root, start_ns, deadline):
                 real = os.path.realpath(path)
                 base_name = os.path.basename(path)
                 if path.endswith(".pyc") and _own_pyc(path, facts, start_ns):
@@ -444,7 +519,7 @@ def check(deps: Deps, start: float | None, session_installs: Iterable[str], base
                 owner = files.get(real)
                 if owner is None:
                     loose.append(os.path.relpath(path, deps.root))
-                elif owner[1] and not _digest_matches(real, owner[1]):
+                elif owner[1] and not _digest_matches(real, owner[1], deadline):
                     loose.append(os.path.relpath(path, deps.root) + " (differs from the install record)")
                 else:
                     touched.setdefault(owner[0], []).append(path)
@@ -464,8 +539,13 @@ def check(deps: Deps, start: float | None, session_installs: Iterable[str], base
             py_names = []
         js_names: list[str] = []
         if deps.node is not None:
+            link = repo_link(deps.node, deps.top, deadline)
+            if link is not None:
+                shown = os.path.relpath(link, deps.top).replace(os.sep, "/")
+                return dataclasses.replace(deps, refused=f"{shown} links into the repo's own tree, so a package in node_modules "
+                                           "can resolve back into the working tree: the installed node_modules is not used")
             found: dict[str, int] = {}
-            for path in _newer(deps.node, start_ns):
+            for path in _newer(deps.node, start_ns, deadline):
                 rel = Path(os.path.relpath(path, deps.node)).parts
                 if rel and rel[0] in _JS_QUIET:
                     continue
@@ -486,7 +566,7 @@ def check(deps: Deps, start: float | None, session_installs: Iterable[str], base
                         todo.append(dep)
             loose += [f"node_modules/{n} (not named by a manifest or lockfile change)" for n in sorted(found) if n not in grown]
             js_names = sorted(n for n in found if n in grown)
-    except OverflowError as exc:
+    except (OverflowError, EnvError) as exc:
         return dataclasses.replace(deps, refused=f"the installed environment could not be checked ({exc})")
     if loose:
         shown = ", ".join(loose[:3]) + (f" and {len(loose) - 3} more" if len(loose) > 3 else "")
@@ -495,10 +575,127 @@ def check(deps: Deps, start: float | None, session_installs: Iterable[str], base
     return dataclasses.replace(deps, allowed=tuple(dict.fromkeys([*py_names, *js_names]))[:8])
 
 
+_PY_RUNNERS = ("python", "python3", "pytest", "py.test")
+
+
+def is_python_runner(argv: Sequence[str]) -> bool:
+    """Whether a step starts a Python interpreter or pytest (by the program's name, Windows suffixes removed)."""
+    if not argv:
+        return False
+    name = re.split(r"[\\/]", argv[0])[-1].lower().removesuffix(".exe")
+    return name in _PY_RUNNERS or re.fullmatch(r"python\d+(\.\d+)?", name) is not None
+
+
+def python_shims(run_root: Path, root: Path) -> Path | None:
+    """A folder of launchers for the virtualenv's python runners and nothing else (allow-list): each launcher starts the
+    venv's own program by its absolute path, so the interpreter finds its pyvenv.cfg, and the venv's other programs (a
+    `node`, `npm`, `make`, `go` in `.venv/bin`) are never reachable by name. None when the venv has no interpreter, and on
+    Windows: there the re-run refuses .cmd and .bat launchers, so a Windows step is rewritten to the venv's python.exe by
+    windows_venv_argv instead."""
+    nt = os.name == "nt"
+    bindir = root / ("Scripts" if nt else "bin")
+    if nt or not _program(root).exists():
+        return None
+    folder = run_root / "venv-shims"
+    folder.mkdir(parents=True, exist_ok=True)
+    for name in _PY_RUNNERS:
+        program = bindir / (name + (".exe" if nt else ""))
+        if not program.is_file():
+            continue
+        if nt:
+            (folder / (name + ".cmd")).write_text(f'@"{program}" %*\r\n', encoding="utf-8")
+        else:
+            quoted = str(program).replace("'", "'\\''")
+            launcher = folder / name
+            launcher.write_text(f"#!/bin/sh\nexec '{quoted}' \"$@\"\n", encoding="utf-8")
+            launcher.chmod(0o755)
+    return folder
+
+
+_NAMED_PYTHON = ("python", "python3", "pytest", "py.test")
+
+
+def _program_name(word: str) -> str:
+    return re.split(r"[\\/]", word)[-1].lower().removesuffix(".exe")
+
+
+def windows_venv_argv(argv: tuple[str, ...], root: Path) -> tuple[tuple[str, ...], str | None]:
+    """On Windows the virtualenv is never put on the PATH. A step that starts python, python3, pytest or py.test runs the
+    venv's own python.exe by its absolute path (pytest as `python.exe -m pytest`), which needs no .cmd launcher. Any other
+    step that needs the venv by name (a shell, or a word that names python or pytest) is not rewritten: the returned reason
+    says it could not run there. Every other step is unchanged, so a fake Scripts\\node.exe or go.exe is never used."""
+    if not argv:
+        return argv, None
+    if not is_python_runner(argv):
+        shell = _program_name(argv[0]) in ("cmd", "sh", "bash", "powershell", "pwsh")
+        named = any(_program_name(word) in _NAMED_PYTHON for word in argv[1:])
+        if shell or named:
+            return argv, ("needs the virtualenv's Python by name, which cannot be used on Windows (the venv is not on the PATH "
+                          "there); a step that starts python or pytest directly runs")
+        return argv, None
+    python = str(root / "Scripts" / "python.exe")
+    if _program_name(argv[0]) in ("pytest", "py.test"):
+        return (python, "-m", "pytest", *argv[1:]), None
+    return (python, *argv[1:]), None
+
+
+def _inside(path: str, root: str) -> bool:
+    return path == root or path.startswith(root + os.sep)
+
+
+def repo_link(node: Path, top: Path, deadline: float | None = None) -> str | None:
+    """The first link under node_modules (top level or nested, following links into node_modules folders) that resolves into
+    the repo's own tree outside node_modules, or None. Such a link (a workspace package) makes a require from anywhere in
+    the installed tree walk up to the working tree, which the clean copy cannot show, so the installed tree is refused."""
+    real_top, real_node = os.path.realpath(top), os.path.realpath(node)
+    stack, seen = [node], set()
+    while stack:
+        _tick(deadline)
+        folder = stack.pop()
+        here = os.path.realpath(folder)
+        if here in seen:
+            continue
+        seen.add(here)
+        for dirpath, dirnames, filenames in os.walk(folder):
+            _tick(deadline)
+            for name in (*dirnames, *filenames):
+                path = os.path.join(dirpath, name)
+                if not os.path.islink(path):
+                    continue
+                there = os.path.realpath(path)
+                if _inside(there, real_top) and not _inside(there, real_node):
+                    return path
+                if os.path.isdir(there) and _inside(there, real_node):
+                    stack.append(there)
+    return None
+
+
+def node_state(node: Path) -> dict[str, tuple[int, int]]:
+    """Each entry under the installed node_modules (links not followed) with its modification time and size, so a write the
+    re-run makes into the developer's own tree is named after the run."""
+    state: dict[str, tuple[int, int]] = {}
+    for dirpath, dirnames, filenames in os.walk(node):
+        for name in (*dirnames, *filenames):
+            path = os.path.join(dirpath, name)
+            try:
+                st = os.lstat(path)
+            except OSError:
+                continue
+            state[os.path.relpath(path, node).replace(os.sep, "/")] = (st.st_mtime_ns, st.st_size)
+    return state
+
+
+def changed_in_node(before: dict[str, tuple[int, int]], after: dict[str, tuple[int, int]]) -> list[str]:
+    """The entries added, removed or changed between two node_state looks, sorted."""
+    return sorted(set(before) ^ set(after)) + sorted(k for k in set(before) & set(after) if before[k] != after[k])
+
+
 def link_node_modules(deps: Deps, dest: Path) -> None:
-    """Give the clean copy a node_modules made of links to the installed one. A link that points back into the real repo
-    (a workspace package, a `.bin` entry for it) is pointed at the copy instead, so the repo's own modules never come from
-    the working tree. Nothing is linked when the copy has one, or a link cannot be made (the strict behaviour)."""
+    """Give the clean copy a node_modules made of links to the installed one. Nothing under the copy's node_modules may
+    reach the real repo: a link into the repo (a workspace package, a `.bin` entry for it) is pointed at the copy, and a
+    real folder that holds such a link is made of links itself (so a link inside it is pointed at the copy too). A test
+    cache is an empty folder in the copy, so a test run writes into the run folder and never into the original. Nothing
+    is linked when the copy has one, or a link cannot be made (the strict behaviour)."""
     node = deps.node
     target = dest / "node_modules"
     if node is None or os.path.lexists(target):
@@ -506,22 +703,49 @@ def link_node_modules(deps: Deps, dest: Path) -> None:
     real_top = os.path.realpath(deps.top)
     real_node = os.path.realpath(node)
 
-    def point(entry: Path) -> str:
-        if entry.is_symlink():
-            there = os.path.realpath(entry)
-            if there.startswith(real_top + os.sep) and not there.startswith(real_node + os.sep):
-                return os.path.join(dest, os.path.relpath(there, real_top))
-        return str(entry)
+    def inside(path: str, root: str) -> bool:
+        return path == root or path.startswith(root + os.sep)
+
+    def reaches_repo(there: str) -> bool:
+        return inside(there, real_top) and not inside(there, real_node)
+
+    def escapes(folder: Path) -> bool:
+        """Whether a link under folder (links not followed, only listed) reaches the repo outside node_modules."""
+        for dirpath, dirnames, filenames in os.walk(folder):
+            for name in (*dirnames, *filenames):
+                path = os.path.join(dirpath, name)
+                if os.path.islink(path) and reaches_repo(os.path.realpath(path)):
+                    return True
+        return False
+
+    def make(src: Path, out: Path, depth: int) -> None:
+        if depth > 16:
+            raise OSError("node_modules is nested too deeply to link")
+        if src.is_symlink():
+            there = os.path.realpath(src)
+            if reaches_repo(there):
+                os.symlink(os.path.join(dest, os.path.relpath(there, real_top)), out)
+            elif os.path.isdir(there) and escapes(Path(there)):
+                folder(Path(there), out, depth + 1)
+            else:
+                os.symlink(str(src), out)
+        elif src.is_dir() and escapes(src):
+            folder(src, out, depth + 1)
+        else:
+            os.symlink(str(src), out)
+
+    def folder(src: Path, out: Path, depth: int) -> None:
+        out.mkdir()
+        for child in sorted(src.iterdir()):
+            make(child, out / child.name, depth)
 
     try:
         target.mkdir()
         for entry in sorted(node.iterdir()):
-            if entry.name.startswith("@") or entry.name == ".bin":
+            if entry.name in _CACHES:
                 (target / entry.name).mkdir()
-                for inner in sorted(entry.iterdir()):
-                    os.symlink(point(inner), target / entry.name / inner.name)
             else:
-                os.symlink(point(entry), target / entry.name)
+                make(entry, target / entry.name, 0)
     except OSError:
         shutil.rmtree(target, ignore_errors=True)
 

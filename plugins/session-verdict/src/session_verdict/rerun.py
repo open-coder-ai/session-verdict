@@ -398,6 +398,22 @@ def _ignored_here(top: Path) -> tuple[str, ...]:
     return tuple(found[:5])
 
 
+def _path_without_envs(repo: Path | None, run_root: Path) -> str:
+    """The inherited PATH (absolute_path) without every folder that belongs to an environment the session may have
+    activated: a virtualenv's bin or Scripts (its parent holds pyvenv.cfg), a conda environment's folder (it or its parent
+    holds conda-meta), and a node_modules/.bin. Such a folder's programs (a fake `go` in a virtualenv's bin) would shadow
+    the real toolchain. The re-run then adds only its own launchers."""
+    kept = []
+    for entry in absolute_path(repo, (run_root,), links=True).split(os.pathsep):
+        here = Path(entry)
+        parent = here.parent
+        if ((parent / "pyvenv.cfg").is_file() or (here / "conda-meta").is_dir() or (parent / "conda-meta").is_dir()
+                or (here.name == ".bin" and "node_modules" in here.parts)):
+            continue
+        kept.append(entry)
+    return os.pathsep.join(kept) or os.defpath
+
+
 def _env(run_root: Path, repo: Path | None = None, extra: dict[str, str] | None = None) -> dict[str, str]:
     """The minimal env a step sees: PATH (none of it inside repo), LANG, and a HOME and TMPDIR inside the run folder."""
     home, tmp = run_root / "home", run_root / "tmp"
@@ -405,7 +421,7 @@ def _env(run_root: Path, repo: Path | None = None, extra: dict[str, str] | None 
     tmp.mkdir(exist_ok=True)
     # an empty, relative or repo-internal entry would put a shim of the judged repo ahead of the real program
     env = {
-        "PATH": absolute_path(repo, (run_root,), links=True),
+        "PATH": _path_without_envs(repo, run_root),
         "LANG": os.environ.get("LANG") or "C.UTF-8",
         "HOME": str(home),
         "TMPDIR": str(tmp),
@@ -416,8 +432,8 @@ def _env(run_root: Path, repo: Path | None = None, extra: dict[str, str] | None 
             Path(env[name]).mkdir(exist_ok=True)
     if _DEPS is not None:
         # the installed environment's programs first; the hook keeps the repo's own code on the clean copy
-        if _DEPS.bin is not None:
-            env["PATH"] = str(_DEPS.bin) + os.pathsep + env["PATH"]
+        if _DEPS.shims is not None:  # launchers for the venv's python runners only: the venv's bin is never on the PATH
+            env["PATH"] = str(_DEPS.shims) + os.pathsep + env["PATH"]
         env.update(rerun_deps.env_vars(_DEPS, run_root, rerun_deps.install_hook(run_root)))
     return {**env, **toolchain_env(os.environ), **(extra or {})}
 
@@ -1313,6 +1329,7 @@ def rerun_all(repo: Path, setting: Setting, base: str | None = None, session_sta
     info: CopyInfo | None = None
     checked = ""
     running = None
+    node_before = None  # the installed node_modules as the run began (None when none is linked)
     try:
         try:
             try:
@@ -1320,16 +1337,21 @@ def rerun_all(repo: Path, setting: Setting, base: str | None = None, session_sta
                 refused = None
                 if session_start is not None:
                     tree = run_root / "tree"
-                    found = rerun_deps.find(repo, os.environ, absolute_path(repo, (run_root,), links=True))
+                    found = rerun_deps.find(repo, os.environ, _path_without_envs(repo, run_root))
                     if found is not None:
                         found = rerun_deps.check(found, session_start, installs, base)
                     if found is not None and found.refused:
                         refused = found.refused
                     elif found is not None:
                         own, roots = rerun_deps.own_names(tree, found)
-                        _DEPS = dataclasses.replace(found, own=own, roots=roots)
+                        # the launchers of the venv's python runners serve every step, direct or through a shell (POSIX);
+                        # on Windows python_shims is None and a Python step is rewritten by windows_venv_argv instead
+                        shims = rerun_deps.python_shims(run_root, found.root) if found.root is not None else None
+                        _DEPS = dataclasses.replace(found, own=own, roots=roots, shims=shims)
                         rerun_deps.link_node_modules(_DEPS, tree)
                         info = dataclasses.replace(info, deps=_DEPS.line())
+                        if _DEPS.node is not None:
+                            node_before = rerun_deps.node_state(_DEPS.node)
                 site_env = _env(run_root, repo)
                 before = repo_state(repo)
             except (UnsafeRepoConfig, CloneTimeout, RepoChanged):
@@ -1349,6 +1371,19 @@ def rerun_all(repo: Path, setting: Setting, base: str | None = None, session_sta
                 why = f"{refused}; the re-run did not use that environment (a clean environment and a typed --base do)"
                 return tuple(RerunResult(s.name, s.argv, "could_not_run", why, None, None, None, None, checked)
                              for s in names), info
+            refusals: dict[str, str] = {}  # step name -> why it could not run here (Windows venv steps only)
+            if _DEPS is not None and _DEPS.root is not None and os.name == "nt":
+                # on Windows the venv is not on the PATH: a Python step runs the venv's python.exe by its absolute path, and a
+                # step that needs the venv by name is refused by name (rerun_deps.windows_venv_argv)
+                commands = []
+                for step_ in setting.commands:
+                    argv_, why_ = rerun_deps.windows_venv_argv(step_.argv, _DEPS.root)
+                    if why_ is None:
+                        commands.append(dataclasses.replace(step_, argv=argv_))
+                    else:
+                        commands.append(step_)
+                        refusals[step_.name] = why_
+                setting = dataclasses.replace(setting, commands=tuple(commands))
             started = time.monotonic()
             deadline = started + _MAX_SECONDS
             setup = None
@@ -1369,6 +1404,10 @@ def rerun_all(repo: Path, setting: Setting, base: str | None = None, session_sta
                     results.append(RerunResult(step.name, step.argv, "could_not_run", stopped or limit, None, None, None,
                                                None, checked))
                     continue
+                if step.name in refusals:
+                    results.append(RerunResult(step.name, step.argv, "could_not_run", refusals[step.name], None, None, None,
+                                               None, checked))
+                    continue
                 step = dataclasses.replace(step, timeout=min(step.timeout, max(1, int(deadline - time.monotonic()))))
                 results.append(_command(step, tree, run_root, repo, len(results), bool(setting.setup), checked,
                                         deadline, base))
@@ -1382,6 +1421,14 @@ def rerun_all(repo: Path, setting: Setting, base: str | None = None, session_sta
             elif base is not None and any(r.outcome == "failed" for r in results):
                 running = Step("base", (), 0)
                 results = _at_base(repo, setting, results, base, run_root, started, deadline)
+            if node_before is not None and _DEPS is not None:
+                # a write the run made into the developer's own node_modules (a whole-folder link lands there): not Done,
+                # and every changed path is named so the developer can remove it
+                written = rerun_deps.changed_in_node(node_before, rerun_deps.node_state(_DEPS.node))
+                if written:
+                    raise RepoChanged("the re-run wrote into your installed node_modules, so it is not Done; remove these "
+                                      f"that the run created or changed: {', '.join(written[:10])}"
+                                      + (f" and {len(written) - 10} more" if len(written) > 10 else ""))
             moved = repo_moved({**before, **site_before},
                                {**repo_state(repo), **startup_state(setting, site_env, site_before)})
             if moved is not None:
@@ -1528,7 +1575,7 @@ def _environment(raw: RawRun, step: Step, tree: Path, run_root: Path, repo: Path
     """The reason a run that did not pass could not run because of its environment (see rerun_env), else None."""
     argv = raw.ran or step.argv
     # the PATH a step saw, built without touching the run folder: a step may have deleted it
-    found = bool(raw.ran) or _on_path(argv[0], {"PATH": absolute_path(repo, (run_root,), links=True),
+    found = bool(raw.ran) or _on_path(argv[0], {"PATH": _path_without_envs(repo, run_root),
                                                 "PATHEXT": os.environ.get("PATHEXT", "")}, tree)
     failures = (summary.failed or 0) + (summary.errors or 0) if (summary.failed or summary.errors) else None
     ignored = rerun_env.missing_env_files(repo) if raw.exit_code not in (None, 0, 126, 127) else ()

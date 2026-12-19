@@ -199,26 +199,65 @@ class _Exec:
         if self._stopped_by_timeout(event, code):
             return "unproven", None
         background = bool(event.detail.get("background"))
+        done_missing = False
         if background:
             done = next((m for m in self.events if m.seq < bound and m.kind is Kind.MARKER
                          and m.detail.get("subtype") == "background_done" and event.tool_use_id is not None
                          and m.tool_use_id == event.tool_use_id and m.agent_id == event.agent_id), None)
             if done is None:
-                return "no_result", None
-            code = done.detail.get("exit_code")
+                done_missing, code = True, None
+            else:
+                code = done.detail.get("exit_code")
         if isinstance(code, int) and stops and (code == 0 or (last and not self._shares_status(run))):
             return ("pass" if code == 0 else "never_ran" if code in _NEVER_RAN else "fail"), code
-        if background or event.capture is Capture.TRUNCATED:
+        output = event.detail.get("output") or ""
+        if background:
+            # the start result carries no output; what decides the run is the output that reached the agent later
+            output = self._linked_output(event, bound) or ""
+            if not output:
+                return ("no_result", None) if done_missing else ("unproven", None)
+        elif event.capture is Capture.TRUNCATED:
             return "unproven", None
-        summary = summarize(event.detail.get("output") or "")
+        summary = summarize(output)
         if summary.failed or summary.errors or summary.collection_error or summary.bad:
             return "fail", None
-        if (summary.passed or summary.ok) and (not self._piped(run) or self._final_pass(run, event.detail.get("output") or "")):
+        if (summary.passed or summary.ok) and (not self._piped(run) or self._final_pass(run, output)):
             # a vendor shell event that carries no exit code (exit_evidence none) never passes on its output text alone
             if event.detail.get("exit_evidence") == EXIT_EVIDENCE[2]:
                 return "unproven", None
             return "pass", None
+        if background:
+            return ("no_result", None) if done_missing else ("unproven", None)
         return "unproven", None
+
+    def _linked_output(self, event: Event, bound: int) -> str | None:
+        """The latest output a later event before bound linked to this background run: a monitor or task-output
+        result, or a Read of the run's output file, matched by background task id or output file path."""
+        task_id = event.detail.get("background_task_id")
+        path = event.detail.get("background_output_path")
+        if task_id is None and path is None:
+            return None
+        found = None
+        for e in self.events:
+            if e.seq <= event.seq:
+                continue
+            if e.seq >= bound:
+                break
+            if e.kind not in (Kind.READ, Kind.TOOL) or not e.detail.get("output_text"):
+                continue
+            linked = task_id is not None and e.detail.get("background_task_id") == task_id
+            linked = linked or (path is not None and e.detail.get("background_output_path") == path)
+            if linked:
+                found = e.detail["output_text"]
+        return found
+
+    def _run_output(self, event: Event, bound: int) -> str:
+        """The run's output as known before bound: a background run's linked later output when there is one, else the
+        output the call itself recorded."""
+        output = event.detail.get("output") or ""
+        if not event.detail.get("background"):
+            return output
+        return self._linked_output(event, bound) or output
 
     @staticmethod
     def _stopped_by_timeout(event: Event, code) -> bool:

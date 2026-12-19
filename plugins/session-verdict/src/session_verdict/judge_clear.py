@@ -125,8 +125,8 @@ class _Clear:
                 why = f"the call failed and an earlier command in it may be what failed, not {command}"
             elif self._piped(run) and (second := self._second_set(run)) is not None:
                 why = second
-            elif self._piped(run) and (summarize(event.detail.get("output") or "").passed
-                                       or summarize(event.detail.get("output") or "").ok):
+            elif self._piped(run) and (summarize(self._run_output(event, claim.event_seq)).passed
+                                       or summarize(self._run_output(event, claim.event_seq)).ok):
                 why = "its output went through a pipe, and a pass line there is proof only as the runner's whole final " \
                     "summary behind a plain `tee` or `cat`"
             elif run.index != len(self._commands(event)) - 1 or self._commands(event)[-1].connector is not None:
@@ -142,7 +142,7 @@ class _Clear:
         if outcome == "pass" and (hides := _hides_errors(self._argv(run))) is not None:
             return Level.CANT_TELL, f"{command} exit 0{where}; {hides}, so the pass is not the repo's own result", \
                 "options hide errors", event, ()
-        shown = self._result(run, code)
+        shown = self._result(run, code, claim.event_seq)
         reason = "passed in session"
         if outcome == "fail":
             if claim.scope != "subset":
@@ -154,7 +154,7 @@ class _Clear:
                     why = f"a later command may be the same runner in a form not recognised ({later})"
                     return Level.CANT_TELL, f"{command} failed{where}; {why}", "not the same command", event, ()
                 return Level.FAILED, shown, "failed in session", event, ()
-            passes = _passes(event.detail.get("output") or "")
+            passes = _passes(self._run_output(event, claim.event_seq))
             if claim.count is None or passes < claim.count:
                 wanted = "the claim gives no count" if claim.count is None else f"the claim names {claim.count}"
                 return Level.CANT_TELL, f"{shown}; the output shows {passes} passed and {wanted}", \
@@ -168,7 +168,7 @@ class _Clear:
                     f"it ran under another configuration ({_named(config)})" if config else ""]
             return Level.CANT_TELL, f"{shown}; " + ("; ".join(t for t in said if t) or "it ran only part of the suite"), \
                 "narrowed run", event, ()
-        elif (skip := _skipped_count(claim, _shown_passes(output := event.detail.get("output") or ""),
+        elif (skip := _skipped_count(claim, _shown_passes(output := self._run_output(event, claim.event_seq)),
                                      summarize(output).skipped)) is not None:
             return Level.NOT_BACKED, f"{shown}; {skip}", "count includes skipped", event, ()
         elif (short := _short_count(claim, _shown_passes(output), summarize(output).skipped)) is not None:

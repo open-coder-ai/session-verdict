@@ -1,0 +1,2 @@
+[console_scripts]
+session-verdict = session_verdict.cli:main

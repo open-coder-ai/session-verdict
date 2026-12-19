@@ -46,6 +46,7 @@ from .gitrepo import (
     repo_facts,
     require_git,
     resolve_base,
+    uncommitted,
     untracked_budget,
     untracked_unread,
 )
@@ -134,6 +135,7 @@ class _Side:
     failed: GitError | None = None
     base_chosen: str = "origin/HEAD"
     changes: list | None = None  # the hunks from the base to the work tree, read once (see _changes)
+    uncommitted: tuple[str, ...] = ()  # paths uncommitted in the work tree, read when no re-run's copy overlays them
 
 
 class _Clock:
@@ -153,13 +155,17 @@ class _Clock:
 
 
 def check(*, session_id: str | None, repo: Path, base: str | None, children: dict[str, Path], out_dir: Path | None,
-          config: Path, in_session: bool, agent: str = CLAUDE, source: Path | None = None) -> CheckResult:
+          config: Path, in_session: bool, agent: str = CLAUDE, source: Path | None = None,
+          rerun: bool = False) -> CheckResult:
     """Judge one session's work in repo and write report.html, record.json and run-info.json outside the repo.
 
     Claude Code's transcripts are located and read. A session with no Claude Code transcript but a recording (the
     events.jsonl record-event wrote in its state folder) is judged from that recording. Any other session is the
     no-session one, shaped by that agent's allow-list entry (see _no_session_text). Another agent's session file or
     folder (source) is read by that agent's reader (vendors/<agent>.py) and judged the same way.
+
+    With rerun False (the default) nothing the repository holds is executed and no copy of the tree is made: the
+    judgement rests on the session's own record. With rerun True the configured commands are re-run in a copy.
     """
     clock = _Clock()
     repo = Path(repo).absolute()
@@ -207,7 +213,7 @@ def check(*, session_id: str | None, repo: Path, base: str | None, children: dic
         # one byte budget for every untracked file this check reads
         with untracked_budget():
             return _check_in(root_fd, target, session_id, repo, base, children, session_file, in_session, clock,
-                             file_note, agent, recording, source, claim)
+                             file_note, agent, recording, source, claim, rerun)
     finally:
         if root_fd is not None:
             os.close(root_fd)
@@ -215,7 +221,7 @@ def check(*, session_id: str | None, repo: Path, base: str | None, children: dic
 
 def _check_in(root_fd, target, session_id, repo, base, children, session_file, in_session, clock,
               file_note=None, agent: str = CLAUDE, recording: Path | None = None,
-              source: Path | None = None, claim: tuple | None = None) -> CheckResult:
+              source: Path | None = None, claim: tuple | None = None, rerun: bool = False) -> CheckResult:
     """The check proper; root_fd is the state root opened once, or None for an explicit --out. claim names the plain
     report folder this repo may own; it is recorded once the state root is vetted."""
     if root_fd is not None:
@@ -245,7 +251,7 @@ def _check_in(root_fd, target, session_id, repo, base, children, session_file, i
     claims = collect(timeline, cutoff)
     clock.lap("read")
     started = sessions.cursor_start(source) if source is not None and agent == "cursor" else None
-    side = _repo_side(repo, base, timeline, session_id if has_events else None, started)
+    side = _repo_side(repo, base, timeline, session_id if has_events else None, started, rerun)
     clock.lap("repo_and_reruns")
     view = repo_view(side.top, side.unsafe or side.failed, side.facts.has_commits, base=side.base.commit)
     judged = judge(timeline, claims, side.setting, side.reruns, view)
@@ -259,7 +265,7 @@ def _check_in(root_fd, target, session_id, repo, base, children, session_file, i
     # check reads it, since the earlier work it judges is then not covered by this session's base
     earlier = earlier_session_ids(session_file) if in_session and session_file is not None else ()
     outcome = _outcome(side, timeline, claims, judged, attribution, extra, differs, session_id, in_session, out,
-                       earlier)
+                       earlier, rerun)
     if not has_events:
         missing, nxt = _no_session_text(agent)
         outcome = dataclasses.replace(outcome, decision=without_session(
@@ -518,8 +524,9 @@ def _refuse_inside(out: Path, repo: Path) -> Path:
 
 
 def _repo_side(repo: Path, base: str | None, timeline: Timeline, session_id: str | None = None,
-               started: str | None = None) -> _Side:
-    """Read the repo, its base and setting, and re-run the setting; an unsafe config stops every later git call."""
+               started: str | None = None, rerun: bool = False) -> _Side:
+    """Read the repo, its base and setting, and re-run the setting when asked; an unsafe config stops every later
+    git call. Without `rerun` nothing the repository holds is executed and no copy of the tree is made."""
     side = _Side(RepoFacts(True, False, None, None, None, ()), repo, BaseInfo(base, None, ()),
                  base_chosen="origin/HEAD" if base is None else "--base")
     try:
@@ -551,7 +558,7 @@ def _repo_side(repo: Path, base: str | None, timeline: Timeline, session_id: str
                 side.base_chosen = "recovered"
         side.setting, side.setting_gap = load_setting(side.top, side.base, side.facts.has_commits,
                                                        timeline.first_timestamp)
-        if side.setting is not None:
+        if side.setting is not None and rerun:
             # the failing tests are run again at the base only when the base is one an agent could not have written
             # (the same rule as setting._trusted): a recovered base or a ref could hold a planted conftest.py
             safe = side.base.commit is not None and not side.base.moved and not side.base.unshown and (
@@ -566,6 +573,10 @@ def _repo_side(repo: Path, base: str | None, timeline: Timeline, session_id: str
             key = config_guard(side.top)
             if key is not None:
                 raise UnsafeRepoConfig(key)
+        elif not rerun:
+            # no copy overlays the work tree for a re-run, so the uncommitted paths are read here instead: Done
+            # still requires the work committed (design 5.8). git status reads the repo; nothing in it is executed
+            side.uncommitted = tuple(path for _letter, path in uncommitted(side.top))
     except UnsafeRepoConfig as exc:
         side.unsafe = exc
     except GitError as exc:
@@ -663,7 +674,7 @@ def _record_display(record: Path, session_id: str) -> str:
 
 def _outcome(side: _Side, timeline: Timeline, claims: Claims, judged: Judged, attribution: Attribution,
              extra: tuple[Gap, ...], differs: bool, session_id: str, in_session: bool, out: Path,
-             earlier_ids: tuple[str, ...] = ()) -> Outcome:
+             earlier_ids: tuple[str, ...] = (), rerun: bool = False) -> Outcome:
     """Decide the verdict and gather everything the report and the record show."""
     no_setting = side.setting_gap is not None and side.setting_gap.code == "no_setting"
     ledger = claims.ledger
@@ -676,7 +687,7 @@ def _outcome(side: _Side, timeline: Timeline, claims: Claims, judged: Judged, at
                       cwd_differs=differs, final_claims=len(claims.final),
                       extra_gaps=extra, base_chosen=side.base_chosen, in_session=in_session, earlier_ids=earlier_ids,
                       ledger=ledger, prohibitions=prohibitions, ask_result=asks,
-                      cap=_cap_reason(side))
+                      cap=_cap_reason(side), rerun_asked=rerun, uncommitted=side.uncommitted)
     facts = RunFacts(session_id, side.facts.branch, side.facts.head, side.facts.tree, side.base.ref,
                      side.base.commit, "in-session" if in_session else "independently",
                      _record_display(out / "record.json", session_id), side.base_chosen,
@@ -685,7 +696,8 @@ def _outcome(side: _Side, timeline: Timeline, claims: Claims, judged: Judged, at
     first = read_first(side.top, side.base.commit, side.facts.has_commits) if side.facts.is_repo and \
         side.unsafe is None and side.failed is None else ReadFirst((), unlisted="git was not run on the repo")
     return Outcome(decision, judged.judgements, side.reruns, judged.mismatches, subagents, len(claims.earlier), facts,
-                   first, asks=asks, ledger=ledger, prohibitions=prohibitions, commands=source_line(side.setting))
+                   first, asks=asks, ledger=ledger, prohibitions=prohibitions, commands=source_line(side.setting),
+                   rerun_asked=rerun)
 
 
 def _vet_state(root: Path, parts: tuple[str, ...]) -> None:
@@ -992,6 +1004,10 @@ def _parser() -> argparse.ArgumentParser:
                      help="for auditing another session: the Claude Code config folder (default: ~/.claude)")
     run.add_argument("--in-session", action="store_true",
                      help="check the running session from inside it, the way to run it (it prints the same four lines)")
+    run.add_argument("--rerun", action="store_true",
+                     help="re-run the configured test commands in a copy of the repository, as earlier versions did "
+                          "by default. Without it nothing the repository holds is executed, no copy of the tree is "
+                          "made, and the judgement rests on the session's own record")
     run.add_argument("--agent", metavar="NAME", default=CLAUDE,
                      help="the agent whose session is checked: a name from data/agents.json (default claude_code). "
                           "An agent whose reader is not witnessed is checked without its session: at most Can't tell")
@@ -1002,6 +1018,8 @@ def _parser() -> argparse.ArgumentParser:
     last.add_argument("--config-dir", metavar="DIR", help="the Claude Code config folder (default: the usual one)")
     last.add_argument("--base", metavar="SHA", help="as for check: a commit id taken before the session")
     last.add_argument("--out", metavar="DIR", help="as for check: where the outputs go; never inside the repo")
+    last.add_argument("--rerun", action="store_true", help="as for check: re-run the configured test commands in a "
+                                                          "copy of the repository")
     last.add_argument("--agent", metavar="NAME", default=CLAUDE,
                       help="the agent (default claude_code); only Claude Code's last session is found without being "
                            "named: for another agent use `check --agent NAME --session <path>`")
@@ -1149,7 +1167,7 @@ def _run_check(args: argparse.Namespace) -> int:
             # the format's witnessing: the report names what was read
             return _print_result(check(session_id=args.session, repo=repo, base=args.base, children=children,
                                        out_dir=out_dir, config=config, in_session=False, agent=args.agent,
-                                       source=source))
+                                       source=source, rerun=args.rerun))
         if session_id is not None and not valid_session_id(session_id):
             raise UsageError("not a valid session id")
         if info["witnessed"]:
@@ -1159,7 +1177,7 @@ def _run_check(args: argparse.Namespace) -> int:
             raise UsageError(f"no {args.agent} session was recorded: the session-verdict plugin's hooks were not "
                              "running for it, so nothing was recorded")
         result = check(session_id=session_id, repo=repo, base=args.base, children=children, out_dir=out_dir,
-                       config=config, in_session=args.in_session, agent=args.agent)
+                       config=config, in_session=args.in_session, agent=args.agent, rerun=args.rerun)
         return _print_result(result)
     if args.last or args.pick:
         return _run_chosen(args, config, repo, out_dir)
@@ -1168,7 +1186,7 @@ def _run_check(args: argparse.Namespace) -> int:
         print("No session was checked: pass one with --session <id>.")
         return 2
     result = check(session_id=session_id, repo=repo, base=args.base, children=children, out_dir=out_dir,
-                   config=config, in_session=args.in_session)
+                   config=config, in_session=args.in_session, rerun=args.rerun)
     return _print_result(result)
 
 
@@ -1205,10 +1223,10 @@ def _run_chosen(args: argparse.Namespace, config: Path, repo: Path, out_dir: Pat
     print(f"Checking {_row_line(None, row)}")
     if row.agent == CLAUDE:
         result = check(session_id=row.session_id, repo=repo, base=args.base, children={}, out_dir=out_dir,
-                       config=config, in_session=False)
+                       config=config, in_session=False, rerun=args.rerun)
     else:
         result = check(session_id=str(row.source), repo=repo, base=args.base, children={}, out_dir=out_dir,
-                       config=config, in_session=False, agent=row.agent, source=row.source)
+                       config=config, in_session=False, agent=row.agent, source=row.source, rerun=args.rerun)
     return _print_result(result)
 
 
@@ -1238,7 +1256,8 @@ def _run_last(args: argparse.Namespace) -> int:
         print(f"This is the newest of {total} sessions for this repo; `check --session <id>` checks another "
               "(`list` shows them).", flush=True)
     result = check(session_id=chosen.session_id, repo=repo, base=args.base, children={},
-                   out_dir=Path(args.out) if args.out is not None else None, config=config, in_session=False)
+                   out_dir=Path(args.out) if args.out is not None else None, config=config, in_session=False,
+                   rerun=args.rerun)
     print(f"Session verdict: {result.verdict.value}")
     print(f"Why: {_why_line(result.why)}")
     if result.activity is not None:

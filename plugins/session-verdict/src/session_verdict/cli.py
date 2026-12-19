@@ -191,8 +191,10 @@ def check(*, session_id: str | None, repo: Path, base: str | None, children: dic
             folder = session_id
         session_id = NO_SESSION if session_file is None else session_file.stem
     if out_dir is None and not _in_work_tree(repo):
-        # a folder that is no repo gets a report of its own: it must not replace the one made in the right folder
-        folder = f"{folder}-not-a-repo"
+        # a folder in no git repo is refused before anything is written: there is no repo to judge, and the repo-root
+        # fallback would otherwise name this folder as the repo that the state folder is inside
+        raise UsageError(f"{repo} is not a git repository. Run session-verdict from your project's folder (the one "
+                         "with .git), or pass --repo <path>. Nothing was written.")
     target = _out_dir(out_dir, folder)
     root_fd = None
     if out_dir is None:

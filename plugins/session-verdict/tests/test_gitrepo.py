@@ -80,7 +80,8 @@ def test_not_a_repo_and_no_commits_and_detached(tmp_path):
 def test_repo_on_a_branch_has_no_problems(tmp_path):
     head = make_repo(tmp_path / "r", {"a.txt": "a\n"}, when=T1)
     facts = repo_facts(tmp_path / "r")
-    assert facts == gitrepo.RepoFacts(True, True, "main", head, tree_of(tmp_path / "r", head), ())
+    assert (facts.is_repo, facts.has_commits, facts.branch, facts.head, facts.tree, facts.problems) == (
+        True, True, "main", head, tree_of(tmp_path / "r", head), ())
 
 
 def test_base_is_never_fetched_and_missing_origin_head_reported(tmp_path, spawned):

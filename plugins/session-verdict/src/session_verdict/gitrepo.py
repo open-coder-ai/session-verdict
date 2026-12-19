@@ -97,6 +97,7 @@ class RepoFacts:
     head: str | None
     tree: str | None
     problems: tuple[str, ...]
+    folder: str = ""  # the folder checked, named when it has no commits
 
 
 @dataclass(frozen=True)
@@ -840,9 +841,9 @@ def repo_facts(repo: Path) -> RepoFacts:
     head = _commit(repo, "HEAD")
     branch = _ok(repo, "symbolic-ref", "-q", "--short", "HEAD")
     if head is None:
-        return RepoFacts(True, False, branch, None, None, ("the repo has no commits yet",))
+        return RepoFacts(True, False, branch, None, None, ("the repo has no commits yet",), str(repo))
     problems = () if branch else (f"detached HEAD at {head[:12]}: not on a branch",)
-    return RepoFacts(True, True, branch, head, tree_of(repo, head), problems)
+    return RepoFacts(True, True, branch, head, tree_of(repo, head), problems, str(repo))
 
 
 def epoch(iso: str) -> float:

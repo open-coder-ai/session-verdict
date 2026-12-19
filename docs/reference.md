@@ -486,7 +486,7 @@ an argument) is no command.
 **Wrappers are opened as text, never run.** The commands inside `bash -c STR` (also `sh`, `zsh`, `dash`, `ksh`, with
 flags such as `-lc` or `-o pipefail`), `eval ARGS` and `xargs CMD` are read by the same parser as the line, to any depth up
 to the parser's limit. Where the text cannot be read (an open quote, an `xargs` option the table does not know, too many
-wrappers or commands) the wrapper stays alone, no fact is made from it and the report lists it under "Not read". A command
+wrappers or commands) the wrapper stays alone, no fact is made from it and the report lists it under "Not read"; a line that repeats is listed once, with its count, as "(12 times)". A command
 whose program is a variable or a substitution is not read as if it were known. A shell line that runs an interpreter on a
 file or on text from standard input is counted, and its effects are not read.
 
@@ -626,8 +626,9 @@ folder is refused whole.
 - `session-verdict/<session-id>` is made one folder at a time, each opened without following a link, and each must be
   owned by you. The root must also not be writable by others, or by a group that is not yours.
 - The resolved root must not lie inside the repo that holds `cwd`. This applies only when `cwd` is in a repo (or git
-  cannot say but a `.git` entry is there): a `cwd` in no repo, a home folder for one, does not stop the usual state
-  folder below it from being used.
+  cannot say but a `.git` entry is there). A `cwd` in no git repo is refused by `check` before anything is written: it
+  prints "<folder> is not a git repository", with a hint to run it from the project's folder or pass `--repo`, and exits
+  non-zero. The `record-base` hook is not affected.
 - On Windows the owner test accepts the user's own SID and the process token's default owner, which is
   the Administrators group when the process is elevated. **A stated limit:** an elevated run therefore trusts a state
   folder owned by Administrators, including one made by another elevated user. Whether others can write to the folder

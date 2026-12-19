@@ -148,6 +148,11 @@ def test_a_list_with_only_the_user_and_system_passes(stub):
     assert winfs.writable_by_others(3) is None
 
 
+INHERITED_OI_CI = 0x10 | 0x03  # an inherited entry, for the folder and what is made inside
+INHERIT_ONLY_IO = 0x08 | 0x03  # CREATOR OWNER on a profile: it grants the creator, on what is made inside only
+AUTHENTICATED_USERS = "S-1-5-11"
+
+
 def test_the_first_stranger_with_write_is_reported(stub):
     stub([ace(0, 0x1F01FF, USER), ace(0, FILE_GENERIC_WRITE, EVERYONE)])
     assert EVERYONE in winfs.writable_by_others(3)

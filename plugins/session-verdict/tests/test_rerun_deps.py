@@ -392,14 +392,14 @@ def test_a_real_folder_of_workspace_links_does_not_reach_the_working_tree(tmp_pa
 
 
 @pytest.mark.skipif(os.name == "nt" or shutil.which("node") is None, reason="needs POSIX links and node")
-def test_a_workspace_link_resolves_inside_the_clean_copy(tmp_path):
-    """X5: a node_modules link to the repo's own package is pointed at the copy, which has no gitignored file: not a pass."""
+def test_a_workspace_link_in_node_modules_is_refused_with_its_name(tmp_path):
+    """X5: a node_modules link to the repo's own package is refused (could not run), and the report names the link. The
+    copy would resolve it to a folder with no gitignored file, so the installed tree is not used at all."""
     repo = workspace_repo(tmp_path)
     (repo / "node_modules").mkdir()
     os.symlink("../packages/own", repo / "node_modules/own")
     start = begin()
-    result = rerun_all(repo, NODE_SETTING, None, start, ())[0][0]
-    assert result.outcome != "pass", "the gitignored file was read from the working tree"
+    assert_refused_by_link(rerun_all(repo, NODE_SETTING, None, start, ())[0][0])
 
 
 @pytest.mark.skipif(os.name == "nt" or shutil.which("node") is None, reason="needs POSIX links and node")
@@ -662,6 +662,70 @@ def test_a_record_above_the_size_cap_refuses_the_environment_unread(tmp_path, mo
     result, info = row(repo, start)
     assert result.outcome == "could_not_run" and "is larger than 16 bytes" in result.reason, result.reason
     assert info.deps == ""
+
+
+def test_a_record_row_with_a_nul_byte_refuses_the_environment_by_name(tmp_path):
+    """Review 3: a RECORD path with a NUL byte is an environment failure with a reason, never a ValueError."""
+    repo = make_work(tmp_path)
+    start = begin()
+    record = site(repo / ".venv") / "fakedep-1.0.dist-info/RECORD"
+    record.write_bytes(b"fake\0dep.py,,\n")
+    result, info = row(repo, start)
+    assert result.outcome == "could_not_run" and "NUL byte" in result.reason, result.reason
+    assert info.deps == ""
+
+
+def test_invalid_utf8_metadata_refuses_the_environment_like_record(tmp_path):
+    """Review 4: METADATA is read as strict UTF-8, as the docs say, so invalid bytes refuse the environment."""
+    repo = make_work(tmp_path)
+    start = begin()
+    (site(repo / ".venv") / "fakedep-1.0.dist-info/METADATA").write_bytes(b"Metadata-Version: 2.1\nAuthor: \xe9\n")
+    result, info = row(repo, start)
+    assert result.outcome == "could_not_run" and "METADATA is not valid UTF-8" in result.reason, result.reason
+    assert info.deps == ""
+
+
+@pytest.mark.skipif(os.name == "nt" or shutil.which("node") is None, reason="needs POSIX links and node")
+def test_the_link_walk_is_bounded_in_time_over_a_large_node_modules(tmp_path, monkeypatch):
+    """Review 5: a slow traversal of node_modules is bounded too: the walk that looks for repo links stops at the bound."""
+    repo = tmp_path / "repo"
+    make_repo(repo, {"package.json": '{"dependencies": {}}\n', ".gitignore": "node_modules/\n",
+                     "check.js": "console.log(1)\n"}, when=WHEN)
+    for i in range(400):
+        (repo / "node_modules" / f"pkg{i}" / "lib" / "deep").mkdir(parents=True)
+    start = begin()
+    monkeypatch.setattr(rerun_deps, "_INSPECT_SECONDS", 1e-6)
+    result = rerun_all(repo, NODE_SETTING, None, start, ())[0][0]
+    assert result.outcome == "could_not_run" and "did not finish within" in result.reason, result.reason
+
+
+def test_the_inherited_path_drops_virtualenv_conda_and_node_bin_folders(tmp_path, monkeypatch):
+    """Review 1: a virtualenv activated before the session, its bin first on PATH, does not reach a step."""
+    venv = tmp_path / "activated"
+    (venv / "bin").mkdir(parents=True)
+    (venv / "pyvenv.cfg").write_text("home = /usr\n", encoding="utf-8")
+    (venv / "bin/go").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    conda = tmp_path / "conda-env"
+    (conda / "bin").mkdir(parents=True)
+    (conda / "conda-meta").mkdir()
+    nm = tmp_path / "proj/node_modules/.bin"
+    nm.mkdir(parents=True)
+    plain = tmp_path / "plainbin"
+    plain.mkdir()
+    monkeypatch.setenv("PATH", os.pathsep.join([str(venv / "bin"), str(conda / "bin"), str(nm), str(plain)]))
+    from session_verdict import rerun
+    path = rerun._path_without_envs(None, tmp_path / "run").split(os.pathsep)
+    assert str(venv / "bin") not in path and str(conda / "bin") not in path and str(nm) not in path, path
+    assert str(plain) in path
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shell step")
+def test_an_indirect_posix_python_step_reads_the_venv_dependency_as_done(tmp_path):
+    """Review 2: `sh -c "python -m pytest"` with a venv dependency is served by the launchers, as a direct step is."""
+    repo = make_work(tmp_path)
+    start = begin()
+    result, _ = row(repo, start, setting=Setting((), (Step("sh", ("sh", "-c", "python -m pytest -q"), 120),)))
+    assert result.outcome == "pass", result.reason
 
 
 @pytest.mark.skipif(os.name == "nt" or shutil.which("node") is None, reason="needs POSIX links and node")

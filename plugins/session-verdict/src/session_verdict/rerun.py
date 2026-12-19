@@ -398,6 +398,22 @@ def _ignored_here(top: Path) -> tuple[str, ...]:
     return tuple(found[:5])
 
 
+def _path_without_envs(repo: Path | None, run_root: Path) -> str:
+    """The inherited PATH (absolute_path) without every folder that belongs to an environment the session may have
+    activated: a virtualenv's bin or Scripts (its parent holds pyvenv.cfg), a conda environment's folder (it or its parent
+    holds conda-meta), and a node_modules/.bin. Such a folder's programs (a fake `go` in a virtualenv's bin) would shadow
+    the real toolchain. The re-run then adds only its own launchers."""
+    kept = []
+    for entry in absolute_path(repo, (run_root,), links=True).split(os.pathsep):
+        here = Path(entry)
+        parent = here.parent
+        if ((parent / "pyvenv.cfg").is_file() or (here / "conda-meta").is_dir() or (parent / "conda-meta").is_dir()
+                or (here.name == ".bin" and "node_modules" in here.parts)):
+            continue
+        kept.append(entry)
+    return os.pathsep.join(kept) or os.defpath
+
+
 def _env(run_root: Path, repo: Path | None = None, extra: dict[str, str] | None = None) -> dict[str, str]:
     """The minimal env a step sees: PATH (none of it inside repo), LANG, and a HOME and TMPDIR inside the run folder."""
     home, tmp = run_root / "home", run_root / "tmp"
@@ -405,7 +421,7 @@ def _env(run_root: Path, repo: Path | None = None, extra: dict[str, str] | None 
     tmp.mkdir(exist_ok=True)
     # an empty, relative or repo-internal entry would put a shim of the judged repo ahead of the real program
     env = {
-        "PATH": absolute_path(repo, (run_root,), links=True),
+        "PATH": _path_without_envs(repo, run_root),
         "LANG": os.environ.get("LANG") or "C.UTF-8",
         "HOME": str(home),
         "TMPDIR": str(tmp),
@@ -1321,15 +1337,16 @@ def rerun_all(repo: Path, setting: Setting, base: str | None = None, session_sta
                 refused = None
                 if session_start is not None:
                     tree = run_root / "tree"
-                    found = rerun_deps.find(repo, os.environ, absolute_path(repo, (run_root,), links=True))
+                    found = rerun_deps.find(repo, os.environ, _path_without_envs(repo, run_root))
                     if found is not None:
                         found = rerun_deps.check(found, session_start, installs, base)
                     if found is not None and found.refused:
                         refused = found.refused
                     elif found is not None:
                         own, roots = rerun_deps.own_names(tree, found)
-                        python_run = any(rerun_deps.is_python_runner(step.argv) for step in names)
-                        shims = rerun_deps.python_shims(run_root, found.root) if found.root is not None and python_run else None
+                        # the launchers of the venv's python runners serve every step, direct or through a shell (POSIX);
+                        # on Windows python_shims is None and a Python step is rewritten by windows_venv_argv instead
+                        shims = rerun_deps.python_shims(run_root, found.root) if found.root is not None else None
                         _DEPS = dataclasses.replace(found, own=own, roots=roots, shims=shims)
                         rerun_deps.link_node_modules(_DEPS, tree)
                         info = dataclasses.replace(info, deps=_DEPS.line())
@@ -1558,7 +1575,7 @@ def _environment(raw: RawRun, step: Step, tree: Path, run_root: Path, repo: Path
     """The reason a run that did not pass could not run because of its environment (see rerun_env), else None."""
     argv = raw.ran or step.argv
     # the PATH a step saw, built without touching the run folder: a step may have deleted it
-    found = bool(raw.ran) or _on_path(argv[0], {"PATH": absolute_path(repo, (run_root,), links=True),
+    found = bool(raw.ran) or _on_path(argv[0], {"PATH": _path_without_envs(repo, run_root),
                                                 "PATHEXT": os.environ.get("PATHEXT", "")}, tree)
     failures = (summary.failed or 0) + (summary.errors or 0) if (summary.failed or summary.errors) else None
     ignored = rerun_env.missing_env_files(repo) if raw.exit_code not in (None, 0, 126, 127) else ()

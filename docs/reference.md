@@ -151,9 +151,11 @@ so when the check knows when the session started it makes these visible to the r
 "re-run used your installed environment for dependencies (<path>)".
 
 - Python: the repo's `.venv` or `venv`, else the active virtualenv, else the virtualenv of the `python` on your PATH. The
-  virtualenv's `bin` folder is never put on the step's PATH. When a step runs `python`, `python3`, `pytest` or `py.test`,
-  a folder of launchers for exactly those four names comes first on the PATH; each launcher starts the virtualenv's own
-  program by its absolute path. Every other program of the virtualenv (a `node`, `npm`, `make`, `go` in `.venv/bin`) is
+  virtualenv's `bin` folder is never put on the step's PATH, and an inherited PATH entry that belongs to an environment
+  the session activated (a folder with a `pyvenv.cfg` beside it, a conda environment, or a `node_modules/.bin`) is dropped.
+  On POSIX a folder of launchers for exactly `python`, `python3`, `pytest` and `py.test` comes first on the PATH for every
+  step, direct or through `sh -c`, so `sh -c "python -m pytest"` sees the venv's dependencies like a direct step does;
+  each launcher starts the virtualenv's own program by its absolute path. Every other program of the virtualenv (a `node`, `npm`, `make`, `go` in `.venv/bin`) is
   unreachable by name, whatever the step runs, including through `sh -c` or `env`. On Windows the launchers are not used
   (the re-run refuses `.cmd` files): a step that starts `python` or `pytest` runs the venv's `python.exe` by its absolute
   path (pytest as `python.exe -m pytest`), and a step that needs the venv by name (a shell, or a word naming python or

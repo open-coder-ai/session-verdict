@@ -257,10 +257,10 @@ def _is_regular(path: str | Path) -> bool:
         return False
 
 
-def _read_text(path: Path, strict: bool = True) -> str:
-    """The text of a metadata file, read only when it is a regular file. Strict UTF-8 by default; with strict=False the
-    bytes that are not UTF-8 are replaced, as METADATA always was. Raises OSError when it is missing, EnvError when it is
-    not a regular file or (strict) not valid UTF-8."""
+def _read_text(path: Path) -> str:
+    """The text of a metadata file (RECORD, METADATA, direct_url.json), read only when it is a regular file and at most the
+    size cap, as strict UTF-8. Raises OSError when it is missing, EnvError when it is not a regular file, too large, or not
+    valid UTF-8: the environment is refused."""
     shown = f"{path.parent.name}/{path.name}"
     if not _is_regular(path):
         if not os.path.lexists(path):
@@ -270,8 +270,6 @@ def _read_text(path: Path, strict: bool = True) -> str:
         raise EnvError(f"{shown} is larger than {_MAX_METADATA_BYTES} bytes")
     with open(path, "rb") as f:
         data = f.read(_MAX_METADATA_BYTES + 1)
-    if not strict:
-        return data.decode("utf-8", errors="replace")
     try:
         return data.decode("utf-8")
     except UnicodeDecodeError:
@@ -378,6 +376,8 @@ def _installed(root: Path, top: Path, deadline: float | None = None
             except OSError:
                 raise EnvError(f"{info.name}/RECORD could not be read") from None
             try:
+                if "\0" in record:  # csv rejects NUL on some Pythons and realpath raises on it: refused the same way on all
+                    raise EnvError(f"{info.name}/RECORD has a NUL byte in a path, so its files cannot be checked")
                 for row in csv.reader(io.StringIO(record, newline="")):
                     _tick(deadline)
                     if row:
@@ -385,7 +385,7 @@ def _installed(root: Path, top: Path, deadline: float | None = None
             except csv.Error:
                 raise EnvError(f"{info.name}/RECORD is not a readable CSV") from None
             try:
-                meta = _read_text(info / "METADATA", strict=False)
+                meta = _read_text(info / "METADATA")
             except FileNotFoundError:
                 continue
             except OSError:
@@ -657,6 +657,7 @@ def repo_link(node: Path, top: Path, deadline: float | None = None) -> str | Non
             continue
         seen.add(here)
         for dirpath, dirnames, filenames in os.walk(folder):
+            _tick(deadline)
             for name in (*dirnames, *filenames):
                 path = os.path.join(dirpath, name)
                 if not os.path.islink(path):

@@ -68,7 +68,7 @@ def _inline(raw: str) -> str:
 
 
 def _section(title: str, body: str) -> str:
-    """One titled block of the verdict box."""
+    """One titled card of the report: the heading, then its body."""
     return f'<div class="tsec"><h2 class="th">{title}</h2>{body}</div>'
 
 

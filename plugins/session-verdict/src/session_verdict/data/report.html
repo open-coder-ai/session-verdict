@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="light">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>__TITLE__</title>
 <style>
@@ -11,13 +11,10 @@ __CSS__
 </style>
 </head>
 <body>
+<div class="top"><div class="word">session-verdict <span>report</span></div></div>
 <div class="wrap">
-<header><div class="word">session-verdict <span>report</span></div></header>
-<div class="cols">
+<div class="shell">
 <main class="main">
-<section class="term" aria-label="Session verdict report">
-<div class="tbar"><span>session-verdict</span><span>report</span></div>
-<div class="tbody">
 <div class="vbox" role="status">
 <div class="verdict"><span class="vtag __VERDICT_CLASS__">__VERDICT__</span><span class="vline">__WHY__</span></div>__FORBIDDEN__
 __SECTIONS__
@@ -25,10 +22,8 @@ __SECTIONS__
 __FOOTER__
 </div>
 </div>
-</div>
-</section>
 </main>
-<aside class="rail">
+<nav class="side" aria-label="Report sections">
 <section class="panel"><h2 class="label">How strong is the evidence</h2>
 <div class="key">
 <div><span class="badge k-now">Checked now</span><p>The check ran it itself, just now, on your current code.</p></div>
@@ -40,7 +35,7 @@ __FOOTER__
 <div><span class="badge k-failed">Mismatch</span><p>A subagent's report disagrees with its own record.</p></div>
 </div>
 </section>
-</aside>
+</nav>
 </div>
 </div>
 </body>

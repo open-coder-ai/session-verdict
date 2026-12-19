@@ -197,8 +197,9 @@ def check(*, session_id: str | None, repo: Path, base: str | None, children: dic
                          "with .git), or pass --repo <path>. Nothing was written.")
     root_fd = None
     if out_dir is None:
-        root_fd = _open_state_root(_state_split(_out_dir(None, folder))[0], repo)
-        folder = _owned_folder(root_fd, folder, repo, claim=True)
+        root, parts = _state_split(_out_dir(None, folder))
+        root_fd = _open_state_root(root, repo)
+        folder = _owned_folder(root_fd, root, parts[:-1], folder, repo, claim=True)
     target = _out_dir(out_dir, folder)
     try:
         # one byte budget for every untracked file this check reads
@@ -461,7 +462,7 @@ def _report_folder(name: str, repo: Path) -> str:
     return f"{name}-{_repo_key(repo)}"
 
 
-def _owned_folder(root_fd: int, name: str, repo: Path, claim: bool) -> str:
+def _owned_folder(root_fd: int, root: Path, parents: tuple[str, ...], name: str, repo: Path, claim: bool) -> str:
     """The report folder's name for a session or file folder name and a repo, given the open state root.
 
     The plain name belongs to the first repo checked under it: a marker beside the folder (<name>.repo) holds that
@@ -470,17 +471,22 @@ def _owned_folder(root_fd: int, name: str, repo: Path, claim: bool) -> str:
     """
     key = _repo_key(repo)
     marker = f"{name}.repo"
+    # the marker sits beside the report folders, in the folder that holds them (the state root's session-verdict folder)
+    holder = _open_state(root_fd, root, parents)
     try:
-        fd = fsops.open_nofollow(marker, os.O_RDONLY, root_fd)
-    except FileNotFoundError:
-        if claim:
-            _write(root_fd, marker, key.encode("ascii"))
-        return name
-    except OSError:
-        return _report_folder(name, repo)  # a link or an unreadable marker belongs to nobody: never reused
-    with os.fdopen(fd, "rb") as f:
-        owner = f.read(64).decode("ascii", "replace").strip()
-    return name if owner == key else _report_folder(name, repo)
+        try:
+            fd = fsops.open_nofollow(marker, os.O_RDONLY, holder)
+        except FileNotFoundError:
+            if claim:
+                _write(holder, marker, key.encode("ascii"))
+            return name
+        except OSError:
+            return _report_folder(name, repo)  # a link or an unreadable marker belongs to nobody: never reused
+        with os.fdopen(fd, "rb") as f:
+            owner = f.read(64).decode("ascii", "replace").strip()
+        return name if owner == key else _report_folder(name, repo)
+    finally:
+        os.close(holder)
 
 
 def _refuse_inside(out: Path, repo: Path) -> Path:
@@ -1087,10 +1093,10 @@ def _asks_path(args: argparse.Namespace) -> int:
     session_id = _in_session_id(args.agent, info, repo)
     if not valid_session_id(session_id):
         raise UsageError("not a valid session id")
-    root = _state_split(_out_dir(None, session_id))
-    root_fd = _open_state_root(root[0], repo)
+    root, parts = _state_split(_out_dir(None, session_id))
+    root_fd = _open_state_root(root, repo)
     try:
-        target = _out_dir(None, _owned_folder(root_fd, session_id, repo, claim=False))
+        target = _out_dir(None, _owned_folder(root_fd, root, parts[:-1], session_id, repo, claim=False))
         root = _state_split(target)
         _vet_state(*root)
         out = _refuse_inside(target, repo)

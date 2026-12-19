@@ -138,7 +138,7 @@ def _changed(top: Path, base: str, path: str, hunks: list[Hunk], conftest: dict[
 # the scripts npm test runs: the test script and its pre and post hooks
 _TEST_SCRIPTS = ("test", "pretest", "posttest")
 # flags that only add output or timing to a jest run; none skips a test, narrows the run or stops it early
-_HARMLESS_FLAGS = frozenset({"--ci", "--coverage", "--verbose", "--silent", "--runInBand", "-i", "--forceExit",
+_HARMLESS_FLAGS = frozenset({"--ci", "--coverage", "--verbose", "--silent", "--runInBand", "--forceExit",
                              "--no-cache", "--colors", "--color", "--no-color"})
 
 
@@ -170,42 +170,49 @@ def _scripts_weakened(old: dict | None, new: dict | None) -> bool:
     return False
 
 
-def _cargo_line_harmless(section: str, key: str) -> bool:
-    """Whether a changed line of a Cargo config file is one that cannot change which tests run or whether they pass:
-    a build job count or an incremental build flag, or terminal output. Anything else (a runner, a rustflags or
-    env setting, a target, a source replacement) is not."""
+def _cargo_entries(text: str) -> list[tuple[str, str]]:
+    """Each setting line of a Cargo config text as (its section, the line), in file order. Comments, headers and blank
+    lines are not entries; a continued array line is one (it has no key), and it keeps the section it sits in."""
+    section, out = "", []
+    for raw in text.split("\n"):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        found = _HEADER.match(raw)
+        if found:
+            section = found.group(1).strip().lower()
+            continue
+        out.append((section, line))
+    return out
+
+
+def _cargo_harmless(section: str, line: str) -> bool:
+    """Whether a Cargo config setting cannot change which tests run or whether they pass: a build job count, an
+    incremental or pipelining flag, or terminal output. A runner, rustflags, env, a target or a source replacement is not."""
+    key = line.split("=", 1)[0].strip().strip("\"'") if "=" in line else ""
     if section == "build":
         return key in ("jobs", "incremental", "pipelining")
     return section.startswith("term")
 
 
+def cargo_texts_weakened(old: str | None, new: str | None) -> bool:
+    """Whether a change from the base's Cargo config text to the working tree's can change what `cargo test` runs or
+    whether it passes. The settings that are not harmless are compared with their section, so a section changed
+    around an unchanged runner or rustflags setting is a change, as is any added, removed or edited one."""
+    before = Counter(e for e in _cargo_entries(old or "") if not _cargo_harmless(*e))
+    after = Counter(e for e in _cargo_entries(new or "") if not _cargo_harmless(*e))
+    return before != after
+
+
 def cargo_config_weakened(top: Path, base: str, path: str, hunks: list[Hunk]) -> bool:
-    """Whether the changes to one Cargo config file (`.cargo/config` or `.cargo/config.toml`) can change what
-    `cargo test` runs or whether it passes. Each changed line is read with its section, from the base for a removed
-    line and from the working tree for an added one; a file that cannot be read counts as changed (fails closed)."""
+    """cargo_texts_weakened for one changed file. A file that cannot be read though it exists counts as changed (fails
+    closed); a file that is gone is read as empty, so its removal counts only if it held a non-harmless setting."""
+    if not any(h.path == path for h in hunks):
+        return False
     old, new = _old(top, base, path), _new(top, path)
-    if (old is None and any(h.old_lines for h in hunks if h.path == path)) or \
-            (new is None and any(h.new_lines for h in hunks if h.path == path)):
-        return True
-    for h in (h for h in hunks if h.path == path):
-        for k, line in enumerate(h.removed):
-            if _cargo_changed_line(old, h.old_start + k, line):
-                return True
-        for k, line in enumerate(h.added):
-            if _cargo_changed_line(new, h.new_start + k, line):
-                return True
-    return False
-
-
-def _cargo_changed_line(text: str | None, number: int, line: str) -> bool:
-    """Whether one changed line of a Cargo config text can change the test run (see cargo_config_weakened)."""
-    stripped = line.strip()
-    if not stripped or stripped.startswith(("#", "[")):
-        return False  # blank, comment or a section header: nothing runs from it
-    key = stripped.split("=", 1)[0].strip().strip('"\'') if "=" in stripped else ""
-    if not key or text is None:
-        return True  # a value with no key of its own (inside an array or a continued line) is not read
-    return not _cargo_line_harmless(_section_of(text, number), key)
+    if new is None and (top / path).exists():
+        return True  # over the size limit or not a plain file: not read
+    return cargo_texts_weakened(old, new)
 
 
 def strict_runner_files_weakened(top: Path, base: str, paths: tuple[str, ...], hunks: list[Hunk]) -> tuple[str, ...]:
@@ -582,17 +589,26 @@ def tests_weakened(top: Path, base: str, hunks: list[Hunk], reruns=()) -> tuple[
     short = _stopped(expect, ran) if ran is not None else {}
     for path in short:
         named.setdefault(path, "stopped")
-    changed = {h.path for h in hunks}
-    snapshots = sorted(p for p in changed if _is_snapshot(p))
-    if snapshots and len(changed) == len(snapshots):
-        for path in snapshots:  # the only change is to snapshot files: a test run can rewrite those to any output
+    for path in sorted({h.path for h in hunks}):
+        # a snapshot the session changed or removed, with or without other changes: a test run rewrites those to any
+        # output. A snapshot file the session added is a new test's own snapshot, so it is not named.
+        if _is_snapshot(path) and not _added(path, hunks):
             named.setdefault(path, "snapshot")
     return tuple(Named(path, named[path], short.get(path, 0)) for path in sorted(named))
 
 
 def _is_snapshot(path: str) -> bool:
-    """A Jest snapshot file (`.snap`, usually under __snapshots__)."""
-    return PurePosixPath(path).suffix == ".snap"
+    """A snapshot file: `.snap` (Jest) or `.ambr` (syrupy), or a `.js` or `.ts` file under a __snapshots__ folder."""
+    pure = PurePosixPath(path)
+    if pure.suffix in (".snap", ".ambr"):
+        return True
+    return pure.suffix in (".js", ".ts") and "__snapshots__" in pure.parts
+
+
+def _added(path: str, hunks: list[Hunk]) -> bool:
+    """Whether the session added this file: every change to it adds lines to a file with none in the base."""
+    mine = [h for h in hunks if h.path == path]
+    return bool(mine) and all(h.old_lines == 0 for h in mine)
 
 
 def reason(config: tuple[str, ...], tests: tuple[Named, ...], shown) -> str:
@@ -613,7 +629,7 @@ def tests_clauses(tests: tuple[Named, ...], shown) -> list[str]:
                         ("off", "the session changed {}, where a test may now pass without checking or may not run"),
                         ("module", "module-level code in {} could change what the base tests see"),
                         ("body", "test or fixture code in {} could change what the base tests see"),
-                        ("snapshot", "the only change is to snapshot files, {}, a test run rewrites to any output"),
+                        ("snapshot", "the session changed snapshot files, {}, which a test run rewrites to whatever output the code gives"),
                         ("unchecked", "{} could not be checked for removed tests"),
                         ("stopped", "")):
         paths = tuple(t for t in tests if getattr(t, "kind", "removed") == kind)

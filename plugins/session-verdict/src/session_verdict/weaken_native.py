@@ -21,7 +21,9 @@ makes a scan outrun its bound. Nothing here runs anything from the repo.
 from __future__ import annotations
 
 import bisect
+import platform
 import re
+import sys
 import time
 from pathlib import Path, PurePosixPath
 
@@ -429,18 +431,116 @@ def scan(path: str, text: str) -> tuple[dict[str, dict], str] | None:
         return None
 
 
-def go_collected(path: str) -> bool:
-    """Whether `go test` reads a `_test.go` file at this path: go skips a folder named testdata and any folder or file
-    whose name starts with `_` or `.`, so a test moved there is gone from the run."""
+_GOOS = frozenset({"aix", "android", "darwin", "dragonfly", "freebsd", "hurd", "illumos", "ios", "js", "linux",
+                   "nacl", "netbsd", "openbsd", "plan9", "solaris", "wasip1", "windows", "zos"})
+_GOARCH = frozenset({"386", "amd64", "arm", "arm64", "loong64", "mips", "mipsle", "mips64", "mips64le", "ppc64",
+                     "ppc64le", "riscv64", "s390x", "sparc64", "wasm"})
+_UNIX = frozenset({"aix", "android", "darwin", "dragonfly", "freebsd", "hurd", "illumos", "ios", "linux", "netbsd",
+                   "openbsd", "solaris"})
+
+
+def _platform() -> tuple[str, str]:
+    """The GOOS and GOARCH the check runs on, as the go tool names them (best-effort from Python's view)."""
+    goos = {"win32": "windows", "darwin": "darwin"}.get(sys.platform, sys.platform)
+    machine = platform.machine().lower()
+    goarch = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}.get(machine, machine)
+    return goos, goarch
+
+
+def _name_allowed(stem: str, goos: str, goarch: str) -> bool:
+    """Whether a Go file name's GOOS and GOARCH suffixes (`x_windows.go`, `x_linux_amd64.go`) match the platform."""
+    parts = stem.split("_")
+    if len(parts) >= 3 and parts[-2] in _GOOS and parts[-1] in _GOARCH:
+        return parts[-2] == goos and parts[-1] == goarch
+    if len(parts) >= 2 and parts[-1] in _GOOS:
+        return parts[-1] == goos
+    if len(parts) >= 2 and parts[-1] in _GOARCH:
+        return parts[-1] == goarch
+    return True
+
+
+def _tokens(expr: str) -> list[str]:
+    return re.findall(r"&&|\|\||!|\(|\)|[A-Za-z0-9_.]+", expr)
+
+
+def _build_true(expr: str, goos: str, goarch: str) -> bool:
+    """Whether a `//go:build` expression holds on the platform. A tag that is not set is false, as in the go tool;
+    an expression it cannot read is false too (the file is then not collected: fails closed)."""
+    tokens = _tokens(expr)
+    tags = {goos, goarch, "go1", "gc"} | ({"unix"} if goos in _UNIX else set())
+    pos = 0
+
+    def atom():
+        nonlocal pos
+        if pos >= len(tokens):
+            raise ValueError("expression ends early")
+        tok = tokens[pos]
+        pos += 1
+        if tok == "!":
+            return not atom()
+        if tok == "(":
+            value = orexpr()
+            if pos >= len(tokens) or tokens[pos] != ")":
+                raise ValueError("unclosed parenthesis")
+            pos += 1
+            return value
+        if tok in ("&&", "||", ")"):
+            raise ValueError("misplaced operator")
+        return tok in tags or tok.startswith("go1.")
+
+    def andexpr():
+        nonlocal pos
+        value = atom()
+        while pos < len(tokens) and tokens[pos] == "&&":
+            pos += 1
+            value = atom() and value
+        return value
+
+    def orexpr():
+        nonlocal pos
+        value = andexpr()
+        while pos < len(tokens) and tokens[pos] == "||":
+            pos += 1
+            value = andexpr() or value
+        return value
+
+    try:
+        value = orexpr()
+    except ValueError:
+        return False
+    return value and pos == len(tokens)
+
+
+def go_collected(top: Path, path: str) -> bool:
+    """Whether `go test` on this platform reads a `_test.go` file at this path: go skips a folder named testdata and any
+    folder or file whose name starts with `_` or `.`; a file whose GOOS or GOARCH name suffix is another platform's,
+    or whose `//go:build` line is false here, is not built (so its tests do not run)."""
     parts = path.split("/")
-    return not parts[-1].startswith(("_", ".")) and all(
-        not part.startswith(("_", ".")) and part != "testdata" for part in parts[:-1])
+    if parts[-1].startswith(("_", ".")) or any(p.startswith(("_", ".")) or p == "testdata" for p in parts[:-1]):
+        return False
+    goos, goarch = _platform()
+    if not _name_allowed(parts[-1][: -len("_test.go")], goos, goarch):
+        return False
+    text = _read(top / path) or ""
+    for line in text.split("\n"):
+        stripped = line.strip()
+        if stripped.startswith("package "):
+            break
+        if stripped.startswith("//go:build "):
+            return _build_true(stripped[len("//go:build "):], goos, goarch)
+    return True
+
+
+_RS_COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.DOTALL)
+_RS_DECL = r"(?P<attrs>(?:#\[[^\]]*\]\s*)*)\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+{stem}\s*;"
+_RS_DISABLED = re.compile(r"cfg\s*\(\s*(?:any\s*\(\s*\)|false)\s*\)")
 
 
 def rust_collected(top: Path, path: str) -> bool:
     """Whether `cargo test` compiles a Rust file at this path: an integration test in the crate's tests folder, a binary
-    under src/bin, a crate root (lib.rs, main.rs), or a module some `mod <name>` in its own folder or the folder above
-    declares. Read from the working tree; a file it cannot read is not declared (fails closed)."""
+    under src/bin, a crate root (lib.rs, main.rs), or a module that some live `mod <name>;` declares in its own folder
+    or the folder above. A declaration in a comment, or one under `#[cfg(any())]` or `#[cfg(false)]`, declares nothing.
+    Read from the working tree; a file it cannot read declares nothing (fails closed)."""
     if re.search(r"(^|/)tests/[^/]+\.rs$", path) or re.search(r"(^|/)src/bin/[^/]+\.rs$", path):
         return True
     name = PurePosixPath(path).name
@@ -448,6 +548,7 @@ def rust_collected(top: Path, path: str) -> bool:
     if stem in ("lib", "main") or name == "mod.rs":
         return True
     folder = top / PurePosixPath(path).parent
+    decl = re.compile(_RS_DECL.format(stem=re.escape(stem)))
     for where in (folder, folder.parent):
         try:
             found = list(where.glob("*.rs"))
@@ -455,8 +556,12 @@ def rust_collected(top: Path, path: str) -> bool:
             continue
         for source in found:
             text = _read(source)
-            if text is not None and re.search(rf"\bmod\s+{re.escape(stem)}\s*;", text):
-                return True
+            if text is None:
+                continue
+            code = _RS_COMMENT.sub("", text)
+            for match in decl.finditer(code):
+                if not _RS_DISABLED.search(match.group("attrs") or ""):
+                    return True
     return False
 
 
@@ -476,7 +581,7 @@ def judge(files: dict[str, tuple[dict, str, dict, str]], top: Path) -> dict[str,
     to a file the runner does not collect is gone from the run, so the file it left is `removed`."""
 
     def collected(path: str) -> bool:
-        return rust_collected(top, path) if path.endswith(".rs") else go_collected(path)
+        return rust_collected(top, path) if path.endswith(".rs") else go_collected(top, path)
 
     named: dict[str, str] = {}
     lost, added = [], []

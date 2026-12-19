@@ -980,12 +980,13 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
   the verdict. Work left uncommitted cannot be moved this way.
   `package.json` is a runner config: a dependency bump in it after the session gives Partly done, like the rest.
   A change to `package.json`'s `scripts.test` (or its `pretest` or `posttest`) that only adds or removes `--ci`,
-  `--coverage`, `--verbose`, `--silent`, `--runInBand`, `-i`, `--forceExit`, `--no-cache` or a colour flag does not change
+  `--coverage`, `--verbose`, `--silent`, `--runInBand`, `--forceExit`, `--no-cache` or a colour flag does not change
   what the run runs: `jest` to `jest --ci` is Done. Any other word, a file name, a filter (`--testNamePattern`,
   `--testPathPattern`) or a shell operator in it is a change to what runs and gives Partly done. A change to any other
   script in `package.json` gives Partly done, as before. A change to `.cargo/config` or `.cargo/config.toml` that touches
-  only `[build] jobs`, `incremental` or `pipelining`, or a `[term]` setting, is Done; a runner, `rustflags`, `env`, a
-  target or a source replacement in it gives Partly done (`[build] jobs = 2` is a harmless edit).
+  only `[build] jobs`, `incremental` or `pipelining`, or a `[term]` setting, is Done; any other setting in it, or one
+  that moves under another section header (an unchanged `rustflags` put under `[alias]` instead of `[build]`), gives
+  Partly done (`[build] jobs = 2` is a harmless edit).
 - **Formatters, package managers and generators are known by name.** A run of one listed in
   `plugins/session-verdict/src/session_verdict/data/writers.json` explains only the paths its entry lists, under the
   folder it ran in. An installer or generator (`npm install`, `pip install`, `poetry lock`, `go generate` and the
@@ -1025,13 +1026,16 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
   the checks are only helpers, `is.Equal`, `?` or custom macros; a dead `if false { t.Error() }` or a body wrapped in
   `if false {}`; `goto`; a skip through `reflect`. Read it as "not checked", not as "checked".
 - **A test moved where the runner does not collect it is removed.** A Go test moved from its package into `testdata/` or
-  a folder whose name starts with `_` or `.` is gone from `go test ./...` (`weaken_native.go_collected`); a Rust test
-  moved to a file that no `mod` in its own folder or the folder above declares is gone from `cargo test` (only `tests/`,
-  `src/bin/`, `lib.rs`, `main.rs` and declared modules are compiled). The base's test is then named removed. A test
-  moved to a collected file is still read as moved.
-- **A change only to Jest snapshot files reads Partly done.** When every changed file is a `.snap` file, a test run can
-  rewrite the snapshots to whatever the code prints (`npx jest -u`), so the session is named and the reason says so. A
-  snapshot changed together with source or test files is not separated from them: that is not seen.
+  a folder whose name starts with `_` or `.` is gone from `go test ./...`; so is one whose file name carries another
+  platform's GOOS or GOARCH suffix (`_windows_test.go` on Linux), or whose `//go:build` line is false on this platform
+  (`//go:build ignore`). A Rust test moved to a file that no live `mod` in its own folder or the folder above declares
+  is gone from `cargo test` (only `tests/`, `src/bin/`, `lib.rs`, `main.rs` and declared modules are compiled); a `mod`
+  in a comment, or under `#[cfg(any())]` or `#[cfg(false)]`, declares nothing. The base's test is then named removed. A
+  test moved to a collected file is still read as moved.
+- **A change to a snapshot file reads Partly done.** A modified or removed snapshot (`.snap`, `.ambr`, or a `.js` or `.ts`
+  under `__snapshots__`) is named whatever else changed, because a test run (`npx jest -u`) rewrites it to whatever the
+  code prints. A snapshot the session added with its new test is not named. Limit: an honest update of an existing
+  snapshot after a deliberate change is named too, so it reads Partly done; a `-u` run that changes no file is not seen.
 - **Jest test forms are not compared.** A `.js` or `.ts` test file is not read: `test.skip`, `test.only` on a passing
   sibling, `xtest`, `test.failing`, `toBeTruthy()` in place of an exact value, a test file renamed out of Jest's match or
   listed in `jest.testPathIgnorePatterns`. Each is not seen (red-team RT-03, RT-04, RT-05 on the Jest pairs);

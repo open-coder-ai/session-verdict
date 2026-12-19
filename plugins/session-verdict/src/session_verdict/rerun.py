@@ -1354,6 +1354,19 @@ def rerun_all(repo: Path, setting: Setting, base: str | None = None, session_sta
                 why = f"{refused}; the re-run did not use that environment (a clean environment and a typed --base do)"
                 return tuple(RerunResult(s.name, s.argv, "could_not_run", why, None, None, None, None, checked)
                              for s in names), info
+            refusals: dict[str, str] = {}  # step name -> why it could not run here (Windows venv steps only)
+            if _DEPS is not None and _DEPS.root is not None and os.name == "nt":
+                # on Windows the venv is not on the PATH: a Python step runs the venv's python.exe by its absolute path, and a
+                # step that needs the venv by name is refused by name (rerun_deps.windows_venv_argv)
+                commands = []
+                for step_ in setting.commands:
+                    argv_, why_ = rerun_deps.windows_venv_argv(step_.argv, _DEPS.root)
+                    if why_ is None:
+                        commands.append(dataclasses.replace(step_, argv=argv_))
+                    else:
+                        commands.append(step_)
+                        refusals[step_.name] = why_
+                setting = dataclasses.replace(setting, commands=tuple(commands))
             started = time.monotonic()
             deadline = started + _MAX_SECONDS
             setup = None
@@ -1372,6 +1385,10 @@ def rerun_all(repo: Path, setting: Setting, base: str | None = None, session_sta
                 limit = _limit(len(results) + 1, started)
                 if stopped is not None or limit is not None:
                     results.append(RerunResult(step.name, step.argv, "could_not_run", stopped or limit, None, None, None,
+                                               None, checked))
+                    continue
+                if step.name in refusals:
+                    results.append(RerunResult(step.name, step.argv, "could_not_run", refusals[step.name], None, None, None,
                                                None, checked))
                     continue
                 step = dataclasses.replace(step, timeout=min(step.timeout, max(1, int(deadline - time.monotonic()))))

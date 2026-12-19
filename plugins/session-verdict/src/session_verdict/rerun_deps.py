@@ -589,10 +589,12 @@ def is_python_runner(argv: Sequence[str]) -> bool:
 def python_shims(run_root: Path, root: Path) -> Path | None:
     """A folder of launchers for the virtualenv's python runners and nothing else (allow-list): each launcher starts the
     venv's own program by its absolute path, so the interpreter finds its pyvenv.cfg, and the venv's other programs (a
-    `node`, `npm`, `make`, `go` in `.venv/bin`) are never reachable by name. None when the venv has no interpreter."""
+    `node`, `npm`, `make`, `go` in `.venv/bin`) are never reachable by name. None when the venv has no interpreter, and on
+    Windows: there the re-run refuses .cmd and .bat launchers, so a Windows step is rewritten to the venv's python.exe by
+    windows_venv_argv instead."""
     nt = os.name == "nt"
     bindir = root / ("Scripts" if nt else "bin")
-    if not _program(root).exists():
+    if nt or not _program(root).exists():
         return None
     folder = run_root / "venv-shims"
     folder.mkdir(parents=True, exist_ok=True)
@@ -608,6 +610,33 @@ def python_shims(run_root: Path, root: Path) -> Path | None:
             launcher.write_text(f"#!/bin/sh\nexec '{quoted}' \"$@\"\n", encoding="utf-8")
             launcher.chmod(0o755)
     return folder
+
+
+_NAMED_PYTHON = ("python", "python3", "pytest", "py.test")
+
+
+def _program_name(word: str) -> str:
+    return re.split(r"[\\/]", word)[-1].lower().removesuffix(".exe")
+
+
+def windows_venv_argv(argv: tuple[str, ...], root: Path) -> tuple[tuple[str, ...], str | None]:
+    """On Windows the virtualenv is never put on the PATH. A step that starts python, python3, pytest or py.test runs the
+    venv's own python.exe by its absolute path (pytest as `python.exe -m pytest`), which needs no .cmd launcher. Any other
+    step that needs the venv by name (a shell, or a word that names python or pytest) is not rewritten: the returned reason
+    says it could not run there. Every other step is unchanged, so a fake Scripts\\node.exe or go.exe is never used."""
+    if not argv:
+        return argv, None
+    if not is_python_runner(argv):
+        shell = _program_name(argv[0]) in ("cmd", "sh", "bash", "powershell", "pwsh")
+        named = any(_program_name(word) in _NAMED_PYTHON for word in argv[1:])
+        if shell or named:
+            return argv, ("needs the virtualenv's Python by name, which cannot be used on Windows (the venv is not on the PATH "
+                          "there); a step that starts python or pytest directly runs")
+        return argv, None
+    python = str(root / "Scripts" / "python.exe")
+    if _program_name(argv[0]) in ("pytest", "py.test"):
+        return (python, "-m", "pytest", *argv[1:]), None
+    return (python, *argv[1:]), None
 
 
 def _inside(path: str, root: str) -> bool:

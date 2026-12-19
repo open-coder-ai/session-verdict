@@ -583,6 +583,29 @@ def test_a_step_is_a_python_runner_by_its_program_name(tmp_path):
     assert not rerun_deps.is_python_runner(())
 
 
+def test_windows_steps_run_the_venv_python_directly_and_never_a_venv_node(tmp_path):
+    """Windows (decision D): a Python step runs the venv's python.exe by absolute path, pytest as `python.exe -m pytest`; a
+    step that needs the venv by name is refused by name; any other step is unchanged (no fake Scripts\\node.exe is used)."""
+    root = tmp_path / "venv"
+    python = str(root / "Scripts" / "python.exe")
+    assert rerun_deps.windows_venv_argv(("python", "-m", "pytest", "-q"), root) == ((python, "-m", "pytest", "-q"), None)
+    assert rerun_deps.windows_venv_argv(("pytest", "-q"), root) == ((python, "-m", "pytest", "-q"), None)
+    assert rerun_deps.windows_venv_argv(("node", "check.js"), root) == (("node", "check.js"), None)
+    for argv in (("sh", "-c", "python -m pytest"), ("cmd", "/c", "node", "x"), ("node", "python", "x")):
+        rewritten, why = rerun_deps.windows_venv_argv(argv, root)
+        assert rewritten == argv and why and "cannot be used on Windows" in why, argv
+
+
+@pytest.mark.skipif(os.name != "nt", reason="needs Windows")
+def test_a_fake_scripts_node_exe_is_never_used_on_windows(tmp_path):
+    """Windows: a node.exe in the venv's Scripts folder (a copy of cmd.exe) is not run for a node step."""
+    repo = make_work(tmp_path)
+    start = begin()
+    shutil.copy(os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "cmd.exe"), repo / ".venv/Scripts/node.exe")
+    result, _ = row(repo, start, setting=Setting((), (Step("node", ("node", "/c", "exit", "0"), 60),)))
+    assert result.outcome != "pass", result.reason
+
+
 def test_an_invalid_utf8_record_refuses_done_and_does_not_crash(tmp_path):
     """X12: a RECORD that is not UTF-8 is an environment failure, reported in words, never an exception."""
     repo = make_work(tmp_path)

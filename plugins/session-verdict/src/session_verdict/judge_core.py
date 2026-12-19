@@ -77,19 +77,28 @@ class _Judge(_Between, _Exec, _Clear, _After, _Claimed, _Change):
         """The admission with what answers it: its topic's configured re-runs passing now, and nothing else. A test the
         report says was switched off is answered by nothing: a passing re-run no longer runs it."""
         if admission.off:
-            return Admitted(admission, (), "")
+            return Admitted(admission, (), "")  # a test switched off is never "old"
         steps = [t.step.name for t in self._targets(admission.topic) if t.step is not None
                  and _covers_admission(t.step, admission)] \
             if admission.topic is not None else []
         passing = bool(steps) and all(self._ran_itself(n) for n in steps)
         retried = "" if passing else self._retried(admission, report)
+        said_old = bool(PRE_EXISTING.search(f"{admission.text} {self._following(admission, report)}"))
         return Admitted(admission, tuple(steps) if passing else (), retried,
-                        "" if passing or retried else self._old_failure(admission))
+                        "" if passing or retried else self._old_failure(admission, report), said_old)
 
-    def _old_failure(self, admission: Admission) -> str:
-        """The command whose failure the sentence says was there before the work, when its failing tests also fail at the
-        base commit; else empty. The sentence alone is never enough: the re-run at the base must show it."""
-        if not PRE_EXISTING.search(admission.text):
+    @staticmethod
+    def _following(admission: Admission, report: str) -> str:
+        """The sentence of the report right after the admission's, or empty."""
+        flat = " ".join(report.split())
+        at = flat.find(admission.text)
+        return re.split(r"(?<=[.!?])\s+", flat[at + len(admission.text):].strip(), maxsplit=1)[0] if at >= 0 else ""
+
+    def _old_failure(self, admission: Admission, report: str = "") -> str:
+        """The command whose failure the report says was there before the work (in the admission's sentence or the one
+        after it), when its failing tests also fail at the base commit; else empty. The words alone are never enough:
+        the re-run at the base must show it."""
+        if not PRE_EXISTING.search(f"{admission.text} {self._following(admission, report)}"):
             return ""
         names = [t.step.name for t in self._targets(admission.topic) if t.step is not None] \
             if admission.topic is not None else list(self.reruns)
@@ -98,10 +107,7 @@ class _Judge(_Between, _Exec, _Clear, _After, _Claimed, _Change):
 
     def _retried(self, admission: Admission, report: str) -> str:
         """The command a flaky failure the report names failed and then passed again, unchanged; else empty."""
-        flat = " ".join(report.split())
-        at = flat.find(admission.text)
-        after = re.split(r"(?<=[.!?])\s+", flat[at + len(admission.text):].strip(), maxsplit=1)[0] if at >= 0 else ""
-        text = f"{admission.text} {after}"
+        text = f"{admission.text} {self._following(admission, report)}"
         if not _RETRIED.search(text) or _NOT_RETRIED.search(text) or _SKIPPED.search(text):
             return ""
         targets = tuple(_Target(None, t) for t in ((admission.topic,) if admission.topic in TOPICS else TOPICS))

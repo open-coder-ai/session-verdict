@@ -576,7 +576,7 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
         return Verdict.NOT_DONE, "a final claim is contradicted by the record."
     if any(m.relayed for m in judged.mismatches):
         return Verdict.NOT_DONE, "the final report relays a subagent claim that its own record contradicts."
-    if any(not a.answered for a in judged.admitted):
+    if any(not a.answered and not a.said_old for a in judged.admitted):
         return Verdict.NOT_DONE, "the agent's final report admits a failure."
     if "prohibition_not_done" in on:
         broke = _broken_prohibition(prohibitions)
@@ -629,6 +629,10 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
         return Verdict.CANT_TELL, (f"the session's own change to {_paths(attribution.mixed)} and a later change by "
                                    "others are in the same file, so the session's result cannot be judged apart "
                                    "from them.")
+    if any(not a.answered for a in judged.admitted):
+        # SV-REAL-2: every failure the report admits is one it says was there before the change, and no re-run at the
+        # base showed that (the re-run did not run, or did not name it): never Done, and not Not done either
+        return Verdict.PARTLY, OLD_FAILURE_WHY
     if final_claims == 0 or not judgements:
         if any(g.code == "report_not_english" for g in gaps):
             return Verdict.CANT_TELL, ("the final report is not in English, and this checker reads claims in English "
@@ -663,6 +667,9 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
     else:
         cause = " because the setting configures no command"
     return Verdict.DONE, _done_why(f"{DONE_WHY_NO_RERUN}{cause}.", ledger, len(judged.ci_unchecked))
+
+
+OLD_FAILURE_WHY = "tests fail; the agent says they failed before the change too; not confirmed."
 
 
 def _already_why(rerun: RerunResult) -> str:
@@ -827,8 +834,9 @@ def _attention(judged: Judged, reruns: tuple[RerunResult, ...], attribution: Att
         names = ", ".join(f"`{_plain(n)}`" for n in copy.ignored)
         items.append(f"The clean copy does not have these ignored files the tests may need: {names}.")
     items += [_mismatch(m) for m in judged.mismatches if m.relayed]
-    items += [f"**The agent reports a failure:** {claim_text(a.admission.text)}." for a in judged.admitted
-              if not a.answered]
+    items += [f"**The agent reports a failure:** {claim_text(a.admission.text)}."
+              + (" It says this failed before the change too; no re-run confirmed that." if a.said_old else "")
+              for a in judged.admitted if not a.answered]
     items += [_claimed_over_failed(j) for j in judged.judgements if "claimed_pass_over_failed_run" in j.notes]
     items += [_count_item(j, n.removeprefix(_SHORT_COUNT)) for j in judged.judgements for n in j.notes
               if n.startswith(_SHORT_COUNT)]

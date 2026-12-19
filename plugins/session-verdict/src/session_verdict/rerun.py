@@ -335,7 +335,8 @@ def _outside_links(copy: Path) -> tuple[str, ...]:
 
 
 def prepare_copy(repo: Path, dest: Path, commit: str | None = None) -> CopyInfo:
-    """Clone the head commit into dest with no hooks, then lay the working tree over it; the repo is only read.
+    """Copy the repo's commits into dest with no hooks (an empty repo and a fetch), check out the head commit, then lay
+    the working tree over it; the repo is only read.
 
     With a commit, that commit is checked out instead and nothing is laid over it.
     """
@@ -345,10 +346,16 @@ def prepare_copy(repo: Path, dest: Path, commit: str | None = None) -> CopyInfo:
     top = Path(git(repo, "rev-parse", "--show-toplevel").rstrip("\n"))
     dest = Path(dest).resolve()
     no_hooks = dest / ".git" / _NO_HOOKS
-    # a clone repacks what it copies, so its time limit grows with the repo's size
+    # Not `git clone`: git 2.45.1 and later refuse to clone a repo whose own config sets a hooks folder, and every repo
+    # with hooks of its own sets one. An empty repo made with no template is filled by a fetch of the real repo's HEAD,
+    # branches and tags through the pack transport (no alternates, no hardlinks), and nothing is read from the real
+    # repo's config. A fetch repacks what it copies as a clone did, so its time limit grows with the repo's size.
     try:
-        git(top, "clone", "-q", "--no-local", "--no-checkout", "--template=", "--config", f"core.hooksPath={no_hooks}",
-            "--", str(top), str(dest), file_transport=True, also=(dest,), timeout=clone_timeout(top))
+        git(top, "init", "-q", "--template=", "--", str(dest), also=(dest,))
+        git(dest, "config", "core.hookspath", str(no_hooks), also=(top,))
+        git(dest, "fetch", "-q", "--no-tags", "--update-head-ok", "--no-write-fetch-head", "--no-recurse-submodules",
+            "--", str(top), "HEAD", "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*",
+            file_transport=True, also=(top,), timeout=clone_timeout(top))
     except GitTimeout as exc:
         raise CloneTimeout(str(exc)) from exc
     no_hooks.mkdir()
@@ -370,7 +377,7 @@ def _cut_ties(dest: Path, top: Path) -> None:
     """Make the copy a repo that knows nothing of the real one: no remote (the clone names the real repo as `origin`, so
     code run in the copy could `git push`, `git fetch` or read its path), no reflog line saying where it was cloned
     from, no alternates or worktree link. A tie that is left after this is a refusal, never a run."""
-    git(dest, "remote", "remove", "origin", also=(top,))
+    # the copy is made by a fetch from a path, so it has no remote; `remote` below proves it
     shutil.rmtree(dest / ".git" / "logs", ignore_errors=True)
     left = [name for name in ("objects/info/alternates", "objects/info/http-alternates", "commondir")
             if os.path.lexists(dest / ".git" / name)]

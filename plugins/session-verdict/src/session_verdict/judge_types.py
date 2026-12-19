@@ -29,6 +29,7 @@ class Admitted:
     passing_now: tuple[str, ...]
     retried: str = ""
     old_failure: str = ""  # the command whose failing tests the sentence calls old, and that also fail at the base
+    said_old: bool = False  # the report says the failure was there before the change; no re-run has shown it (SV-REAL-2)
 
     @property
     def answered(self) -> bool:

@@ -71,7 +71,7 @@ def test_the_fixture_is_one_that_a_plain_clone_is_refused_on_new_git(tmp_path):
     numbers = tuple(int(n) for n in version.split()[2].split(".")[:3] if n.isdigit())
     warnings.warn(f"R1 evidence: {version} on {sys.platform}", stacklevel=1)
     done = subprocess.run(["git", "clone", "-q", "--no-local", "--no-checkout", "--", str(repo), str(tmp_path / "plain")],
-                          capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+                          capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL, check=False)
     if numbers >= (2, 45, 1):
         assert done.returncode != 0 and "hookspath" in done.stderr.lower()
     else:

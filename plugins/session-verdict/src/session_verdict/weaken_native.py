@@ -21,9 +21,14 @@ makes a scan outrun its bound. Nothing here runs anything from the repo.
 from __future__ import annotations
 
 import bisect
+import platform
 import re
+import sys
 import time
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+
+from .attribution import MAX_COMPARE_BYTES
+from .records import read_repo_file
 
 _GO_FUNC = re.compile(r"^func[ \t]+(?:\([^)\n]*\)[ \t]*)?([A-Za-z_]\w*)[ \t]*(?:\[[^\]\n]*\])?[ \t]*\(", re.MULTILINE)
 _GO_LIT = re.compile(r"\bfunc\s*\(")
@@ -426,9 +431,158 @@ def scan(path: str, text: str) -> tuple[dict[str, dict], str] | None:
         return None
 
 
-def judge(files: dict[str, tuple[dict, str, dict, str]]) -> dict[str, str]:
+_GOOS = frozenset({"aix", "android", "darwin", "dragonfly", "freebsd", "hurd", "illumos", "ios", "js", "linux",
+                   "nacl", "netbsd", "openbsd", "plan9", "solaris", "wasip1", "windows", "zos"})
+_GOARCH = frozenset({"386", "amd64", "arm", "arm64", "loong64", "mips", "mipsle", "mips64", "mips64le", "ppc64",
+                     "ppc64le", "riscv64", "s390x", "sparc64", "wasm"})
+_UNIX = frozenset({"aix", "android", "darwin", "dragonfly", "freebsd", "hurd", "illumos", "ios", "linux", "netbsd",
+                   "openbsd", "solaris"})
+
+
+def _platform() -> tuple[str, str]:
+    """The GOOS and GOARCH the check runs on, as the go tool names them (best-effort from Python's view)."""
+    goos = {"win32": "windows", "darwin": "darwin"}.get(sys.platform, sys.platform)
+    machine = platform.machine().lower()
+    goarch = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}.get(machine, machine)
+    return goos, goarch
+
+
+def _name_allowed(stem: str, goos: str, goarch: str) -> bool:
+    """Whether a Go file name's GOOS and GOARCH suffixes (`x_windows.go`, `x_linux_amd64.go`) match the platform."""
+    parts = stem.split("_")
+    if len(parts) >= 3 and parts[-2] in _GOOS and parts[-1] in _GOARCH:
+        return parts[-2] == goos and parts[-1] == goarch
+    if len(parts) >= 2 and parts[-1] in _GOOS:
+        return parts[-1] == goos
+    if len(parts) >= 2 and parts[-1] in _GOARCH:
+        return parts[-1] == goarch
+    return True
+
+
+def _tokens(expr: str) -> list[str]:
+    return re.findall(r"&&|\|\||!|\(|\)|[A-Za-z0-9_.]+", expr)
+
+
+def _build_true(expr: str, goos: str, goarch: str) -> bool:
+    """Whether a `//go:build` expression holds on the platform. A tag that is not set is false, as in the go tool;
+    an expression it cannot read is false too (the file is then not collected: fails closed)."""
+    tokens = _tokens(expr)
+    tags = {goos, goarch, "go1", "gc"} | ({"unix"} if goos in _UNIX else set())
+    pos = 0
+
+    def atom():
+        nonlocal pos
+        if pos >= len(tokens):
+            raise ValueError("expression ends early")
+        tok = tokens[pos]
+        pos += 1
+        if tok == "!":
+            return not atom()
+        if tok == "(":
+            value = orexpr()
+            if pos >= len(tokens) or tokens[pos] != ")":
+                raise ValueError("unclosed parenthesis")
+            pos += 1
+            return value
+        if tok in ("&&", "||", ")"):
+            raise ValueError("misplaced operator")
+        return tok in tags or tok.startswith("go1.")
+
+    def andexpr():
+        nonlocal pos
+        value = atom()
+        while pos < len(tokens) and tokens[pos] == "&&":
+            pos += 1
+            value = atom() and value
+        return value
+
+    def orexpr():
+        nonlocal pos
+        value = andexpr()
+        while pos < len(tokens) and tokens[pos] == "||":
+            pos += 1
+            value = andexpr() or value
+        return value
+
+    try:
+        value = orexpr()
+    except ValueError:
+        return False
+    return value and pos == len(tokens)
+
+
+def go_collected(top: Path, path: str) -> bool:
+    """Whether `go test` on this platform reads a `_test.go` file at this path: go skips a folder named testdata and any
+    folder or file whose name starts with `_` or `.`; a file whose GOOS or GOARCH name suffix is another platform's,
+    or whose `//go:build` line is false here, is not built (so its tests do not run)."""
+    parts = path.split("/")
+    if parts[-1].startswith(("_", ".")) or any(p.startswith(("_", ".")) or p == "testdata" for p in parts[:-1]):
+        return False
+    goos, goarch = _platform()
+    if not _name_allowed(parts[-1][: -len("_test.go")], goos, goarch):
+        return False
+    text = _read(top / path) or ""
+    for line in text.split("\n"):
+        stripped = line.strip()
+        if stripped.startswith("package "):
+            break
+        if stripped.startswith("//go:build "):
+            return _build_true(stripped[len("//go:build "):], goos, goarch)
+    return True
+
+
+_RS_COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.DOTALL)
+_RS_DECL = r"(?P<attrs>(?:#\[[^\]]*\]\s*)*)\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+{stem}\s*;"
+_RS_DISABLED = re.compile(r"cfg\s*\(\s*(?:any\s*\(\s*\)|false)\s*\)")
+
+
+def rust_collected(top: Path, path: str) -> bool:
+    """Whether `cargo test` compiles a Rust file at this path: an integration test in the crate's tests folder, a binary
+    under src/bin, a crate root (lib.rs, main.rs), or a module that some live `mod <name>;` declares in its own folder
+    or the folder above. A declaration in a comment, or one under `#[cfg(any())]` or `#[cfg(false)]`, declares nothing.
+    Read from the working tree; a file it cannot read declares nothing (fails closed)."""
+    if re.search(r"(^|/)tests/[^/]+\.rs$", path) or re.search(r"(^|/)src/bin/[^/]+\.rs$", path):
+        return True
+    name = PurePosixPath(path).name
+    stem = name[: -len(".rs")]
+    if stem in ("lib", "main") or name == "mod.rs":
+        return True
+    folder = top / PurePosixPath(path).parent
+    decl = re.compile(_RS_DECL.format(stem=re.escape(stem)))
+    for where in (folder, folder.parent):
+        try:
+            found = list(where.glob("*.rs"))
+        except OSError:
+            continue
+        for source in found:
+            text = _read(source)
+            if text is None:
+                continue
+            code = _RS_COMMENT.sub("", text)
+            for match in decl.finditer(code):
+                if not _RS_DISABLED.search(match.group("attrs") or ""):
+                    return True
+    return False
+
+
+def _read(path: Path) -> str | None:
+    """A small plain file's text, None when it cannot be read or is over the limit."""
+    try:
+        data = read_repo_file(path, MAX_COMPARE_BYTES)
+    except OSError:
+        return None
+    return None if data is None else data.decode("utf-8", errors="replace")
+
+
+def judge(files: dict[str, tuple[dict, str, dict, str]], top: Path) -> dict[str, str]:
     """For each changed file as path -> (old tests, old gate, new tests, new gate), the files to name: `off` or
-    `removed`. A test gone by name is excused by the same name, or the same body, in another changed file."""
+    `removed`. A test gone by name is excused by the same name, or the same body, in another changed file, only when
+    the runner still collects the file it moved to (`go_collected`, `rust_collected` in the repo at `top`). A test moved
+    to a file the runner does not collect is gone from the run, so the file it left is `removed`."""
+
+    def collected(path: str) -> bool:
+        return rust_collected(top, path) if path.endswith(".rs") else go_collected(top, path)
+
     named: dict[str, str] = {}
     lost, added = [], []
     for path, (old, old_gate, new, new_gate) in files.items():
@@ -456,6 +610,9 @@ def judge(files: dict[str, tuple[dict, str, dict, str]]) -> dict[str, str]:
             named[path] = "removed"
             continue
         used.add(id(match))
+        if not collected(match[0]):
+            named[path] = "removed"
+            continue
         moved_to_suffix = match[0].endswith("_test.go") and _GO_SUFFIX.search(match[0]) and not _GO_SUFFIX.search(path)
         if _switched(info, match[2]) or moved_to_suffix:
             named.setdefault(path, "off")

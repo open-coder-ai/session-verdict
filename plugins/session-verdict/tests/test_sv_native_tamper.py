@@ -84,7 +84,10 @@ def test_go_switched_off_tests_are_named(tmp_path, label, text):
 def test_go_test_file_deleted_or_moved_behind_an_os_suffix(tmp_path):
     assert weak(tmp_path, GO, {"app_test.go": None}) == {"app_test.go": "removed"}
     got = weak(tmp_path / "b", GO, {"app_test.go": None, "app_windows_test.go": GO_TEST})
-    assert got == {"app_test.go": "off"}
+    # on Windows the moved file is built and its tests run, so the move only switches some off; anywhere else the go
+    # tool never builds it (its OS suffix does not match), so its tests are gone from the run
+    expect = "off" if weaken_native._platform()[0] == "windows" else "removed"
+    assert got == {"app_test.go": expect}
 
 
 def test_go_build_constraint_changed_is_named(tmp_path):

@@ -31,6 +31,7 @@ from .findings import (
     wrapper_gaps,
 )
 from .gitrepo import (
+    HOME_REPO,
     BaseInfo,
     GitError,
     GitTooOld,
@@ -42,6 +43,7 @@ from .gitrepo import (
     gitlinks,
     global_ignore,
     hunks_since,
+    is_home,
     iso,
     repo_facts,
     require_git,
@@ -794,6 +796,9 @@ def _refuse_inside_repo(where: Path, repo: Path) -> None:
     for root in {str(_repo_root(repo)), os.path.realpath(repo)}:
         low = os.path.normcase(root)
         if here == low or here.startswith(low.rstrip(os.sep) + os.sep):
+            if is_home(root):
+                raise UsageError(f"the state folder {where} is inside the repo {root}; nothing was written. "
+                                 + HOME_REPO.format(root=root) + ".")
             raise UsageError(f"the state folder {where} is inside the repo {root}; nothing was written. "
                              "Point XDG_STATE_HOME outside the repo.")
 

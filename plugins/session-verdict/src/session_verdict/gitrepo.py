@@ -98,6 +98,7 @@ class RepoFacts:
     tree: str | None
     problems: tuple[str, ...]
     folder: str = ""  # the folder checked, named when it has no commits
+    root: str = ""  # the repo's top folder (git's own answer), "" when not a repo or not known
 
 
 @dataclass(frozen=True)
@@ -830,6 +831,15 @@ def _typed_id(repo: Path, text: str) -> BaseInfo:
     return BaseInfo(None, commits[0], (), independent=True)
 
 
+def is_home(folder: str) -> bool:
+    """Whether a folder is the user's home folder (case-insensitive on Windows, where the profile is often a repo)."""
+    return os.path.normcase(os.path.realpath(folder)) == os.path.normcase(os.path.realpath(Path.home()))
+
+
+HOME_REPO = ("{root} is itself a git repository. The check treated your whole home folder as the project. Run it "
+             "from your project's folder, or set XDG_STATE_HOME to a folder outside it")
+
+
 def repo_facts(repo: Path) -> RepoFacts:
     """Whether repo is a git repo with commits, its branch, head and tree, and what stands in the way."""
     if _ok(repo, "rev-parse", "--is-inside-work-tree") != "true":
@@ -841,9 +851,11 @@ def repo_facts(repo: Path) -> RepoFacts:
     head = _commit(repo, "HEAD")
     branch = _ok(repo, "symbolic-ref", "-q", "--short", "HEAD")
     if head is None:
-        return RepoFacts(True, False, branch, None, None, ("the repo has no commits yet",), str(repo))
+        return RepoFacts(True, False, branch, None, None, ("the repo has no commits yet",), str(repo),
+                         _ok(repo, "rev-parse", "--show-toplevel") or "")
     problems = () if branch else (f"detached HEAD at {head[:12]}: not on a branch",)
-    return RepoFacts(True, True, branch, head, tree_of(repo, head), problems)
+    return RepoFacts(True, True, branch, head, tree_of(repo, head), problems, str(repo),
+                     _ok(repo, "rev-parse", "--show-toplevel") or "")
 
 
 def epoch(iso: str) -> float:

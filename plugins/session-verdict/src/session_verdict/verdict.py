@@ -7,7 +7,16 @@ from typing import TYPE_CHECKING
 
 from . import records, verdict_effects
 from .attribution import Attribution
-from .gitrepo import BaseInfo, CloneTimeout, GitError, GitOutputTooLarge, RepoFacts, UnsafeRepoConfig
+from .gitrepo import (
+    HOME_REPO,
+    BaseInfo,
+    CloneTimeout,
+    GitError,
+    GitOutputTooLarge,
+    RepoFacts,
+    UnsafeRepoConfig,
+    is_home,
+)
 from .judge import PART_OF_FAILED_RUN, RERUN_REASONS, Admitted, Judged
 from .model import Actor, Gap, Judgement, Kind, Level, Mismatch, RerunResult, Timeline, Verdict
 from .rerun import SETUP, CopyInfo
@@ -318,6 +327,9 @@ def _repo_gaps(facts: RepoFacts, base: BaseInfo, cwd_differs: bool, timeline: Ti
                base_chosen: str | None, reran: bool = False) -> list[Gap]:
     """What stands in the way in the repo, its base and the folder checked."""
     gaps = []
+    if facts.is_repo and facts.root and is_home(facts.root):
+        gaps.append(Gap("repo_problem", f"{HOME_REPO.format(root=_code(facts.root, 200))}.", _EVERY,
+                        "run the check from your project's folder, or set XDG_STATE_HOME outside your home folder"))
     for problem in facts.problems:
         text = _cap(plain(problem))
         if not facts.is_repo and problem.startswith(UNREADABLE_GIT):
@@ -329,6 +341,8 @@ def _repo_gaps(facts: RepoFacts, base: BaseInfo, cwd_differs: bool, timeline: Ti
             where = _code(facts.folder, 200) if facts.folder else "this folder"
             text = (f"The repo at {where} has no commits, so the check may be running in the wrong folder. Run it from "
                     "the project's repository with `--base <branch or commit>`.")
+            if facts.root and is_home(facts.root):
+                text += f" That repo is your home folder: {HOME_REPO.format(root=_code(facts.root, 200))}."
             gaps.append(Gap("repo_problem", text, _EVERY, "run the check from the project's repository, with --base"))
         else:
             gaps.append(Gap("repo_problem", text, (), None))

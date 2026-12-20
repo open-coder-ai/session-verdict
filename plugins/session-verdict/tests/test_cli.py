@@ -1061,7 +1061,7 @@ def test_a_transcript_file_path_gives_the_same_judgement_as_its_id(tmp_path):
     path = transcript_copy(tmp_path, repo, tmp_path / "elsewhere")
     assert check_main(repo, "--out", str(tmp_path / "by-id")) == 0
     assert main(["check", "--session", str(path), "--repo", str(repo), "--base", sha(repo),
-                 "--out", str(tmp_path / "by-path")]) == 0
+                 "--out", str(tmp_path / "by-path"), "--rerun"]) == 0
     by_id = report_text(tmp_path / "by-id" / "report.html").replace("by-id", "X")
     by_path = report_text(tmp_path / "by-path" / "report.html").replace("by-path", "X")
     # the path form's report differs only by the one line naming the file it read

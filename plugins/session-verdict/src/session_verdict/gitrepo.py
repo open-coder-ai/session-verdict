@@ -920,7 +920,7 @@ def _recorded_base(repo: Path, rec) -> BaseInfo | str:
                      "only; a reflog can be rewritten)")
     late = rec.source if rec.source != "startup" else None
     return BaseInfo(None, commit, (), recorded=True, late=late, recorded_at=rec.at, hints=tuple(hints),
-                    dirty_at_start=rec.dirty is True)
+                    dirty_at_start=getattr(rec, "dirty", None) is True)
 
 
 def _default_base(repo: Path, explicit: str | None, session_start: str | None) -> BaseInfo:

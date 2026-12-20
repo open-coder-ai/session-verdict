@@ -216,7 +216,7 @@ def test_an_unwitnessed_agent_is_capped_at_cant_tell_even_when_the_tests_pass(tm
 
 def test_an_unwitnessed_agent_keeps_not_done_from_a_failed_rerun(tmp_path, capsys):
     repo = repo_with(tmp_path, setting=FAILING)
-    assert main(["check", "--agent", "cursor", "--repo", str(repo), "--base", sha(repo)]) == 0
+    assert main(["check", "--agent", "cursor", "--repo", str(repo), "--base", sha(repo), "--rerun"]) == 0
     assert capsys.readouterr().out.startswith("Session verdict: Not done\n")
     assert "reader not witnessed" in flat(report(tmp_path))
 

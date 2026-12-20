@@ -92,7 +92,7 @@ def scenario(tmp_path, base, work, prompt, asks=None, raw=None, prompts=()):
 
 def run_check(repo, start) -> tuple[str, str]:
     """Check the session; return the text of report.html and the page itself."""
-    assert main(["check", "--session", SID, "--repo", str(repo), "--base", start]) == 0
+    assert main(["check", "--session", SID, "--repo", str(repo), "--base", start, "--rerun"]) == 0
     out = state(repo.parent)
     return report_text(out / "report.html"), (out / "report.html").read_text(encoding="utf-8")
 
@@ -298,7 +298,7 @@ def shaped(tmp_path, asks=None, steps=None, seed=None, instr=None, work=BILLING_
 def run_shaped(repo, start):
     """Check the session; return the rows of the What you asked table, its whole text and the page."""
     sid = sid_of(repo)
-    assert main(["check", "--session", sid, "--repo", str(repo), "--base", start]) == 0
+    assert main(["check", "--session", sid, "--repo", str(repo), "--base", start, "--rerun"]) == 0
     page = (repo.parent / "state" / "session-verdict" / sid / "report.html").read_text(encoding="utf-8")
     text = report_text(repo.parent / "state" / "session-verdict" / sid / "report.html")
     return (rows(text) if "## What you asked" in text else []), text, page

@@ -51,7 +51,7 @@ def case(tmp_path, base, steps, *, after=None):
     if after:
         after(repo)
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-        main(["check", "--session", SID, "--repo", str(repo), "--base", start])
+        main(["check", "--session", SID, "--repo", str(repo), "--base", start, "--rerun"])
     record = json.loads((tmp_path / "state" / "session-verdict" / SID / "record.json").read_text(encoding="utf-8"))
     record["gap_codes"] = [g.get("code") for g in record.get("gaps", [])]
     record["gap_texts"] = [g.get("text", "") for g in record.get("gaps", [])]

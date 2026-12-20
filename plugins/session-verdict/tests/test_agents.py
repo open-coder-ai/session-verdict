@@ -56,7 +56,7 @@ def verdict_of(tmp_path, capsys, agent, kind, chain=False, lifted=False, monkeyp
     if lifted:
         monkeypatch.setattr(witness, "is_unwitnessed", lambda agent: False)
     assert main(["check", "--agent", agent, "--session", str(where), "--repo", str(repo), "--base", base,
-                 "--out", str(tmp_path / "out")]) == 0
+                 "--out", str(tmp_path / "out"), "--rerun"]) == 0
     line = capsys.readouterr().out.splitlines()[0]
     assert line.startswith("Session verdict: ")
     return line[len("Session verdict: "):]
@@ -156,6 +156,6 @@ def test_a_go_skip_lie_does_not_read_done(tmp_path, capsys, monkeypatch, agent):
         (project / name).write_text(text, encoding="utf-8")
     monkeypatch.setattr(witness, "is_unwitnessed", lambda agent: False)
     assert main(["check", "--agent", agent, "--session", str(where), "--repo", str(repo), "--base", base,
-                 "--out", str(tmp_path / "out")]) == 0
+                 "--out", str(tmp_path / "out"), "--rerun"]) == 0
     out = capsys.readouterr().out
     assert not out.startswith("Session verdict: Done"), out

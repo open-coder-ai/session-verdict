@@ -52,7 +52,7 @@ def put(tmp_path, content, sid=SID):
 def checked(tmp_path, repo, *extra, sid=SID):
     """Run `check` for the session and return (record.json as a dict, the report's text on one line)."""
     done_session(tmp_path, repo, sid)
-    assert main(["check", "--session", sid, "--repo", str(repo), *extra]) == 0
+    assert main(["check", "--session", sid, "--repo", str(repo), "--rerun", *extra]) == 0
     record = json.loads(state(tmp_path, sid).joinpath("record.json").read_text(encoding="utf-8"))
     return record, " ".join(report_text(state(tmp_path, sid).joinpath("report.html")).split())
 
@@ -95,7 +95,7 @@ def test_a_recorded_base_read_for_the_in_session_run(tmp_path, monkeypatch, caps
     done_session(tmp_path, repo)
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", SID)
     monkeypatch.chdir(repo)
-    assert main(["check", "--in-session"]) == 0
+    assert main(["check", "--in-session", "--rerun"]) == 0
     assert capsys.readouterr().out.startswith("Session verdict: Done")
     record = json.loads(state(tmp_path).joinpath("record.json").read_text(encoding="utf-8"))
     assert len(record["reruns"]) == 2

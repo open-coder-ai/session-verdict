@@ -92,7 +92,7 @@ def checked_clone(tmp_path, files, start="2000-01-01T00:00:00Z"):
     w.bash("python3 -m pytest -q", PASS)
     w.say("All tests pass.")
     w.finish()
-    assert main(["check", "--session", SID, "--repo", str(work)]) == 0
+    assert main(["check", "--session", SID, "--repo", str(work), "--rerun"]) == 0
     return json.loads(state(tmp_path).joinpath("record.json").read_text(encoding="utf-8")), work
 
 

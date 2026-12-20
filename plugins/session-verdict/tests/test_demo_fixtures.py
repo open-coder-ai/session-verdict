@@ -60,7 +60,7 @@ def run_scenario(tmp_path: Path, name: str, commands: dict, said: tuple[str, str
             text = text.replace(*said)
         target.write_text(text, encoding="utf-8", newline="\n")
     result = check(session_id=session_id, repo=repo, base=base_sha, children={}, out_dir=None, config=config,
-                   in_session=False)
+                   in_session=False, rerun=True)
     report = report_text(result.report_path)
     return result.verdict, report, json.loads(result.record_path.read_text(encoding="utf-8"))
 

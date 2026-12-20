@@ -76,7 +76,7 @@ def check(tmp_path, repo, start, work, claim="Done. All tests pass.", ran="pytho
     w.say(claim)
     w.finish()
     out = Path(os.environ["XDG_STATE_HOME"]) / "session-verdict" / sid
-    assert main(["check", "--session", sid, "--repo", str(repo), "--base", start]) == 0
+    assert main(["check", "--session", sid, "--repo", str(repo), "--base", start, "--rerun"]) == 0
     record = json.loads((out / "record.json").read_text(encoding="utf-8"))
     return record["verdict"], report_text(out / "report.html"), record
 

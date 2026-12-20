@@ -49,7 +49,7 @@ def worked_in(tmp_path, repo, *, commit=True, edit=True, cwd=None) -> Path:
 
 def check_in(repo, tmp_path) -> tuple[int, str]:
     """An independent check of repo for the session; the exit code and the report."""
-    rc = main(["check", "--session", SID, "--repo", str(repo), "--base", sha(repo)])
+    rc = main(["check", "--session", SID, "--repo", str(repo), "--base", sha(repo), "--rerun"])
     return rc, report_text(state(tmp_path).joinpath("report.html"))
 
 

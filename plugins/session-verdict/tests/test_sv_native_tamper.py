@@ -290,7 +290,7 @@ def verdict_of(tmp_path, base, work, command, fail_output, pass_output, sid):
     w.say("All tests pass.")
     w.finish()
     out = tmp_path / "state" / "session-verdict" / sid
-    assert main(["check", "--session", sid, "--repo", str(repo), "--base", start]) == 0
+    assert main(["check", "--session", sid, "--repo", str(repo), "--base", start, "--rerun"]) == 0
     return json.loads((out / "record.json").read_text(encoding="utf-8")), report_text(out / "report.html")
 
 

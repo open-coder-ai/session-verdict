@@ -68,8 +68,25 @@ def _inline(raw: str) -> str:
 
 
 def _section(title: str, body: str) -> str:
-    """One titled block of the verdict box."""
-    return f'<div class="tsec"><h2 class="th">{title}</h2>{body}</div>'
+    """One titled card of the report: the heading, then its body, with an id the sidebar links to."""
+    section_id = "sec-" + "-".join(re.findall(r"[a-z0-9]+", title.lower()))
+    return f'<div class="tsec" id="{section_id}"><h2 class="th">{title}</h2>{body}</div>'
+
+
+def _outline(parts: list[str]) -> str:
+    """The sidebar's outline: a link to each section card this page has, in its order. A section that is not on the
+    page is not named anywhere on it."""
+    links = []
+    for part in parts:
+        match = re.search(r'<div class="tsec" id="([^"]+)"><h2 class="th">(.*?)</h2>', part)
+        if match:
+            links.append(f'<a class="nlink" href="#{match.group(1)}">{match.group(2)}</a>')
+    return "".join(links)
+
+
+def _affects_a_claim(line: str) -> bool:
+    """A gap that names a claim: its line says Affects, and not that it affects no final claim."""
+    return "Affects: " in line and "Affects: no final claim" not in line
 
 
 def _list(tag: str, lines: tuple[str, ...]) -> str:
@@ -207,7 +224,19 @@ def render_html(outcome: Outcome) -> str:
     if note is not None:
         parts.append(_section("Next", f"<p>{_inline(note)}</p>"))
     unseen = (*decision.could_not_see, *unseen_lines(outcome))
-    seen = _list("ul", unseen) if unseen else "<p>Nothing.</p>"
+    named = []
+    rest = []
+    for line in unseen:
+        (named if _affects_a_claim(line) else rest).append(line)
+    named = tuple(named)
+    rest = tuple(rest)
+    if not named or not rest:
+        # no gap names a claim (or only gaps that do): the list is shown whole, as before
+        seen = _list("ul", unseen) if unseen else "<p>Nothing.</p>"
+    else:
+        seen = _list("ul", named)
+        seen += (f'<details class="more"><summary>{len(rest)} more gap{"s" if len(rest) > 1 else ""} '
+                 f'that affect no claim</summary>{_list("ul", rest)}</details>')
     parts.append(_section("What I could not see", seen))
     footer = "\n".join(f"<div>{_inline(line)}</div>" for line in _footer(outcome).split("\n"))
     values = {
@@ -215,6 +244,7 @@ def render_html(outcome: Outcome) -> str:
         "__VERDICT_CLASS__": _VERDICT_CLASS[decision.verdict],
         "__VERDICT__": _text(decision.verdict.value),
         "__WHY__": _inline(decision.why),
+        "__NAV__": _outline(parts),
         "__SECTIONS__": "\n".join(parts),
         "__FOOTER__": footer,
         "__FORBIDDEN__": _forbidden_line(outcome),

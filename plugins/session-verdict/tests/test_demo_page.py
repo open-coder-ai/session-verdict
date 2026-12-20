@@ -80,7 +80,9 @@ def test_the_guide_has_no_script_and_loads_nothing():
 def test_the_guide_is_the_report_escaped_and_the_command_names_are_real():
     page = (DEMO / "guide.html").read_text(encoding="utf-8")
     report = (DEMO / "partial-rerun-fails.html").read_text(encoding="utf-8")
-    for line in re.findall(r'^<div class="tsec">.*</div>$', report, re.MULTILINE):
+    cards = re.findall(r'^<div class="tsec"[^>]*>.*</div>$', report, re.MULTILINE)
+    assert len(cards) >= 3
+    for line in cards:
         assert line in page
     for command in ("session-verdict list", "session-verdict check --session &lt;id&gt;", "/session-verdict"):
         assert command in page

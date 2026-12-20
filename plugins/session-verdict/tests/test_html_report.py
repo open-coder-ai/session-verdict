@@ -59,7 +59,8 @@ def test_self_contained_no_script_no_network(n):
     page = render_html(EXAMPLES[n])
     c = parse(page)
     assert not {"script", "link", "img", "iframe", "object", "embed", "form", "base"} & set(c.tags)
-    assert not [a for a in c.attrs if a[1].startswith("on") or a[1] in ("href", "src", "srcset", "action")]
+    assert not [a for a in c.attrs if a[1].startswith("on") or a[1] in ("src", "srcset", "action")
+                or (a[1] == "href" and not (a[2] or "").startswith("#"))]
     assert not re.search(r"https?://|url\(|@import", page)
     assert "Content-Security-Policy" in page and "__" not in page
     assert "font-family" in page and page.index('"Outfit"') < page.index("system-ui")

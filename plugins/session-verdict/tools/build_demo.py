@@ -166,7 +166,7 @@ def _guide(report: str) -> str:
     page = template
     body = report[report.index('<div class="verdict">'):report.index("</main>")]
     parts = [("verdict", re.search(r'<div class="verdict">.*?</div>', body).group(0))]
-    sections = [m.group(0) for m in re.finditer(r'^<div class="tsec">.*</div>$', body, re.MULTILINE)]
+    sections = [m.group(0) for m in re.finditer(r'^<div class="tsec"[^>]*>.*</div>$', body, re.MULTILINE)]
     for html_part in sections:
         name = re.sub(r" \(\d+\)$", "", _HEAD.search(html_part).group(1))
         parts.append((name, html_part))
@@ -254,7 +254,7 @@ def md_parts(page: str) -> list[tuple[str, str | tuple[str, str]]]:
     body = page[page.index('<div class="verdict">'):page.index("</main>")]
     tag = re.search(r'<span class="vtag [^"]*">(.*?)</span><span class="vline">(.*?)</span>', body)
     parts = [("verdict", f"**Session verdict: {_md_inline(tag.group(1))}**\n\n**Why:** {_md_inline(tag.group(2))}")]
-    for section in re.finditer(r'^<div class="tsec"><h2 class="th">([^<]*)</h2>(.*)</div>$', body, re.MULTILINE):
+    for section in re.finditer(r'^<div class="tsec"[^>]*><h2 class="th">([^<]*)</h2>(.*)</div>$', body, re.MULTILINE):
         heading = html.unescape(section.group(1))
         parts.append((_MD_COUNT.sub("", heading), (heading, _md_body(heading, section.group(2)))))
     foot = re.search(r'<div class="foot">(.*?)\n</div>', body, re.DOTALL).group(1)

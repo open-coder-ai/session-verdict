@@ -32,10 +32,10 @@ def test_claim_rows_are_capped_and_the_page_says_so():
     assert len(page) < 150_000
 
 
-def test_next_names_a_few_claims_then_how_many_more():
+def test_next_stays_short_when_there_are_many_claims():
+    # Next is built from the Needs your attention items, not from claims: many claims give no Next, or a short one
     note = next_note(many(1000))
-    assert note.count("tests/test_") <= 5 and "and 995 more" in note
-    assert len(note) < 1500
+    assert note is None or len(note) < 1500
 
 
 def test_a_report_with_few_claims_is_unchanged():

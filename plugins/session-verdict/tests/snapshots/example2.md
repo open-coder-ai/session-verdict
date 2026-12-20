@@ -37,7 +37,7 @@ Every report matches its own record.
 
 ## Next
 
-Send the agent a fix message. After the check, write it with the skill's Next step from Needs your attention items 1 and 2 and the Final claims rows "All tests passed" and "The migration works".
+Fix these, then re-run the checks and report the exact result: (1) **`test` fails now.** Passed in session (record line 880), fails in a clean copy: 2 failed, 44 passed. The session run likely depended on something outside the repo. (2) **Claimed a pass over a failed run.** "All tests passed" was said when the last run in the session had failed (record line 902).
 
 ## What I could not see
 

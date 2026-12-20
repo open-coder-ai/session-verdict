@@ -35,10 +35,10 @@ def test_a_ledger_with_claims_adds_one_section_and_changes_no_other_part():
     base = render_html(EXAMPLES[2])
     assert "Actions claimed (3)" in page and "Actions claimed" not in base
     assert page.count('<h2 class="th">') == base.count('<h2 class="th">') + 1
-    start = page.index('<div class="tsec"><h2 class="th">Actions claimed')
-    end = page.index('<div class="tsec">', start + 10)
+    start = page.rindex('<div class="tsec"', 0, page.index('<h2 class="th">Actions claimed'))
+    end = page.index('<div class="tsec"', start + 10)
     # the sidebar names the section it now has: that entry is part of the section, so it is taken out here
-    sidebar = re.compile(r'<span class="nlink">Actions claimed \(\d+\)</span>')
+    sidebar = re.compile(r'<a class="nlink" href="#[^"]*">Actions claimed \(\d+\)</a>')
     assert page[:start] + sidebar.sub("", page[end:]) == base
     for want in ("In session", "Failed", "Can&#x27;t tell", "1 matched, 1 failed, 1 can&#x27;t tell",
                  "They do not change the verdict", "not judged as missing"):
@@ -60,7 +60,7 @@ def test_the_section_never_says_not_backed_and_never_moves_the_verdict():
     assert not any("Not backed" in line for line in tail) and all(level != "Not backed" for level, _, _ in rows)
     for n in EXAMPLES:
         page, base = render_html(with_ledger(n, result)), render_html(EXAMPLES[n])
-        assert page.split('<div class="tsec">')[0] == base.split('<div class="tsec">')[0]
+        assert page.split('<div class="tsec"')[0] == base.split('<div class="tsec"')[0]
 
 
 def test_scripts_and_unread_text_are_named_in_the_section():

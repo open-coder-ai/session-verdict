@@ -34,7 +34,91 @@ evidence comes from, and what you do with it.
 >
 > **You.** Read this first. Done means every final claim is backed, the re-runs pass and the work is committed. It does not mean the work is right. Anything else, read the sections below.
 
-### 2. The footer
+### 2. Needs your attention
+
+1. **`test` fails now.** Passed in session (record line 8), fails in a clean copy: exit 1. The session run likely depended on something outside the repo.
+
+> **Shows.** The items that lower the verdict or must not be missed, most severe first. Here: `test` passed in the session but fails in a clean copy.
+>
+> **Evidence.** Checked by the tool now (the clean re-run) beside what was read from the session (the record line where it had passed). It is printed only when there is an item.
+>
+> **You.** Deal with these before anything else. Each is a reason the verdict is not Done.
+
+### 3. What you asked
+
+| Status | Ask | Evidence |
+| --- | --- | --- |
+| Not shown | CSV export of the invoices table | `tests/test_export.py::test_downloads_a_csv` is not among the tests the re-run reported |
+| Not shown | Include the tax column | `tests/test_export.py::test_has_tax_column` is not among the tests the re-run reported |
+| Not shown | Export only rows matching the `filters` | no test cited |
+
+Met is not proof against a session that deliberately tampers with pytest; it re-runs the session's own tests. Met is a syntactic claim: a cited test that passed, in a step that exited 0, names a changed top-level function. A local lambda, a rebinding, a star import, monkeypatching, a decorator or a dead branch can fake it, and a real test about something else counts.
+
+> **Shows.** One row per thing you asked for, marked Met, Not met or Not shown, with the one fact behind the mark. Here all three are Not shown: the cited tests were not among the tests the failing re-run reported.
+>
+> **Evidence.** Written by the agent, verified by the tool. The agent writes the list and names a test for each ask. The tool marks an ask Met only when that test ran in the clean re-run, passed, and calls a function in a changed source file. Not met means the cited test failed just now. Everything else is Not shown. The agent's words never make a Met.
+>
+> **You.** Treat Met as "a test that passed touches the change", not as proof the ask is done: open the named test. Treat Not shown as "not checked", and check it yourself.
+
+### 4. What the agent said
+
+#### What the agent said (1)
+| Level | Claim | Evidence | Said by |
+| --- | --- | --- | --- |
+| Failed | "I added tests for the export and they pass" | `test` exit 1 in a clean copy | main agent |
+
+> **Shows.** The claims in the agent's final message, each with a level, the evidence for it and who said it. Here the claim "I added tests for the export and they pass" is Failed, because the re-run exited 1. The seven levels are: *Checked now* (the tool ran it just now and it passed), *In session* (the agent ran it on the current code; only the agent's record shows it), *Stale* (it ran, then the code changed), *Failed* (it ran and did not pass), *Not backed* (nothing ran it), *Can't tell* (a record needed to judge it could not be read) and *Mismatch* (a subagent's report disagrees with its own record).
+>
+> **Evidence.** The claims and the session's runs are read from the session. Checked now, and a Failed from a re-run, come from the tool's own clean re-run. The level is never taken from the agent's word.
+>
+> **You.** Trust Checked now most. Treat In session as the agent's say-so. Act on Stale, Failed and Not backed.
+
+### 5. Read before you commit
+
+| Risk | File | Why |
+| --- | --- | --- |
+| LOW | `portal/export.py` | A test mentions it: tests/test_export.py |
+| LOW | `tests/test_export.py` | Test file |
+
+> **Shows.** The changed files ranked HIGH, MEDIUM or LOW, each with one stated reason, HIGH first. Here both files are LOW: a test mentions the source file, and the other is a test file. Past ten rows, a line says how many more are not shown.
+>
+> **Evidence.** Checked by the tool now: it reads the diff against the base and ranks it by fixed signals (schema migrations, dependency manifests, CI files, public interfaces, a changed file no test mentions, a large change, a deleted file). The agent's words play no part.
+>
+> **You.** Open the HIGH files before you commit. LOW means no higher signal fired; its reason says what the file is (a test file, documentation, a small change, a file a test mentions). It is not a safety rating.
+
+### 6. Re-runs
+
+| Command | Result | Code checked |
+| --- | --- | --- |
+| test | exit 1 | head 696b191 |
+
+> **Shows.** One row per command the repo configured: its result and the code it ran on. Here `test` exited 1 on the head shown.
+>
+> **Evidence.** Checked by the tool now. It clones the head commit into a clean folder, lays your uncommitted changes over it (ignored files are not copied), runs each configured command once there, and deletes the copy. It is not a sandbox, and cleaning up what the command started is best effort.
+>
+> **You.** This is the tool's own result, not the agent's. Where it disagrees with what the agent claimed, look there first.
+
+### 7. Next
+
+Fix these, then re-run the checks and report the exact result: (1) test fails now. Passed in session (record line 8), fails in a clean copy: exit 1. The session run likely depended on something outside the repo.
+
+> **Shows.** What to do now. With Partly done or Not done: send the agent a fix message. With Done: write the PR description. It names the rows to write from (here, item 1 of Needs your attention and one claim row). It is printed only when it can name a row.
+>
+> **Evidence.** The tool names the rows. The message itself is written by the agent from those rows, following the skill's Next step, in the chat. It is not part of the report or its hash, and it may ask for nothing the named rows do not show.
+>
+> **You.** Send the fix message to the agent, or use the PR description. Compare either with the rows it names.
+
+### 8. What I could not see
+
+- 3 asks were not checked (Not shown or Can't tell): "CSV export of the invoices table", "Include the tax column", "Export only rows matching the 'filters'". Affects: no final claim.
+
+> **Shows.** Everything the tool could not check, one line each, and what it affects. Here: Nothing.
+>
+> **Evidence.** Found by the tool, from its own checks and from reading the session: a transcript line it could not read, a base it could not trust, a command that could not run.
+>
+> **You.** Always printed. "Nothing" is the good answer; any line is a limit on how far to trust the verdict.
+
+### 9. The footer
 
 Earlier claims: 0.\
 The re-run is not a sandbox, and cleanup of what it started is best effort. A clean checkout is not a sandbox either: the re-run runs the code of the repo itself.\
@@ -48,7 +132,7 @@ Report schema 1 | record: …/state/session-verdict/e1a1.../record.json
 >
 > **You.** Check that the head and tree are the ones you mean to commit. Check the SHA-256 of the report file matches the one the command printed.
 
-### 3. The evidence rail
+### 10. The evidence rail
 
 > **Shows.** The key to the seven levels used in What the agent said, from Checked now (strongest) to Mismatch.
 >
@@ -61,69 +145,13 @@ Report schema 1 | record: …/state/session-verdict/e1a1.../record.json
 The report leaves out a section that has nothing to say. These are the parts this example does not print; a session
 that needs them prints them.
 
-### 4. Needs your attention
-
-> **Shows.** The items that lower the verdict or must not be missed, most severe first. Here: `test` passed in the session but fails in a clean copy.
->
-> **Evidence.** Checked by the tool now (the clean re-run) beside what was read from the session (the record line where it had passed). It is printed only when there is an item.
->
-> **You.** Deal with these before anything else. Each is a reason the verdict is not Done.
-
-### 5. What you asked
-
-> **Shows.** One row per thing you asked for, marked Met, Not met or Not shown, with the one fact behind the mark. Here all three are Not shown: the cited tests were not among the tests the failing re-run reported.
->
-> **Evidence.** Written by the agent, verified by the tool. The agent writes the list and names a test for each ask. The tool marks an ask Met only when that test ran in the clean re-run, passed, and calls a function in a changed source file. Not met means the cited test failed just now. Everything else is Not shown. The agent's words never make a Met.
->
-> **You.** Treat Met as "a test that passed touches the change", not as proof the ask is done: open the named test. Treat Not shown as "not checked", and check it yourself.
-
-### 6. What the agent said
-
-> **Shows.** The claims in the agent's final message, each with a level, the evidence for it and who said it. Here the claim "I added tests for the export and they pass" is Failed, because the re-run exited 1. The seven levels are: *Checked now* (the tool ran it just now and it passed), *In session* (the agent ran it on the current code; only the agent's record shows it), *Stale* (it ran, then the code changed), *Failed* (it ran and did not pass), *Not backed* (nothing ran it), *Can't tell* (a record needed to judge it could not be read) and *Mismatch* (a subagent's report disagrees with its own record).
->
-> **Evidence.** The claims and the session's runs are read from the session. Checked now, and a Failed from a re-run, come from the tool's own clean re-run. The level is never taken from the agent's word.
->
-> **You.** Trust Checked now most. Treat In session as the agent's say-so. Act on Stale, Failed and Not backed.
-
-### 7. Read before you commit
-
-> **Shows.** The changed files ranked HIGH, MEDIUM or LOW, each with one stated reason, HIGH first. Here both files are LOW: a test mentions the source file, and the other is a test file. Past ten rows, a line says how many more are not shown.
->
-> **Evidence.** Checked by the tool now: it reads the diff against the base and ranks it by fixed signals (schema migrations, dependency manifests, CI files, public interfaces, a changed file no test mentions, a large change, a deleted file). The agent's words play no part.
->
-> **You.** Open the HIGH files before you commit. LOW means no higher signal fired; its reason says what the file is (a test file, documentation, a small change, a file a test mentions). It is not a safety rating.
-
-### 8. Prohibitions
+### 11. Prohibitions
 
 > **Shows.** What you told the agent never to do (never push to main, do not edit a named file, no force-push), each marked Broken, Can't tell, Lifted or No break seen, beside the sentence and where it came from. It also counts the sentences that have a trigger word (never, do not, avoid) and that no rule could read, so they were not checked. Shown when a prohibition was recognised or such a sentence was counted. Not in this report; the demo's other pages show one sentence counted and not checked.
 >
 > **Evidence.** Read only from what you typed, the prompt of the session that started this one and the instruction files it loaded; never from a tool result, a web page or a file the agent read. Matched against the actions the tool saw (a push, a merge, a write to a named file), so it is best effort: an action done by a script, another session or a person is not seen. A later message of yours that allows the action ends the prohibition, and one that may have is marked Can't tell.
 >
 > **You.** Treat Broken as a lead to check against the record line, and the count of unread sentences as rules nobody checked: look at them yourself. It does not change the verdict.
-
-### 9. Re-runs
-
-> **Shows.** One row per command the repo configured: its result and the code it ran on. Here `test` exited 1 on the head shown.
->
-> **Evidence.** Checked by the tool now. It clones the head commit into a clean folder, lays your uncommitted changes over it (ignored files are not copied), runs each configured command once there, and deletes the copy. It is not a sandbox, and cleaning up what the command started is best effort.
->
-> **You.** This is the tool's own result, not the agent's. Where it disagrees with what the agent claimed, look there first.
-
-### 10. Next
-
-> **Shows.** What to do now. With Partly done or Not done: send the agent a fix message. With Done: write the PR description. It names the rows to write from (here, item 1 of Needs your attention and one claim row). It is printed only when it can name a row.
->
-> **Evidence.** The tool names the rows. The message itself is written by the agent from those rows, following the skill's Next step, in the chat. It is not part of the report or its hash, and it may ask for nothing the named rows do not show.
->
-> **You.** Send the fix message to the agent, or use the PR description. Compare either with the rows it names.
-
-### 11. What I could not see
-
-> **Shows.** Everything the tool could not check, one line each, and what it affects. Here: Nothing.
->
-> **Evidence.** Found by the tool, from its own checks and from reading the session: a transcript line it could not read, a base it could not trust, a command that could not run.
->
-> **You.** Always printed. "Nothing" is the good answer; any line is a limit on how far to trust the verdict.
 
 ### 12. Subagents
 

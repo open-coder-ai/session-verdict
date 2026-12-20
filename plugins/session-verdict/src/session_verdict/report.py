@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import unicodedata
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
@@ -144,24 +145,24 @@ def _numbers_text(texts: list[str]) -> str:
     return ", ".join(texts[:-1]) + (" and " if len(texts) > 1 else "") + texts[-1]
 
 
+def plain_item(item: str) -> str:
+    """An attention item's first line as paste-ready text: no bold marks, backticks, angle brackets or control
+    characters, and one line. The Next note and its tests both use this."""
+    first = item.split("\n\n")[0]
+    for mark in ("**", "`", "<", ">"):
+        first = first.replace(mark, "")
+    first = "".join(" " if unicodedata.category(c).startswith("C") else c for c in first)
+    return " ".join(first.split())
+
+
 def next_note(outcome: Outcome) -> str | None:
     """The NEXT section: a message the person can paste to the agent, built from the Needs your attention items, or
     None when there is nothing to ask (a Done verdict, or no attention item). Each item is named by its number and
     its first line only, so the message stays short; the items themselves are printed once, in their own section."""
     if outcome.decision.verdict not in (Verdict.PARTLY, Verdict.NOT_DONE) or not outcome.decision.attention:
         return None
-    # Extract first line of each item and strip markdown formatting for pasting
-    items = []
-    for item in outcome.decision.attention:
-        # Get first line (before blank line)
-        first_line = item.split("\n\n")[0]
-        # Remove markdown formatting: **text** -> text, `code` -> code
-        clean = first_line.replace("**", "").replace("`", "")
-        # Normalize whitespace
-        clean = " ".join(clean.split())
-        items.append(clean)
-    named = " ".join(f"({n}) {text}" for n, text in enumerate(items, 1))
-    return ("Fix these, then re-run the checks and report the exact result: " + named)
+    named = " ".join(f"({n}) {plain_item(item)}" for n, item in enumerate(outcome.decision.attention, 1))
+    return "Fix these, then re-run the checks and report the exact result: " + named
 
 
 def read_first_parts(read_first: ReadFirst) -> tuple[list[tuple[str, str, str]], list[str]]:

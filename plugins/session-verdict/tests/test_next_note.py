@@ -8,8 +8,8 @@ from htmltext import html_text
 from test_report import EXAMPLES
 
 from session_verdict.html_report import render_html
-from session_verdict.model import Level
-from session_verdict.report import next_note
+from session_verdict.model import Level, Verdict
+from session_verdict.report import next_note, plain_item
 
 SKILL = Path(__file__).resolve().parent.parent / "skills" / "session-verdict" / "SKILL.md"
 LEAD = "Fix these, then re-run the checks and report the exact result: "
@@ -45,42 +45,34 @@ def test_the_report_carries_the_note_once(n):
     assert page.count("Next</h2>") == 1
 
 
+def without_next(md):
+    """The report text with its Next section taken out: the note repeats the attention items by design."""
+    return re.sub(r"## Next\n\n.*?\n\n(?=## )", "", md, flags=re.DOTALL)
+
+
 @pytest.mark.parametrize("n", [2, 3])
 def test_every_quotable_row_is_printed_once_in_stable_text(n):
     o = EXAMPLES[n]
     page = render_html(o)
     md = html_text(page)
-    # Attention items appear in Needs your attention section (and Next section references them by number)
     for item in o.decision.attention:
         first = item.replace("**", "").split(".")[0]
-        # Count should be at least 1 (in Needs your attention); may appear in Next as numbered reference
-        assert md.replace("**", "").count(first) >= 1, first
+        assert without_next(md).replace("**", "").count(first) == 1, first
     for j in o.judgements:
         if j.level in (Level.FAILED, Level.STALE, Level.NOT_BACKED):
             assert md.count(j.evidence) == 1 and page.count(j.evidence.replace("`", "")) <= 1 + page.count("<code>")
     assert render_html(o) == render_html(o)
 
 
-def test_the_note_is_one_line_and_contains_no_newline_backtick_angle_bracket_or_control_char():
-    """The Next note contains no newline, backtick, < or >, or control character. Each attention item is referenced by number and its first line (without markup)."""
-    for n in (2, 3):
-        note = next_note(EXAMPLES[n])
-        # One line: no newline
-        assert "\n" not in note, f"Note contains newline: {repr(note)}"
-        # No backtick, angle brackets, or control characters (letters, digits, punctuation, quotes and apostrophes are OK)
-        assert re.fullmatch(r"[A-Za-z0-9 ,.():;'\"-]+", note), f"Note contains invalid characters: {repr(note)}"
-        # Verify note starts with the expected lead text
-        assert note.startswith("Fix these, then re-run the checks and report the exact result: ")
-        # Verify each attention item is referenced by number
-        o = EXAMPLES[n]
-        for idx, item in enumerate(o.decision.attention, 1):
-            # Note should contain the item number
-            assert f"({idx})" in note, f"Item #{idx} not referenced in note: {repr(note)}"
-            # Note should contain the first line of the item (without markdown)
-            first_line = item.split("\n\n")[0]
-            first_line_clean = first_line.replace("**", "").replace("`", "")
-            first_line_clean = " ".join(first_line_clean.split())
-            assert first_line_clean in note, f"Item #{idx} content not found in note. Looking for: {repr(first_line_clean)}, in: {repr(note)}"
+def test_the_note_is_one_line_with_no_markup_and_quotes_each_item_exactly():
+    for n, o in EXAMPLES.items():
+        note = next_note(o)
+        if note is None:
+            assert o.decision.verdict not in (Verdict.PARTLY, Verdict.NOT_DONE) or not o.decision.attention
+            continue
+        assert "\n" not in note and not re.search(r"[`<>]|[\x00-\x1f\x7f]", note), repr(note)
+        quoted = " ".join(f"({i}) {plain_item(item)}" for i, item in enumerate(o.decision.attention, 1))
+        assert note == LEAD + quoted, n
 
 
 def test_the_skill_writes_the_message_from_named_rows_and_leaves_the_report_alone():

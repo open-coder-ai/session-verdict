@@ -23,7 +23,7 @@ h1,h2,h3,p,ol,ul{margin:0}
 .rail{order:-1;position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;background:var(--side);color:var(--side-ink);padding:20px 12px 28px;display:flex;flex-direction:column;gap:18px}
 .snav{display:flex;flex-direction:column;gap:2px}
 .snav .label{color:var(--side-label);padding:4px 10px}
-.nlink{display:block;padding:6px 10px;border-radius:8px;color:var(--side-ink);font-size:13.5px;line-height:1.35;overflow-wrap:anywhere}
+.nlink{display:block;padding:6px 10px;border-radius:8px;color:var(--side-ink);font-size:13.5px;line-height:1.35;overflow-wrap:anywhere;text-decoration:none}
 .rail .panel{background:var(--card);color:var(--ink)}
 .main{min-width:0;display:flex;flex-direction:column;gap:18px;padding:28px 32px 40px}
 .vbox{background:var(--card);border:1px solid var(--line);border-top:3px solid var(--accent);border-radius:12px;box-shadow:var(--shadow-card);padding:20px 24px;display:flex;flex-direction:column;gap:12px}

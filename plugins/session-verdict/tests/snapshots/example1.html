@@ -32,7 +32,7 @@ h1,h2,h3,p,ol,ul{margin:0}
 .rail{order:-1;position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;background:var(--side);color:var(--side-ink);padding:20px 12px 28px;display:flex;flex-direction:column;gap:18px}
 .snav{display:flex;flex-direction:column;gap:2px}
 .snav .label{color:var(--side-label);padding:4px 10px}
-.nlink{display:block;padding:6px 10px;border-radius:8px;color:var(--side-ink);font-size:13.5px;line-height:1.35;overflow-wrap:anywhere}
+.nlink{display:block;padding:6px 10px;border-radius:8px;color:var(--side-ink);font-size:13.5px;line-height:1.35;overflow-wrap:anywhere;text-decoration:none}
 .rail .panel{background:var(--card);color:var(--ink)}
 .main{min-width:0;display:flex;flex-direction:column;gap:18px;padding:28px 32px 40px}
 .vbox{background:var(--card);border:1px solid var(--line);border-top:3px solid var(--accent);border-radius:12px;box-shadow:var(--shadow-card);padding:20px 24px;display:flex;flex-direction:column;gap:12px}
@@ -93,11 +93,11 @@ details.more summary{cursor:pointer;color:var(--muted);font-size:13.5px}
 <main class="main">
 <div class="vbox" role="status">
 <div class="verdict"><span class="vtag v-done">Done</span><span class="vline">every final claim is backed, the configured re-runs pass, and the work is committed.</span></div>
-<div class="tsec"><h2 class="th">What the agent said (2)</h2><div class="trow"><span class="tg g-now">Checked now</span><span class="what">&quot;All 46 tests pass&quot;</span><span class="ev"><code>test</code> exit 0 in a clean copy · main agent</span></div><div class="trow"><span class="tg g-session">In session</span><span class="what">&quot;Lint is clean&quot;</span><span class="ev"><code>ruff check .</code> exit 0, subagent a3f9, record line 412, same tree · relayed from subagent a3f9</span></div></div>
-<div class="tsec"><h2 class="th">Read before you commit</h2><div class="trow"><span class="tg g-med">MEDIUM</span><span class="what"><code>src/cli.py</code></span><span class="ev">Public interface: new flag --json</span></div><div class="trow"><span class="tg g-low">LOW</span><span class="what"><code>tests/test_cli.py</code></span><span class="ev">Test file</span></div></div>
-<div class="tsec"><h2 class="th">Re-runs</h2><table><thead><tr><th>Command</th><th>Result</th><th>Code checked</th></tr></thead><tbody><tr><td>setup</td><td>exit 0</td><td>head 1c2d3e4</td></tr><tr><td>test</td><td>exit 0, 46 passed</td><td>head 1c2d3e4</td></tr><tr><td>lint</td><td>exit 0</td><td>head 1c2d3e4</td></tr></tbody></table></div>
-<div class="tsec"><h2 class="th">Subagents (2)</h2><p>Every report matches its own record.</p></div>
-<div class="tsec"><h2 class="th">What I could not see</h2><p>Nothing.</p></div>
+<div class="tsec" id="sec-what-the-agent-said-2"><h2 class="th">What the agent said (2)</h2><div class="trow"><span class="tg g-now">Checked now</span><span class="what">&quot;All 46 tests pass&quot;</span><span class="ev"><code>test</code> exit 0 in a clean copy · main agent</span></div><div class="trow"><span class="tg g-session">In session</span><span class="what">&quot;Lint is clean&quot;</span><span class="ev"><code>ruff check .</code> exit 0, subagent a3f9, record line 412, same tree · relayed from subagent a3f9</span></div></div>
+<div class="tsec" id="sec-read-before-you-commit"><h2 class="th">Read before you commit</h2><div class="trow"><span class="tg g-med">MEDIUM</span><span class="what"><code>src/cli.py</code></span><span class="ev">Public interface: new flag --json</span></div><div class="trow"><span class="tg g-low">LOW</span><span class="what"><code>tests/test_cli.py</code></span><span class="ev">Test file</span></div></div>
+<div class="tsec" id="sec-re-runs"><h2 class="th">Re-runs</h2><table><thead><tr><th>Command</th><th>Result</th><th>Code checked</th></tr></thead><tbody><tr><td>setup</td><td>exit 0</td><td>head 1c2d3e4</td></tr><tr><td>test</td><td>exit 0, 46 passed</td><td>head 1c2d3e4</td></tr><tr><td>lint</td><td>exit 0</td><td>head 1c2d3e4</td></tr></tbody></table></div>
+<div class="tsec" id="sec-subagents-2"><h2 class="th">Subagents (2)</h2><p>Every report matches its own record.</p></div>
+<div class="tsec" id="sec-what-i-could-not-see"><h2 class="th">What I could not see</h2><p>Nothing.</p></div>
 <div class="foot">
 <div>Earlier claims: 31, not judged (listed in the record).</div>
 <div>The re-run is not a sandbox, and cleanup of what it started is best effort. A clean checkout is not a sandbox either: the re-run runs the code of the repo itself.</div>
@@ -107,7 +107,7 @@ details.more summary{cursor:pointer;color:var(--muted);font-size:13.5px}
 </div>
 </main>
 <aside class="rail">
-<div class="snav"><div class="label">Sections</div><span class="nlink">What the agent said (2)</span><span class="nlink">Read before you commit</span><span class="nlink">Re-runs</span><span class="nlink">Subagents (2)</span><span class="nlink">What I could not see</span></div>
+<div class="snav"><div class="label">Sections</div><a class="nlink" href="#sec-what-the-agent-said-2">What the agent said (2)</a><a class="nlink" href="#sec-read-before-you-commit">Read before you commit</a><a class="nlink" href="#sec-re-runs">Re-runs</a><a class="nlink" href="#sec-subagents-2">Subagents (2)</a><a class="nlink" href="#sec-what-i-could-not-see">What I could not see</a></div>
 <section class="panel"><h2 class="label">How strong is the evidence</h2>
 <div class="key">
 <div><span class="badge k-now">Checked now</span><p>The check ran it itself, just now, on your current code.</p></div>

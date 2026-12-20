@@ -68,19 +68,20 @@ def _inline(raw: str) -> str:
 
 
 def _section(title: str, body: str) -> str:
-    """One titled card of the report: the heading, then its body."""
-    return f'<div class="tsec"><h2 class="th">{title}</h2>{body}</div>'
+    """One titled card of the report: the heading, then its body, with an id the sidebar links to."""
+    section_id = "sec-" + "-".join(re.findall(r"[a-z0-9]+", title.lower()))
+    return f'<div class="tsec" id="{section_id}"><h2 class="th">{title}</h2>{body}</div>'
 
 
 def _outline(parts: list[str]) -> str:
-    """The sidebar's outline: the titles of the sections this page has, in its order. A section that is not on the
+    """The sidebar's outline: a link to each section card this page has, in its order. A section that is not on the
     page is not named anywhere on it."""
-    titles = []
+    links = []
     for part in parts:
-        match = re.search(r'<div class="tsec"><h2 class="th">(.*?)</h2>', part)
+        match = re.search(r'<div class="tsec" id="([^"]+)"><h2 class="th">(.*?)</h2>', part)
         if match:
-            titles.append(match.group(1))
-    return "".join(f'<span class="nlink">{title}</span>' for title in titles)
+            links.append(f'<a class="nlink" href="#{match.group(1)}">{match.group(2)}</a>')
+    return "".join(links)
 
 
 def _affects_a_claim(line: str) -> bool:

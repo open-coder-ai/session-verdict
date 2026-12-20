@@ -69,7 +69,7 @@ def html_text(page: str) -> str:
     body = page[page.index('<div class="verdict">'):page.index("</main>")]
     tag = re.search(r'<span class="vtag [^"]*">(.*?)</span><span class="vline">(.*?)</span>', body)
     parts = [f"# Session verdict: {_inline(tag.group(1))}", f"**Why:** {_inline(tag.group(2))}"]
-    for m in re.finditer(r'<div class="tsec"><h2 class="th">(.*?)</h2>(.*?)</div>(?=\n<div class="(?:tsec|foot)">)',
+    for m in re.finditer(r'<div class="tsec"[^>]*><h2 class="th">(.*?)</h2>(.*?)</div>(?=\n<div class="(?:tsec|foot)")',
                          body, re.DOTALL):
         heading = _inline(m.group(1))
         parts.append(f"## {heading}\n\n" + _body(re.sub(r" \(\d+\)$", "", heading), m.group(2)))

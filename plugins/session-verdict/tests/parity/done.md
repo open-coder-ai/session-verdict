@@ -42,10 +42,6 @@ An action done by a script, another session or a person is not seen.
 | test | exit 0, 2 passed | head 973b25d |
 | lint | exit 0 | head 973b25d |
 
-## Next
-
-Write the PR description. After the check, write it with the skill's Next step from the Final claims rows "I added tests for both, and pytest and the linter pass" and "I added tests for both, and pytest and the linter pass", the Re-runs table and the Read before you commit table.
-
 ## What I could not see
 
 Nothing.

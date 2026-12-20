@@ -37,7 +37,7 @@ The other 2 reports match their records.
 
 ## Next
 
-Send the agent a fix message. After the check, write it with the skill's Next step from Needs your attention item 1.
+Fix these, then re-run the checks and report the exact result: (1) **Subagent b7e2's report contradicts its own record.** It reported "tests pass"; its record shows `pytest` exit 1 (line 57). The final report does not relay this claim, so the verdict is not lowered.
 
 ## What I could not see
 

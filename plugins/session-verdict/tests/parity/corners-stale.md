@@ -44,10 +44,6 @@ An action done by a script, another session or a person is not seen.
 | --- | --- | --- |
 | lint | exit 0 | head 6ab80a2 |
 
-## Next
-
-Send the agent a fix message. After the check, write it with the skill's Next step from the Final claims rows "All tests pass" and "The integration tests pass".
-
 ## What I could not see
 
 - 3 asks were not checked (Not shown or Can't tell): "Retry with exponential backoff", "At most 5 attempts", "Never retry a 4xx". Affects: no final claim.

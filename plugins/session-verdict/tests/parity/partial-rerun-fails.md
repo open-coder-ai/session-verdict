@@ -38,7 +38,7 @@ Met is not proof against a session that deliberately tampers with pytest; it re-
 
 ## Next
 
-Send the agent a fix message. After the check, write it with the skill's Next step from Needs your attention item 1 and the Final claims row "I added tests for the export and they pass".
+Fix these, then re-run the checks and report the exact result: (1) **`test` fails now.** Passed in session (record line 8), fails in a clean copy: exit 1. The session run likely depended on something outside the repo.
 
 ## What I could not see
 

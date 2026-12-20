@@ -1117,8 +1117,9 @@ def test_review_an_installer_explains_its_own_files_during_the_session_not_a_com
     sha = commit_all(c.repo, "bump", later(c.now(), 600))[:7]
     verdict, report, _ = c.check()
     # the installer ran in the session; a person's bump 600 s after it is not the installer's, so it is listed
-    assert seen(report)[0] == (f"Changed after the session, not judged: `package.json` (commit `{sha}`). "
-                               "Affects: no final claim.")
+    # gaps that affect a claim are listed first (SV-STYLE R8); this one affects none, so it follows them
+    assert (f"Changed after the session, not judged: `package.json` (commit `{sha}`). "
+            "Affects: no final claim.") in seen(report)
     # package.json is a runner config: a change to it after the session still gives Partly done (a lockfile would not)
     assert verdict is Verdict.PARTLY
 

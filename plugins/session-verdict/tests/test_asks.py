@@ -192,9 +192,9 @@ def test_the_agent_text_cannot_inject_markup_a_placeholder_or_a_table_cell(tmp_p
     repo, start = billing(tmp_path, [{"ask": ask, "test": "test_max_attempts"}])
     _, page = run_check(repo, start)
     assert "<script>" not in page and "&lt;script&gt;" in page
-    assert "__VERDICT__" not in page.split('<div class="tsec">', 1)[1].split("Re-runs")[0]
+    assert "__VERDICT__" not in page.split('<div class="tsec"', 1)[1].split("Re-runs")[0]
     # the ask is one cell of one row: a pipe in it starts no column
-    section = page.split('<h2 class="th">What you asked</h2>', 1)[1].split('<div class="tsec">', 1)[0]
+    section = page.split('<h2 class="th">What you asked</h2>', 1)[1].split('<div class="tsec"', 1)[0]
     assert section.count('<div class="trow">') == 1 and section.count('class="what"') == 1
     assert "&lt;script&gt;alert(1)&lt;/script&gt; | **x**" in section
 

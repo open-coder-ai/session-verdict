@@ -31,10 +31,6 @@ Met is not proof against a session that deliberately tampers with pytest; it re-
 | --- | --- | --- |
 | test | exit 0, 3 passed | head be6a757 |
 
-## Next
-
-Write the PR description. After the check, write it with the skill's Next step from the Final claims row "I added tests for the export and they pass", the Re-runs table and the Read before you commit table.
-
 ## What I could not see
 
 - 1 ask was not checked (Not shown or Can't tell): "Export only rows matching the 'filters'". Affects: no final claim.

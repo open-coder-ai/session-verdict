@@ -1,62 +1,53 @@
-"""NEXT: a short note that names the report's rows; the fix message and PR description are the skill's, not code's."""
-import html
+"""NEXT: a message the person can paste to the agent, built from the Needs your attention items; no message, no NEXT."""
 import re
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 from htmltext import html_text
-from test_report import EXAMPLES, judgement
+from test_report import EXAMPLES
 
 from session_verdict.html_report import render_html
-from session_verdict.model import Level
-from session_verdict.report import next_note
+from session_verdict.model import Level, Verdict
+from session_verdict.report import next_note, plain_item
 
 SKILL = Path(__file__).resolve().parent.parent / "skills" / "session-verdict" / "SKILL.md"
+LEAD = "Fix these, then re-run the checks and report the exact result: "
 
 
-def test_not_done_names_the_attention_items_and_the_bad_claims():
-    assert next_note(EXAMPLES[2]) == (
-        "Send the agent a fix message. After the check, write it with the skill's Next step from Needs your "
-        "attention items 1 and 2 and the What the agent said rows \"All tests passed\" and \"The migration works\".")
+def test_not_done_and_partly_done_name_each_attention_item_by_number():
+    note = next_note(EXAMPLES[2])
+    assert note.startswith(LEAD + "(1) ") and " (2) " in note and "(3)" not in note
+    assert next_note(EXAMPLES[3]).startswith(LEAD + "(1) ") and "(2)" not in next_note(EXAMPLES[3])
 
 
-def test_partly_done_names_only_the_rows_that_exist():
-    assert next_note(EXAMPLES[3]) == ("Send the agent a fix message. After the check, write it with the skill's Next "
-                                      "step from Needs your attention item 1.")
+def test_done_and_cant_tell_have_no_next():
+    assert next_note(EXAMPLES[1]) is None and next_note(EXAMPLES[4]) is None
+    assert "Next</h2>" not in render_html(EXAMPLES[1]) and "Next</h2>" not in render_html(EXAMPLES[4])
 
 
-def test_done_names_the_evidence_rows_the_reruns_and_the_read_first_rows():
-    note = next_note(EXAMPLES[1])
-    assert note.startswith("Write the PR description.")
-    assert "the What the agent said rows \"All 46 tests pass\" and \"Lint is clean\", the Re-runs table and the Read before you " \
-           "commit table." in note
-
-
-def test_done_leaves_out_what_is_not_in_the_report():
-    o = replace(EXAMPLES[1], reruns=(), read_first=None)
-    assert next_note(o).endswith("the What the agent said rows \"All 46 tests pass\" and \"Lint is clean\".")
-    assert next_note(replace(o, judgements=())) is None
-
-
-def test_cant_tell_has_no_next_and_a_fix_with_no_rows_has_none():
-    assert next_note(EXAMPLES[4]) is None and "Next</h2>" not in render_html(EXAMPLES[4])
-    o = replace(EXAMPLES[2], decision=replace(EXAMPLES[2].decision, attention=()), judgements=())
+def test_a_fix_with_no_attention_item_has_no_next():
+    o = replace(EXAMPLES[2], decision=replace(EXAMPLES[2].decision, attention=()))
     assert next_note(o) is None
 
 
-def test_a_claim_that_is_not_bad_is_not_named_for_a_fix():
-    o = replace(EXAMPLES[2], judgements=(judgement("c1", "Fine.", Level.CHECKED_NOW, "ok"),
-                                         judgement("c2", "Stale one.", Level.STALE, "edited after")))
-    assert 'the What the agent said row "Stale one"' in next_note(o)
+def test_only_the_first_line_of_an_item_is_pasted():
+    o = replace(EXAMPLES[2], decision=replace(EXAMPLES[2].decision,
+                                              attention=("First line.\n\n    a block of code", "Second.")))
+    assert next_note(o) == LEAD + "(1) First line. (2) Second."
 
 
-@pytest.mark.parametrize("n", [1, 2, 3])
+@pytest.mark.parametrize("n", [2, 3])
 def test_the_report_carries_the_note_once(n):
     note = next_note(EXAMPLES[n])
     page = render_html(EXAMPLES[n])
     assert html_text(page).count("## Next\n\n" + note) == 1
-    assert page.count("Next</h2>") == 1 and page.count(html.escape(note, quote=True)) == 1
+    assert page.count("Next</h2>") == 1
+
+
+def without_next(md):
+    """The report text with its Next section taken out: the note repeats the attention items by design."""
+    return re.sub(r"## Next\n\n.*?\n\n(?=## )", "", md, flags=re.DOTALL)
 
 
 @pytest.mark.parametrize("n", [2, 3])
@@ -66,16 +57,22 @@ def test_every_quotable_row_is_printed_once_in_stable_text(n):
     md = html_text(page)
     for item in o.decision.attention:
         first = item.replace("**", "").split(".")[0]
-        assert md.replace("**", "").count(first) == 1, first
+        assert without_next(md).replace("**", "").count(first) == 1, first
     for j in o.judgements:
         if j.level in (Level.FAILED, Level.STALE, Level.NOT_BACKED):
             assert md.count(j.evidence) == 1 and page.count(j.evidence.replace("`", "")) <= 1 + page.count("<code>")
     assert render_html(o) == render_html(o)
 
 
-def test_the_note_is_fixed_text_numbers_and_quoted_claims_only():
-    for n in (1, 2, 3):
-        assert re.fullmatch(r"[A-Za-z0-9 ,.()'\"-]+", next_note(EXAMPLES[n]))
+def test_the_note_is_one_line_with_no_markup_and_quotes_each_item_exactly():
+    for n, o in EXAMPLES.items():
+        note = next_note(o)
+        if note is None:
+            assert o.decision.verdict not in (Verdict.PARTLY, Verdict.NOT_DONE) or not o.decision.attention
+            continue
+        assert "\n" not in note and not re.search(r"[`<>]|[\x00-\x1f\x7f]", note), repr(note)
+        quoted = " ".join(f"({i}) {plain_item(item)}" for i, item in enumerate(o.decision.attention, 1))
+        assert note == LEAD + quoted, n
 
 
 def test_the_skill_writes_the_message_from_named_rows_and_leaves_the_report_alone():

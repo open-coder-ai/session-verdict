@@ -370,7 +370,8 @@ def test_pipes_in_cells_stay_in_their_cell():
 def test_links_and_tags_in_untrusted_text_are_shown_not_made():
     page = render_html(_with_claim("See [docs](http://x.example) and <img src=x onerror=y>"))
     assert "<img" not in page and "&lt;img src=x onerror=y&gt;" in page
-    assert "<a " not in page.split("</style>")[1]
+    assert 'href="http://x.example"' not in page and ">docs</a>" not in page
+    assert all(href.startswith("#") for href in re.findall(r'<a [^>]*href="([^"]*)"', page))
 
 
 def test_a_comment_opened_in_a_claim_and_closed_in_a_command_stays_text():

@@ -1,0 +1,7 @@
+{
+  "note": "PowerShell cmdlets that only read or shape what they were given. A statement made only of these, with plain arguments (no variable, bracket, redirect, call operator, backtick or script block), is read as having no effect. Aliases are not listed.",
+  "cmdlets": [
+    "Format-List", "Format-Table", "Get-ChildItem", "Get-Content", "Get-Item", "Get-Location", "Measure-Object",
+    "Out-String", "Resolve-Path", "Select-Object", "Select-String", "Sort-Object", "Test-Path"
+  ]
+}

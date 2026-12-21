@@ -7,7 +7,9 @@ gives it.
 """
 from __future__ import annotations
 
+import json
 import re
+from pathlib import Path
 
 # the guard Copilot's agent adds after each command, which is PowerShell and means only "stop at the first failure"
 GUARD = "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }"
@@ -17,10 +19,62 @@ _POWERSHELL = re.compile(
     r"|(?:^|[;|(\s])&(?!&)\s*[\"'(\w$]")
 LAUNCHERS = frozenset({"powershell", "powershell.exe", "pwsh", "pwsh.exe"})
 
+_READS_FILE = Path(__file__).resolve().parents[1] / "data" / "powershell_reads.json"
+_READS = frozenset(name.lower() for name in json.loads(_READS_FILE.read_text(encoding="utf-8"))["cmdlets"])
+# one plain argument: a switch, a bare word, or a quoted string with nothing in it that PowerShell expands
+_ARGUMENT = r"""(?:[\w./\\:*?,=~-]+|'[^']*'|"[^"]*")"""  # no two branches start alike: no backtracking
+_STAGE = re.compile(r"\s*(?P<name>[A-Za-z]+-[A-Za-z]+)(?:\s+" + _ARGUMENT + r")*\s*")
+_NOT_PLAIN = frozenset("$()[]{}`&<>@#\r\n")
+# PowerShell closes a quoted string at a typographic quote too, which the splitter does not follow
+_ODD_QUOTES = frozenset("\u2018\u2019\u201a\u201b\u201c\u201d\u201e")
+
 
 def uses_powershell_syntax(command: str) -> bool:
     """Whether a command holds PowerShell syntax, apart from the exit guard."""
     return _POWERSHELL.search(command.replace(GUARD, "")) is not None
+
+
+def _split(command: str) -> list[list[str]] | None:
+    """The command's `;` statements, each as its `|` stages, split outside quotes; None when a quote is left open."""
+    statements, stages, start, quote = [], [], 0, ""
+    for i, char in enumerate(command):
+        if quote:
+            quote = "" if char == quote else quote
+        elif char in "'\"":
+            quote = char
+        elif char in ";|":
+            stages.append(command[start:i])
+            start = i + 1
+            if char == ";":
+                statements.append(stages)
+                stages = []
+    if quote:
+        return None
+    statements.append([*stages, command[start:]])
+    return statements
+
+
+def _reads_only(stage: str) -> bool:
+    """Whether one pipeline stage is a listed read-only cmdlet with plain arguments."""
+    found = _STAGE.fullmatch(stage)
+    return found is not None and found.group("name").lower() in _READS and not _NOT_PLAIN.intersection(stage)
+
+
+def without_reads(command: str) -> str | None:
+    """The command with each statement made only of listed read-only cmdlets replaced by `:` (no effect), for the
+    checker's shell reader. None when no statement is one, or when what is left still holds PowerShell syntax. A
+    statement that pipes into anything else is kept."""
+    if "\n" in command or "\r" in command or _ODD_QUOTES.intersection(command):
+        return None
+    statements = _split(command)
+    if statements is None:
+        return None
+    kept = [s for s in statements if "".join(s).strip()]
+    quiet = [all(_reads_only(stage) for stage in s) for s in kept]
+    if not any(quiet):
+        return None
+    rest = "; ".join(":" if q else "|".join(s).strip() for s, q in zip(kept, quiet))
+    return None if uses_powershell_syntax(rest) else rest
 
 
 def is_powershell_launcher(program) -> bool:

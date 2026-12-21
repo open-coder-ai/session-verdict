@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from . import records, verdict_effects
 from .attribution import Attribution
+from .claims import _stateless
 from .gitrepo import BaseInfo, CloneTimeout, GitError, GitOutputTooLarge, RepoFacts, UnsafeRepoConfig
 from .judge import PART_OF_FAILED_RUN, RERUN_REASONS, Admitted, Judged
 from .judge_text import _quoted_counts
@@ -157,9 +158,11 @@ def decide(*, judged: Judged, attribution: Attribution, reruns: tuple[RerunResul
     seen = _could_not_see(judged, attribution, reruns, copy, timeline, base, setting_gap, suggestion, facts,
                           cwd_differs, extra_gaps, base_chosen, reopened_gap(base, in_session, earlier_ids), ask_result)
     gaps = [s.gap for s in seen]
+    unread = _unread_tools(timeline)
     verdict, why = _verdict(judged, reruns, copy, attribution, setting, setting_gap, final_claims, gaps, base,
                             ledger, prohibitions, ask_result, cap, facts.is_repo,
-                            any(p.startswith(UNREADABLE_GIT) for p in facts.problems), rerun_asked, uncommitted)
+                            any(p.startswith(UNREADABLE_GIT) for p in facts.problems), rerun_asked, uncommitted,
+                            unread)
     if setting is None and setting_gap is not None and setting_gap.code == "no_setting":
         # nothing detected: the top line says so and names the optional per-repo file, whatever else it says
         why = f"{_one_line(setting_gap.text.rstrip('.'))}; {why}"
@@ -169,7 +172,8 @@ def decide(*, judged: Judged, attribution: Attribution, reruns: tuple[RerunResul
         why += "`" if why.count("`") % 2 else ""
     claims = {j.claim.id: claim_text(j.claim.text) for j in judged.judgements}
     lines = tuple(dict.fromkeys(_line(s, claims) for s in seen))
-    return Decision(verdict, why, _attention(judged, reruns, attribution, copy), lines, tuple(dict.fromkeys(gaps)))
+    return Decision(verdict, why, _attention(judged, reruns, attribution, copy, unread), lines,
+                    tuple(dict.fromkeys(gaps)))
 
 
 def _environment_why(verdict: Verdict, why: str, reruns: tuple[RerunResult, ...]) -> str:
@@ -279,7 +283,8 @@ def _could_not_see(judged: Judged, attribution: Attribution, reruns: tuple[Rerun
     seen += [_Seen(_admitted_note(a)) for a in judged.admitted if a.answered]
     seen += [_Seen(g) for g in attribution.gaps if g.code != "repo_config_unsafe"]
     seen += [_Seen(uncompared_gap(attribution.uncompared))] if attribution.uncompared else []
-    seen += [_Seen(g) for g in (_unattributed(attribution), _invisible(timeline), _unchecked(ask_result))
+    seen += [_Seen(g) for g in (_unattributed(attribution, _unread_tools(timeline)), _invisible(timeline),
+                                _unchecked(ask_result))
              if g is not None]
     return [_Seen(_superseded(s.gap, judged.judgements), s.block) for s in seen]
 
@@ -520,7 +525,27 @@ def _admitted_note(admitted: Admitted) -> Gap:
                                               f"the configured {names} {passes} now.", (), None)
 
 
-def _unattributed(attribution: Attribution) -> Gap | None:
+def _unread_tools(timeline: Timeline) -> tuple[str, ...]:
+    """The tools the session called whose changes the check cannot read from the record: a tool call that is not one
+    known to change nothing, a shell call whose syntax is not read, and the calls a reader only counted."""
+    names = []
+    for event in timeline.events:
+        if event.kind is Kind.TOOL and not _stateless(event.name):
+            names.append(event.name)
+        elif event.kind is Kind.SHELL and event.detail.get("command_read") is False:
+            names.append(event.name or "shell")
+    for gap in timeline.gaps:
+        if gap.code == "unknown_record_types" and gap.subject:
+            names += gap.subject.split("\n")
+    return tuple(dict.fromkeys(name for name in names if name))
+
+
+def _unread_note(unread: tuple[str, ...]) -> str:
+    """The sentence that names those tools."""
+    return f"The session used {_paths(unread)}, which the check cannot read."
+
+
+def _unattributed(attribution: Attribution, unread: tuple[str, ...] = ()) -> Gap | None:
     """Changes no agent record explains; they affect every claim when some come after the last check. Those that landed
     after the session, from others, are named as left out of the verdict unless they decide what the check runs."""
     n = len(attribution.unattributed)
@@ -532,7 +557,11 @@ def _unattributed(attribution: Attribution) -> Gap | None:
     pre_n = sum(1 for h in attribution.unattributed if h.path in set(pre))
     rest_n = n - pre_n
     sentences = []
-    if rest_n == 1:
+    if rest_n and unread:
+        what = "This change has" if rest_n == 1 else f"These {rest_n} changes have"
+        sentences.append(f"{what} no agent record, and no record shows who made {'it' if rest_n == 1 else 'them'}: "
+                         f"{_paths(rest)}. {_unread_note(unread)}")
+    elif rest_n == 1:
         sentences.append(f"This change has no agent record (a person, a formatter or a hook made it): "
                          f"{_paths(rest)}.")
     elif rest:
@@ -577,7 +606,8 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
              gaps: list[Gap], base: BaseInfo | None = None, ledger: Ledger | None = None,
              prohibitions: Prohibitions | None = None, ask_result: AskResult | None = None,
              cap: str | None = None, is_repo: bool = True, unreadable: bool = False,
-             rerun_asked: bool = True, uncommitted: tuple[str, ...] = ()) -> tuple[Verdict, str]:
+             rerun_asked: bool = True, uncommitted: tuple[str, ...] = (),
+             unread: tuple[str, ...] = ()) -> tuple[Verdict, str]:
     """The verdict and the single rule that decided it. The effects of the ledger, the prohibitions and the ask result
     apply only where their flag is on (data/verdict_effects.json); each moves a verdict down, except settled_ask_done."""
     judgements = judged.judgements
@@ -674,7 +704,7 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
         # detected from the changed tree, and the agent may have changed the files the runner reads; without a
         # re-run the same doubt reaches the session's own runs, whose output the record only repeats
         return Verdict.PARTLY, cap + "."
-    reason = _partly_reason(judgements, reruns, copy, attribution, gaps, uncommitted)
+    reason = _partly_reason(judgements, reruns, copy, attribution, gaps, uncommitted, unread)
     if reason is not None:
         return Verdict.PARTLY, f"nothing failed, but {reason}."
     if "unmatched_action_partly" in on and _unmatched_seen(ledger):
@@ -848,7 +878,7 @@ def _cant_tell_why(judgements: tuple[Judgement, ...], setting: Setting | None, s
 
 def _partly_reason(judgements: tuple[Judgement, ...], reruns: tuple[RerunResult, ...], copy: CopyInfo | None,
                    attribution: Attribution, gaps: list[Gap],
-                   uncommitted: tuple[str, ...] = ()) -> str | None:
+                   uncommitted: tuple[str, ...] = (), unread: tuple[str, ...] = ()) -> str | None:
     """The first thing, in a fixed order, that keeps a verdict with nothing failed from Done."""
     levels = {j.level for j in judgements}
     ids = {j.claim.id for j in judgements}
@@ -873,6 +903,8 @@ def _partly_reason(judgements: tuple[Judgement, ...], reruns: tuple[RerunResult,
         return "the work is not committed"
     mine = [p for p in attribution.after_last_check if p not in attribution.after_session]
     if mine:
+        if unread:
+            return "a change after the last check has no agent record"
         return "a change was made by hand after the last check"
     if attribution.after_last_check:
         # SV-AT M1, refined: a later change by others to what defines the check is named; any other never lowers it
@@ -882,7 +914,7 @@ def _partly_reason(judgements: tuple[Judgement, ...], reruns: tuple[RerunResult,
 
 
 def _attention(judged: Judged, reruns: tuple[RerunResult, ...], attribution: Attribution,
-               copy: CopyInfo | None = None) -> tuple[str, ...]:
+               copy: CopyInfo | None = None, unread: tuple[str, ...] = ()) -> tuple[str, ...]:
     """Items that lower the verdict or are always shown, most severe first."""
     items = [_fails_now(r, judged.judgements) for r in reruns if r.outcome == "failed"]
     if items and copy is not None and copy.ignored:
@@ -905,8 +937,10 @@ def _attention(judged: Judged, reruns: tuple[RerunResult, ...], attribution: Att
     rest = tuple(p for p in mine if p not in predating)
     if rest:
         made = "it" if len(rest) == 1 else "them"
+        who = f"no record shows who made {made}. {_unread_note(unread)}" if unread else \
+            f"a person, a formatter or a hook made {made}."
         items.append(f"**Changed after the last check, with no agent record.** {_paths(rest)} changed after the "
-                     f"last recorded run of a configured command; a person, a formatter or a hook made {made}.")
+                     f"last recorded run of a configured command; {who}")
     pre = tuple(p for p in mine if p in predating)
     if pre:
         were = "it was" if len(pre) == 1 else "they were"

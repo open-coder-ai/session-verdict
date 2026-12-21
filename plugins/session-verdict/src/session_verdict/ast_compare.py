@@ -666,6 +666,7 @@ class _Module:
         self.fresh: set[str] | None = None  # None while reading import-level code, else the fresh locals of a function
         self.seen: set[int] = set()
         self.made: list[ast.ClassDef] = []  # the classes defined at import
+        self.quiet: set[int] = set()  # main guards that do not run when the file is imported
         self.fresh_module = _fresh_module_names(tree)
         self.module_names = _risky_module_names(tree)
         self.ident = _identity_funcs(tree)
@@ -731,6 +732,8 @@ class _Module:
             self.stmt(stmt)
 
     def stmt(self, node: ast.stmt) -> None:
+        if id(node) in self.quiet:
+            return
         if isinstance(node, (ast.Import, ast.ImportFrom, ast.Pass, ast.Global, ast.Nonlocal)):
             return
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -1182,12 +1185,65 @@ def _fresh_locals(func: ast.AST) -> set[str]:
     return {name for name, ok in fresh.items() if ok and name not in params}
 
 
+def _is_main_guard(node: ast.stmt) -> bool:
+    """`if __name__ == "__main__":` with no else, whose body is one bare `unittest.main()` or `pytest.main()`."""
+    if not (isinstance(node, ast.If) and not node.orelse and len(node.body) == 1):
+        return False
+    test, only = node.test, node.body[0]
+    if not (isinstance(test, ast.Compare) and isinstance(test.left, ast.Name) and test.left.id == "__name__"
+            and len(test.ops) == 1 and isinstance(test.ops[0], ast.Eq)
+            and isinstance(test.comparators[0], ast.Constant) and test.comparators[0].value == "__main__"):
+        return False
+    call = only.value if isinstance(only, ast.Expr) else None
+    return (isinstance(call, ast.Call) and not call.args and not call.keywords and isinstance(call.func, ast.Attribute)
+            and call.func.attr == "main" and isinstance(call.func.value, ast.Name)
+            and call.func.value.id in ("unittest", "pytest"))
+
+
+def _bound_names(node: ast.AST) -> list[str]:
+    """The names a node binds or unbinds, other than by a plain `import`; `*` for a star import."""
+    if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
+        return [node.id]
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        return [node.name]
+    if isinstance(node, ast.arg):
+        return [node.arg]
+    if isinstance(node, ast.ImportFrom):
+        return [a.asname or a.name for a in node.names]
+    if isinstance(node, ast.Import):
+        return [a.asname for a in node.names if a.asname and a.asname != a.name]
+    if isinstance(node, (ast.Global, ast.Nonlocal)):
+        return list(node.names)
+    if isinstance(node, ast.ExceptHandler) or type(node).__name__ in ("MatchAs", "MatchStar"):
+        return [node.name] if node.name else []
+    if type(node).__name__ == "MatchMapping":
+        return [node.rest] if node.rest else []
+    if isinstance(node, ast.Attribute) and not isinstance(node.ctx, ast.Load) and isinstance(node.value, ast.Name):
+        return [node.value.id]  # `unittest.main = ...`
+    return []
+
+
+def _exempt_guards(tree: ast.Module) -> list[ast.stmt]:
+    """The top-level main guards that do nothing when the file is imported: the runner they call is bound only by a
+    top-level `import` of its own name, and `__name__` is never rebound."""
+    guards = [n for n in tree.body if _is_main_guard(n)]
+    if not guards:
+        return []
+    bound = {name for node in ast.walk(tree) for name in _bound_names(node)}
+    if bound & {"__name__", "*"}:
+        return []
+    plain = {a.name for n in tree.body if isinstance(n, ast.Import) for a in n.names if a.asname is None}
+    return [g for g in guards if (runner := g.body[0].value.func.value.id) in plain and runner not in bound]
+
+
 def _module_code(tree: ast.Module, imported: dict, roots: frozenset,
-                 handed: frozenset = frozenset()) -> tuple[list[str], list[str]]:
+                 handed: frozenset = frozenset(), guard_ok: bool = False) -> tuple[list[str], list[str]]:
     """Short ids of the statements a test file runs at import, or in a setup with no teardown, that the closed rule does
     not pass."""
     import hashlib
     rule = _Module(tree, imported, roots, handed)
+    if guard_ok:
+        rule.quiet = {id(n) for n in _exempt_guards(tree)}
     rule.run_all(tree, not any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in _TEARDOWNS
                                for n in ast.walk(tree)))
     def short(items: list[str]) -> list[str]:
@@ -1197,7 +1253,7 @@ def _module_code(tree: ast.Module, imported: dict, roots: frozenset,
 
 
 def _file_facts(tree: ast.Module, consts: dict, imported: dict, roots: frozenset,
-                handed: frozenset = frozenset()) -> dict:
+                handed: frozenset = frozenset(), guard_ok: bool = False) -> dict:
     """What a test file does for every test in it: patches of a project module at import and in its fixtures and
     setups, a skip at import or in a fixture or setup, how many different cases each module-level list holds, and the
     params of its fixtures."""
@@ -1227,7 +1283,7 @@ def _file_facts(tree: ast.Module, consts: dict, imported: dict, roots: frozenset
                 if isinstance(d, ast.Call) and _last(d.func) == "fixture" and any(
                         k.arg == "params" for k in d.keywords):
                     fixtures[node.name] = _cases([], d.keywords, consts)
-    code = _module_code(tree, imported, roots, handed)
+    code = _module_code(tree, imported, roots, handed, guard_ok)
     return {"patches": patches, "skips": skips, "marks": marks, "lists": lists, "fixtures": fixtures,
             "leaks": _file_leaks(tree, imported, roots), "odd": code[0], "odd_body": code[1]}
 
@@ -1282,7 +1338,7 @@ def fixture_names(text: str, roots: tuple = ()) -> str:
 
 
 def _tests(text: str, roots: frozenset = frozenset(), asked: frozenset = frozenset(),
-           handed: frozenset = frozenset()) -> dict | None:
+           handed: frozenset = frozenset(), guard_ok: bool = False) -> dict | None:
     """The test functions of a text (test*, at the top or in a class) by qualified name, each with its reachable
     checks, its early exits that precede a check, its off marks, its parametrize cases, its loose approx tolerances and
     an id of its body; and the file's own facts. None when the text does not parse."""
@@ -1291,7 +1347,7 @@ def _tests(text: str, roots: frozenset = frozenset(), asked: frozenset = frozens
         return None
     consts, funcs = _module(tree)
     imported = _import_roots(tree)
-    file_marks = _file_facts(tree, consts, imported, roots, handed)
+    file_marks = _file_facts(tree, consts, imported, roots, handed, guard_ok)
     module_off, named_off = _switched_by_name(tree)
     patching = {**_patching_fixtures(tree, imported, roots), **dict.fromkeys(asked, 1)}
     found: dict[str, dict] = {}
@@ -1321,13 +1377,15 @@ def _tests(text: str, roots: frozenset = frozenset(), asked: frozenset = frozens
     return {"tests": found, "file": {k: v for k, v in file_marks.items() if k != "marks"}}
 
 
-def count_tests(before: str, after: str, roots: tuple = (), asked: tuple = (), handed: tuple = ()) -> str:
+def count_tests(before: str, after: str, roots: tuple = (), asked: tuple = (), handed: tuple = (),
+                guard_ok: bool = False) -> str:
     """The tests of both texts as JSON, `{"old": <side>, "new": <side>}`, where a side is what _tests() gives or "bad"
     for a text that does not parse; `skip` when either side is too deep to read or the pair ran out of time (the
     caller then does not know what the file holds, and says so)."""
     try:
         known, fixtures, hand = frozenset(roots), frozenset(asked), frozenset(handed)
-        out = {"old": _tests(before, known, fixtures, hand), "new": _tests(after, known, fixtures, hand)}
+        out = {"old": _tests(before, known, fixtures, hand, guard_ok),
+               "new": _tests(after, known, fixtures, hand, guard_ok)}
     except (RecursionError, MemoryError, _Late):
         return "skip"
     except (SyntaxError, ValueError):
@@ -1395,7 +1453,7 @@ def count_conftest(before: str, after: str, roots: tuple = ()) -> str:
 def _answer(entry: list) -> str:
     """The child's answer for one request: [before, after] is a comparison of two sources, ["tests", before, after] a
     reading of the tests in them, ["conftest", before, after] a reading of a conftest's hooks."""
-    if len(entry) in (3, 4, 5, 6) and entry[0] == "tests":
+    if len(entry) in (3, 4, 5, 6, 7) and entry[0] == "tests":
         return count_tests(*entry[1:])
     if len(entry) in (2, 3) and entry[0] == "fixtures":
         return fixture_names(*entry[1:])

@@ -312,7 +312,10 @@ def _summary(code: str, files: list[_File]) -> Gap:
     for f in held:
         totals.update(f.read.unknown_types)
     listed = ", ".join(f"{untrusted(name)} ({count})" for name, count in sorted(totals.items()))
-    return _gap(code, f"Record types this reader does not know ({_counted(len(held), 'file')}): {listed}.")
+    # the subject holds the tools some readers only count (a Codex call with no event), so no one is blamed for a change
+    tools = "\n".join(sorted(name.removeprefix("tool:") for name in totals if name.startswith("tool:")))
+    return _gap(code, f"Record types this reader does not know ({_counted(len(held), 'file')}): {listed}.",
+                subject=tools or None)
 
 
 def _counted(n: int, noun: str) -> str:

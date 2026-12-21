@@ -23,7 +23,14 @@ from ..model import Actor, Capture, Event, Gap, Kind, Source, Status
 from ..readers import FileEvents
 from ..records import ReadResult, read_jsonl
 from ..text import scrub
-from .powershell import edit_detail, file_write, is_powershell_launcher, uses_powershell_syntax
+from .patch import PATCH_TOOL, PatchFile, parse_patch, patch_edits
+from .powershell import (
+    edit_detail,
+    file_write,
+    is_powershell_launcher,
+    uses_powershell_syntax,
+    without_reads,
+)
 
 _DATA = json.loads((Path(__file__).resolve().parents[1] / "data" / "codex_items.json").read_text(encoding="utf-8"))
 _EXEC_TOOL = _DATA["exec_tool"]
@@ -45,10 +52,7 @@ _CALL_START = re.compile(r"\s*(?:const\s+[A-Za-z_]\w*\s*=\s*)?(?:await\s+)?tools
                          + re.escape(_DATA["exec_function"]) + r"\(")
 _CALL_END = re.compile(r"\s*\)\s*;?\s*(?:text\(\w+\)\s*;?\s*)?\Z")
 _DRIVE = re.compile(r"/[A-Za-z]:")
-_PATCH_TOOL = "apply_patch"
-_PATCH_CALL = re.compile(r"\s*(?:const\s+[A-Za-z_]\w*\s*=\s*)?(?:await\s+)?tools\." + _PATCH_TOOL + r"\(\s*")
-_PATCH_FILE = re.compile(r"\*\*\* (Add|Update|Delete) File: (\S.*)")
-_MAX_PATCH_LINES = 5000
+_PATCH_CALL = re.compile(r"\s*(?:const\s+[A-Za-z_]\w*\s*=\s*)?(?:await\s+)?tools\." + PATCH_TOOL + r"\(\s*")
 
 
 @dataclass(frozen=True)
@@ -77,53 +81,6 @@ def parse_exec_input(text) -> ExecCall | None:
     if _CALL_END.match(text, end) is None or "cmd" not in values:
         return None
     return ExecCall(values["cmd"], values.get("workdir"))
-
-
-@dataclass(frozen=True)
-class PatchFile:
-    """One file a patch names: its action (Add, Update or Delete), its path, and the patch's own lines for it."""
-
-    action: str
-    path: str
-    lines: tuple[str, ...]
-    moved_to: str | None = None
-
-
-def parse_patch(text) -> list[PatchFile] | None:
-    """The files a plain `*** Begin Patch` ... `*** End Patch` text names, or None for any other text. Nothing is run.
-
-    A line between the markers is a file header, a `*** Move to:` line, `@@` or a line of the hunk (a space, `+` or
-    `-` first); anything else makes the whole text not a plain patch.
-    """
-    if not isinstance(text, str):
-        return None
-    lines = text.strip().split("\n")
-    if len(lines) < 2 or lines[0].strip() != "*** Begin Patch" or lines[-1].strip() != "*** End Patch":
-        return None
-    files: list[PatchFile] = []
-    current: tuple[str, str, list[str], str | None] | None = None
-
-    def close() -> None:
-        if current is not None:
-            files.append(PatchFile(current[0], current[1], tuple(current[2]), current[3]))
-
-    for line in lines[1:-1]:
-        line = line.rstrip("\r")
-        header = _PATCH_FILE.fullmatch(line)
-        if header is not None:
-            close()
-            current = (header.group(1), header.group(2).strip(), [], None)
-        elif current is None:
-            return None
-        elif line.startswith("*** Move to: ") and current[0] == "Update" and current[3] is None:
-            current = (current[0], current[1], current[2], line[len("*** Move to: "):].strip())
-        elif line == "*** End of File" or line.startswith("@@") or line == "" or line[0] in " +-":
-            if len(current[2]) < _MAX_PATCH_LINES:
-                current[2].append(line)
-        else:
-            return None
-    close()
-    return files or None
 
 
 def parse_patch_call(text) -> list[PatchFile] | None:
@@ -361,7 +318,7 @@ class _Reader:
         """An exec call with a plain exec_command input waits for its result; a patch is the agent's edits; any other
         call is an unknown call."""
         name = _key(payload.get("name"))
-        if name == _PATCH_TOOL:
+        if name == PATCH_TOOL:
             if self._edits(number, row, payload, parse_patch(payload.get("input"))):
                 return
             self.unknown[f"tool:{name}"] += 1
@@ -385,16 +342,8 @@ class _Reader:
         if files is None:
             return False
         call_id = payload.get("call_id") if isinstance(payload.get("call_id"), str) else None
-        for file in files:
-            paths = [file.path] + ([file.moved_to] if file.moved_to else [])
-            for path in paths:
-                made = file.action == "Add" or path == file.moved_to
-                detail = {"path": path, "tool": _PATCH_TOOL, "old": None, "new": None, "create": made,
-                          "hunks": [{"old_start": None, "old_lines": None, "new_start": None, "new_lines": None,
-                                     "lines": [x for x in file.lines if x[:1] in ("+", "-")]}],
-                          "replace_all": False, "old_starts": [], "new_starts": []}
-                self._add(number, row, Kind.EDIT, detail, status=Status.NO_RESULT, tool_use_id=call_id,
-                          name=_PATCH_TOOL)
+        for detail in patch_edits(files):
+            self._add(number, row, Kind.EDIT, detail, status=Status.NO_RESULT, tool_use_id=call_id, name=PATCH_TOOL)
         return True
 
     def _command_result(self, number: int, row: dict, item: dict) -> None:
@@ -443,7 +392,10 @@ class _Reader:
         if is_powershell_launcher(launcher):
             # the checker reads the text as a plain command; PowerShell syntax in it is not read
             detail["shell"] = "powershell"
-            detail["command_read"] = not uses_powershell_syntax(call.cmd)
+            read_as = without_reads(call.cmd)
+            if read_as is not None:
+                detail["command"], detail["as_written"] = read_as, call.cmd
+            detail["command_read"] = read_as is not None or not uses_powershell_syntax(call.cmd)
             if not detail["command_read"]:
                 self.powershell.append(call.line)
         return self._event(call.line, call.at, Kind.SHELL, detail, status, Capture.TRUNCATED if cut else Capture.FULL,

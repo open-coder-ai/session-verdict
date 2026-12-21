@@ -340,7 +340,7 @@ def test_a_shell_call_with_powershell_syntax_is_marked_not_read(tmp_path, comman
 
 
 def test_a_not_read_call_keeps_the_exit_code_the_agent_recorded(tmp_path):
-    result = _copilot(tmp_path, ["Get-ChildItem missing"], exit_code=1)
+    result = _copilot(tmp_path, ["Get-Process missing"], exit_code=1)
     (shell,) = [e for e in result.events if e.kind is Kind.SHELL]
     assert (shell.detail["exit_code"], shell.status, shell.detail["command_read"]) == (1, Status.FAILED, False)
 
@@ -358,7 +358,7 @@ def test_a_plain_shell_call_gives_the_same_facts_and_no_gap(tmp_path, command):
 
 
 def test_the_gap_names_each_call_that_is_not_read(tmp_path):
-    result = _copilot(tmp_path, ["ls", "Get-ChildItem", "git status", "git `\n log"])
+    result = _copilot(tmp_path, ["ls", "Get-Process", "git status", "git `\n log"])
     assert len(result.gaps) == 1 and "(lines 5, 9)" in result.gaps[0].text
 
 

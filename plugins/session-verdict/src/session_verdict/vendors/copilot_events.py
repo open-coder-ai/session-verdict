@@ -3,7 +3,9 @@
 One line is one JSON event: `type`, `data`, `id`, `timestamp`, `parentId`. A `tool.execution_start` and the
 `tool.execution_complete` with the same `toolCallId` are one call. A shell call's exit code is the agent's own number,
 `shellExecution.exitCode`, and is never read from the output text. Copilot's `success` flag is true even for a non-zero
-exit, so it is not used. Nothing in the file is run. A line that is not a whole event is reported as a gap, not raised.
+exit, so it is not used. An `apply_patch` call that reported success is one edit per file the patch names; a failed one
+is a failed edit. Any other edit call (another shape of arguments, no result, `create`, `edit`, `str_replace_editor`)
+is not read and is named in a gap. Nothing in the file is run. A line that is not a whole event is reported as a gap, not raised.
 """
 from __future__ import annotations
 
@@ -17,13 +19,16 @@ from ..model import Actor, Capture, Event, Gap, Kind, Source, Status
 from ..readers import FileEvents
 from ..records import RawRecord, ReadResult, read_jsonl
 from ..text import plain, scrub
-from .powershell import edit_detail, file_write, uses_powershell_syntax
+from .patch import PATCH_TOOL, PatchFile, parse_patch, patch_edits
+from .powershell import edit_detail, file_write, uses_powershell_syntax, without_reads
 
 _DATA_FILE = Path(__file__).resolve().parent.parent / "data" / "copilot_events.json"
 _DATA = json.loads(_DATA_FILE.read_text(encoding="utf-8"))
 # events that are not claims or commands: read as nothing, and not counted as unknown
 _IGNORED_TYPES = frozenset(_DATA["ignored_types"])
 _IGNORED_PREFIXES = tuple(_DATA["ignored_prefixes"])
+_PATCH_KEYS = tuple(_DATA["patch_keys"])
+_EDIT_TOOLS = frozenset(_DATA["edit_tools_not_read"])
 _SHELL_TOOL = "powershell"  # file writes are made inside PowerShell, so they arrive as shell commands
 _VIEW_TOOL = "view"
 _GUARD = "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }"
@@ -38,6 +43,7 @@ NOTE_COMPOUND = "unknown — compound command"
 NOTE_NO_EXIT = "unknown — no exit code"
 NOTE_NO_RESULT = "unknown — no result"
 POWERSHELL = "copilot_powershell_not_read"
+EDIT_NOT_READ = "copilot_edit_tool_not_read"
 
 
 @dataclass
@@ -47,7 +53,7 @@ class _Call:
     start: RawRecord
     tool_id: str
     name: str
-    arguments: dict
+    arguments: object  # any JSON value
     end: RawRecord | None = None
     body: dict = field(default_factory=dict)
 
@@ -108,6 +114,7 @@ class _Reader:
         self.bad: list[int] = []
         self.orphans: list[int] = []
         self.powershell: list[int] = []
+        self.unread_edits: list[tuple[str, int]] = []  # (tool, line) of the edit calls that are not read
 
     def run(self, result: ReadResult) -> FileEvents:
         """Walk the records once, then build the calls and the gaps."""
@@ -119,7 +126,9 @@ class _Reader:
                 self.bad.append(record.line)
                 continue
             self._line(record, kind, body)
-        events = [self._call_event(item) if isinstance(item, _Call) else item for item in self.order]
+        events = []
+        for item in self.order:
+            events.extend(self._call_events(item) if isinstance(item, _Call) else [item])
         gaps = []
         if self.bad:
             gaps.append(Gap(UNREADABLE, plain(scrub(_listed("lines were not whole events and were not used",
@@ -132,6 +141,12 @@ class _Reader:
                 "Copilot shell calls use PowerShell syntax, which is not read: the checker reads a shell call as a "
                 "plain command, so what such a call does beyond that is not seen; its recorded exit code is kept",
                 self.powershell))[0]), ("every",), None, None))
+        if self.unread_edits:
+            names = ", ".join(f"`{name}`" for name in sorted({name for name, _ in self.unread_edits}))
+            # the names are from the data file's fixed list, so the text holds nothing from the record
+            gaps.append(Gap(EDIT_NOT_READ, _listed(
+                f"Copilot edit calls ({names}) are not read, so what they changed is not in the events",
+                [line for _, line in self.unread_edits]), (), None, None))
         return FileEvents(events=events, version=None, gaps=gaps, unknown_types=dict(self.unknown),
                           invisible_removed=self.removed, read=result)
 
@@ -174,7 +189,7 @@ class _Reader:
             self.bad.append(record.line)
             return
         name = body.get("toolName") if isinstance(body.get("toolName"), str) else ""
-        arguments = body.get("arguments") if isinstance(body.get("arguments"), dict) else {}
+        arguments = body.get("arguments")
         call = _Call(record, self._clean(tool_id), self._clean(name), arguments)
         self.waiting[tool_id] = call
         self.order.append(call)
@@ -191,8 +206,30 @@ class _Reader:
             return
         call.end, call.body = record, body
 
+    def _patch(self, arguments) -> list[PatchFile] | None:
+        """The files of an apply_patch call: the arguments are the patch text, or an object with exactly one of the
+        keys in the data file holding it. None for every other shape."""
+        if isinstance(arguments, dict):
+            texts = [arguments[key] for key in _PATCH_KEYS if isinstance(arguments.get(key), str)]
+            arguments = texts[0] if len(texts) == 1 else None
+        return parse_patch(self._clean(arguments)) if isinstance(arguments, str) else None
+
+    def _call_events(self, call: _Call) -> list[Event]:
+        """The events of one call: one edit per file of a finished patch, else the call's own event."""
+        success = call.body.get("success")
+        files = self._patch(call.arguments) if call.name == PATCH_TOOL else None
+        if files is None or type(success) is not bool:
+            event = self._call_event(call)
+            if call.name in _EDIT_TOOLS:
+                self.unread_edits.append((call.name, event.source.line))
+            return [event]
+        status = Status.COMPLETED if success else Status.FAILED
+        return [self._event(call.start, call.end.line, Kind.EDIT, detail, status, tool_id=call.tool_id, name=call.name)
+                for detail in patch_edits(files)]
+
     def _call_event(self, call: _Call) -> Event:
         """The event of one call: a shell command, a file view, or any other tool."""
+        arguments = call.arguments if isinstance(call.arguments, dict) else {}
         result = call.body.get("result") if isinstance(call.body.get("result"), dict) else None
         output = result.get("content") if result is not None and isinstance(result.get("content"), str) else ""
         output, cut = _cut(self._clean(output))
@@ -200,26 +237,29 @@ class _Reader:
         line = call.end.line if call.end is not None else call.start.line
         status = Status.COMPLETED if call.end is not None else Status.NO_RESULT
         if call.name == _SHELL_TOOL:
-            command = call.arguments.get("command") if isinstance(call.arguments.get("command"), str) else ""
+            command = arguments.get("command") if isinstance(arguments.get("command"), str) else ""
             code, note, status = _exit(call, command)
             written = file_write(command) if code == 0 else None
             if written is not None:  # one strict Set-Content/Add-Content write that exited 0: an edit of that path
                 return self._event(call.start, line, Kind.EDIT, edit_detail(self._clean(written[0]), written[1],
                                    [self._clean(x) for x in written[2]]), Status.NO_RESULT, tool_id=call.tool_id,
                                    name=call.name)
-            not_read = uses_powershell_syntax(command)
+            read_as = without_reads(command)
+            not_read = read_as is None and uses_powershell_syntax(command)
             if not_read:
                 self.powershell.append(line)
             detail = {"command": self._clean(command), "cwd": self.cwd, "exit_code": code, "output": output,
                       "background": False, "background_task_id": None, "persisted_path": None,
                       "full_output_available": False, "exit_evidence": "numeric" if code is not None else "none",
                       "exit_note": note, "shell": "powershell", "command_read": not not_read}
+            if read_as is not None:
+                detail["command"], detail["as_written"] = self._clean(read_as), detail["command"]
             kind = Kind.SHELL
         elif call.name == _VIEW_TOOL:
-            path = call.arguments.get("path") if isinstance(call.arguments.get("path"), str) else ""
+            path = arguments.get("path") if isinstance(arguments.get("path"), str) else ""
             detail, kind = {"path_or_pattern": self._clean(path)}, Kind.READ
         else:
-            detail, kind = {"input_keys": sorted(self._clean(str(k)) for k in call.arguments)}, Kind.TOOL
+            detail, kind = {"input_keys": sorted(self._clean(str(k)) for k in arguments)}, Kind.TOOL
         return self._event(call.start, line, kind, detail, status, capture=capture, tool_id=call.tool_id,
                            name=call.name)
 

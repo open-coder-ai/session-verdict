@@ -159,9 +159,12 @@ def test_a_forged_status_in_asks_json_is_ignored(tmp_path):
     assert got[0][0] == NOT_SHOWN and "Met" not in got[0][2]
 
 
-def test_no_asks_json_gives_no_section(tmp_path):
+def test_no_asks_json_shows_only_the_request(tmp_path):
+    """Without asks.json the section holds only the person's first request, no table."""
     repo, start = billing(tmp_path, None)
-    assert "What you asked" not in run_check(repo, start)[0]
+    report = run_check(repo, start)[0]
+    section = report.split("## What you asked", 1)[1].split("\n## ", 1)[0]
+    assert section.startswith(f'\n\nYou asked: "{BILLING_PROMPT[:75]}') and "| Status |" not in section
 
 
 @pytest.mark.parametrize("raw", ["not json", "[]", '{"asks": "x"}', '{"asks": 3}'])

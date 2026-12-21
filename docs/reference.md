@@ -1379,6 +1379,10 @@ Claude Code session on Windows. WSL runs the Linux path, not the Windows one.
 plain line a permission rule can match. The hook runs `python3 -I … record-base`, then `py -3 -I …`, then
 `python -I …`, the first one that starts.
 
+**Smart App Control.** Windows Smart App Control can block a file in the Python that `uv` downloads for `uvx` (its own
+unsigned interpreter). When that happens, point `uvx` at a signed Python instead, for example one installed from
+python.org: `uvx --python "C:\path\to\a\signed\python.exe" --with pytest --from "git+https://github.com/open-coder-ai/session-verdict#subdirectory=plugins/session-verdict" session-verdict`.
+
 **Where the state folder is.** `%LOCALAPPDATA%\session-verdict\<session-id>\`. When `LOCALAPPDATA` is unset or is not an
 absolute path, it is `%USERPROFILE%\AppData\Local\session-verdict\<session-id>\`. An absolute `XDG_STATE_HOME` is used
 first, as on Linux.

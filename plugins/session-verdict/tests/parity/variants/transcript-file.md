@@ -2,7 +2,12 @@
 
 **Why:** every final claim is backed, the configured re-runs pass, and the work is committed.
 
-## Final claims (2)
+## Completed
+
+- "All 46 tests pass" (checked now)
+- "Lint is clean" (confirmed from the session record)
+
+## What the agent said (2)
 
 | Level | Claim | Evidence | Said by |
 | --- | --- | --- | --- |
@@ -36,5 +41,5 @@ Nothing.
 Earlier claims: 31, not judged (listed in the record).
 The re-run is not a sandbox, and cleanup of what it started is best effort. A clean checkout is not a sandbox either: the re-run runs the code of the repo itself.
 Session 7b1e... | repo branch feature/x | head 1c2d3e4 | tree 9a8b7c6 | base main @ 5f6e7d8 (from `--base`) | run independently
-Transcript read from the file /x/dir\<b>/abc'd'.jsonl.
+Transcript read from the file /x/dir<b>/abc'd'.jsonl.
 Report schema 1 | record: ~/.local/state/session-verdict/7b1e.../record.json

@@ -2,7 +2,13 @@
 
 **Why:** every final claim is backed, the configured re-runs pass, and the work is committed.
 
+## Completed
+
+- "I added tests for both, and pytest and the linter pass" (checked now)
+
 ## What you asked
+
+You asked: "Add a --json flag to the check command that prints one JSON object per findin..."
 
 | Status | Ask | Evidence |
 | --- | --- | --- |
@@ -11,7 +17,7 @@
 
 Met is not proof against a session that deliberately tampers with pytest; it re-runs the session's own tests. Met is a syntactic claim: a cited test that passed, in a step that exited 0, names a changed top-level function. A local lambda, a rebinding, a star import, monkeypatching, a decorator or a dead branch can fake it, and a real test about something else counts.
 
-## Final claims (2)
+## What the agent said (2)
 
 | Level | Claim | Evidence | Said by |
 | --- | --- | --- | --- |
@@ -49,5 +55,6 @@ Nothing.
 ---
 Earlier claims: 0.
 The re-run is not a sandbox, and cleanup of what it started is best effort. A clean checkout is not a sandbox either: the re-run runs the code of the repo itself.
+Commands from .session-verdict.json on the base.
 Session e1a1... | repo branch main | head 973b25d | tree aa09e15 | base be84d7d (from `--base`) | run independently
 Report schema 1 | record: …/state/session-verdict/e1a1.../record.json

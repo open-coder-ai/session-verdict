@@ -698,7 +698,7 @@ def _outcome(side: _Side, timeline: Timeline, claims: Claims, judged: Judged, at
         side.unsafe is None and side.failed is None else ReadFirst((), unlisted="git was not run on the repo")
     return Outcome(decision, judged.judgements, side.reruns, judged.mismatches, subagents, len(claims.earlier), facts,
                    first, asks=asks, ledger=ledger, prohibitions=prohibitions, commands=source_line(side.setting),
-                   rerun_asked=rerun)
+                   rerun_asked=rerun, admitted=judged.admitted)
 
 
 def _vet_state(root: Path, parts: tuple[str, ...]) -> None:

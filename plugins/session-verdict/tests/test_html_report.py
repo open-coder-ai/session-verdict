@@ -81,8 +81,8 @@ def test_the_variants_are_all_checked():
 
 
 def test_sections_in_a_fixed_order_and_omitted_when_empty():
-    order = ["Needs your attention", "What you asked", "What the agent said", "Read before you commit", "Re-runs",
-             "Subagents", "Next", "What I could not see"]
+    order = ["Completed", "Needs your attention", "What you asked", "What the agent said", "Read before you commit",
+             "Re-runs", "Subagents", "Next", "What I could not see"]
     quiet = variants()["nothing-to-say"]
     for o in (EXAMPLES[1], EXAMPLES[2], EXAMPLES[3], EXAMPLES[4], quiet):
         titles = [re.sub(r" \(\d+\)", "", t) for t in re.findall(r'<h2 class="th">(.*?)</h2>', render_html(o))]

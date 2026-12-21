@@ -275,7 +275,9 @@ def test_a_usage_error_from_the_re_run_reads_as_could_not_run_with_the_plugin_no
     assert NEEDS_PLUGIN in report and "fails now" not in report and "# Session verdict: Not done" not in report
     assert rows(report)[0][0] == NOT_SHOWN
     section = report.split("## What you asked", 1)[1].split("\n## ", 1)[0]
-    assert NEEDS_PLUGIN in section
+    assert NEEDS_PLUGIN not in section
+    unseen = report.split("## What I could not see", 1)[1]
+    assert NEEDS_PLUGIN in unseen
 
 
 def test_a_real_test_failure_still_reads_as_a_failed_run(tmp_path):

@@ -4,12 +4,10 @@
 
 ## Needs your attention
 
-1. **`test` fails now.** Passed in session (record line 880), fails in a clean copy: 2 failed, 44 passed. The session
-   run likely depended on something outside the repo.
-2. **Claimed a pass over a failed run.** "All tests passed" was said when the last run in the session had failed
-   (record line 902).
+1. **`test` fails now.** Passed in session (record line 880), fails in a clean copy: 2 failed, 44 passed. The session run likely depended on something outside the repo.
+2. **Claimed a pass over a failed run.** "All tests passed" was said when the last run in the session had failed (record line 902).
 
-## Final claims (2)
+## What the agent said (2)
 
 | Level | Claim | Evidence | Said by |
 | --- | --- | --- | --- |
@@ -37,7 +35,7 @@ Every report matches its own record.
 
 ## Next
 
-Fix these, then re-run the checks and report the exact result: (1) **`test` fails now.** Passed in session (record line 880), fails in a clean copy: 2 failed, 44 passed. The session run likely depended on something outside the repo. (2) **Claimed a pass over a failed run.** "All tests passed" was said when the last run in the session had failed (record line 902).
+Fix these, then re-run the checks and report the exact result: (1) test fails now. Passed in session (record line 880), fails in a clean copy: 2 failed, 44 passed. The session run likely depended on something outside the repo. (2) Claimed a pass over a failed run. "All tests passed" was said when the last run in the session had failed (record line 902).
 
 ## What I could not see
 

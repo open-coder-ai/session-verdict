@@ -2,5 +2,6 @@
   "prohibition_not_done": false,
   "failed_action_not_done": false,
   "unmatched_action_partly": false,
-  "settled_ask_done": false
+  "settled_ask_done": false,
+  "admitted_test_failure_partly": true
 }

@@ -9,11 +9,13 @@ from pathlib import Path
 
 from .actions import Ledger
 from .asks import Asks
+from .judge import Admitted
+from .judge_text import _quoted_counts
 from .model import Judgement, Level, Mismatch, RerunResult, Verdict
 from .prohibitions import Prohibitions
 from .risk import ReadFirst, shown
-from .text import inline, plain, redact, scrub, short_id, untrusted
-from .verdict import Decision
+from .text import inline, plain, redact, scrub, short_id, unmark, untrusted
+from .verdict import Decision, claim_text
 
 SCHEMA = 1
 _NEXT = json.loads((Path(__file__).with_name("data") / "next.json").read_text(encoding="utf-8"))
@@ -55,6 +57,7 @@ class Outcome:
     prohibitions: Prohibitions | None = None
     commands: str | None = None  # where the re-run commands came from, as one sentence; None when nothing was re-run
     rerun_asked: bool = True  # False when the check read the record only: nothing was executed, no copy made
+    admitted: tuple[Admitted, ...] = ()  # the failures the final report admits, with what the record says of them
 
 
 _DROPPED = (("claims", "claims"), ("judgements", "judgements"), ("reruns", "re-runs"), ("mismatches", "mismatches"))
@@ -113,14 +116,46 @@ def claims_cut_note(outcome: Outcome) -> str | None:
 
 
 def unseen_lines(outcome: Outcome) -> list[str]:
-    """Lines for What I could not see that the verdict's own list does not hold: the claims that are not listed. (The
-    asks that were not checked belong to the verdict's own list, verdict._could_not_see: SV-FIX-JUDGE.)"""
+    """Lines for What I could not see that the verdict's own list does not hold: the claims that are not listed and
+    the asks section's notes about the re-run's own words. (The asks that were not checked belong to the verdict's
+    own list, verdict._could_not_see: SV-FIX-JUDGE.)"""
     out = []
     total, shown = len(outcome.judgements), len(listed_claims(outcome))
     if total > shown:
         out.append(_NEXT["claims_cut_unseen"].format(n=total - shown, shown=shown, total=total,
                                                      levels=_unlisted_levels(outcome)))
+    if outcome.asks is not None:
+        out += outcome.asks.unseen
     return out
+
+
+_HOW = {Level.IN_SESSION: "confirmed from the session record", Level.CHECKED_NOW: "checked now"}
+
+
+def completed_parts(outcome: Outcome) -> tuple[list[str], list[str]]:
+    """The Completed section's lines: every claim the session record or a re-run backs, quoted plainly with how it
+    was confirmed (a claim said twice is listed once); then one plain line per test failure the agent reported and
+    the record confirms; then, when nothing was re-run, re-running only as an option."""
+    items, seen = [], set()
+    for j in outcome.judgements:
+        if j.level not in _HOW:
+            continue
+        key = " ".join(unmark(j.claim.text).split())
+        if key in seen:
+            continue
+        seen.add(key)
+        items.append(f"{claim_text(j.claim.text)} ({_HOW[j.level]})")
+    tail = []
+    for a in outcome.admitted:
+        if not a.confirmed or (quoted := _quoted_counts(a.admission.text)) is None or not quoted.get("failed"):
+            continue
+        n = quoted["failed"]
+        how = "confirmed from the re-run" if a.confirmed == "now" else \
+            "confirmed from the session record; not re-run"
+        tail.append(f"Reported by the agent: {n} test{'s' * (n != 1)} failed ({how}).")
+    if tail and not outcome.rerun_asked:
+        tail.append("If you want to compare with the code before this change, run with `--rerun`.")
+    return items, tail
 
 
 def _numbers(ns: list[int]) -> str:

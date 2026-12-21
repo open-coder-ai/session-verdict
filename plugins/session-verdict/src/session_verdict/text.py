@@ -300,6 +300,14 @@ def plain(text: str) -> str:
     return inline(_MARKUP.sub(lambda m: "\\" + m.group(), text))
 
 
+_EMPHASIS = re.compile(r"\*\*([^*]+)\*\*|__([^_]+)__")
+
+
+def unmark(text: str) -> str:
+    """Markdown emphasis (** ... ** and __ ... __) taken off, keeping the words it wrapped; an unmatched mark stays."""
+    return _EMPHASIS.sub(lambda m: m.group(1) or m.group(2), text)
+
+
 def short_id(kind: str, value: str) -> str:
     """Shorten an id for display only; kind is agent, session, child or commit."""
     if kind == "agent":

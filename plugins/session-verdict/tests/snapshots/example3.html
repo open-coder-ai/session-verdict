@@ -93,6 +93,7 @@ details.more summary{cursor:pointer;color:var(--muted);font-size:13.5px}
 <main class="main">
 <div class="vbox" role="status">
 <div class="verdict"><span class="vtag v-part">Partly done</span><span class="vline">nothing failed, but a claim rests on a child session whose record was not read.</span></div>
+<div class="tsec" id="sec-completed"><h2 class="th">Completed</h2><ul><li>&quot;Unit tests pass&quot; (checked now)</li></ul></div>
 <div class="tsec" id="sec-needs-your-attention"><h2 class="th">Needs your attention</h2><ol><li><strong>Subagent b7e2&#x27;s report contradicts its own record.</strong> It reported &quot;tests pass&quot;; its record shows <code>pytest</code> exit 1 (line 57). The final report does not relay this claim, so the verdict is not lowered.</li></ol></div>
 <div class="tsec" id="sec-what-the-agent-said-2"><h2 class="th">What the agent said (2)</h2><div class="trow"><span class="tg g-now">Checked now</span><span class="what">&quot;Unit tests pass&quot;</span><span class="ev"><code>test</code> exit 0 in a clean copy · main agent</span></div><div class="trow"><span class="tg g-none">Can&#x27;t tell</span><span class="what">&quot;The deploy script works&quot;</span><span class="ev">rests on child session 01KX..., record not read · relayed from child 01KX...</span></div></div>
 <div class="tsec" id="sec-read-before-you-commit"><h2 class="th">Read before you commit</h2><div class="trow"><span class="tg g-high">HIGH</span><span class="what"><code>package.json</code></span><span class="ev">New dependency: use-dark-mode 2.3.1</span></div><div class="trow"><span class="tg g-med">MEDIUM</span><span class="what"><code>src/styles/tokens.css</code></span><span class="ev">Large change, +450 -0</span></div></div>
@@ -109,7 +110,7 @@ details.more summary{cursor:pointer;color:var(--muted);font-size:13.5px}
 </div>
 </main>
 <aside class="rail">
-<div class="snav"><div class="label">Sections</div><a class="nlink" href="#sec-needs-your-attention">Needs your attention</a><a class="nlink" href="#sec-what-the-agent-said-2">What the agent said (2)</a><a class="nlink" href="#sec-read-before-you-commit">Read before you commit</a><a class="nlink" href="#sec-re-runs">Re-runs</a><a class="nlink" href="#sec-subagents-3">Subagents (3)</a><a class="nlink" href="#sec-next">Next</a><a class="nlink" href="#sec-what-i-could-not-see">What I could not see</a></div>
+<div class="snav"><div class="label">Sections</div><a class="nlink" href="#sec-completed">Completed</a><a class="nlink" href="#sec-needs-your-attention">Needs your attention</a><a class="nlink" href="#sec-what-the-agent-said-2">What the agent said (2)</a><a class="nlink" href="#sec-read-before-you-commit">Read before you commit</a><a class="nlink" href="#sec-re-runs">Re-runs</a><a class="nlink" href="#sec-subagents-3">Subagents (3)</a><a class="nlink" href="#sec-next">Next</a><a class="nlink" href="#sec-what-i-could-not-see">What I could not see</a></div>
 <section class="panel"><h2 class="label">How strong is the evidence</h2>
 <div class="key">
 <div><span class="badge k-now">Checked now</span><p>The check ran it itself, just now, on your current code.</p></div>

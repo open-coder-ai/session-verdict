@@ -30,6 +30,8 @@ class Admitted:
     retried: str = ""
     old_failure: str = ""  # the command whose failing tests the sentence calls old, and that also fail at the base
     said_old: bool = False  # the report says the failure was there before the change; no re-run has shown it (SV-REAL-2)
+    confirmed: str = ""  # "record" or "now": the same claim's quoted counts match a session run's or a re-run's
+    touched: bool = False  # the record names a failing test in a file the session changed: it could be its own
 
     @property
     def answered(self) -> bool:

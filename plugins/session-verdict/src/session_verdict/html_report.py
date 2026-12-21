@@ -145,7 +145,7 @@ def _asks(outcome: Outcome) -> str:
     rows = [f'<div class="trow"><span class="tg {_ASK_CLASS[a.status]}">{_text(a.status)}</span>'
             f'<span class="what">{_text(a.ask)}</span><span class="ev">{_inline(a.evidence)}</span></div>'
             for a in outcome.asks.rows]
-    ask = f"<p>You asked: {_text(quote(outcome.asks.request))}</p>" \
+    ask = f"<p>You asked: {_text(quote(outcome.asks.request, words=True))}</p>" \
         if outcome.asks.request is not None else ""
     return _section("What you asked",
                     ask + "".join(rows) + "".join(f"<p>{_inline(note)}</p>" for note in outcome.asks.notes))

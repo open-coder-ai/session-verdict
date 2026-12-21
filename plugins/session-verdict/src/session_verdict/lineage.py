@@ -13,7 +13,7 @@ from .actions import ChildRow, child_rows
 from .locate import read_meta, subagent_files
 from .model import RECORD_ONLY, Actor, AgentInfo, Event, Gap, Kind, Status, Timeline
 from .readers import FileEvents, read_source
-from .text import plain, quote, scrub, short_id, untrusted
+from .text import inline, plain, quote, scrub, short_id, untrusted
 
 _MAIN = "main"
 _CHAIN = frozenset({"user", "assistant", "system"})
@@ -265,7 +265,8 @@ def _file_gaps(read: FileEvents, source: str) -> list[Gap]:
                                            "the rest was not read."), affects=_EVERY))
     if read.unknown_types:
         listed = ", ".join(f"{untrusted(name)} ({count})" for name, count in sorted(read.unknown_types.items()))
-        gaps.append(_gap("unknown_record_types", f"{untrusted(source)}: this check does not know these entry types: {listed}."))
+        said = f"{untrusted(source)}: some entries in this file were new to this check:"
+        gaps.append(_listed("unknown_record_types", said, listed))
     if read.read.held_last_line:
         gaps.append(_gap("held_last_line", f"{untrusted(source)}: the last line was half-written and was skipped."))
     if read.read.unreadable_lines:
@@ -302,7 +303,8 @@ def _summary(code: str, files: list[_File]) -> Gap:
     for f in held:
         totals.update(f.read.unknown_types)
     listed = ", ".join(f"{untrusted(name)} ({count})" for name, count in sorted(totals.items()))
-    return _gap(code, f"This check does not know these entry types ({_counted(len(held), 'file')}): {listed}.")
+    files = _counted(len(held), "file")
+    return _listed(code, f"Some entries in the session log were new to this check ({files}):", listed)
 
 
 def _counted(n: int, noun: str) -> str:
@@ -320,6 +322,12 @@ def _gap(code: str, text: str, next_step: str | None = None, subject: str | None
          affects: tuple[str, ...] = ()) -> Gap:
     """A lineage gap, its untrusted text made one plain prose line; what it quotes was scrubbed or counted."""
     return Gap(code, plain(scrub(text)[0]), affects, scrub(next_step)[0] if next_step is not None else None, subject)
+
+
+def _listed(code: str, sentence: str, listed: str) -> Gap:
+    """A plain sentence, then the raw names it is about in one code span."""
+    gap = _gap(code, sentence)
+    return dataclasses.replace(gap, text=f"{gap.text} `{inline(scrub(listed)[0])}`.")
 
 
 def _of_kind(files: list[_File], kind: Kind) -> list[Event]:

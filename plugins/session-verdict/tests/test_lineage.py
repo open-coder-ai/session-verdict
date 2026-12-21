@@ -374,7 +374,7 @@ def test_unknown_record_types_one_line_for_the_session(tmp_path):
     t = build_timeline(w.finish(), {})
     gaps = [g for g in t.gaps if g.code == "unknown_record_types"]
     assert codes(t) == ["unknown_record_types"]
-    assert gaps[0].text == ("This check does not know these entry types (2 files): aa-invented (2), zz-invented (2).")
+    assert gaps[0].text == ("Some entries in the session log were new to this check (2 files): `aa-invented (2), zz-invented (2)`.")
     assert gaps[0].affects == () and gaps[0].next_step is None
 
 

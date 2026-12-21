@@ -80,7 +80,7 @@ def test_unknown_record_types_are_summed_across_files(tmp_path):
     main = w.finish()
     t = build_timeline(main, {})
     assert texts(t, "unknown_record_types") == [
-        "This check does not know these entry types (2 files): alpha (3), beta (1)."]
+        "Some entries in the session log were new to this check (2 files): `alpha (3), beta (1)`."]
 
 
 def test_one_file_with_unknown_record_types_says_one_file(tmp_path):
@@ -90,7 +90,7 @@ def test_one_file_with_unknown_record_types_says_one_file(tmp_path):
     w.raw({"type": "alpha"})
     w.say("Done.")
     t = build_timeline(w.finish(), {})
-    assert texts(t, "unknown_record_types") == ["This check does not know these entry types (1 file): alpha (2)."]
+    assert texts(t, "unknown_record_types") == ["Some entries in the session log were new to this check (1 file): `alpha (2)`."]
 
 
 def test_a_known_version_and_no_unknown_types_give_no_such_gap(tmp_path):

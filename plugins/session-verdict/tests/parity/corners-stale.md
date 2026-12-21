@@ -4,7 +4,7 @@
 
 ## What you asked
 
-You asked: "Webhook deliveries fail for good after one 5xx from the customer's server. Ad..."
+You asked: "Webhook deliveries fail for good after one 5xx from the customer's server..."
 
 | Status | Ask | Evidence |
 | --- | --- | --- |

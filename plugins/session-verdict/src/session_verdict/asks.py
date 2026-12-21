@@ -1053,13 +1053,13 @@ def check(raw: bytes | None, reruns: tuple[RerunResult, ...], top: Path, hunks: 
     events and ledger settle the asks that cite no test; without them those asks are Can't tell. The labelled lines of
     the seed prompt and the instruction files among the events add asks of their own.
     """
-    notes = [_W["untrusted"]] * any(r.results_untrusted for r in reruns)
-    notes += [_W["records"]] * (not notes and _records_results(top))
-    notes += [_W["changes"]] * (not notes and _changes_pytest(hunks))
+    trust = [_W["untrusted"]] * any(r.results_untrusted for r in reruns)  # why no per-test result counts
+    trust += [_W["records"]] * (not trust and _records_results(top))
+    trust += [_W["changes"]] * (not trust and _changes_pytest(hunks))
     # the re-run's own words on a plugin are a could-not-see note, not an ask
-    unseen = [NEEDS_PLUGIN] * any(r.reason == NEEDS_PLUGIN for r in reruns)
+    unseen = trust + [NEEDS_PLUGIN] * any(r.reason == NEEDS_PLUGIN for r in reruns)
     unseen += [PLUGIN_RUN] * any(r.reason == PLUGIN_RUN for r in reruns)
-    tests = {} if notes or unseen else collected(reruns)
+    tests = {} if unseen else collected(reruns)
     changed = changed_functions(top, hunks, base) if hunks is not None else None
     listed, cut = _items(raw) or ([], _W["bad_file"] if raw is not None else None)
     originals, replies = _turns(events)
@@ -1068,7 +1068,7 @@ def check(raw: bytes | None, reruns: tuple[RerunResult, ...], top: Path, hunks: 
     seen = {i.ask for i in listed}
     cap = _BRIEF_LIMITS["max_asks"]
     extra = [i for i in brief if not (i.ask in seen or seen.add(i.ask))]
-    notes += [_W["cut"].format(n=cap)] * (len(extra) > cap) + brief_notes
+    notes = [_W["cut"].format(n=cap)] * (len(extra) > cap) + brief_notes
     ctx = _Ctx(top, tuple(dict.fromkeys((str(top), os.path.realpath(top)))), hunks, events, ledger, {}, base)
     every = [*listed, *extra[:cap]]
     rows = tuple(_judge_shape(i, ctx) if i.shape is not None else _judge_asked(i, ctx, tests, top, changed)

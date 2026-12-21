@@ -8,7 +8,7 @@
 
 ## What you asked
 
-You asked: "Add a --json flag to the check command that prints one JSON object per findin..."
+You asked: "Add a --json flag to the check command that prints one JSON object per..."
 
 | Status | Ask | Evidence |
 | --- | --- | --- |

@@ -9,7 +9,8 @@ from pathlib import Path
 from .asks import MET
 from .asks import Asks as AskResult
 
-FLAGS = ("prohibition_not_done", "failed_action_not_done", "unmatched_action_partly", "settled_ask_done")
+FLAGS = ("prohibition_not_done", "failed_action_not_done", "unmatched_action_partly", "settled_ask_done",
+         "admitted_test_failure_partly")
 DATA = Path(__file__).with_name("data") / "verdict_effects.json"
 
 

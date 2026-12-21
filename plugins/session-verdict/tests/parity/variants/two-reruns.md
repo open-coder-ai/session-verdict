@@ -2,7 +2,12 @@
 
 **Why:** every final claim is backed, the configured re-runs pass, and the work is committed.
 
-## Final claims (2)
+## Completed
+
+- "All 46 tests pass" (checked now)
+- "Lint is clean" (confirmed from the session record)
+
+## What the agent said (2)
 
 | Level | Claim | Evidence | Said by |
 | --- | --- | --- | --- |

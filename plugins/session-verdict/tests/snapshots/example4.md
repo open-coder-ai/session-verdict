@@ -2,7 +2,7 @@
 
 **Why:** no setting on the base branch, so nothing was re-run, and the only final claim has no run in the record.
 
-## Final claims (1)
+## What the agent said (1)
 
 | Level | Claim | Evidence | Said by |
 | --- | --- | --- | --- |
@@ -10,13 +10,11 @@
 
 ## What I could not see
 
-- No `.session-verdict.json` on base `main`, so nothing was re-run. Affects: every claim. Next: add one; suggested
-  from the runners seen in this session:
+- No `.session-verdict.json` on base `main`, so nothing was re-run. Affects: every claim. Next: add one; suggested from the runners seen in this session:
 
-      {"schema": 1, "commands": {"test": ["python", "-m", "pytest", "-q"]}}
+    {"schema": 1, "commands": {"test": ["python", "-m", "pytest", "-q"]}}
 
-- `make test` (line 120) ran inner steps not in the record: `pytest`, `mypy` (from the Makefile, one level).
-  Affects: no final claim.
+- `make test` (line 120) ran inner steps not in the record: `pytest`, `mypy` (from the Makefile, one level). Affects: no final claim.
 
 ---
 Earlier claims: 0.

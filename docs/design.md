@@ -723,6 +723,16 @@ belongs to neither. Lockfiles and the installer's own folders are unchanged, and
   existing "already failed the same way at the base commit" Partly done, and a failure the base does not have is Not
   done whatever the report says. Never Done while a failure is named. A report that admits a failure without saying it
   pre-dates the change, and a test the report says was switched off, stay Not done.
+- **An admitted test failure whose own numbers the record confirms.** When the admission is about tests and the claim
+  its own sentence made is judged In session or Checked now, with the pass and fail counts it quotes matching what a
+  session run's output or a re-run shows, the verdict is Partly done: "the agent's claims match the session record; it
+  reported 10 failing tests (confirmed from the record, not re-run)." The agent said the number plainly and the record
+  shows the same number, so the report is not an excuse — but the run was not repeated at the base, so it is not a
+  pass either. Exception: when the record (a session run's output or a re-run's per-test results) names a failing test
+  in a file the session changed, the failure could be the session's own and the verdict stays Not done. Every other
+  admitted failure (a task not finished, an error the agent could not fix) stays Not done, and this rule never yields
+  Done. The rule applies only where its flag, `admitted_test_failure_partly` in `data/verdict_effects.json`, is on;
+  it is on by default.
 - **A test the report says was switched off** ("I skipped test_b", "I marked it xfail", "I commented out the broken
   assertion", "I deleted the flaky test") is an admission (`Admission.off`) that no passing re-run answers, since the
   re-run no longer runs that test: Not done, "the agent's final report admits a failure". Not read: a negated or
@@ -914,23 +924,32 @@ One line per gap found, with the claims it affects. A gap only moves a claim dow
 1. The verdict box: `Session verdict: <Done | Partly done | Not done | Can't tell>` (the page's title and its verdict
    tag).
 2. One line beside it: **Why** — the single rule that decided the verdict.
-3. **Needs your attention** — only when something lowers the verdict or is always shown (Mismatch, failed re-run,
+3. **Completed** — what was completed, Done or not: each claim judged In session or Checked now, quoted plainly, with
+   "confirmed from the session record" or "checked now" (a claim said twice is listed once); then one plain line per
+   test failure the agent reported that the record's own numbers confirm ("Reported by the agent: 10 tests failed
+   (confirmed from the session record; not re-run)"); then, when nothing was re-run, re-running only as an option
+   ("If you want to compare with the code before this change, run with `--rerun`."), never a required step. Omitted
+   when nothing is confirmed and no failure is reported.
+4. **Needs your attention** — only when something lowers the verdict or is always shown (Mismatch, failed re-run,
    claimed pass over a failed run, a claimed count the run does not show, a failure the agent reports, unattributed
    change after the last check). Numbered, most severe first. Changed 2026-12-05 (review): the claimed count and the
    reported failure were added.
-4. **What you asked** — a table of the agent's list of asks (`asks.json`), one row per ask: Met, Not met or Not shown,
-   the ask and the fact behind the status; omitted when there is no list and no note.
-5. **What the agent said (N)** — one row per claim in the final report, with its level, its evidence and who said it
-   (called "Final claims" in the Markdown report).
-6. **Read before you commit** — the changed files ranked HIGH, MEDIUM, LOW with one reason each (below); omitted
+5. **What you asked** — the person's first request (the seed prompt or, without one, the first typed message), then a
+   table of the agent's list of asks (`asks.json`), one row per ask: Met, Not met or Not shown, the ask and the fact
+   behind the status; omitted when there is no list, no note and no request. The re-run's own words about a pytest
+   plugin are a "What I could not see" note, not an ask.
+6. **What the agent said (N)** — one row per claim in the final report, with its level, its evidence and who said it
+   (called "Final claims" in the Markdown report). Two sentences that state the same thing (same numbers and topic,
+   differing only in Markdown marks such as `**`) are one claim.
+7. **Read before you commit** — the changed files ranked HIGH, MEDIUM, LOW with one reason each (below); omitted
    when no file changed or the files could not be listed. It also replaces the no-session "Changed files" list.
-7. **Re-runs** — a table, one row per configured command.
-8. **Subagents** — one line when all match; a table otherwise.
-9. **Next** — one short note naming the rows a fix message or PR description is written from; omitted for Can't tell
+8. **Re-runs** — a table, one row per configured command.
+9. **Subagents** — one line when all match; a table otherwise.
+10. **Next** — one short note naming the rows a fix message or PR description is written from; omitted for Can't tell
    and when there is no row to name.
-10. **What I could not see** — always present; "Nothing." when empty. Each line names the claims it affects and the
+11. **What I could not see** — always present; "Nothing." when empty. Each line names the claims it affects and the
    next step.
-11. Footer — earlier-claims count, the facts of the run, the record path.
+12. Footer — earlier-claims count, the facts of the run, the record path.
 
 **Read before you commit** (added 2026-12-09). Every changed file, from the base (or HEAD) to the working tree, gets
 a level and one stated reason from rules kept in `data/risk.json`; no model is involved and nothing is run. HIGH:
@@ -956,7 +975,7 @@ repo is read as data only, through regular files inside the repo. Same repo, sam
 
 Levels are written as words in a fixed column, never as symbols: `Checked now`, `In session`, `Stale`, `Failed`,
 `Not backed`, `Can't tell`, `Mismatch`. Claim text is quoted, cut at 80 characters with `...`, control characters
-removed.
+removed, Markdown emphasis marks (`**` and `__`) taken off so the quote shows the words, not the marks.
 
 The examples are the content of the page `report.html` for four outcomes, written out as text in the layout the
 Markdown report had (the page's claims section is headed "What the agent said (N)", where `report.md` said "Final

@@ -80,17 +80,17 @@ def codes(record):
 
 # -- correct cases: nothing is penalised ------------------------------------------------------------------------------
 
-def test_no_asks_file_is_done_with_no_asks_section_and_no_ask_gap(tmp_path):
+def test_no_asks_file_is_done_with_only_the_request_and_no_ask_gap(tmp_path):
     report, record = pytest_session(tmp_path)
     assert record["verdict"] == "Done" and record["gaps"] == []
-    assert "What you asked" not in report and "asks.json" not in report
+    assert 'You asked: "fix the app"' in report and "asks.json" not in report
 
 
 def test_a_non_python_runner_with_no_asks_file_is_done(tmp_path, monkeypatch):
     runner(monkeypatch, 0)
     report, record = go_session(tmp_path)
     assert [r["outcome"] for r in record["reruns"]] == ["pass"] and record["verdict"] == "Done"
-    assert "What you asked" not in report and "ask_unchecked" not in codes(record)
+    assert 'You asked: "fix the app"' in report and "ask_unchecked" not in codes(record)
 
 
 def test_asks_never_move_the_verdict_for_a_non_python_runner(tmp_path, monkeypatch):

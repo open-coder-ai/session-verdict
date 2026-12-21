@@ -8,6 +8,13 @@
    "you": "Read this first. Done means every final claim is backed, the re-runs pass and the work is committed. It does not mean the work is right. Anything else, read the sections below."
   },
   {
+   "name": "Completed",
+   "title": "Completed",
+   "shows": "What was completed: each claim the session record or a re-run backs, quoted plainly with how it was confirmed; then any test failure the agent reported that the record confirms, and a re-run only as an option.",
+   "evidence": "The claims judged In session or Checked now, and the test failures the report admits whose numbers match a run the record holds. It is printed only when there is something confirmed or reported.",
+   "you": "Scan it to see what is done, even when the verdict is not Done. A reported failure confirmed from the record was not re-run; compare with the code before the change yourself if you need to."
+  },
+  {
    "name": "Needs your attention",
    "title": "Needs your attention",
    "shows": "The items that lower the verdict or must not be missed, most severe first. Here: `test` passed in the session but fails in a clean copy.",

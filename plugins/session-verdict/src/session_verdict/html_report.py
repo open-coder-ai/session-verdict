@@ -13,6 +13,7 @@ from .report import (
     _result,
     _who,
     claims_cut_note,
+    completed_parts,
     ledger_parts,
     listed_claims,
     next_note,
@@ -20,7 +21,7 @@ from .report import (
     read_first_parts,
     unseen_lines,
 )
-from .text import controls, escape, plain, redact, scrub, untrusted
+from .text import controls, escape, plain, quote, redact, scrub, untrusted
 from .verdict import claim_text
 
 _DATA = Path(__file__).with_name("data")
@@ -130,12 +131,24 @@ def _read_first(outcome: Outcome) -> str:
     return _section("Read before you commit", "".join(rows) + "".join(f"<p>{_inline(line)}</p>" for line in tail))
 
 
+def _completed(outcome: Outcome) -> str:
+    """What was completed: each backed claim quoted plainly with how it was confirmed, then the failures the agent
+    reported that the record confirms, then the re-run only as an option."""
+    items, tail = completed_parts(outcome)
+    return _section("Completed", _list("ul", tuple(items))
+                    + "".join(f"<p>{_inline(line)}</p>" for line in tail))
+
+
 def _asks(outcome: Outcome) -> str:
-    """One row per ask: its status as a tag, its text and the fact behind it; then any notes."""
+    """The person's first request, then one row per ask: its status as a tag, its text and the fact behind it; then
+    any notes."""
     rows = [f'<div class="trow"><span class="tg {_ASK_CLASS[a.status]}">{_text(a.status)}</span>'
             f'<span class="what">{_text(a.ask)}</span><span class="ev">{_inline(a.evidence)}</span></div>'
             for a in outcome.asks.rows]
-    return _section("What you asked", "".join(rows) + "".join(f"<p>{_inline(note)}</p>" for note in outcome.asks.notes))
+    ask = f"<p>You asked: {_text(quote(outcome.asks.request))}</p>" \
+        if outcome.asks.request is not None else ""
+    return _section("What you asked",
+                    ask + "".join(rows) + "".join(f"<p>{_inline(note)}</p>" for note in outcome.asks.notes))
 
 
 def _ledger(outcome: Outcome) -> str:
@@ -203,9 +216,12 @@ def render_html(outcome: Outcome) -> str:
     """The page: the sections in their fixed order every time; a section with nothing to say is left out."""
     decision = outcome.decision
     parts = []
+    items, tail = completed_parts(outcome)
+    if items or tail:
+        parts.append(_completed(outcome))
     if decision.attention:
         parts.append(_section("Needs your attention", _list("ol", decision.attention)))
-    if outcome.asks is not None and (outcome.asks.rows or outcome.asks.notes):
+    if outcome.asks is not None and (outcome.asks.rows or outcome.asks.notes or outcome.asks.request is not None):
         parts.append(_asks(outcome))
     if outcome.judgements:
         parts.append(_section(f"What the agent said ({len(outcome.judgements)})", _claims(outcome)))

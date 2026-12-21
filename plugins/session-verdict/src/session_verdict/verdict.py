@@ -9,10 +9,11 @@ from . import records, verdict_effects
 from .attribution import Attribution
 from .gitrepo import BaseInfo, CloneTimeout, GitError, GitOutputTooLarge, RepoFacts, UnsafeRepoConfig
 from .judge import PART_OF_FAILED_RUN, RERUN_REASONS, Admitted, Judged
+from .judge_text import _quoted_counts
 from .model import Actor, Gap, Judgement, Kind, Level, Mismatch, RerunResult, Timeline, Verdict
 from .rerun import SETUP, CopyInfo
 from .setting import Setting
-from .text import controls, escape, inline, plain, quote, redact, scrub, short_id
+from .text import controls, escape, inline, plain, quote, redact, scrub, short_id, unmark
 
 if TYPE_CHECKING:
     from .actions import Ledger
@@ -200,8 +201,9 @@ def _code(text: str, limit: int = 80) -> str:
 
 
 def claim_text(text: str) -> str:
-    """A claim's text quoted as the report shows it, redacted before the cut, without its closing full stop."""
-    text = text.rstrip()
+    """A claim's text quoted as the report shows it, redacted before the cut, without its closing full stop; Markdown
+    emphasis in it (** and __) is taken off, so the quote shows the words, not the marks."""
+    text = unmark(text.rstrip())
     if text.endswith(".") and not text.endswith(".."):
         text = text[:-1]
     return quote(plain(redact(text)))
@@ -590,7 +592,7 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
         return Verdict.NOT_DONE, "a final claim is contradicted by the record."
     if any(m.relayed for m in judged.mismatches):
         return Verdict.NOT_DONE, "the final report relays a subagent claim that its own record contradicts."
-    if any(not a.answered and not a.said_old for a in judged.admitted):
+    if any(not a.answered and not a.said_old and not _confirmed_admission(a, on) for a in judged.admitted):
         return Verdict.NOT_DONE, "the agent's final report admits a failure."
     if "prohibition_not_done" in on:
         broke = _broken_prohibition(prohibitions)
@@ -644,6 +646,10 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
                                    "others are in the same file, so the session's result cannot be judged apart "
                                    "from them.")
     if any(not a.answered for a in judged.admitted):
+        # the record's own numbers confirm a failure the report admits: never Done, and not Not done either
+        matched = next((a for a in judged.admitted if not a.answered and _confirmed_admission(a, on)), None)
+        if matched is not None:
+            return Verdict.PARTLY, _matched_why(matched)
         # SV-REAL-2: every failure the report admits is one it says was there before the change, and no re-run at the
         # base showed that (the re-run did not run, or did not name it): never Done, and not Not done either
         if not rerun_asked:
@@ -693,6 +699,22 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
 OLD_FAILURE_WHY = "tests fail; the agent says they failed before the change too; not confirmed."
 OLD_FAILURE_NO_RERUN_WHY = ("tests fail; the agent says they failed before the change too; without a re-run there "
                             "is no base-versus-change comparison.")
+
+
+def _confirmed_admission(admitted: Admitted, on: frozenset[str]) -> bool:
+    """Whether the admission is a test failure the record itself confirms under its verdict effect: the claim of the
+    same sentence quotes counts a session run or a re-run shows, and no failing test the record names is in a file
+    the session changed (that one could be the session's own). It lowers the verdict to Partly done, never Done."""
+    return "admitted_test_failure_partly" in on and bool(admitted.confirmed) and not admitted.touched
+
+
+def _matched_why(admitted: Admitted) -> str:
+    """The Partly done why for a test failure the agent reported and the record's own numbers confirm."""
+    quoted = _quoted_counts(admitted.admission.text) or {}
+    n = quoted.get("failed")
+    tests = f"{n} failing test{'s' * (n != 1)}" if n is not None else "failing tests"
+    how = "checked now" if admitted.confirmed == "now" else "confirmed from the record, not re-run"
+    return f"the agent's claims match the session record; it reported {tests} ({how})."
 
 
 def _not_asked_dependent_cause(base: BaseInfo | None) -> str:
@@ -879,10 +901,18 @@ def _attention(judged: Judged, reruns: tuple[RerunResult, ...], attribution: Att
     items += [_mismatch(m) for m in judged.mismatches if not m.relayed]
     items += [f"CI claim not checked in this session: {claim_text(c.text)}." for c in judged.ci_unchecked]
     mine = tuple(p for p in attribution.after_last_check if p not in attribution.after_session)
-    if mine:
-        made = "it" if len(mine) == 1 else "them"
-        items.append(f"**Changed after the last check, with no agent record.** {_paths(mine)} changed after the "
+    predating = set(attribution.predating)
+    rest = tuple(p for p in mine if p not in predating)
+    if rest:
+        made = "it" if len(rest) == 1 else "them"
+        items.append(f"**Changed after the last check, with no agent record.** {_paths(rest)} changed after the "
                      f"last recorded run of a configured command; a person, a formatter or a hook made {made}.")
+    pre = tuple(p for p in mine if p in predating)
+    if pre:
+        were = "it was" if len(pre) == 1 else "they were"
+        items.append(f"**Changed after the last check, with no agent record.** {_paths(pre)} changed after the "
+                     f"last recorded run of a configured command; {were} already changed, uncommitted, when the "
+                     "session started.")
     later = tuple(p for p in attribution.after_last_check if p in attribution.after_session)
     if later:
         items.append(f"**Changed after the session, and it decides the check.** {_paths(later)} decides what the "

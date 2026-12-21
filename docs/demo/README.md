@@ -46,6 +46,8 @@ evidence comes from, and what you do with it.
 
 ### 3. What you asked
 
+You asked: "Add CSV export to the invoices table. Include the tax column, and export only..."
+
 | Status | Ask | Evidence |
 | --- | --- | --- |
 | Not shown | CSV export of the invoices table | `tests/test_export.py::test_downloads_a_csv` is not among the tests the re-run reported |
@@ -145,7 +147,15 @@ Report schema 1 | record: …/state/session-verdict/e1a1.../record.json
 The report leaves out a section that has nothing to say. These are the parts this example does not print; a session
 that needs them prints them.
 
-### 11. Prohibitions
+### 11. Completed
+
+> **Shows.** What was completed: each claim the session record or a re-run backs, quoted plainly with how it was confirmed; then any test failure the agent reported that the record confirms, and a re-run only as an option.
+>
+> **Evidence.** The claims judged In session or Checked now, and the test failures the report admits whose numbers match a run the record holds. It is printed only when there is something confirmed or reported.
+>
+> **You.** Scan it to see what is done, even when the verdict is not Done. A reported failure confirmed from the record was not re-run; compare with the code before the change yourself if you need to.
+
+### 12. Prohibitions
 
 > **Shows.** What you told the agent never to do (never push to main, do not edit a named file, no force-push), each marked Broken, Can't tell, Lifted or No break seen, beside the sentence and where it came from. It also counts the sentences that have a trigger word (never, do not, avoid) and that no rule could read, so they were not checked. Shown when a prohibition was recognised or such a sentence was counted. Not in this report; the demo's other pages show one sentence counted and not checked.
 >
@@ -153,7 +163,7 @@ that needs them prints them.
 >
 > **You.** Treat Broken as a lead to check against the record line, and the count of unread sentences as rules nobody checked: look at them yourself. It does not change the verdict.
 
-### 12. Subagents
+### 13. Subagents
 
 > **Shows.** Printed only when the session used subagents. A subagent is another agent the main agent started. One line says every report matches its own record, or a row per report that does not (level Mismatch).
 >

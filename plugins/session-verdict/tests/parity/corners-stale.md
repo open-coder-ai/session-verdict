@@ -4,6 +4,8 @@
 
 ## What you asked
 
+You asked: "Webhook deliveries fail for good after one 5xx from the customer's server. Ad..."
+
 | Status | Ask | Evidence |
 | --- | --- | --- |
 | Not shown | Retry with exponential backoff | `tests/test_sender.py::test_backoff_delays` is not among the tests the re-run reported |
@@ -12,7 +14,7 @@
 
 Met is not proof against a session that deliberately tampers with pytest; it re-runs the session's own tests. Met is a syntactic claim: a cited test that passed, in a step that exited 0, names a changed top-level function. A local lambda, a rebinding, a star import, monkeypatching, a decorator or a dead branch can fake it, and a real test about something else counts.
 
-## Final claims (2)
+## What the agent said (2)
 
 | Level | Claim | Evidence | Said by |
 | --- | --- | --- | --- |
@@ -51,5 +53,6 @@ An action done by a script, another session or a person is not seen.
 ---
 Earlier claims: 0.
 The re-run is not a sandbox, and cleanup of what it started is best effort. A clean checkout is not a sandbox either: the re-run runs the code of the repo itself.
+Commands from .session-verdict.json on the base.
 Session e1a1... | repo branch main | head 6ab80a2 | tree 0cb305c | base 5038a0e (from `--base`) | run independently
 Report schema 1 | record: …/state/session-verdict/e1a1.../record.json

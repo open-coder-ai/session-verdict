@@ -68,10 +68,13 @@ class AskRow:
 
 @dataclass(frozen=True)
 class Asks:
-    """The section: its rows and the sentences after them."""
+    """The section: its rows and the sentences after them, the person's first request, and the notes that belong to
+    What I could not see rather than to the asks (the re-run's own words)."""
 
     rows: tuple[AskRow, ...] = ()
     notes: tuple[str, ...] = ()
+    request: str | None = None
+    unseen: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -162,6 +165,15 @@ def _turns(events: list[Event] | None) -> tuple[list[str], list[str]]:
     if seed:
         return seed + instructions, typed
     return instructions + typed[:1], typed[1:]
+
+
+def _first_request(events: list[Event] | None) -> str | None:
+    """The person's first request: the first prompt or typed message with text. A loaded instruction file is context,
+    not a request."""
+    for e in events or ():
+        if e.kind in (Kind.PROMPT, Kind.HUMAN) and isinstance(e.detail.get("text"), str):
+            return e.detail["text"]
+    return None
 
 
 def _reply_only(ask: str, originals: list[str], replies: list[str]) -> bool:
@@ -1044,9 +1056,10 @@ def check(raw: bytes | None, reruns: tuple[RerunResult, ...], top: Path, hunks: 
     notes = [_W["untrusted"]] * any(r.results_untrusted for r in reruns)
     notes += [_W["records"]] * (not notes and _records_results(top))
     notes += [_W["changes"]] * (not notes and _changes_pytest(hunks))
-    notes += [NEEDS_PLUGIN] * any(r.reason == NEEDS_PLUGIN for r in reruns)
-    notes += [PLUGIN_RUN] * any(r.reason == PLUGIN_RUN for r in reruns)
-    tests = {} if notes else collected(reruns)
+    # the re-run's own words on a plugin are a could-not-see note, not an ask
+    unseen = [NEEDS_PLUGIN] * any(r.reason == NEEDS_PLUGIN for r in reruns)
+    unseen += [PLUGIN_RUN] * any(r.reason == PLUGIN_RUN for r in reruns)
+    tests = {} if notes or unseen else collected(reruns)
     changed = changed_functions(top, hunks, base) if hunks is not None else None
     listed, cut = _items(raw) or ([], _W["bad_file"] if raw is not None else None)
     originals, replies = _turns(events)
@@ -1062,4 +1075,7 @@ def check(raw: bytes | None, reruns: tuple[RerunResult, ...], top: Path, hunks: 
                  for i in every)
     notes += [cut] * bool(cut) + [_W["legend"]] * any(i.shape is None for i in every)
     notes += [_W["legend_shapes"]] * any(i.shape is not None for i in every)
-    return Asks(rows, tuple(plain(untrusted(n)) for n in notes))
+    request = _first_request(events)
+    return Asks(rows, tuple(plain(untrusted(n)) for n in notes),
+                None if request is None else plain(untrusted(_cut(request, _LIMITS["max_ask_chars"]))),
+                tuple(plain(untrusted(n)) for n in unseen))

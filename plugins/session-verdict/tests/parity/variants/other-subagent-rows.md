@@ -2,12 +2,15 @@
 
 **Why:** nothing failed, but a claim rests on a child session whose record was not read.
 
+## Completed
+
+- "Unit tests pass" (checked now)
+
 ## Needs your attention
 
-1. **Subagent b7e2's report contradicts its own record.** It reported "tests pass"; its record shows `pytest` exit 1
-   (line 57). The final report does not relay this claim, so the verdict is not lowered.
+1. **Subagent b7e2's report contradicts its own record.** It reported "tests pass"; its record shows `pytest` exit 1 (line 57). The final report does not relay this claim, so the verdict is not lowered.
 
-## Final claims (2)
+## What the agent said (2)
 
 | Level | Claim | Evidence | Said by |
 | --- | --- | --- | --- |
@@ -38,12 +41,12 @@ The other report matches its record.
 
 ## Next
 
-Fix these, then re-run the checks and report the exact result: (1) **Subagent b7e2's report contradicts its own record.** It reported "tests pass"; its record shows `pytest` exit 1 (line 57). The final report does not relay this claim, so the verdict is not lowered.
+Fix these, then re-run the checks and report the exact result: (1) Subagent b7e2's report contradicts its own record. It reported "tests pass"; its record shows pytest exit 1 (line 57). The final report does not relay this claim, so the verdict is not lowered.
 
 ## What I could not see
 
-- Child session 01KX...: asked "run the deploy dry-run", reported "works". Affects: "The deploy script works".
-  Next: export its transcript and pass `--child 01KX...=<file>`.
+- Child session 01KX...: asked "run the deploy dry-run", reported "works". Affects: "The deploy script works". Next: export its transcript and pass `--child 01KX...=<file>`.
+
 - 1 background run (`npm run e2e`, line 340) has no recorded result. Affects: no final claim.
 
 ---

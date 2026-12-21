@@ -14,6 +14,7 @@ from .actions import Ledger, build_ledger
 from .model import RECORD_ONLY, Actor, Claim, Event, Kind, Timeline
 from .readonly import expansion, unlisted
 from .shell import bash_path, parse, program
+from .text import unmark
 
 _DATA = json.loads(Path(__file__).with_name("data").joinpath("claim_phrases.json").read_text(encoding="utf-8"))
 _ADMITTED = json.loads(Path(__file__).with_name("data").joinpath("admitted_failure.json").read_text(encoding="utf-8"))
@@ -604,6 +605,7 @@ def collect(timeline: Timeline, cutoff: int | None) -> Claims:
     final = make(final_events, True, lambda e: e.agent_id)
     notes = [c for c in final if c.topic in _NOTE_TOPICS]
     final = [c for c in final if c.topic not in _NOTE_TOPICS]
+    final = _merged(final)
     if not final and not notes and not admissions(final_text):
         # no checkable claim in the final report: the claims made since the last state-changing action still hold
         changed = max((e.seq for e in kept if _changes_state(e)), default=-1)
@@ -620,6 +622,18 @@ def collect(timeline: Timeline, cutoff: int | None) -> Claims:
                                              if c.topic not in _AGENT_SKIPPED)
     ledger = build_ledger(kept, final_events, earlier_events, report_events)
     return Claims(final, earlier, reports, final_text, ledger, notes)
+
+
+def _merged(claims: list[Claim]) -> list[Claim]:
+    """The claims with exact and Markdown-only duplicates merged: two final-report sentences that state the same thing
+    (same numbers and topic, differing only in emphasis marks such as **) are one claim."""
+    seen, out = set(), []
+    for c in claims:
+        key = (c.topic, c.scope, c.count, " ".join(unmark(c.text).split()))
+        if key not in seen:
+            seen.add(key)
+            out.append(c)
+    return out
 
 
 def _changes_state(event: Event) -> bool:

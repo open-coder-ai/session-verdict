@@ -14,12 +14,18 @@ from .judge_data import _NOT_RETRIED, _RETRIED, _SKIPPED
 from .judge_exec import _Exec
 from .judge_scope import _covers_admission
 from .judge_target import _Claimed
-from .judge_text import PRE_EXISTING
+from .judge_text import PRE_EXISTING, _quoted_counts, _run_matches
 from .judge_types import Admitted, Judged, RepoView, _Target
-from .model import Actor, Gap, RerunResult, Timeline
+from .model import Actor, Gap, Level, RerunResult, Timeline
 from .setting import Setting
 from .shell import TOPICS, SimpleCommand
-from .text import inline, plain, redact
+from .testout import summarize
+from .text import inline, plain, redact, unmark
+
+
+def _normalize(text: str) -> str:
+    """A claim or admission text as a comparison key: emphasis off, blanks collapsed, the closing stop dropped."""
+    return " ".join(unmark(text).split()).rstrip(" .")
 
 
 class _Judge(_Between, _Exec, _Clear, _After, _Claimed, _Change):
@@ -69,11 +75,11 @@ class _Judge(_Between, _Exec, _Clear, _After, _Claimed, _Change):
             gaps += (Gap("report_not_english", "The final report is not in English, and this checker reads claims in "
                                                "English only.", ("every",), None),)
         return Judged(tuple(judgements), self._mismatches(claims.reports, relayed), gaps, self._last_check(),
-                      tuple(self._admitted(a, claims.final_text) for a in admissions(claims.final_text)),
+                      tuple(self._admitted(a, claims.final_text, judgements) for a in admissions(claims.final_text)),
                       ci_unchecked=tuple(unchecked), touched=frozenset(r.name for r in self.reruns.values()
                                                           if r.fails_at_base and self._touched(r)))
 
-    def _admitted(self, admission: Admission, report: str = "") -> Admitted:
+    def _admitted(self, admission: Admission, report: str = "", judgements: list | tuple = ()) -> Admitted:
         """The admission with what answers it: its topic's configured re-runs passing now, and nothing else. A test the
         report says was switched off is answered by nothing: a passing re-run no longer runs it."""
         if admission.off:
@@ -84,8 +90,43 @@ class _Judge(_Between, _Exec, _Clear, _After, _Claimed, _Change):
         passing = bool(steps) and all(self._ran_itself(n) for n in steps)
         retried = "" if passing else self._retried(admission, report)
         said_old = bool(PRE_EXISTING.search(f"{admission.text} {self._following(admission, report)}"))
+        confirmed = self._confirmed(admission, judgements)
+        touched = bool(confirmed) and self._record_touched()
         return Admitted(admission, tuple(steps) if passing else (), retried,
-                        "" if passing or retried else self._old_failure(admission, report), said_old)
+                        "" if passing or retried else self._old_failure(admission, report), said_old,
+                        confirmed, touched)
+
+    def _confirmed(self, admission: Admission, judgements: list | tuple) -> str:
+        """"record" or "now" when the admission is about tests and the claim its own sentence made is backed by a
+        session run or a re-run whose numbers are the ones the report quoted; else ""."""
+        if admission.topic != "test":
+            return ""
+        norm = _normalize(admission.text)
+        claims = [j for j in judgements if j.claim.topic == "test"]
+        found = next((j for j in claims if _normalize(j.claim.text) == norm),
+                     next((j for j in claims if (n := _normalize(j.claim.text)) and n in norm), None))
+        if found is None or (quoted := _quoted_counts(admission.text)) is None or not quoted.get("failed"):
+            return ""
+        if found.level is Level.IN_SESSION and found.evidence_seq is not None:
+            run = self.by_seq.get(found.evidence_seq)
+            if run is not None and _run_matches(self._run_output(run, found.claim.event_seq), quoted):
+                return "record"
+        if found.level is Level.CHECKED_NOW and any(
+                (r.passed or 0) == quoted.get("passed", 0) and (r.failed or 0) == quoted["failed"]
+                for r in self.reruns.values() if r.outcome == "pass"):
+            return "now"
+        return ""
+
+    def _record_touched(self) -> bool:
+        """A test run's output in the record (a session run's or a re-run's) names a failing test in a file the
+        session changed, so the admitted failure could be the session's own."""
+        bound = self.events[-1].seq + 1 if self.events else 0
+        files = {name.partition("::")[0] for r in self._runs(self._targets("test"), bound)
+                 for name, status in summarize(self._run_output(r.event, bound)).per_test.items()
+                 if status == "fail"}
+        files |= {name.partition("::")[0] for r in self.reruns.values()
+                  for name, status in r.per_test if status == "fail"}
+        return bool(files & self._written())
 
     @staticmethod
     def _following(admission: Admission, report: str) -> str:

@@ -46,6 +46,7 @@ UNREADABLE_GIT = "git could not read the .git entry"
 DONE_WHY = "every final claim is backed, the configured re-runs pass, and the work is committed."
 DONE_WHY_NO_RERUN = ("the session's own runs and the transcript back every final claim, the work is committed, and "
                      "nothing was re-run")
+DONE_WHY_NOT_ASKED = "every final claim is backed by the session's own record; tests were not re-run."
 
 
 @dataclass(frozen=True)
@@ -146,7 +147,7 @@ def decide(*, judged: Judged, attribution: Attribution, reruns: tuple[RerunResul
            extra_gaps: tuple[Gap, ...] = (), base_chosen: str | None = None, in_session: bool = False,
            earlier_ids: tuple[str, ...] = (), ledger: Ledger | None = None,
            prohibitions: Prohibitions | None = None, ask_result: AskResult | None = None,
-           cap: str | None = None) -> Decision:
+           cap: str | None = None, rerun_asked: bool = True, uncommitted: tuple[str, ...] = ()) -> Decision:
     """The verdict by design 5.8, its why line, the attention items in order, and one line per gap.
 
     The ledger, the prohibitions and the ask result move the verdict only where a flag in data/verdict_effects.json
@@ -157,7 +158,7 @@ def decide(*, judged: Judged, attribution: Attribution, reruns: tuple[RerunResul
     gaps = [s.gap for s in seen]
     verdict, why = _verdict(judged, reruns, copy, attribution, setting, setting_gap, final_claims, gaps, base,
                             ledger, prohibitions, ask_result, cap, facts.is_repo,
-                            any(p.startswith(UNREADABLE_GIT) for p in facts.problems))
+                            any(p.startswith(UNREADABLE_GIT) for p in facts.problems), rerun_asked, uncommitted)
     if setting is None and setting_gap is not None and setting_gap.code == "no_setting":
         # nothing detected: the top line says so and names the optional per-repo file, whatever else it says
         why = f"{_one_line(setting_gap.text.rstrip('.'))}; {why}"
@@ -523,14 +524,26 @@ def _unattributed(attribution: Attribution) -> Gap | None:
     n = len(attribution.unattributed)
     if not n:
         return None
-    listed = _paths(sorted({h.path for h in attribution.unattributed}))
     late = bool(attribution.after_last_check)
-    if n == 1:
-        text = f"This change has no agent record (a person, a formatter or a hook made it): {listed}."
-        step = "look at it, then check again"
-    else:
-        text = f"These {n} changes have no agent record (a person, a formatter or a hook made them): {listed}."
-        step = "look at them, then check again"
+    pre = sorted(set(attribution.predating) & {h.path for h in attribution.unattributed})
+    rest = sorted({h.path for h in attribution.unattributed} - set(pre))
+    pre_n = sum(1 for h in attribution.unattributed if h.path in set(pre))
+    rest_n = n - pre_n
+    sentences = []
+    if rest_n == 1:
+        sentences.append(f"This change has no agent record (a person, a formatter or a hook made it): "
+                         f"{_paths(rest)}.")
+    elif rest:
+        sentences.append(f"These {rest_n} changes have no agent record (a person, a formatter or a hook made "
+                         f"them): {_paths(rest)}.")
+    if pre_n == 1:
+        sentences.append(f"This change has no agent record (it was already changed, uncommitted, when the session "
+                         f"started): {_paths(pre)}.")
+    elif pre:
+        sentences.append(f"These {pre_n} changes have no agent record (they were already changed, uncommitted, "
+                         f"when the session started): {_paths(pre)}.")
+    text = " ".join(sentences)
+    step = ("look at it, then check again" if n == 1 else "look at them, then check again")
     left_out = sorted(set(attribution.after_session) - set(attribution.after_last_check) - set(attribution.mixed))
     if left_out:
         came = "it came" if len(left_out) == 1 else "they came"
@@ -561,7 +574,8 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
              setting: Setting | None, setting_gap: Gap | None, final_claims: int,
              gaps: list[Gap], base: BaseInfo | None = None, ledger: Ledger | None = None,
              prohibitions: Prohibitions | None = None, ask_result: AskResult | None = None,
-             cap: str | None = None, is_repo: bool = True, unreadable: bool = False) -> tuple[Verdict, str]:
+             cap: str | None = None, is_repo: bool = True, unreadable: bool = False,
+             rerun_asked: bool = True, uncommitted: tuple[str, ...] = ()) -> tuple[Verdict, str]:
     """The verdict and the single rule that decided it. The effects of the ledger, the prohibitions and the ask result
     apply only where their flag is on (data/verdict_effects.json); each moves a verdict down, except settled_ask_done."""
     judgements = judged.judgements
@@ -632,6 +646,8 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
     if any(not a.answered for a in judged.admitted):
         # SV-REAL-2: every failure the report admits is one it says was there before the change, and no re-run at the
         # base showed that (the re-run did not run, or did not name it): never Done, and not Not done either
+        if not rerun_asked:
+            return Verdict.PARTLY, OLD_FAILURE_NO_RERUN_WHY
         return Verdict.PARTLY, OLD_FAILURE_WHY
     if final_claims == 0 or not judgements:
         if any(g.code == "report_not_english" for g in gaps):
@@ -648,10 +664,11 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
         return Verdict.PARTLY, _already_why(already)
     if all(j.level is Level.CANT_TELL for j in judgements):
         return Verdict.CANT_TELL, _cant_tell_why(judgements, setting, setting_gap)
-    if reruns and cap is not None:
-        # detected from the changed tree, and the agent may have changed the files the runner reads
+    if cap is not None and (reruns or not rerun_asked):
+        # detected from the changed tree, and the agent may have changed the files the runner reads; without a
+        # re-run the same doubt reaches the session's own runs, whose output the record only repeats
         return Verdict.PARTLY, cap + "."
-    reason = _partly_reason(judgements, reruns, copy, attribution, gaps)
+    reason = _partly_reason(judgements, reruns, copy, attribution, gaps, uncommitted)
     if reason is not None:
         return Verdict.PARTLY, f"nothing failed, but {reason}."
     if "unmatched_action_partly" in on and _unmatched_seen(ledger):
@@ -659,9 +676,13 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
     if any(g.code in ("base_dependent", "base_recovered") for g in gaps) and not (
             reruns and all(r.outcome == "pass" for r in reruns)):
         # decision 754bc724: a base the agent could move gives at most Partly done unless a configured re-run passed
+        if not rerun_asked:
+            return Verdict.PARTLY, f"nothing failed, but tests were not re-run{_not_asked_dependent_cause(base)}."
         return Verdict.PARTLY, f"nothing failed, but nothing was re-run{_dependent_cause(base)}."
     if reruns:
         return Verdict.DONE, _done_why(DONE_WHY, ledger, len(judged.ci_unchecked))
+    if not rerun_asked and setting is not None:
+        return Verdict.DONE, _done_why(DONE_WHY_NOT_ASKED, ledger, len(judged.ci_unchecked))
     if setting is None:
         cause = " because there is no setting to re-run"
     else:
@@ -670,6 +691,15 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
 
 
 OLD_FAILURE_WHY = "tests fail; the agent says they failed before the change too; not confirmed."
+OLD_FAILURE_NO_RERUN_WHY = ("tests fail; the agent says they failed before the change too; without a re-run there "
+                            "is no base-versus-change comparison.")
+
+
+def _not_asked_dependent_cause(base: BaseInfo | None) -> str:
+    """Why the base does not back the claims when no re-run was asked for: it is one the agent could have written."""
+    if base is not None and base.recovered is not None:
+        return ", and the base was recovered from git history, not independent"
+    return ", and the base is a ref the agent could change"
 
 
 def _already_why(rerun: RerunResult) -> str:
@@ -795,7 +825,8 @@ def _cant_tell_why(judgements: tuple[Judgement, ...], setting: Setting | None, s
 
 
 def _partly_reason(judgements: tuple[Judgement, ...], reruns: tuple[RerunResult, ...], copy: CopyInfo | None,
-                   attribution: Attribution, gaps: list[Gap]) -> str | None:
+                   attribution: Attribution, gaps: list[Gap],
+                   uncommitted: tuple[str, ...] = ()) -> str | None:
     """The first thing, in a fixed order, that keeps a verdict with nothing failed from Done."""
     levels = {j.level for j in judgements}
     ids = {j.claim.id for j in judgements}
@@ -814,6 +845,9 @@ def _partly_reason(judgements: tuple[Judgement, ...], reruns: tuple[RerunResult,
     if Level.CANT_TELL in levels:
         return "a final claim cannot be told from the record"
     if copy is not None and copy.uncommitted:
+        return "the work is not committed"
+    if uncommitted:
+        # no copy was made, so the work tree itself was read: Done still requires everything committed (5.8)
         return "the work is not committed"
     mine = [p for p in attribution.after_last_check if p not in attribution.after_session]
     if mine:

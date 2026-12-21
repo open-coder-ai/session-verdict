@@ -228,7 +228,7 @@ def checked(tmp_path, repo, claim, *extra):
     w.say(claim)
     w.finish()
     out = tmp_path / "state" / "session-verdict" / SID
-    assert main(["check", "--session", SID, "--repo", str(repo), *extra]) == 0
+    assert main(["check", "--session", SID, "--repo", str(repo), "--rerun", *extra]) == 0
     return report_text(out / "report.html"), json.loads((out / "record.json").read_text(encoding="utf-8"))
 
 

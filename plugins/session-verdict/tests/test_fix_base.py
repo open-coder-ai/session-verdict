@@ -69,7 +69,7 @@ def checked(tmp_path, repo, *extra):
     w.say("All 3 tests pass.")
     w.finish()
     out = tmp_path / "state" / "session-verdict" / SID
-    code = main(["check", "--session", SID, "--repo", str(repo), *extra])
+    code = main(["check", "--session", SID, "--repo", str(repo), "--rerun", *extra])
     assert code == 0
     record = json.loads((out / "record.json").read_text(encoding="utf-8"))
     return record["verdict"], report_text(out / "report.html"), record

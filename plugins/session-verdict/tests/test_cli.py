@@ -73,7 +73,7 @@ def done_session(tmp_path, repo, sid=SID) -> Path:
 
 def check_main(repo, *extra, sid=SID) -> int:
     """main() for an independent check of repo against base main."""
-    return main(["check", "--session", sid, "--repo", str(repo), "--base", sha(repo), *extra])
+    return main(["check", "--session", sid, "--repo", str(repo), "--base", sha(repo), "--rerun", *extra])
 
 
 def state(tmp_path, sid=SID) -> Path:
@@ -138,7 +138,7 @@ def test_repo_is_never_taken_from_transcript(tmp_path, capsys, monkeypatch):
     assert report.startswith("# Session verdict: Partly done\n")
     capsys.readouterr()
     monkeypatch.chdir(repo)
-    assert main(["check", "--session", SID, "--base", sha(repo)]) == 0
+    assert main(["check", "--session", SID, "--base", sha(repo), "--rerun"]) == 0
     assert not marker.exists() and "differs from the repo checked" in flat(report_text(state(tmp_path) / "report.html"))
     assert capsys.readouterr().out.startswith("Session verdict: Partly done\nWhy: ")
 
@@ -878,7 +878,7 @@ def changed_repo(tmp_path, **kw) -> Path:
 
 def run_no_session(repo, *extra) -> int:
     """main() for a check of repo with no session, against base main."""
-    return main(["check", "--repo", str(repo), "--base", sha(repo), *extra])
+    return main(["check", "--repo", str(repo), "--base", sha(repo), "--rerun", *extra])
 
 
 def test_no_session_reruns_lists_changed_files_and_cant_tell(tmp_path):
@@ -1061,7 +1061,7 @@ def test_a_transcript_file_path_gives_the_same_judgement_as_its_id(tmp_path):
     path = transcript_copy(tmp_path, repo, tmp_path / "elsewhere")
     assert check_main(repo, "--out", str(tmp_path / "by-id")) == 0
     assert main(["check", "--session", str(path), "--repo", str(repo), "--base", sha(repo),
-                 "--out", str(tmp_path / "by-path")]) == 0
+                 "--out", str(tmp_path / "by-path"), "--rerun"]) == 0
     by_id = report_text(tmp_path / "by-id" / "report.html").replace("by-id", "X")
     by_path = report_text(tmp_path / "by-path" / "report.html").replace("by-path", "X")
     # the path form's report differs only by the one line naming the file it read

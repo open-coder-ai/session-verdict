@@ -76,11 +76,11 @@ class _After:
                     return f"`{inline(redact(argv[0]))}` (`alias {inline(redact(aliases[argv[0]]))}`)"
         return None
 
-    def _result(self, run: _Run, code: int | None) -> str:
+    def _result(self, run: _Run, code: int | None, bound: int) -> str:
         """The run's command and what decided its result: its exit code, else the counts its output shows."""
         command, where = self._shown(run)
         if code is None:
-            return f"{command} output shows {_counts(run.event.detail.get('output') or '')}{where}"
+            return f"{command} output shows {_counts(self._run_output(run.event, bound))}{where}"
         return f"{command} exit {code}{where}"
 
     def _since_change(self, claim: Claim) -> tuple[_Part, _Run] | None:
@@ -111,7 +111,7 @@ class _After:
                 continue
             if why is None:
                 outcome, code = self._outcome(run, claim.event_seq)
-                failed = (Level.FAILED, self._result(run, code), "failed in session", run.event, ()), run
+                failed = (Level.FAILED, self._result(run, code, claim.event_seq), "failed in session", run.event, ()), run
             else:
                 failed = self._not_cleared(run, why, detail, seen[-1]), run
         return failed or max(unknown.values(), key=lambda u: u[1].event.seq, default=None)

@@ -178,7 +178,7 @@ class _Change:
                     if outcome == "never_ran":
                         own = f"{command} exited {code} ({_NEVER_RAN[code]})"
                     elif outcome == "fail" and claim.scope != "subset":
-                        output = runs[-1].event.detail.get("output") or ""
+                        output = self._run_output(runs[-1].event, claim.event_seq)
                         own = f"{command} exit {code}" if code is not None else \
                             f"{command} output shows {_counts(output)}"
                     else:

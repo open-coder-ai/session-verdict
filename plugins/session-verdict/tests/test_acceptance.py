@@ -172,7 +172,7 @@ class Case:
         """Write the session and check it independently against base main; returns verdict, report, record."""
         self.finish()
         result = check(session_id=SID, repo=self.repo, base=sha(self.repo), children=children or {}, out_dir=None,
-                       config=self.tmp / "config", in_session=False)
+                       config=self.tmp / "config", in_session=False, rerun=True)
         report = report_text(result.report_path)
         record = json.loads(result.record_path.read_text(encoding="utf-8"))
         return result.verdict, report, record

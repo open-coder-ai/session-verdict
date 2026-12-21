@@ -49,6 +49,6 @@ def scenario(tmp_path, work, steps, text, *, base=None, prompt=PROMPT):
     w.say(text)
     w.finish()
     commit_all(repo, "work", LATER)
-    main(["check", "--session", SID, "--repo", str(repo), "--base", before])
+    main(["check", "--session", SID, "--repo", str(repo), "--base", before, "--rerun"])
     state = tmp_path / "state" / "session-verdict" / SID
     return json.loads(Path(state, "record.json").read_text(encoding="utf-8"))

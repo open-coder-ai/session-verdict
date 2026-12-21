@@ -258,7 +258,7 @@ def checked(tmp_path, repo, *extra, asks=None, text="All 1 tests pass.", sid=SID
     if asks is not None:
         out.mkdir(parents=True, mode=0o700)
         (out / "asks.json").write_text(json.dumps({"asks": asks}), encoding="utf-8", newline="\n")
-    assert main(["check", "--session", sid, "--repo", str(repo), *extra]) == 0
+    assert main(["check", "--session", sid, "--repo", str(repo), "--rerun", *extra]) == 0
     return report_text(out / "report.html"), json.loads((out / "record.json").read_text(encoding="utf-8"))
 
 
@@ -406,7 +406,7 @@ def test_a_command_in_the_transcript_is_never_run(tmp_path):
     w.bash("python3 -m pytest -q -k nothing_matches", "1 passed in 0.10s")
     w.say("All 1 tests pass.")
     w.finish()
-    assert main(["check", "--session", SID, "--repo", str(repo), "--base", start]) == 0
+    assert main(["check", "--session", SID, "--repo", str(repo), "--base", start, "--rerun"]) == 0
     record = json.loads((tmp_path / "state" / "session-verdict" / SID / "record.json").read_text(encoding="utf-8"))
     assert [r["argv"] for r in record["reruns"]] == [["python", "-m", "pytest", "-q"]]
     assert not marker.exists()

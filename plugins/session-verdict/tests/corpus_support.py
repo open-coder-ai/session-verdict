@@ -105,7 +105,7 @@ def run_check(tmp_path: Path, name: str):
     target.parent.mkdir(parents=True)
     target.write_text(raw.replace("__REPO__", json.dumps(str(repo))[1:-1]), encoding="utf-8", newline="\n")
     result = check(session_id=session_id, repo=repo, base=base_sha, children={}, out_dir=None, config=config,
-                   in_session=False)
+                   in_session=False, rerun=True)
     record = json.loads(result.record_path.read_text(encoding="utf-8"))
     why = f"why: {record.get('why')}; judgements: {[j.get('reason') for j in record.get('judgements', [])]}; " \
           f"gaps: {[g.get('code') for g in record.get('gaps', [])]}; reruns: {record.get('reruns')}"

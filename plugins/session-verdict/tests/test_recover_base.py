@@ -145,7 +145,7 @@ def checked(tmp_path, repo, final="All 3 tests pass.", edit=None, base=None):
     w.say(final)
     w.finish()
     return check(session_id=SID, repo=repo, base=base, children={}, out_dir=tmp_path / "out", config=tmp_path / "config",
-                 in_session=False)
+                 in_session=False, rerun=True)
 
 
 def test_the_report_says_recovered_and_never_independent(tmp_path):

@@ -58,6 +58,7 @@ _SUMMARY_THEN_RESULT = re.compile(r"</summary>\s*<result>")
 _PREVIEW = re.compile(r"(?:Exit code -?\d+\n)?<persisted-output>")
 _SAVED_TO = re.compile(r"Full output saved to: ([^\n]+)")
 _BACKGROUND_ID = re.compile(r"background with ID: ([A-Za-z0-9_-]+)")
+_OUTPUT_TO = re.compile(r"[Oo]utput(?: is being)? written to: ?([^\n]+)")
 # the harness's own line, which repeats the id in its SendMessage hint; a report may quote other agentId lines
 _AGENT_ID = re.compile(r"^agentId: ([A-Za-z0-9_-]+) \([^\n]*SendMessage with to: '\1'", re.MULTILINE)
 _NOTE_OPEN, _NOTE_CLOSE = "<task-notification>", "</task-notification>"
@@ -108,6 +109,8 @@ class _Reader:
         self.reports: list[tuple[int, Event]] = []
         self.gaps: list[Gap] = []
         self.removed = 0
+        self.bg_tasks: dict[str, str | None] = {}
+        self.bg_outputs: dict[str, str | None] = {}
 
     def run(self, read: ReadResult) -> FileEvents:
         """Walk the records once, then close calls that never got a result."""
@@ -409,8 +412,12 @@ class _Reader:
             status = Status.COMPLETED
         else:
             status = Status.INTERRUPTED if word in _STOPPED else Status.FAILED
+        output_file = fields.get("output-file")
+        if task_id is not None and output_file is not None:
+            self.bg_tasks.setdefault(task_id, output_file)
+            self.bg_outputs.setdefault(output_file, task_id)
         detail = {"subtype": "background_done", "task_id": task_id, "tool_use_id": tool_use_id,
-                  "exit_code": exit_code}
+                  "exit_code": exit_code, "output_file": output_file}
         return self._event(record, Kind.MARKER, detail, status=status, tool_use_id=tool_use_id)
 
     def _result(self, record: RawRecord, block: dict) -> None:
@@ -446,6 +453,7 @@ class _Reader:
                                                        ("file_path", "notebook_path", "pattern", "path"))) or ""}
             if name == "Read":
                 detail.update(_read_range(tool_input, outcome.dict))
+                detail.update(self._background_read(tool_input, outcome))
         elif kind is Kind.WEB:
             detail = {"url_or_query": _first_str(tool_input.get("url"), tool_input.get("query")) or ""}
         elif kind is Kind.CHILD_SPAWN:
@@ -458,7 +466,39 @@ class _Reader:
                 detail["skill"] = _first_str(tool_input.get("skill")) or ""
             if name.startswith(_MCP_PREFIX) or name in _MESSAGE_TOOLS:
                 detail.update(self._mcp_evidence(use, outcome))
+            if name in ("Monitor", "TaskOutput"):
+                detail.update(self._task_output_link(tool_input, outcome))
         return [self._event(call, kind, detail, status=outcome.status, tool_use_id=use["id"], name=name)]
+
+    def _background_read(self, tool_input: dict, outcome: _Outcome) -> dict:
+        """The raw text a Read of a background run's output file kept, and the link to the run, when the path is one."""
+        path = _first_str(tool_input.get("file_path"))
+        if path is None or path not in self.bg_outputs:
+            return {}
+        file = outcome.dict.get("file")
+        content = file.get("content") if isinstance(file, dict) else None
+        if not isinstance(content, str) or not content:
+            return {}
+        text, _ = self._kept(content, _HALF)
+        return {"output_text": text, "background_task_id": self.bg_outputs.get(path), "background_output_path": path}
+
+    def _task_output_link(self, tool_input: dict, outcome: _Outcome) -> dict:
+        """The text a Monitor or TaskOutput result kept, and the link to the run, when an input names its task or file."""
+        if not outcome.text:
+            return {}
+        task_id, path = None, None
+        for value in tool_input.values():
+            if not isinstance(value, str):
+                continue
+            if value in self.bg_tasks:
+                task_id = task_id or value
+            if value in self.bg_outputs:
+                path = path or value
+                task_id = task_id or self.bg_outputs[value]
+        if task_id is None and path is None:
+            return {}
+        text, _ = self._kept(outcome.text, _HALF)
+        return {"output_text": text, "background_task_id": task_id, "background_output_path": path}
 
     def _kept(self, text: str, half: int) -> tuple[str, bool]:
         """Text for the record: invisible characters removed (counted), secrets redacted, then cut to the head and the
@@ -527,9 +567,20 @@ class _Reader:
             match = _SAVED_TO.search(text)
             named = match.group(1).strip() if match else None
         persisted_path, full = self._inside(named)
+        output_path = None
+        if background:
+            output_path = res.get("backgroundOutputPath") if isinstance(res.get("backgroundOutputPath"), str) else None
+            if output_path is None:
+                match = _OUTPUT_TO.search(text)
+                output_path = match.group(1).strip().rstrip(".") if match else None
+            if task_id is not None:
+                self.bg_tasks.setdefault(task_id, output_path)
+            if output_path is not None:
+                self.bg_outputs.setdefault(output_path, task_id)
         detail = {"command": _first_str(tool_input.get("command")) or "", "cwd": _first_str(call.data.get("cwd")),
                   "exit_code": exit_code, "output": _cut(self._clean(outcome.output)), "background": background,
-                  "background_task_id": task_id, "persisted_path": persisted_path, "full_output_available": full}
+                  "background_task_id": task_id, "background_output_path": output_path,
+                  "persisted_path": persisted_path, "full_output_available": full}
         return self._event(call, Kind.SHELL, detail, status=status, capture=Capture.TRUNCATED if cut else Capture.FULL,
                            tool_use_id=tool_use_id, name=name)
 

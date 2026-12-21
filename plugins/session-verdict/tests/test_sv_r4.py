@@ -20,7 +20,7 @@ def in_session(tmp_path, monkeypatch, capsys, repo):
     """Run `check --in-session` for the session in repo; return (the printed lines, record, one-line report)."""
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", SID)
     monkeypatch.chdir(repo)
-    assert main(["check", "--in-session"]) == 0
+    assert main(["check", "--in-session", "--rerun"]) == 0
     printed = capsys.readouterr().out
     record = json.loads(state(tmp_path).joinpath("record.json").read_text(encoding="utf-8"))
     return printed, record, " ".join(report_text(state(tmp_path).joinpath("report.html")).split())
@@ -158,7 +158,7 @@ def test_a_refused_record_partly_done_why_says_so(tmp_path):
 def test_a_typed_ref_partly_done_why_says_the_ref_can_change(tmp_path):
     work_dir = remote_repo(tmp_path)
     done_session(tmp_path, work_dir)
-    assert main(["check", "--session", SID, "--repo", str(work_dir), "--base", "origin/main"]) == 0
+    assert main(["check", "--session", SID, "--repo", str(work_dir), "--base", "origin/main", "--rerun"]) == 0
     record = json.loads(state(tmp_path).joinpath("record.json").read_text(encoding="utf-8"))
     assert record["verdict"] == Verdict.PARTLY.value  # decision 754bc724: nothing was re-run from a movable base
     assert record["why"].endswith("because the base is a ref the agent could change.")
@@ -176,7 +176,7 @@ def test_the_footer_never_prints_run_independently_beside_a_not_independent_base
 def test_a_typed_commit_id_keeps_run_independently(tmp_path):
     repo, base, _ = work(tmp_path)
     done_session(tmp_path, repo)
-    assert main(["check", "--session", SID, "--repo", str(repo), "--base", base]) == 0
+    assert main(["check", "--session", SID, "--repo", str(repo), "--base", base, "--rerun"]) == 0
     text = " ".join(report_text(state(tmp_path).joinpath("report.html")).split())
     assert f"| base {base[:7]} (from `--base`) | run independently" in text
 

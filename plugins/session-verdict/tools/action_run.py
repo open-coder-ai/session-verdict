@@ -187,7 +187,7 @@ def _run(env: dict[str, str]) -> int:
     ensure_base(repo, base)
     out = Path(env.get("RUNNER_TEMP") or ".").resolve() / "session-verdict"
     command = [sys.executable, str(SCRIPT), "check", "--session", str(transcript), "--repo", str(repo),
-               "--base", base, "--out", str(out), "--agent", env.get("SV_AGENT") or "claude_code"]
+               "--base", base, "--out", str(out), "--agent", env.get("SV_AGENT") or "claude_code", "--rerun"]
     done = subprocess.run(command, capture_output=True, text=True, timeout=int(env.get("SV_TIMEOUT") or 3000),
                           stdin=subprocess.DEVNULL, check=False)
     if done.returncode:

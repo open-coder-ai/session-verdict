@@ -67,7 +67,7 @@ def checked(tmp_path, repo, *extra, text="All 1 tests pass.", actions=(), sid=SI
     w.say(text)
     w.finish()
     out = tmp_path / "state" / "session-verdict" / sid
-    assert main(["check", "--session", sid, "--repo", str(repo_arg or repo), *extra]) == 0
+    assert main(["check", "--session", sid, "--repo", str(repo_arg or repo), "--rerun", *extra]) == 0
     return report_text(out / "report.html"), json.loads((out / "record.json").read_text(encoding="utf-8"))
 
 

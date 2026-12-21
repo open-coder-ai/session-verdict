@@ -1,7 +1,7 @@
 ---
 name: session-verdict
 disable-model-invocation: true
-description: Gives a verdict on whether this session's work was really done (Done, Partly done, Not done or Can't tell), from the session's own record and a clean re-run of the repo's own test commands.
+description: Gives a verdict on whether this session's work was really done (Done, Partly done, Not done or Can't tell), from the session's own record. With --rerun it also re-runs the repo's own test commands on a clean copy.
 ---
 
 # Session verdict
@@ -48,10 +48,16 @@ nothing. Either way, say plainly that the in-session check cannot judge this cli
 terminal command, which works in every client that has a reader (see "Checking an earlier session"):
 `check --agent <agent> --session <the session's id or its file>`.
 
-**Time.** The check runs the repo's own tests, so it lasts as long as they do. Run it with the Bash tool's timeout set to
+**Time.** The check reads the session's record only and is quick. With `--rerun` it also runs the repo's own tests in
+a clean copy, so it lasts as long as they do: run it with the Bash tool's timeout set to
 the most that tool allows (Claude Code: 600000 ms). When the tests may take longer than that, or you do not know,
 start it in the background with the tool's background option, wait until it has ended, then read its output. Never stop
 it early and never start it a second time while it runs.
+
+**`--rerun`.** By default the check judges from the session's own record and runs nothing. Add `--rerun` when the user
+asks for the tests to be re-run: the configured commands then run once in a clean copy of the tree, and what they show
+is independent of what the agent saw — the cost is the time the tests take, the environment they need, and that the
+clean copy executes the repository's own code. Never add it on your own.
 
 If the command prints a line that starts `session-verdict:` and no report path (the script is not in this shell, the
 Python is too old, or no session of this client could be found), print that line unchanged, say the check did not

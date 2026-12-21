@@ -46,7 +46,7 @@ class _Claimed:
             # a claim that quotes counts is matched to the runs whose output shows those counts, so a later run with
             # other counts (a subset run) is not the run it quotes; with no such run, the runs stand as before, and a
             # count the run contradicts is shown as such
-            matching = [r for r in runs if _run_matches(r.event.detail.get("output") or "", quoted)]
+            matching = [r for r in runs if _run_matches(self._run_output(r.event, claim.event_seq), quoted)]
             runs = matching or runs
         record = self._record(claim, runs[-1]) if runs else self._no_run(relayed, target.step is not None,
                                                                           claim.event_seq)

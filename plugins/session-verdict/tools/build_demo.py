@@ -141,7 +141,7 @@ def _scenario(name: str, out: Path) -> None:
         try:
             with contextlib.redirect_stdout(io.StringIO()):
                 result = check(session_id=sid, repo=repo, base=base, children={}, out_dir=None, config=config,
-                               in_session=False)
+                               in_session=False, rerun=True)
         finally:
             os.environ.clear()
             os.environ.update(saved)

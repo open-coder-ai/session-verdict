@@ -121,6 +121,7 @@ class BaseInfo:
     top: str | None = None  # the repo's top folder, as git named it, for the lines that say where no base was recorded
     recovered: str | None = None  # the rule that found the commit in git history (SV-ANY-SESSION); never independent
     recover_failed: str | None = None  # why no base could be recovered from git history, or why it was refused
+    dirty_at_start: bool = False  # the hook recorded the repo as dirty (uncommitted changes) at the session's start
 
 
 @dataclass(frozen=True)
@@ -918,7 +919,8 @@ def _recorded_base(repo: Path, rec) -> BaseInfo | str:
         hints.append(f"HEAD's reflog has {count} entries, fewer than the {rec.reflog_count} the hook saw (a hint "
                      "only; a reflog can be rewritten)")
     late = rec.source if rec.source != "startup" else None
-    return BaseInfo(None, commit, (), recorded=True, late=late, recorded_at=rec.at, hints=tuple(hints))
+    return BaseInfo(None, commit, (), recorded=True, late=late, recorded_at=rec.at, hints=tuple(hints),
+                    dirty_at_start=getattr(rec, "dirty", None) is True)
 
 
 def _default_base(repo: Path, explicit: str | None, session_start: str | None) -> BaseInfo:

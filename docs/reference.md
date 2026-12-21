@@ -5,6 +5,13 @@ The short version is in the [README](../README.md); the design is in [design.md]
 
 ## What is re-run
 
+**The re-run is opt-in.** By default `check` reads the session's own record and runs nothing: no copy of the tree is
+made and no test command is started. With `--rerun` the configured commands below run once each in a clean copy of the
+tree. What a re-run adds: what it shows is on the current code, independent of what the agent saw. What it costs: the
+time the tests take, the environment they need, and that the clean copy executes the repository's own code. When the
+re-run is not asked for, the report's footer says: "Tests were not re-run (run with --rerun to re-run them in a copy of
+the repository)." The rest of this section describes the re-run when it is asked for.
+
 session-verdict asks nothing of your repo. It never asks for, creates or writes a file there: its outputs stay in its
 own state folder. The commands to re-run come from the first of these that applies, and the report names which one:
 
@@ -292,6 +299,8 @@ most Partly done unless a configured re-run ran and passed, and the `Why:` line 
 
 The refused line in "What I could not see" ends with "The hook's note: <note>." when the file holds one. The hook
 itself stays silent: it prints nothing into the session, and every reason is given by the check.
+
+`check` takes `--rerun` in either way of running it: the re-run is opt-in, and without the flag the check judges from the record alone (see "What is re-run" above). The skill adds the flag only when the user asks for the tests to be re-run.
 
 The in-session check judges the folder it runs in, so the skill runs it from the top of the repo the session
 changed (`cd "$(git -C <that repo> rev-parse --show-toplevel)" && ...`). When the repo checked holds none of the

@@ -59,7 +59,7 @@ def session(tmp_path, files, fn, old, new, command, output, *, ran=True, asks=No
     if asks is not None:
         out.mkdir(parents=True, mode=0o700)
         (out / "asks.json").write_text(json.dumps({"asks": asks}), encoding="utf-8", newline="\n")
-    assert main(["check", "--session", SID, "--repo", str(repo), "--base", start]) == 0
+    assert main(["check", "--session", SID, "--repo", str(repo), "--base", start, "--rerun"]) == 0
     return report_text(out / "report.html"), json.loads((out / "record.json").read_text(encoding="utf-8"))
 
 

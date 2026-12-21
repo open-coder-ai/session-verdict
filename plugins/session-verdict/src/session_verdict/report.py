@@ -54,6 +54,7 @@ class Outcome:
     ledger: Ledger | None = None
     prohibitions: Prohibitions | None = None
     commands: str | None = None  # where the re-run commands came from, as one sentence; None when nothing was re-run
+    rerun_asked: bool = True  # False when the check read the record only: nothing was executed, no copy made
 
 
 _DROPPED = (("claims", "claims"), ("judgements", "judgements"), ("reruns", "re-runs"), ("mismatches", "mismatches"))
@@ -325,6 +326,8 @@ def _footer(outcome: Outcome) -> str:
                         f"run {_run(f)}"))
     run = "\nThe re-run is not a sandbox, and cleanup of what it started is best effort. A clean checkout is not a sandbox either: the re-run runs the code of the repo itself." if outcome.reruns else ""
     run += f"\n{outcome.commands}" if outcome.reruns and outcome.commands else ""
+    if not outcome.rerun_asked:
+        run += "\nTests were not re-run (run with --rerun to re-run them in a copy of the repository)."
     source = f"\nTranscript read from the file {_value(f.read_from)}." if f.read_from is not None else ""
     return f"{earlier}{run}\n{facts}{source}\nReport schema {SCHEMA} | record: {_value(f.record_path_display)}{f.record_note}"
 

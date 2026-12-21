@@ -51,7 +51,7 @@ def check(tmp_path, monkeypatch, steps, text="All tests pass.", prompt="make tes
     w.finish()
     out = io.StringIO()
     with redirect_stdout(out), redirect_stderr(io.StringIO()):
-        main(["check", "--session", SID, "--repo", str(repo), "--base", start])
+        main(["check", "--session", SID, "--repo", str(repo), "--base", start, "--rerun"])
     folder = tmp_path / "state" / "session-verdict" / SID
     record = json.loads((folder / "record.json").read_text())
     record["_stdout"] = out.getvalue()

@@ -23,23 +23,12 @@ uvx --with pytest --from "git+https://github.com/open-coder-ai/session-verdict#s
 ```
 
 ```
-Session: 11111111-1111-4111-8111-111111111111, started 2026-12-02T09:00:00.000Z, first asked "make add() work"
 Session verdict: Not done
 Why: a final claim is contradicted by the record.
 Report (HTML): …/session-verdict/11111111-1111-4111-8111-111111111111/report.html
-SHA-256: d7b7910b7eb4eee80b15e13a5e38977c88fe0358e2e01567c6046243efa78448
 ```
 
-That session said "all tests pass" over a failing test, and its own record shows the failure, so no re-run is needed to contradict it: the default check reads the record and runs nothing. The re-run is opt-in: pass `--rerun` and the configured commands run once in a clean copy of the tree, with dependencies from the installed environment (the repo's own `.venv` or `venv` when there is one) but never its code.
-
-```
-uvx --with pytest --from "git+https://github.com/open-coder-ai/session-verdict#subdirectory=plugins/session-verdict" session-verdict --rerun
-```
-
-```
-Session verdict: Not done
-Why: the configured `pytest` command fails in a clean copy.
-```
+That session said "all tests pass" over a failing test, and its own record shows the failure, so no re-run is needed to contradict it: the default check reads the record and runs nothing. The re-run is opt-in: append `--rerun` to the command and the configured commands run once in a clean copy of the tree, with dependencies from the installed environment (the repo's own `.venv` or `venv` when there is one) but never its code; the same session then reads `Session verdict: Not done`, why `the configured pytest command fails in a clean copy`.
 
 The re-run costs the time the tests take and the environment they need, and the clean copy executes the repository's own code. A repo whose tests need its own packages cannot be re-run from an isolated uv or pipx environment unless they are put there (`pipx install` the same address and `pipx inject` them, or install session-verdict into that environment with `pip`); `--with pytest` puts pytest there for `python -m pytest`, and without pytest the report says "pytest could not run". The exit code is the verdict: 0 Done, 3 Partly done, 4 Not done, 5 Can't tell (1 git failed, 2 a usage error); only Done is 0. Another session: `session-verdict list`, then `session-verdict check --session <id>`. `report.html` is the full report:
 

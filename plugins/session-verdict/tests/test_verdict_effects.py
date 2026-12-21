@@ -185,11 +185,12 @@ def test_settled_ask_flag_off_with_the_action_row_keeps_the_old_reason():
 # --- the shipped file, the loader and the report line
 
 
-def test_the_shipped_file_turns_every_flag_off():
+def test_the_shipped_file_turns_every_flag_off_except_admitted_test_failure_partly():
     data = json.loads(verdict_effects.DATA.read_text(encoding="utf-8"))
-    assert data == {flag: False for flag in verdict_effects.FLAGS}
-    assert verdict_effects.load() == frozenset()
-    assert verdict_effects.enabled() == frozenset()
+    want = {flag: False for flag in verdict_effects.FLAGS} | {"admitted_test_failure_partly": True}
+    assert data == want
+    assert verdict_effects.load() == frozenset({"admitted_test_failure_partly"})
+    assert verdict_effects.enabled() == frozenset({"admitted_test_failure_partly"})
 
 
 def test_a_missing_or_bad_file_means_all_off(tmp_path):

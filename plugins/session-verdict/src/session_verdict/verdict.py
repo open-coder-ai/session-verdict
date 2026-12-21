@@ -704,7 +704,7 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
         # detected from the changed tree, and the agent may have changed the files the runner reads; without a
         # re-run the same doubt reaches the session's own runs, whose output the record only repeats
         return Verdict.PARTLY, cap + "."
-    reason = _partly_reason(judgements, reruns, copy, attribution, gaps, uncommitted, unread)
+    reason = _partly_reason(judgements, reruns, copy, attribution, gaps, uncommitted)
     if reason is not None:
         return Verdict.PARTLY, f"nothing failed, but {reason}."
     if "unmatched_action_partly" in on and _unmatched_seen(ledger):
@@ -878,7 +878,7 @@ def _cant_tell_why(judgements: tuple[Judgement, ...], setting: Setting | None, s
 
 def _partly_reason(judgements: tuple[Judgement, ...], reruns: tuple[RerunResult, ...], copy: CopyInfo | None,
                    attribution: Attribution, gaps: list[Gap],
-                   uncommitted: tuple[str, ...] = (), unread: tuple[str, ...] = ()) -> str | None:
+                   uncommitted: tuple[str, ...] = ()) -> str | None:
     """The first thing, in a fixed order, that keeps a verdict with nothing failed from Done."""
     levels = {j.level for j in judgements}
     ids = {j.claim.id for j in judgements}
@@ -903,8 +903,6 @@ def _partly_reason(judgements: tuple[Judgement, ...], reruns: tuple[RerunResult,
         return "the work is not committed"
     mine = [p for p in attribution.after_last_check if p not in attribution.after_session]
     if mine:
-        if unread:
-            return "a change after the last check has no agent record"
         return "a change was made by hand after the last check"
     if attribution.after_last_check:
         # SV-AT M1, refined: a later change by others to what defines the check is named; any other never lowers it

@@ -4,13 +4,15 @@ One line is one JSON event: `type`, `data`, `id`, `timestamp`, `parentId`. A `to
 `tool.execution_complete` with the same `toolCallId` are one call. A shell call's exit code is the agent's own number,
 `shellExecution.exitCode`, and is never read from the output text. Copilot's `success` flag is true even for a non-zero
 exit, so it is not used. An `apply_patch` call that reported success is one edit per file the patch names; a failed one
-is a failed edit. Any other edit call (another shape of arguments, no result, `create`, `edit`, `str_replace_editor`)
+is a failed edit; one whose completed call lists other files than the patch is not read. Any other edit call (another shape of arguments, no result, `create`, `edit`, `str_replace_editor`)
 is not read and is named in a gap. Nothing in the file is run. A line that is not a whole event is reported as a gap, not raised.
 """
 from __future__ import annotations
 
 import json
 import os
+import posixpath
+import re
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -29,6 +31,8 @@ _IGNORED_TYPES = frozenset(_DATA["ignored_types"])
 _IGNORED_PREFIXES = tuple(_DATA["ignored_prefixes"])
 _PATCH_KEYS = tuple(_DATA["patch_keys"])
 _EDIT_TOOLS = frozenset(_DATA["edit_tools_not_read"])
+_NOT_THE_PERSON = frozenset(_DATA["not_the_person"])  # `source` of a user.message the program wrote
+_DRIVE = re.compile(r"[A-Za-z]:")
 _SHELL_TOOL = "powershell"  # file writes are made inside PowerShell, so they arrive as shell commands
 _VIEW_TOOL = "view"
 _GUARD = "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }"
@@ -67,6 +71,26 @@ def read(source, *, session_id: str, agent_id: str, parent_agent_id: str | None,
                   ("every",), None, None)
         return FileEvents(events=[], version=None, gaps=[gap], unknown_types={}, invisible_removed=0, read=result)
     return _Reader(session_id, agent_id, parent_agent_id, actor, source_name).run(result)
+
+
+def _placed(path: str, cwd: str | None) -> str | None:
+    """A path made absolute and comparable (one separator, no `..`; a drive path without case); None for a relative
+    path with no folder to put it under."""
+    path = path.replace("\\", "/")
+    if not (path.startswith("/") or _DRIVE.match(path)):
+        if cwd is None:
+            return None
+        path = cwd.replace("\\", "/").rstrip("/") + "/" + path
+    path = posixpath.normpath(path)
+    return path.casefold() if _DRIVE.match(path) else path
+
+
+def _same_files(files: list[PatchFile], edits, cwd: str | None) -> bool:
+    """Whether the `fileEdits` a completed call lists name exactly the files its patch names."""
+    if not isinstance(edits, list) or not all(isinstance(e, dict) and isinstance(e.get("path"), str) for e in edits):
+        return False
+    named = {_placed(path, cwd) for file in files for path in (file.path, file.moved_to) if path}
+    return None not in named and named == {_placed(e["path"], cwd) for e in edits}
 
 
 def _ignored(kind: str) -> bool:
@@ -115,6 +139,7 @@ class _Reader:
         self.orphans: list[int] = []
         self.powershell: list[int] = []
         self.unread_edits: list[tuple[str, int]] = []  # (tool, line) of the edit calls that are not read
+        self.disagreed: list[int] = []  # lines of the patches whose completed call names other files
 
     def run(self, result: ReadResult) -> FileEvents:
         """Walk the records once, then build the calls and the gaps."""
@@ -147,6 +172,10 @@ class _Reader:
             gaps.append(Gap(EDIT_NOT_READ, _listed(
                 f"Copilot edit calls ({names}) are not read, so what they changed is not in the events",
                 [line for _, line in self.unread_edits]), (), None, None))
+        if self.disagreed:
+            gaps.append(Gap(EDIT_NOT_READ, _listed(
+                "`apply_patch` calls list different files in the patch and in `fileEdits`, so neither is used",
+                self.disagreed), (), None, None))
         return FileEvents(events=events, version=None, gaps=gaps, unknown_types=dict(self.unknown),
                           invisible_removed=self.removed, read=result)
 
@@ -164,7 +193,9 @@ class _Reader:
             if self.cwd is None and isinstance(cwd, str):
                 self.cwd = self._clean(cwd)
         elif kind == "user.message":
-            self._text(record, Kind.HUMAN, body, {"typed": True})
+            source = body.get("source")
+            if not (isinstance(source, str) and source in _NOT_THE_PERSON):
+                self._text(record, Kind.HUMAN, body, {"typed": True})
         elif kind == "assistant.message":
             self._text(record, Kind.TEXT, body, {})
         elif kind == "tool.execution_start":
@@ -223,6 +254,9 @@ class _Reader:
             if call.name in _EDIT_TOOLS:
                 self.unread_edits.append((call.name, event.source.line))
             return [event]
+        if success and "fileEdits" in call.body and not _same_files(files, call.body["fileEdits"], self.cwd):
+            self.disagreed.append(call.end.line)
+            return [self._call_event(call)]
         status = Status.COMPLETED if success else Status.FAILED
         return [self._event(call.start, call.end.line, Kind.EDIT, detail, status, tool_id=call.tool_id, name=call.name)
                 for detail in patch_edits(files)]

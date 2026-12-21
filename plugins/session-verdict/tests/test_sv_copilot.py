@@ -1,6 +1,7 @@
 """SV-COPILOT: a Copilot CLI session that did correct work is not told false reasons, and each planted wrong case stays
-below Done. Every fixture is synthetic: the event names and fields follow the published session-event types; how a real
-session writes apply_patch's arguments is not confirmed, so both a plain string and an object are read."""
+below Done. Every fixture is synthetic. The shape of a successful apply_patch that adds files (a plain string, then
+`fileEdits` with absolute paths and no exit code) follows a real Copilot CLI 1.0.129 record; a failed patch, an update,
+delete or move, an object argument and the create and edit tools have not been seen."""
 import contextlib
 import io
 import json
@@ -52,13 +53,17 @@ class Session:
         self.rows.append({"type": kind, "data": data, "id": f"e{len(self.rows)}",
                           "timestamp": self.stamp(-60 + len(self.rows)), "parentId": None})
 
-    def call(self, name, arguments, *, code=None, output="", success=True, finished=True):
+    def call(self, name, arguments, *, code=None, output="", success=True, finished=True, file_edits=None):
         self.n += 1
         tool_id = f"c{self.n}"
         self.add("tool.execution_start", {"toolCallId": tool_id, "toolName": name, "arguments": arguments})
         if not finished:
             return
+        for kind in ("hook.start", "permission.requested", "permission.completed", "hook.end"):
+            self.add(kind, {})
         done = {"toolCallId": tool_id, "success": success, "result": {"content": output}}
+        if file_edits is not None:
+            done["fileEdits"] = file_edits
         if code is not None:
             done["shellExecution"] = {"exitCode": code}
         self.add("tool.execution_complete", done)
@@ -132,8 +137,52 @@ def test_record_types_that_hold_no_claim_command_edit_or_persons_words_are_ignor
     for kind in ("instruction.update", "session.info", "session.model_change"):
         s.add(kind, {})
     s.add("session.shutdown", {"codeChanges": {"filesModified": ["calc.py"]}})
-    s.add("session.tool_baseline", {})
-    assert s.read(tmp_path).unknown_types == {"session.shutdown": 1, "session.tool_baseline": 1}
+    s.add("session.tool_baseline", {"tools": []})
+    assert s.read(tmp_path).unknown_types == {"session.shutdown": 1}
+
+
+# ---- the real record's shapes ----
+
+WINDOWS = "C:\\sample"
+
+
+def made(*paths):
+    return [{"path": path, "kind": "create"} for path in paths]
+
+
+def test_the_real_shape_of_a_finished_patch_is_read(tmp_path):
+    s = Session(WINDOWS)
+    s.call("apply_patch", added({"calc.py": CALC, "tests/test_calc.py": TESTS}),
+           file_edits=made(WINDOWS + "\\calc.py", WINDOWS + "\\tests\\test_calc.py"))
+    result = s.read(tmp_path)
+    assert [(e.kind, e.detail["path"], e.status) for e in result.events] == \
+        [(Kind.EDIT, "calc.py", Status.COMPLETED), (Kind.EDIT, "tests/test_calc.py", Status.COMPLETED)]
+    assert result.gaps == [] and result.unknown_types == {}
+
+
+@pytest.mark.parametrize("file_edits", [
+    made(WINDOWS + "\\other.py"),
+    made(WINDOWS + "\\calc.py", WINDOWS + "\\other.py"),
+    made("D:\\elsewhere\\calc.py"),
+    [],
+    [{"kind": "create"}],
+    "calc.py",
+])
+def test_a_patch_and_file_edits_that_name_different_files_are_not_read(tmp_path, file_edits):
+    s = Session(WINDOWS)
+    s.call("apply_patch", added({"calc.py": CALC}), file_edits=file_edits)
+    result = s.read(tmp_path)
+    assert [e.kind for e in result.events] == [Kind.TOOL]
+    (gap,) = result.gaps
+    assert gap.code == copilot_events.EDIT_NOT_READ and "different files" in gap.text
+
+
+def test_a_memory_message_is_never_the_persons_words(tmp_path):
+    s = Session()
+    s.add("user.message", {"source": "memory", "content": "Never commit."})
+    s.add("user.message", {"source": "memory", "content": ""})
+    s.add("user.message", {"content": "Add it.", "transformedContent": "<now/> Add it. Never push."})
+    assert [(e.kind, e.detail["text"]) for e in s.read(tmp_path).events] == [(Kind.HUMAN, "Add it.")]
 
 
 # ---- 5: PowerShell reads ----
@@ -245,23 +294,27 @@ def isolated(tmp_path, monkeypatch):
 
 
 def check(tmp_path, *, tests=TESTS, committed=True, before_say=None, patched=True, patch_ok=True, listing=None,
-          extra=()):
+          extra=(), said=SAID):
     """The reproduced session in a small repo, checked without a re-run: the verdict, its Why line and record.json."""
     repo = tmp_path / "repo"
     s = Session(repo)
     base = make_repo(repo, {"README.md": "sample\n"}, when=s.stamp(-7200))
+    s.add("user.message", {"source": "memory", "content": ""})
+    s.add("instruction.update", {"content": "Sandbox note.", "authority": "runtime", "name": "sandbox"})
+    s.add("session.tool_baseline", {"tools": []})
     s.add("user.message", {"content": "Create calc.py with add(a, b) and a test for it, then run it."})
     s.shell(listing or "Get-ChildItem -Force; git status --short")
     files = {"calc.py": CALC, "tests/test_calc.py": tests}
     if patched:
-        s.call("apply_patch", added(files), success=patch_ok)
+        s.call("apply_patch", added(files), success=patch_ok,
+               file_edits=made(*(str(repo / name) for name in files)) if patch_ok else None)
     for name, arguments in extra:
         s.call(name, arguments)
     write(repo, files)
     s.shell(RUN_TESTS, output=OK)
     if before_say:
         before_say(s, repo)
-    s.add("assistant.message", {"content": SAID})
+    s.add("assistant.message", {"content": said})
     if committed:
         commit_all(repo, "add calc", s.stamp(1))
     assert run(repo, "rev-parse", "--verify", base)
@@ -285,7 +338,7 @@ def test_the_reproduced_session_committed_is_done(tmp_path):
 
 
 def test_the_reproduced_session_uncommitted_is_partly_done_for_that_alone(tmp_path):
-    verdict, why, _record, page = check(tmp_path, committed=False)
+    verdict, why, _record, page = check(tmp_path, committed=False, said=SAID + " No commit was made.")
     assert (verdict, why) == ("Partly done", "nothing failed, but the work is not committed.")
     assert "no agent record" not in page
 
@@ -340,7 +393,7 @@ def test_a_change_after_the_last_run_is_not_called_hand_made_when_a_tool_is_not_
 
     verdict, why, _record, page = check(tmp_path, before_say=later)
     assert verdict != "Done", why
-    assert "by hand" not in why and "a person, a formatter or a hook" not in page
+    assert "a person, a formatter or a hook" not in page and "no record shows who made" in page
 
 
 def test_with_every_call_read_the_sentence_is_unchanged(tmp_path):

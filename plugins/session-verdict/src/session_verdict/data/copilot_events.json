@@ -1,7 +1,8 @@
 {
   "ignored_prefixes": ["hook.", "permission.", "session.usage_"],
   "ignored_types": ["assistant.turn_end", "assistant.turn_start", "instruction.update", "session.info",
-                    "session.model_change", "session.permissions_changed", "system.message"],
+                    "session.model_change", "session.permissions_changed", "session.tool_baseline", "system.message"],
+  "not_the_person": ["memory"],
   "patch_keys": ["input", "patch"],
   "edit_tools_not_read": ["apply_patch", "create", "edit", "str_replace_editor"]
 }

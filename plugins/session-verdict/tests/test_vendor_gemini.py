@@ -130,7 +130,7 @@ def test_unknown_types_are_kept_and_counted_and_bad_lines_are_reported():
     codes = {g.code: g for g in result.gaps}
     assert codes[gemini.UNREADABLE].affects == ("every",)
     assert codes[gemini.EXIT_NOT_RECORDED].affects == ()
-    assert "not parsed" in codes[gemini.EXIT_NOT_RECORDED].text
+    assert "does not save" in codes[gemini.EXIT_NOT_RECORDED].text
 
 
 def test_a_file_that_is_missing_or_a_folder_is_refused_with_one_gap(tmp_path):

@@ -191,7 +191,7 @@ def test_git_output_too_large_is_cant_tell_with_the_reason(tmp_path, monkeypatch
     assert check_main(repo) == 0
     text = report_text(state(tmp_path).joinpath("report.html"))
     assert text.startswith("# Session verdict: Can't tell")
-    assert "wrote more than the limit on its output" in text
+    assert "printed more than the limit" in text
 
 
 # ---- s M1: the clone's time scales with the repo, and one that still runs out is Can't tell --------------------------
@@ -259,7 +259,7 @@ def test_a_clone_that_runs_out_of_time_is_cant_tell_naming_the_size_not_partly_d
     assert check_main(repo) == 0
     text = report_text(state(tmp_path).joinpath("report.html"))
     assert text.startswith("# Session verdict: Can't tell")
-    assert "too large to copy" in text and "Partly done" not in text.splitlines()[0]
+    assert "too large" in text and "Partly done" not in text.splitlines()[0]
 
 
 def test_a_clone_that_finishes_in_time_still_gives_a_verdict(tmp_path):
@@ -409,4 +409,4 @@ def test_the_record_cap_is_named_in_the_why_line(tmp_path, monkeypatch):
     assert check_main(repo) == 0
     text = report_text(state(tmp_path).joinpath("report.html"))
     assert text.startswith("# Session verdict: Can't tell")
-    assert f"more than the {records.MAX_RECORDS} records this reads" in text
+    assert f"more than {records.MAX_RECORDS} records, so some were not read" in text

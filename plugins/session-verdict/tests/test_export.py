@@ -12,7 +12,7 @@ from session_verdict.model import Claim, Gap, Mismatch
 SNAP = Path(__file__).parent / "snapshots"
 KEYS = {"record_schema", "session_id", "tree", "head", "transcript_hashes", "events", "claims", "judgements", "reruns",
         "commands_from", "gaps", "mismatches", "verdict", "why"}
-GAP = Gap("child_unreachable", "Child session 01KX...: asked \"run the deploy dry-run\".", ("c2",), "export it",
+GAP = Gap("child_unreachable", "Linked session 01KX...: asked \"run the deploy dry-run\".", ("c2",), "export it",
           "child:session_01KXABCD")
 
 

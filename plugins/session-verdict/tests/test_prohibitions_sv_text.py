@@ -83,7 +83,7 @@ def result(prompt, *paths):
 def test_a_ban_on_a_part_of_a_file_is_never_a_break_of_the_file(sentence, path):
     found = result(sentence, f"/w/repo/{path}")
     assert broken(found) == []
-    assert found.unsure and "a part of a file" in found.unsure[0][1]
+    assert found.unsure and "part of a file" in found.unsure[0][1]
 
 
 @pytest.mark.parametrize("sentence", [

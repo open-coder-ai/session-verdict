@@ -78,8 +78,8 @@ def read(source, *, session_id: str, agent_id: str, parent_agent_id: str | None,
         gaps.append(Gap(UNREADABLE, f"{many} Goose message row{'s' if many != 1 else ''} could not be read and "
                                     f"{'were' if many != 1 else 'was'} not used.", ("every",), None, None))
     if version is not None and version != SCHEMA_VERSION:
-        gaps.append(Gap(SCHEMA_DIFFERS, f"The database is schema version {version}; this reader was built from "
-                                        f"version {SCHEMA_VERSION}.", (), None, None))
+        gaps.append(Gap(SCHEMA_DIFFERS, (f"The database format is version {version}; this check was built for version "
+                                        f"{SCHEMA_VERSION}."), (), None, None))
     digest = hashlib.sha256(json.dumps([list(row) for _, row in rows], default=str).encode("utf-8")).hexdigest()
     result = ReadResult(records=[], unreadable_lines=unreadable, held_last_line=False, sha256=digest)
     return FileEvents(events=builder.events(), version=None, gaps=gaps, unknown_types=dict(builder.unknown),

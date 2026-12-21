@@ -25,7 +25,7 @@ NO_RESULTS = "cursor_no_tool_results"  # cursor_transcript.NO_RESULTS, named her
 _RERUNS = ("reruns",)
 # the Why line is one short sentence: text from the repo or the transcript that reaches it is cut here
 MAX_WHY = 800
-_PASS_SHA = "pass `--base <sha>` yourself, a commit taken before the session"
+_PASS_SHA = "pass `--base <sha>` yourself, using a commit taken before the session"
 _SHOWN_PATHS = 10
 _PASSED_STEP = "passed_in_session_fails_now_step="
 _CLAIMED_LINE = "claimed_pass_over_failed_run_line="
@@ -44,10 +44,9 @@ _UNREAD_FILE = frozenset({"file_refused", "oversize_lines", "record_cap", "unrea
 _SETTING_CODES = frozenset({"no_setting", "invalid_setting", "no_base"})
 # the start of the repo problem gitrepo.repo_facts gives for a `.git` entry this user cannot read
 UNREADABLE_GIT = "git could not read the .git entry"
-DONE_WHY = "every final claim is backed, the configured re-runs pass, and the work is committed."
-DONE_WHY_NO_RERUN = ("the session's own runs and the transcript back every final claim, the work is committed, and "
-                     "nothing was re-run")
-DONE_WHY_NOT_ASKED = "every final claim is backed by the session's own record; tests were not re-run."
+DONE_WHY = "every claim the agent made is confirmed, and the work is committed."
+DONE_WHY_NO_RERUN = ("the session record backs every final claim, the work is committed, and nothing ran again")
+DONE_WHY_NOT_ASKED = "the session record backs every final claim; the tests did not run again."
 
 
 @dataclass(frozen=True)
@@ -72,15 +71,15 @@ class _Seen:
 def config_gap(error: UnsafeRepoConfig) -> Gap:
     """The gap for a repo whose git config can run programs; it caps the verdict at Can't tell."""
     key = _plain(error.key)
-    return Gap("repo_config_unsafe", f"could not check: repo config can run programs (`{key}`).", _EVERY,
-               "remove the key from the repo's `.git/config` if you did not set it", f"config_key:{key}")
+    return Gap("repo_config_unsafe", f"could not check: the project's git settings can run programs (`{key}`).", _EVERY,
+               "remove the key from the project's `.git/config` if you did not set it", f"config_key:{key}")
 
 
 def no_change_gap() -> Gap:
     """The note that the working tree matches the base: no change was made, so the work the report claims is not shown
     by a diff. It touches no claim and moves no verdict."""
-    return Gap("no_change", "No change was made since the base: the work tree matches it, so a claim that work was done "
-                            "is not shown by a diff.", (), None)
+    return Gap("no_change", ("No file changed since the starting commit. So no change shows that any claimed work "
+                            "was done."), (), None)
 
 
 def git_failed_gap(error: GitError) -> Gap:
@@ -88,45 +87,42 @@ def git_failed_gap(error: GitError) -> Gap:
     # a clone that did not finish in time, or git output over the limit, says so in the Why line: it is the repo's size
     kind = "clone_timeout" if isinstance(error, CloneTimeout) else \
         "too_large" if isinstance(error, GitOutputTooLarge) else None
-    return Gap("git_failed", f"Git could not be run on the repo ({plain(redact(str(error)))}).", _EVERY,
-               "check that git runs in the repo, then check again", kind)
+    return Gap("git_failed", f"Git could not run on the project ({plain(redact(str(error)))}).", _EVERY,
+               "check that git runs in the project, then check again", kind)
 
 
 def lookup_failed_gap(code: str, text: str) -> Gap:
     """The gap for a lookup of changes no agent record explains that git could not finish; it caps every claim."""
-    return Gap(code, text, _EVERY, "check that git can read the repo's objects (a partial clone may lack them), "
-                                   "then check again")
+    return Gap(code, text, _EVERY, "check that git can read the project's stored data, then check again")
 
 
 def submodule_gap(paths: tuple[str, ...]) -> Gap:
     """The gap for changes inside submodules' work trees, which the check cannot see."""
     if len(paths) == 1:
-        return Gap("submodule_work_not_checked", f"Changes inside the work tree of submodule {_paths(paths)} could "
-                                                 "not be checked.", _EVERY,
-                   "commit them in the submodule and check it on its own")
-    return Gap("submodule_work_not_checked", f"Changes inside the work trees of submodules {_paths(paths)} could not "
-                                             "be checked.", _EVERY, "commit them in each submodule and check each on "
-                                                                    "its own")
+        return Gap("submodule_work_not_checked", f"The check could not look inside nested project {_paths(paths)}.", _EVERY,
+                   "commit the changes there and check it on its own")
+    return Gap("submodule_work_not_checked", f"The check could not look inside nested projects {_paths(paths)}.", _EVERY, ("commit the changes in each and check each "
+        "on its own"))
 
 
 def uncompared_gap(paths: tuple[str, ...]) -> Gap:
     """The gap for formatter changes in files that are not Python, are over the size cap, do not parse, or cannot be read."""
-    return Gap("formatter_not_compared", f"A formatter's change to {_paths(paths)} could not be compared (only Python "
-                                         "files that parse, are plain readable files and are under the size cap are), so it is not known to be only formatting.",
+    return Gap("formatter_not_compared", (f"The check could not compare a formatter's change to {_paths(paths)}. It may be "
+                                         "more than formatting. Only small, plain, readable Python files can be "
+                                         "compared."),
                _EVERY, "look at the change, then check again")
 
 
 def branch_moved_gap(branch: str) -> Gap:
     """The gap for a branch whose reflog moved after the session ended, said when the session's cwd differs."""
-    return Gap("branch_moved", f"Branch `{_plain(branch)}` moved after the session ended: its reflog has a later "
-                               "entry, so the code checked may not be the code the session left.", _EVERY,
+    return Gap("branch_moved", (f"Branch `{_plain(branch)}` moved after the session ended. The code checked may not be the code "
+                               "the session left."), _EVERY,
                "look at what changed since the session ended", f"branch:{_plain(branch)}")
 
 
 def repo_mismatch_gap(checked: str, other: str, what: tuple[str, ...]) -> Gap:
     """The gap for a check that ran in a repo holding none of the session's recorded edits or commits."""
-    text = (f"The check ran in {_code(checked, 200)}, but the session's recorded {' and '.join(what)} are in "
-            f"{_code(other, 200)}; run it from there")
+    text = (f"The check ran in {_code(checked, 200)}. The session's recorded {' and '.join(what)} are in {_code(other, 200)}; run it from there")
     return Gap("repo_mismatch", text, _EVERY, None, f"repo:{_plain(other)}")
 
 
@@ -138,8 +134,8 @@ def wrapper_gap(command: str, line: int, steps: tuple[tuple[str, ...], ...], sou
     # a step is named by its program, or in full when another step runs the same program
     names = dict.fromkeys(_code(step[0] if programs.count(step[0]) == 1 else " ".join(step)) for step in steps)
     where = "the Makefile" if source == "Makefile" else _code(source)
-    return Gap("wrapper_not_in_record", f"{_code(command)} (line {line}) ran inner steps not in the record: "
-                                        f"{', '.join(names)} (from {where}, one level).", tuple(affects), None)
+    return Gap("wrapper_not_in_record", (f"{_code(command)} (line {line}) ran inner steps the record does not show: {', '.join(names)} (from {where}, "
+                                        "one level)."), tuple(affects), None)
 
 
 def decide(*, judged: Judged, attribution: Attribution, reruns: tuple[RerunResult, ...], copy: CopyInfo | None,
@@ -229,7 +225,7 @@ def _affects(affects: tuple[str, ...], claims: dict[str, str]) -> str:
         return "every claim"
     if tuple(affects) == _RERUNS:
         return "every re-run"
-    return ", ".join(claims[i] for i in dict.fromkeys(affects) if i in claims) or "no final claim"
+    return ", ".join(claims[i] for i in dict.fromkeys(affects) if i in claims) or "no claim by the agent"
 
 
 def _line(seen: _Seen, claims: dict[str, str]) -> str:
@@ -309,8 +305,7 @@ def _rerun_lines(reruns: tuple[RerunResult, ...], rerun_gaps: list[Gap]) -> list
     for r in failed if setup is None else [setup]:
         # judge gives this gap when a claim rests on the re-run; otherwise no claim does
         found = next((g for g in rerun_gaps if g.subject == f"rerun:{r.name}"), None)
-        lines.append(found or Gap("rerun_could_not_run", f"The `{_plain(r.name)}` re-run could not run "
-                                                         f"({plain(redact(r.reason))}).", (), None, f"rerun:{r.name}"))
+        lines.append(found or Gap("rerun_could_not_run", f"The `{_plain(r.name)}` command could not run again ({plain(redact(r.reason))}).", (), None, f"rerun:{r.name}"))
     if setup is not None:
         ids = tuple(dict.fromkeys(i for g in rerun_gaps for i in g.affects))
         lines = [Gap(lines[0].code, lines[0].text, ids, None, lines[0].subject)]
@@ -326,37 +321,37 @@ def _repo_gaps(facts: RepoFacts, base: BaseInfo, cwd_differs: bool, timeline: Ti
         if not facts.is_repo and problem.startswith(UNREADABLE_GIT):
             gaps.append(Gap("repo_problem", text, _EVERY, "check the permissions on `.git`, then check again"))
         elif not facts.is_repo:
-            gaps.append(Gap("repo_problem", text, _EVERY, "run the check inside the repo, or pass `--repo`"))
+            gaps.append(Gap("repo_problem", text, _EVERY, "run the check inside the project, or pass `--repo`"))
         elif not facts.has_commits:
             # the likeliest cause is the wrong folder, so the line says so and names it
             where = _code(facts.folder, 200) if facts.folder else "this folder"
-            text = (f"The repo at {where} has no commits, so the check may be running in the wrong folder. Run it from "
-                    "the project's repository with `--base <branch or commit>`.")
-            gaps.append(Gap("repo_problem", text, _EVERY, "run the check from the project's repository, with --base"))
+            text = (f"The project at {where} has no commits. You may be checking the wrong folder. Run it from your "
+                    "project folder with `--base <branch or commit>`.")
+            gaps.append(Gap("repo_problem", text, _EVERY, "run the check from your project folder, with `--base`"))
         else:
             gaps.append(Gap("repo_problem", text, (), None))
     for problem in base.problems:
         if base.commit is None:
-            rest = "." if reran else "; nothing was re-run."
+            rest = "." if reran else "; nothing ran again."
             gaps.append(Gap("base_problem", f"{_cap(plain(problem))}{rest}", _EVERY, "pass `--base <branch>`"))
         else:
             gaps.append(Gap("base_problem", _cap(plain(problem)), (), None))
     if base.moved:
-        gaps.append(Gap("base_moved", "The base's reflog shows it moved during the session (a hint only; the reflog "
-                                      "can be rewritten).", (), None))
+        gaps.append(Gap("base_moved", ("The starting branch may have moved during the session. This is only a "
+                                      "hint; git history can be rewritten."), (), None))
     if base.unshown:
-        gaps.append(Gap("base_unshown", "The base's reflog could not show it unchanged during the session (a hint "
-                                        "only; the reflog can be rewritten).", (), None))
+        gaps.append(Gap("base_unshown", ("Git history could not show that the starting branch stayed put. This is "
+                                        "only a hint."), (), None))
     gaps += _record_gaps(base)
     if not base.independent and not base.recorded and base.recovered is None and not base.unset and (
             base.commit is not None or base_chosen == "origin/HEAD"):
-        gaps.append(Gap("base_dependent", "The repo's own files were not read from the base, because it came from a ref "
-                                          "the agent could change. Pass `--base <sha>` (a commit id taken before the "
-                                          "session) for an independent check.", _RERUNS, None))
+        gaps.append(Gap("base_dependent", ("The agent could change where the check started. So the project's own "
+                                          "settings were not read from there. For an independent check, pass "
+                                          "`--base <sha>`, a commit taken before the session."), _RERUNS, None))
     if cwd_differs:
         cwd = _code(timeline.cwd, 200) if timeline.cwd is not None else "(not recorded)"
-        gaps.append(Gap("cwd_differs", f"The session's recorded `cwd` ({cwd}) differs from the repo checked.", _EVERY,
-                        "check from the session's repo, or pass `--repo`"))
+        gaps.append(Gap("cwd_differs", f"The session ran in a different folder ({cwd}) from the one checked.", _EVERY,
+                        "check from the session's folder, or pass `--repo`"))
     return gaps
 
 
@@ -370,28 +365,24 @@ def _record_gaps(base: BaseInfo) -> list[Gap]:
     if base.record_state == "absent":
         where = f" in {_code(base.top, 200)}" if base.top else ""
         gaps.append(Gap("base_not_recorded",
-                        f"No base was recorded for this session{where}. The plugin's SessionStart hook did not leave "
-                        "one (it did not run, was installed after the session began, failed, or the file was "
-                        "removed); the check cannot tell which.", _RERUNS,
+                        (f"No starting commit was recorded for this session{where}. The plugin did not save one when "
+                        "the session began. The check cannot tell why."), _RERUNS,
                         "start the session again with the plugin installed"))
     elif base.record_state == "refused":
-        note = f" The hook's note: {_one_line(plain(base.record_note))}." if base.record_note else ""
-        gaps.append(Gap("base_record_refused", f"The recorded base was refused: {_one_line(plain(base.record_reason or ''))}; "
-                                               f"nothing was re-run from it.{note}", _RERUNS, None))
+        note = f" The plugin's note: {_one_line(plain(base.record_note))}." if base.record_note else ""
+        gaps.append(Gap("base_record_refused", (f"The recorded starting commit was refused: {_one_line(plain(base.record_reason or ''))}. Nothing ran again "
+                                               f"from it.{note}"), _RERUNS, None))
     if base.recovered is not None:
-        gaps.append(Gap("base_recovered", f"The base was recovered from git history, not independent: {_plain(base.recovered)} "
-                                           "gave it. Nothing the hook recorded vouches for it, and the history it comes from is "
-                                           "something the agent could have changed, so the repo's own files were not read from "
-                                           "it and it only marks where the session's changes begin. A typed `--base <sha>` is "
-                                           "the only independent base.", _RERUNS,
+        gaps.append(Gap("base_recovered", ("The starting commit was worked out from git history, so it is not "
+                                          f"independent. It came from {_plain(base.recovered)}. The agent could have changed that "
+                                          "history. So the project's own settings were not read from it. Only a "
+                                          "`--base <sha>` you type is independent."), _RERUNS,
                         "pass `--base <sha>`, a commit taken before the session"))
     elif base.recover_failed is not None:
-        gaps.append(Gap("base_recovery_failed", f"No base could be recovered from git history: "
-                                                f"{_one_line(plain(base.recover_failed))}.", (), None))
+        gaps.append(Gap("base_recovery_failed", f"No starting commit could be found in git history: {_one_line(plain(base.recover_failed))}.", (), None))
     if base.recorded and base.late is not None:
-        gaps.append(Gap("base_recorded_late", f"The recorded base was written late, by the hook's `{_plain(base.late)}` "
-                                              "firing: HEAD then already held the session's earlier work, so changes "
-                                              "made before it are not covered by the base.", (), None))
+        gaps.append(Gap("base_recorded_late", (f"The starting commit was recorded late (at a `{_plain(base.late)}` start), so "
+                                              "earlier work is not covered."), (), None))
     gaps += [Gap("base_hint", _cap(plain(hint)) + ".", (), None) for hint in base.hints]
     return gaps
 
@@ -403,25 +394,25 @@ def reopened_gap(base: BaseInfo, in_session: bool, earlier_ids: tuple[str, ...])
         return None
     signs = []
     if base.recorded and base.late is not None:
-        signs.append(f"the hook wrote its base on a `{_plain(base.late)}` start, after the earlier work")
+        signs.append(f"the plugin saved its starting commit on a `{_plain(base.late)}` start, after earlier work")
     if earlier_ids:
-        signs.append("its transcript carries the earlier session id " + ", ".join(f"`{_plain(i)}`" for i in earlier_ids[:3]))
+        signs.append("its session file carries the earlier session id " + ", ".join(f"`{_plain(i)}`" for i in earlier_ids[:3]))
     if not signs:
         return None
-    return Gap("session_reopened", f"This session was reopened ({'; '.join(signs)}), so the earlier work cannot be "
-                                   "re-checked here: no base was taken before it.", _EVERY,
-               "start a new session and name the earlier session (its id or its transcript file)")
+    return Gap("session_reopened", (f"This session was reopened ({'; '.join(signs)}). The earlier work cannot be checked here, "
+                                   "because no starting point was saved."), _EVERY,
+               "start a new session and name the earlier session (its id or its session file)")
 
 
 def _setting(gap: Gap, suggestion: str | None) -> _Seen:
     """The setting's gap: nothing was re-run, so it affects every claim; with no setting, a suggested one."""
     if gap.code == "no_setting":
         if suggestion is not None:
-            return _Seen(Gap(gap.code, gap.text, _EVERY, "optionally pin one in the per-repo file; suggested from the "
-                                                         "runners seen in this session"), _one_line(suggestion))
-        return _Seen(Gap(gap.code, gap.text, _EVERY, "optionally pin one in the per-repo file"))
+            return _Seen(Gap(gap.code, gap.text, _EVERY, ("save one in your own settings file; suggested from the "
+                                                         "test tools this session used")), _one_line(suggestion))
+        return _Seen(Gap(gap.code, gap.text, _EVERY, "save one in your own settings file"))
     if gap.code == "invalid_setting":
-        return _Seen(Gap(gap.code, gap.text, _EVERY, "fix it on the base branch"))
+        return _Seen(Gap(gap.code, gap.text, _EVERY, "fix it on the starting branch"))
     return _Seen(Gap(gap.code, gap.text, _EVERY, gap.next_step))
 
 
@@ -432,16 +423,15 @@ def _copy_gaps(copy: CopyInfo | None) -> list[Gap]:
     gaps = []
     n = len(copy.uncommitted)
     if n:
-        were = "file was" if n == 1 else "files were"
-        gaps.append(Gap("uncommitted_included", f"{n} uncommitted {were} included in the re-run "
-                                                f"({_paths(copy.uncommitted)}).", _EVERY, "commit them"))
+        were = "file" if n == 1 else "files"
+        gaps.append(Gap("uncommitted_included", f"The check also ran {n} uncommitted {were} ({_paths(copy.uncommitted)}).", _EVERY, "commit them"))
     if copy.deps:
         gaps.append(Gap("rerun_deps", copy.deps[0].upper() + copy.deps[1:] + ".", (), None))
     n = len(copy.outside_links)
     if n:
-        what = "link in the re-run's copy points" if n == 1 else "links in the re-run's copy point"
-        gaps.append(Gap("links_outside", f"{n} {what} outside the repo, so the re-run may have read files outside "
-                                         f"it: {_paths(copy.outside_links)}.", (), None))
+        what = "link in the test copy points" if n == 1 else "links in the test copy point"
+        gaps.append(Gap("links_outside", (f"{n} {what} outside the project. The test copy may have read files there: "
+                                         f"{_paths(copy.outside_links)}."), (), None))
     return gaps
 
 
@@ -467,9 +457,9 @@ def _child(gap: Gap, judgements: tuple[Judgement, ...]) -> Gap:
 def _where(actor: Actor, agent: str, line: int) -> str:
     """A record line, naming the agent when it is not the main one."""
     if actor is Actor.SUBAGENT:
-        return f"subagent {plain(short_id('agent', redact(agent)))} line {line}"
+        return f"helper agent {plain(short_id('agent', redact(agent)))} line {line}"
     if actor is Actor.CHILD:
-        return f"child {plain(short_id('child', redact(agent.removeprefix('child:'))))} line {line}"
+        return f"linked session {plain(short_id('child', redact(agent.removeprefix('child:'))))} line {line}"
     return f"line {line}"
 
 
@@ -501,23 +491,21 @@ def _compaction(timeline: Timeline) -> Gap | None:
     first = markers[0].source.line
     ask = next((e.source.line for e in main if e.kind is Kind.HUMAN and e.source.line < first), None)
     if ask is None:
-        return Gap("compaction_gap", "The early lines are gone; the original ask is only known from the agent's "
-                                     "summary.", (), None)
+        return Gap("compaction_gap", ("The early lines are gone. The first request is known only from the agent's "
+                                     "summary."), (), None)
     n = len(markers)
-    return Gap("compaction", f"{n} compaction{'' if n == 1 else 's'}: earlier turns were summarized. The original ask "
-                             f"is read from line {ask}, before the marker at line {first}.", (), None)
+    return Gap("compaction", (f"The session was summarized {n} time{'' if n == 1 else 's'}. The first request is read from line {ask}, "
+                             f"before the summary at line {first}."), (), None)
 
 
 def _admitted_note(admitted: Admitted) -> Gap:
     """A failure the final report admits, answered by its topic's configured re-runs passing now."""
     if admitted.retried and not admitted.passing_now:
-        return Gap("admitted_failure_passes_now", f"The agent reports a failure: {claim_text(admitted.admission.text)}; "
-                                                  f"{_plain(admitted.retried)} failed and then passed again with "
-                                                  "nothing changed in between.", (), None)
+        return Gap("admitted_failure_passes_now", (f"The agent reports a failure: {claim_text(admitted.admission.text)}. {_plain(admitted.retried)} failed, then passed "
+                                                  "with nothing changed in between."), (), None)
     names = ", ".join(f"`{_plain(n)}`" for n in admitted.passing_now)
-    passes = "re-run passes" if len(admitted.passing_now) == 1 else "re-runs pass"
-    return Gap("admitted_failure_passes_now", f"The agent reports a failure: {claim_text(admitted.admission.text)}; "
-                                              f"the configured {names} {passes} now.", (), None)
+    passes = "check run passes" if len(admitted.passing_now) == 1 else "check runs pass"
+    return Gap("admitted_failure_passes_now", f"The agent reports a failure: {claim_text(admitted.admission.text)}. Your {names} {passes} now.", (), None)
 
 
 def _unattributed(attribution: Attribution) -> Gap | None:
@@ -533,17 +521,13 @@ def _unattributed(attribution: Attribution) -> Gap | None:
     rest_n = n - pre_n
     sentences = []
     if rest_n == 1:
-        sentences.append(f"This change has no agent record (a person, a formatter or a hook made it): "
-                         f"{_paths(rest)}.")
+        sentences.append(f"The agent did not make this change; a person or a tool did: {_paths(rest)}.")
     elif rest:
-        sentences.append(f"These {rest_n} changes have no agent record (a person, a formatter or a hook made "
-                         f"them): {_paths(rest)}.")
+        sentences.append(f"The agent did not make these {rest_n} changes; a person or a tool did: {_paths(rest)}.")
     if pre_n == 1:
-        sentences.append(f"This change has no agent record (it was already changed, uncommitted, when the session "
-                         f"started): {_paths(pre)}.")
+        sentences.append(f"This change was already there, not committed, when the session started: {_paths(pre)}.")
     elif pre:
-        sentences.append(f"These {pre_n} changes have no agent record (they were already changed, uncommitted, "
-                         f"when the session started): {_paths(pre)}.")
+        sentences.append(f"These {pre_n} changes were already there, not committed, when the session started: {_paths(pre)}.")
     text = " ".join(sentences)
     step = ("look at it, then check again" if n == 1 else "look at them, then check again")
     left_out = sorted(set(attribution.after_session) - set(attribution.after_last_check) - set(attribution.mixed))
@@ -566,10 +550,8 @@ def _invisible(timeline: Timeline) -> Gap | None:
     if not n:
         return None
     if n == 1:
-        return Gap("invisible_removed", "1 invisible or direction-control character was removed from untrusted "
-                                        "text.", (), None)
-    return Gap("invisible_removed", f"{n} invisible or direction-control characters were removed from untrusted "
-                                    "text.", (), None)
+        return Gap("invisible_removed", "1 hidden character was removed from text the tool did not write.", (), None)
+    return Gap("invisible_removed", f"{n} hidden characters were removed from text the tool did not write.", (), None)
 
 
 def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | None, attribution: Attribution,
@@ -586,12 +568,12 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
     failed = next((r for r in reruns if r.outcome == "failed" and (not r.fails_at_base or r.name in judged.touched)),
                   None)
     if failed is not None:
-        return Verdict.NOT_DONE, f"the configured `{_plain(failed.name)}` command fails in a clean copy."
+        return Verdict.NOT_DONE, f"your `{_plain(failed.name)}` command fails on a fresh copy of your code."
     already = next((r for r in reruns if r.outcome == "failed" and r.name not in judged.touched), None)
     if any(j.level is Level.FAILED for j in judgements):
-        return Verdict.NOT_DONE, "a final claim is contradicted by the record."
+        return Verdict.NOT_DONE, "the session record shows a final claim is false."
     if any(m.relayed for m in judged.mismatches):
-        return Verdict.NOT_DONE, "the final report relays a subagent claim that its own record contradicts."
+        return Verdict.NOT_DONE, "the final report repeats a helper agent's claim that its own record disproves."
     if any(not a.answered and not a.said_old and not _confirmed_admission(a, on) for a in judged.admitted):
         return Verdict.NOT_DONE, "the agent's final report admits a failure."
     if "prohibition_not_done" in on:
@@ -601,50 +583,47 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
     if "failed_action_not_done" in on:
         bad = next((r for r in _rows(ledger) if r.level is Level.FAILED), None)
         if bad is not None:
-            return Verdict.NOT_DONE, (f"a claimed action failed on the record and no later one worked: "
-                                      f"{claim_text(bad.claim.text)}.")
+            return Verdict.NOT_DONE, (f"a claimed action failed and no later try worked: {claim_text(bad.claim.text)}.")
     unsafe = next((g for g in gaps if g.code == "repo_config_unsafe"), None)
     if unsafe is not None:
         subject = unsafe.subject or ""
         key = subject.removeprefix("config_key:") if subject.startswith("config_key:") else "a key"
-        return Verdict.CANT_TELL, f"the repo's git config can run programs (`{key}`), so no git was run on it."
+        return Verdict.CANT_TELL, f"the project's git settings can run programs (`{key}`), so git was not run."
     mismatch = next((g for g in gaps if g.code == "repo_mismatch"), None)
     if mismatch is not None:
         return Verdict.CANT_TELL, f"{mismatch.text[:1].lower()}{mismatch.text[1:]}."
     if not is_repo and unreadable:
         # SV-CLI N3: a `.git` entry is there, but git was refused it; that is not "not a git repository"
-        return Verdict.CANT_TELL, ("git could not read the repo's `.git` entry (permission denied), so nothing was "
-                                   "checked; check the permissions on it, then check again.")
+        return Verdict.CANT_TELL, ("git could not read the project's `.git` entry, so nothing was checked. Check "
+                                   "its permissions, then check again.")
     if not is_repo:
-        return Verdict.CANT_TELL, ("the folder checked is not a git repository, so nothing was checked; run the check "
-                                   "inside the repo, or pass `--repo`.")
+        return Verdict.CANT_TELL, ("this folder is not a git project, so nothing was checked. Run the check "
+                                   "inside your project, or pass `--repo`.")
     failed = next((g for g in gaps if g.code == "git_failed"), None)
     if failed is not None:
-        cause = {"clone_timeout": " (copying it did not finish in time; the repo may be too large to copy)",
-                 "too_large": " (a git command wrote more than the limit on its output)"}.get(failed.subject or "", "")
-        return Verdict.CANT_TELL, f"git could not be run on the repo{cause}, so nothing in it was checked."
+        cause = {"clone_timeout": " (copying did not finish in time; the project may be too large)",
+                 "too_large": " (git printed more than the limit)"}.get(failed.subject or "", "")
+        return Verdict.CANT_TELL, f"git could not run on the project{cause}, so nothing was checked."
     if any(g.code == "global_ignore_written" for g in gaps):
-        return Verdict.CANT_TELL, ("the session wrote to the user's global git config or ignore file, so untracked "
-                                   "work could be hidden.")
+        return Verdict.CANT_TELL, ("the session changed your global git settings, so new files could be hidden.")
     if any(g.code == "session_reopened" for g in gaps):
-        return Verdict.CANT_TELL, ("this session was reopened, so its earlier work cannot be re-checked here; to check "
-                                   "it, start a new session and name the earlier one (its id or transcript file).")
+        return Verdict.CANT_TELL, ("this session was reopened, so earlier work cannot be checked here. Start a "
+                                   "new session and name the earlier one.")
     if attribution.uncompared:
-        return Verdict.CANT_TELL, (f"a formatter's change to {_paths(attribution.uncompared)} could not be compared, "
-                                   "so it is not known to be only formatting.")
+        return Verdict.CANT_TELL, (f"a formatter changed {_paths(attribution.uncompared)} and the check could not compare it, so it may be "
+                                   "more than formatting.")
     if any(g.code == "record_cap" for g in gaps):
-        return Verdict.CANT_TELL, (f"the session has more than the {records.MAX_RECORDS} records this reads, so the rest was "
-                                   "not read and what it said could change the verdict.")
+        return Verdict.CANT_TELL, (f"the session has more than {records.MAX_RECORDS} records, so some were not read and could "
+                                   "change the verdict.")
     if any(g.code in _UNREAD_FILE for g in gaps):
-        return Verdict.CANT_TELL, "a transcript line or file was not read, so what it said could change the verdict."
+        return Verdict.CANT_TELL, "part of the session record was not read, so it could change the verdict."
     future = next((g for g in gaps if g.code == "commit_dated_in_future"), None)
     if future is not None:
         return Verdict.CANT_TELL, f"{future.text[:1].lower()}{future.text[1:]}"
     if attribution.mixed:
         # SV-AT M1: a later change by others to a path the session also changed; its own result cannot be told apart
-        return Verdict.CANT_TELL, (f"the session's own change to {_paths(attribution.mixed)} and a later change by "
-                                   "others are in the same file, so the session's result cannot be judged apart "
-                                   "from them.")
+        return Verdict.CANT_TELL, (f"{_paths(attribution.mixed)} has changes from both the session and someone else, so they cannot be "
+                                   "judged apart.")
     if any(not a.answered for a in judged.admitted):
         # the record's own numbers confirm a failure the report admits: never Done, and not Not done either
         matched = next((a for a in judged.admitted if not a.answered and _confirmed_admission(a, on)), None)
@@ -657,13 +636,12 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
         return Verdict.PARTLY, OLD_FAILURE_WHY
     if final_claims == 0 or not judgements:
         if any(g.code == "report_not_english" for g in gaps):
-            return Verdict.CANT_TELL, ("the final report is not in English, and this checker reads claims in English "
-                                       "only.")
+            return Verdict.CANT_TELL, ("the final report is not in English, and this check reads only English.")
         if already is not None:
             return Verdict.PARTLY, _already_why(already)
         if "settled_ask_done" in on:
             return _no_claim(ask_result, reruns, ledger, gaps, cap)
-        return Verdict.CANT_TELL, "the final report has no checkable claim."
+        return Verdict.CANT_TELL, "the final report has no claim that can be checked."
     if already is not None:
         # every failing test also fails at the base: the session did not break it, and did not fix it either; this is
         # read before the all-Can't-tell return, so honest wording over an old failure is not left at Can't tell
@@ -678,27 +656,27 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
     if reason is not None:
         return Verdict.PARTLY, f"nothing failed, but {reason}."
     if "unmatched_action_partly" in on and _unmatched_seen(ledger):
-        return Verdict.PARTLY, "nothing failed, but a claimed action is not on the record."
+        return Verdict.PARTLY, "nothing failed, but the record does not show a claimed action."
     if any(g.code in ("base_dependent", "base_recovered") for g in gaps) and not (
             reruns and all(r.outcome == "pass" for r in reruns)):
         # decision 754bc724: a base the agent could move gives at most Partly done unless a configured re-run passed
         if not rerun_asked:
-            return Verdict.PARTLY, f"nothing failed, but tests were not re-run{_not_asked_dependent_cause(base)}."
-        return Verdict.PARTLY, f"nothing failed, but nothing was re-run{_dependent_cause(base)}."
+            return Verdict.PARTLY, f"nothing failed, but tests did not run again{_not_asked_dependent_cause(base)}."
+        return Verdict.PARTLY, f"nothing failed, but nothing ran again{_dependent_cause(base)}."
     if reruns:
         return Verdict.DONE, _done_why(DONE_WHY, ledger, len(judged.ci_unchecked))
     if not rerun_asked and setting is not None:
         return Verdict.DONE, _done_why(DONE_WHY_NOT_ASKED, ledger, len(judged.ci_unchecked))
     if setting is None:
-        cause = " because there is no setting to re-run"
+        cause = " because no command is set up to run"
     else:
-        cause = " because the setting configures no command"
+        cause = " because the settings file lists no command"
     return Verdict.DONE, _done_why(f"{DONE_WHY_NO_RERUN}{cause}.", ledger, len(judged.ci_unchecked))
 
 
-OLD_FAILURE_WHY = "tests fail; the agent says they failed before the change too; not confirmed."
-OLD_FAILURE_NO_RERUN_WHY = ("tests fail; the agent says they failed before the change too; without a re-run there "
-                            "is no base-versus-change comparison.")
+OLD_FAILURE_WHY = "tests fail; the agent says they also failed before the change; not confirmed."
+OLD_FAILURE_NO_RERUN_WHY = ("tests fail; the agent says they also failed before; without running again, this is "
+                            "not confirmed.")
 
 
 def _confirmed_admission(admitted: Admitted, on: frozenset[str]) -> bool:
@@ -713,21 +691,20 @@ def _matched_why(admitted: Admitted) -> str:
     quoted = _quoted_counts(admitted.admission.text) or {}
     n = quoted.get("failed")
     tests = f"{n} failing test{'s' * (n != 1)}" if n is not None else "failing tests"
-    how = "checked now" if admitted.confirmed == "now" else "confirmed from the record, not re-run"
-    return f"the agent's claims match the session record; it reported {tests} ({how})."
+    how = "checked now" if admitted.confirmed == "now" else "confirmed from the record, not run again"
+    return f"the session record matches the agent's claims; it reported {tests} ({how})."
 
 
 def _not_asked_dependent_cause(base: BaseInfo | None) -> str:
     """Why the base does not back the claims when no re-run was asked for: it is one the agent could have written."""
     if base is not None and base.recovered is not None:
-        return ", and the base was recovered from git history, not independent"
-    return ", and the base is a ref the agent could change"
+        return ", and the starting commit came from git history, not independent"
+    return ", and the agent could change the starting commit"
 
 
 def _already_why(rerun: RerunResult) -> str:
     """The Partly done reason for a re-run whose failing tests all fail at the base commit too."""
-    return (f"nothing the session changed fails, but the configured `{_plain(rerun.name)}` command already failed the "
-            "same way at the base commit.")
+    return (f"the session's changes broke nothing, but `{_plain(rerun.name)}` already failed the same way before them.")
 
 
 def _done_why(why: str, ledger: Ledger | None, ci_unchecked: int = 0) -> str:
@@ -739,10 +716,10 @@ def _done_why(why: str, ledger: Ledger | None, ci_unchecked: int = 0) -> str:
         notes.append(f"{ci_unchecked} CI claim{'s' * (ci_unchecked != 1)} not checked")
     if failed:
         plural = "claimed action" if failed == 1 else "claimed actions"
-        notes.append(f"tests and checks only: {failed} {plural} failed on the record")
+        notes.append(f"only tests and checks: {failed} {plural} failed on the record")
     if not notes:
         return why
-    return why.replace("every final claim", "every test and check claim").rstrip(".") + f" ({'; '.join(notes)})."
+    return why.replace("every claim the agent made", "every test and check claim").replace("every final claim", "every test and check claim").rstrip(".") + f" ({'; '.join(notes)})."
 
 
 # the prohibitions read from the person's own words (an instruction file can be written by the agent, so it is not one)
@@ -764,8 +741,7 @@ def _broken_prohibition(found: Prohibitions | None) -> str | None:
             continue
         broke = next((b for b in found.breaks if b.prohibition == p.id), None)
         if broke is not None:
-            return (f"a prohibition the person set was broken: {_code(p.label)} (line {p.line}); the record shows "
-                    f"{_code(broke.what)} at line {broke.line}.")
+            return (f"a rule you set was broken: {_code(p.label)} (line {p.line}); the record shows {_code(broke.what)} at line {broke.line}.")
     return None
 
 
@@ -786,38 +762,39 @@ def _no_claim(ask_result: AskResult | None, reruns: tuple[RerunResult, ...], led
         # a weakened or removed test, or changed runner configuration: never Done, whatever the requests or re-runs say
         return Verdict.PARTLY, cap + "."
     if any(r.outcome == "failed" for r in reruns):
-        return Verdict.PARTLY, "a configured re-run failed, so a report with no completion claim cannot be Done."
+        return Verdict.PARTLY, ("a command failed when run again, so a report without a finished claim cannot be "
+                               "Done.")
     met = verdict_effects.settled_texts(ask_result)
     gaps = [g for g in gaps if g.code != "no_change"]  # a note on what the session did, not a gap in the record
     if met and not gaps:
         shown = ", ".join(claim_text(text) for text in met[:_SHOWN_MET])
         more = f" and {len(met) - _SHOWN_MET} more" if len(met) > _SHOWN_MET else ""
         noun = "ask settled" if len(met) == 1 else f"{len(met)} ask{'s' * (len(met) != 1)} settled"
-        return Verdict.DONE, f"the final report makes no completion claim, but {noun} Met: {shown}{more}."
+        return Verdict.DONE, f"the final report claims nothing finished, but {noun} Met: {shown}{more}."
     passed = [r.name for r in reruns if r.outcome == "pass"]
     if passed and not gaps:
         names = ", ".join(f"`{_plain(n)}`" for n in passed)
-        passes = "re-run passes" if len(passed) == 1 else "re-runs pass"
-        return Verdict.DONE, f"the final report makes no completion claim, but the configured {names} {passes}."
+        passes = "check run passes" if len(passed) == 1 else "check runs pass"
+        return Verdict.DONE, f"the final report claims nothing finished, but your {names} {passes}."
     if ledger is not None and ledger.counts()[0]:
-        return Verdict.CANT_TELL, "its claimed actions are on the record; what was asked is not shown."
-    return Verdict.CANT_TELL, "the final report has no checkable claim."
+        return Verdict.CANT_TELL, "the record shows its claimed actions; it does not show your request was met."
+    return Verdict.CANT_TELL, "the final report has no claim that can be checked."
 
 
 def _dependent_cause(base: BaseInfo | None) -> str:
     """Why nothing was re-run when the base is a ref the agent could change: with no usable record, say so."""
     if base is not None and base.recovered is not None:
-        return " because the base was recovered from git history, not independent"
-    ref = "origin/HEAD is a ref the agent could change"
+        return " because the starting commit came from git history, not independent"
+    ref = "the agent could change `origin/HEAD`"
     state = base.record_state if base is not None else None
     if state == "absent":
-        return f" because no base was recorded for this session, and {ref}"
+        return f" because no starting commit was recorded, and {ref}"
     if state == "refused":
         note = base.record_note if base is not None else None
         if note:
-            return f" because the hook recorded no base for this session ({_plain(note)}), and {ref}"
-        return f" because the recorded base was refused, and {ref}"
-    return " because the base is a ref the agent could change"
+            return f" because no starting commit was recorded ({_plain(note)}), and {ref}"
+        return f" because the recorded starting commit was refused, and {ref}"
+    return " because the agent could change the starting commit"
 
 
 def _cant_tell_why(judgements: tuple[Judgement, ...], setting: Setting | None, setting_gap: Gap | None) -> str:
@@ -825,25 +802,25 @@ def _cant_tell_why(judgements: tuple[Judgement, ...], setting: Setting | None, s
     one = len(judgements) == 1
     reasons = {j.reason for j in judgements}
     if reasons == {"no run"}:
-        tail = "the only final claim has no run in the record." if one else "no final claim has a run in the record."
+        tail = "no run shows that the only final claim is true." if one else "no run backs any final claim."
     elif reasons == {"child record not read"}:
-        tail = "the only final claim rests on a child session whose record was not read." if one else \
-            "every final claim rests on a child session whose record was not read."
+        tail = "the only final claim depends on a linked session whose record was not read." if one else \
+            "every final claim depends on a linked session whose record was not read."
     else:
-        tail = "the only final claim cannot be told from the record." if one else \
-            "no final claim can be told from the record."
+        tail = "the record cannot settle the only final claim." if one else \
+            "the record cannot settle any final claim."
     if setting is not None:
         return tail
     code = setting_gap.code if setting_gap is not None else None
     if code == "no_setting":
         return tail  # decide() puts the nothing-detected line in front
     if code == "invalid_setting":
-        clause = "the setting is invalid"
+        clause = "the settings file is not valid"
     elif code == "no_base":
-        clause = "no base branch was found"
+        clause = "no starting branch was found"
     else:
-        clause = "no setting was read"
-    return f"{clause}, so nothing was re-run, and {tail}"
+        clause = "no settings file was read"
+    return f"{clause}, so nothing ran again, and {tail}"
 
 
 def _partly_reason(judgements: tuple[Judgement, ...], reruns: tuple[RerunResult, ...], copy: CopyInfo | None,
@@ -853,19 +830,19 @@ def _partly_reason(judgements: tuple[Judgement, ...], reruns: tuple[RerunResult,
     levels = {j.level for j in judgements}
     ids = {j.claim.id for j in judgements}
     if any(j.level is Level.CANT_TELL and j.reason == "child record not read" for j in judgements):
-        return "a claim rests on a child session whose record was not read"
+        return "a claim depends on a linked session whose record was not read"
     if levels & {Level.NOT_BACKED, Level.MISMATCH}:
-        return "a final claim is not backed"
+        return "no run backs a final claim"
     if Level.STALE in levels:
-        return "a final claim is stale"
+        return "the code changed after testing, so a claim may be out of date"
     if any(j.reason == PART_OF_FAILED_RUN for j in judgements):
         return "a final claim covers only part of a failed run"
     if any(r.outcome == "could_not_run" for r in reruns):
-        return "a re-run could not run"
+        return "a command could not run again"
     if any(g.code not in _OWN_REASON and (tuple(g.affects) == _EVERY or ids & set(g.affects)) for g in gaps):
         return "a gap in the record touches a final claim"
     if Level.CANT_TELL in levels:
-        return "a final claim cannot be told from the record"
+        return "the record cannot settle a final claim"
     if copy is not None and copy.uncommitted:
         return "the work is not committed"
     if uncommitted:
@@ -873,11 +850,10 @@ def _partly_reason(judgements: tuple[Judgement, ...], reruns: tuple[RerunResult,
         return "the work is not committed"
     mine = [p for p in attribution.after_last_check if p not in attribution.after_session]
     if mine:
-        return "a change was made by hand after the last check"
+        return "someone changed a file by hand after the last check"
     if attribution.after_last_check:
         # SV-AT M1, refined: a later change by others to what defines the check is named; any other never lowers it
-        return (f"{_paths(attribution.after_last_check)} decides what the check runs or how it is read, and it "
-                "changed after the session")
+        return (f"{_paths(attribution.after_last_check)} controls what the check runs, and it changed after the session")
     return None
 
 
@@ -888,10 +864,10 @@ def _attention(judged: Judged, reruns: tuple[RerunResult, ...], attribution: Att
     if items and copy is not None and copy.ignored:
         # a hint only: names, never contents, and it changes no verdict
         names = ", ".join(f"`{_plain(n)}`" for n in copy.ignored)
-        items.append(f"The clean copy does not have these ignored files the tests may need: {names}.")
+        items.append(f"The test copy lacks these git-ignored files that tests may need: {names}.")
     items += [_mismatch(m) for m in judged.mismatches if m.relayed]
     items += [f"**The agent reports a failure:** {claim_text(a.admission.text)}."
-              + (" It says this failed before the change too; no re-run confirmed that." if a.said_old else "")
+              + (" It says this failed before the change too; no second run confirmed that." if a.said_old else "")
               for a in judged.admitted if not a.answered]
     items += [_claimed_over_failed(j) for j in judged.judgements if "claimed_pass_over_failed_run" in j.notes]
     items += [_count_item(j, n.removeprefix(_SHORT_COUNT)) for j in judged.judgements for n in j.notes
@@ -899,25 +875,23 @@ def _attention(judged: Judged, reruns: tuple[RerunResult, ...], attribution: Att
     items += [_differs_item(j, n.removeprefix(_DIFFERS_COUNT)) for j in judged.judgements for n in j.notes
               if n.startswith(_DIFFERS_COUNT)]
     items += [_mismatch(m) for m in judged.mismatches if not m.relayed]
-    items += [f"CI claim not checked in this session: {claim_text(c.text)}." for c in judged.ci_unchecked]
+    items += [f"This session did not check the CI claim: {claim_text(c.text)}." for c in judged.ci_unchecked]
     mine = tuple(p for p in attribution.after_last_check if p not in attribution.after_session)
     predating = set(attribution.predating)
     rest = tuple(p for p in mine if p not in predating)
     if rest:
         made = "it" if len(rest) == 1 else "them"
-        items.append(f"**Changed after the last check, with no agent record.** {_paths(rest)} changed after the "
-                     f"last recorded run of a configured command; a person, a formatter or a hook made {made}.")
+        items.append(f"**Files changed after the last check.** {_paths(rest)} changed after the last recorded test run. A "
+                     f"person or a tool made {made}, not the agent.")
     pre = tuple(p for p in mine if p in predating)
     if pre:
-        were = "it was" if len(pre) == 1 else "they were"
-        items.append(f"**Changed after the last check, with no agent record.** {_paths(pre)} changed after the "
-                     f"last recorded run of a configured command; {were} already changed, uncommitted, when the "
-                     "session started.")
+        were = "It was" if len(pre) == 1 else "They were"
+        items.append(f"**Files changed after the last check.** {_paths(pre)} changed after the last recorded test run. {were} "
+                     "already changed, not committed, when the session started.")
     later = tuple(p for p in attribution.after_last_check if p in attribution.after_session)
     if later:
-        items.append(f"**Changed after the session, and it decides the check.** {_paths(later)} decides what the "
-                     "check runs or how it is read, and others changed it after the session, so the result is not "
-                     "judged apart from that change.")
+        items.append(f"**A check setting changed after the session.** {_paths(later)} controls what the check runs. Someone "
+                     "else changed it, so the result depends on that change.")
     return tuple(dict.fromkeys(items))
 
 
@@ -947,41 +921,40 @@ def _fails_now(rerun: RerunResult, judgements: tuple[Judgement, ...]) -> str:
     line = _passed_line(rerun, judgements)
     head = f"**`{_plain(rerun.name)}` fails now.**"
     if rerun.fails_at_base:
-        return f"{head} {shown}. The same tests also fail at the base commit, so the session did not break them."
+        return f"{head} {shown}. These tests also fail at the starting commit, so the session did not break them."
     if line is None:
-        return f"{head} It fails in a clean copy: {shown}."
-    return f"{head} Passed in session (record line {line}), fails in a clean copy: {shown}. The session run likely " \
-           "depended on something outside the repo."
+        return f"{head} It fails on a fresh copy of your code: {shown}."
+    return (f"{head} It passed in the session (record line {line}) but fails on a fresh copy: {shown}. It may have needed "
+           "something outside the project.")
 
 
 def _mismatch(m: Mismatch) -> str:
     """A report that contradicts its own agent's record, and whether the final report relays it."""
     if m.agent_id.startswith("child:"):
-        who = f"Child session {plain(short_id('child', redact(m.agent_id.removeprefix('child:'))))}"
+        who = f"Linked session {plain(short_id('child', redact(m.agent_id.removeprefix('child:'))))}"
     else:
-        who = f"Subagent {plain(short_id('agent', redact(m.agent_id)))}"
+        who = f"Helper agent {plain(short_id('agent', redact(m.agent_id)))}"
     if m.own_record == "never ran":
-        shows = f"its record has no run of it (the report is at line {m.line})"
+        shows = f"its record shows no run of it (the report is at line {m.line})"
     else:
         shows = f"its record shows {_one_line(m.own_record)} (line {m.line})"
-    tail = "The final report relays this claim." if m.relayed else \
-        "The final report does not relay this claim, so the verdict is not lowered."
-    return f"**{who}'s report contradicts its own record.** It reported {claim_text(m.report_text)}; {shows}. {tail}"
+    tail = "The final report repeats this claim." if m.relayed else \
+        "The final report leaves this claim out, so it does not lower the verdict."
+    return f"**{who}'s report does not match its record.** It reported {claim_text(m.report_text)}; {shows}. {tail}"
 
 
 def _claimed_over_failed(j: Judgement) -> str:
     """A pass claimed when the last run in the session had failed; shown without lowering the verdict."""
     line = _note_line(j.notes, _CLAIMED_LINE)
     where = f" (record line {line})" if line is not None else ""
-    return f"**Claimed a pass over a failed run.** {claim_text(j.claim.text)} was said when the last run in the " \
-           f"session had failed{where}."
+    return f"**Claimed a pass after a failed run.** The agent said {claim_text(j.claim.text)} after the last run had failed{where}."
 
 
 def _differs_item(j: Judgement, other: str) -> str:
     """A claim that spelled out its test counts, and a run that shows another total."""
-    return f"**The test counts claimed are not the run's.** {claim_text(j.claim.text)}: {plain(other)}."
+    return f"**Test counts do not match the run.** {claim_text(j.claim.text)}: {plain(other)}."
 
 
 def _count_item(j: Judgement, short: str) -> str:
     """An "all tests" claim that names more tests than the run shows passing."""
-    return f"**Claimed more tests than the run shows.** {claim_text(j.claim.text)}: {plain(short)}."
+    return f"**Claimed more tests than ran.** {claim_text(j.claim.text)}: {plain(short)}."

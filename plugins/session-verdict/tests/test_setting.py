@@ -97,8 +97,8 @@ def test_no_base_no_setting_and_invalid_setting_are_gaps(tmp_path):
     assert s is None and gap.code == "no_setting"
     s, gap = load_setting(repo, BaseInfo("main", bare, (), independent=True))
     assert s is None and gap.code == "no_setting"
-    assert gap.text.startswith("no test command was detected in the repo (looked for pytest, npm test, go, cargo, ")
-    assert "the optional per-repo file `" in gap.text and gap.text.endswith(".json` pins commands")
+    assert gap.text.startswith("no test command was found in the project")
+    assert "so nothing ran again; `" in gap.text and gap.text.endswith(".json` can name one")
     write(repo, {".session-verdict.json": '{"schema": 1, "commands": {"test": "pytest"}}'})
     bad = commit_all(repo, "bad setting", WHEN)
     s, gap = load_setting(repo, BaseInfo("main", bad, (), independent=True))

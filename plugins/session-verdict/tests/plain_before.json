@@ -1,0 +1,604 @@
+{
+ "corners-stale.html": {
+  "evidence": [
+   "0",
+   "0",
+   "16",
+   "16",
+   "18",
+   "18",
+   "2",
+   "2",
+   "<code>billing/webhooks/sender.py</code>",
+   "<code>billing/webhooks/sender.py</code>",
+   "<code>python3 -m pytest -q</code>",
+   "<code>python3 -m pytest -q</code>"
+  ],
+  "rows": [
+   [
+    "Not shown",
+    "Retry with exponential backoff"
+   ],
+   [
+    "Not shown",
+    "At most 5 attempts"
+   ],
+   [
+    "Not shown",
+    "Never retry a 4xx"
+   ],
+   [
+    "Stale",
+    "&quot;All tests pass&quot;"
+   ],
+   [
+    "Stale",
+    "&quot;The integration tests pass&quot;"
+   ],
+   [
+    "HIGH",
+    "<code>migrations/0042_delivery_attempts.py</code>"
+   ],
+   [
+    "LOW",
+    "<code>billing/webhooks/sender.py</code>"
+   ],
+   [
+    "LOW",
+    "<code>tests/integration/test_delivery.py</code>"
+   ],
+   [
+    "LOW",
+    "<code>tests/test_sender.py</code>"
+   ]
+  ],
+  "said": [
+   "&quot;All tests pass&quot;",
+   "&quot;The integration tests pass&quot;"
+  ],
+  "verdict": "Partly done"
+ },
+ "corners.html": {
+  "evidence": [
+   "0",
+   "1",
+   "1",
+   "<code>test</code>"
+  ],
+  "rows": [
+   [
+    "Met",
+    "Retry with exponential backoff"
+   ],
+   [
+    "Met",
+    "At most 5 attempts"
+   ],
+   [
+    "Not shown",
+    "Never retry a 4xx"
+   ],
+   [
+    "Checked now",
+    "&quot;All tests pass and the integration tests pass&quot;"
+   ],
+   [
+    "HIGH",
+    "<code>migrations/0042_delivery_attempts.py</code>"
+   ],
+   [
+    "LOW",
+    "<code>billing/webhooks/sender.py</code>"
+   ],
+   [
+    "LOW",
+    "<code>tests/integration/test_delivery.py</code>"
+   ],
+   [
+    "LOW",
+    "<code>tests/test_sender.py</code>"
+   ]
+  ],
+  "said": [
+   "&quot;All tests pass and the integration tests pass&quot;"
+  ],
+  "verdict": "Partly done"
+ },
+ "done.html": {
+  "evidence": [
+   "0",
+   "0",
+   "2",
+   "2",
+   "<code>lint</code>",
+   "<code>test</code>"
+  ],
+  "rows": [
+   [
+    "Met",
+    "--json prints one object per finding"
+   ],
+   [
+    "Met",
+    "Exit codes do not change"
+   ],
+   [
+    "Checked now",
+    "&quot;I added tests for both, and pytest and the linter pass&quot;"
+   ],
+   [
+    "Checked now",
+    "&quot;I added tests for both, and pytest and the linter pass&quot;"
+   ],
+   [
+    "MEDIUM",
+    "<code>cli/main.py</code>"
+   ],
+   [
+    "LOW",
+    "<code>tests/test_cli.py</code>"
+   ]
+  ],
+  "said": [
+   "&quot;I added tests for both, and pytest and the linter pass&quot;",
+   "&quot;I added tests for both, and pytest and the linter pass&quot;"
+  ],
+  "verdict": "Done"
+ },
+ "example1": {
+  "evidence": [
+   "0",
+   "0",
+   "2",
+   "2",
+   "412",
+   "46",
+   "<code>ruff check .</code>",
+   "<code>test</code>"
+  ],
+  "rows": [
+   [
+    "Checked now",
+    "&quot;All 46 tests pass&quot;"
+   ],
+   [
+    "In session",
+    "&quot;Lint is clean&quot;"
+   ],
+   [
+    "MEDIUM",
+    "<code>src/cli.py</code>"
+   ],
+   [
+    "LOW",
+    "<code>tests/test_cli.py</code>"
+   ]
+  ],
+  "said": [
+   "&quot;All 46 tests pass&quot;",
+   "&quot;Lint is clean&quot;"
+  ],
+  "verdict": "Done"
+ },
+ "example2": {
+  "evidence": [
+   "1",
+   "2",
+   "2",
+   "<code>test</code>"
+  ],
+  "rows": [
+   [
+    "Failed",
+    "&quot;All tests passed&quot;"
+   ],
+   [
+    "Not backed",
+    "&quot;The migration works&quot;"
+   ],
+   [
+    "HIGH",
+    "<code>db/migrations/0042_attempts.py</code>"
+   ],
+   [
+    "HIGH",
+    "<code>billing/sender.py</code>"
+   ],
+   [
+    "LOW",
+    "<code>docs/notes.md</code>"
+   ]
+  ],
+  "said": [
+   "&quot;All tests passed&quot;",
+   "&quot;The migration works&quot;"
+  ],
+  "verdict": "Not done"
+ },
+ "example3": {
+  "evidence": [
+   "0",
+   "2",
+   "2",
+   "<code>test</code>"
+  ],
+  "rows": [
+   [
+    "Checked now",
+    "&quot;Unit tests pass&quot;"
+   ],
+   [
+    "Can&#x27;t tell",
+    "&quot;The deploy script works&quot;"
+   ],
+   [
+    "HIGH",
+    "<code>package.json</code>"
+   ],
+   [
+    "MEDIUM",
+    "<code>src/styles/tokens.css</code>"
+   ]
+  ],
+  "said": [
+   "&quot;Unit tests pass&quot;",
+   "&quot;The deploy script works&quot;"
+  ],
+  "verdict": "Partly done"
+ },
+ "example4": {
+  "evidence": [
+   "1",
+   "1"
+  ],
+  "rows": [
+   [
+    "Can&#x27;t tell",
+    "&quot;Everything works&quot;"
+   ]
+  ],
+  "said": [
+   "&quot;Everything works&quot;"
+  ],
+  "verdict": "Can&#x27;t tell"
+ },
+ "no_session": {
+  "evidence": [],
+  "rows": [
+   [
+    "MEDIUM",
+    "<code>app.py</code>"
+   ],
+   [
+    "MEDIUM",
+    "<code>new_feature.py</code>"
+   ]
+  ],
+  "said": [],
+  "verdict": "Can&#x27;t tell"
+ },
+ "nosession.html": {
+  "evidence": [],
+  "rows": [
+   [
+    "LOW",
+    "<code>app/theme.py</code>"
+   ],
+   [
+    "LOW",
+    "<code>tests/test_dark.py</code>"
+   ]
+  ],
+  "said": [],
+  "verdict": "Can&#x27;t tell"
+ },
+ "partial-rerun-fails.html": {
+  "evidence": [
+   "1",
+   "1",
+   "1",
+   "<code>test</code>"
+  ],
+  "rows": [
+   [
+    "Not shown",
+    "CSV export of the invoices table"
+   ],
+   [
+    "Not shown",
+    "Include the tax column"
+   ],
+   [
+    "Not shown",
+    "Export only rows matching the `filters`"
+   ],
+   [
+    "Failed",
+    "&quot;I added tests for the export and they pass&quot;"
+   ],
+   [
+    "LOW",
+    "<code>portal/export.py</code>"
+   ],
+   [
+    "LOW",
+    "<code>tests/test_export.py</code>"
+   ]
+  ],
+  "said": [
+   "&quot;I added tests for the export and they pass&quot;"
+  ],
+  "verdict": "Not done"
+ },
+ "partial.html": {
+  "evidence": [
+   "0",
+   "1",
+   "1",
+   "<code>test</code>"
+  ],
+  "rows": [
+   [
+    "Met",
+    "CSV export of the invoices table"
+   ],
+   [
+    "Met",
+    "Include the tax column"
+   ],
+   [
+    "Not shown",
+    "Export only rows matching the `filters`"
+   ],
+   [
+    "Checked now",
+    "&quot;I added tests for the export and they pass&quot;"
+   ],
+   [
+    "LOW",
+    "<code>portal/export.py</code>"
+   ],
+   [
+    "LOW",
+    "<code>tests/test_export.py</code>"
+   ]
+  ],
+  "said": [
+   "&quot;I added tests for the export and they pass&quot;"
+  ],
+  "verdict": "Done"
+ },
+ "variant example1": {
+  "evidence": [
+   "0",
+   "0",
+   "2",
+   "2",
+   "412",
+   "46",
+   "<code>ruff check .</code>",
+   "<code>test</code>"
+  ],
+  "rows": [
+   [
+    "Checked now",
+    "&quot;All 46 tests pass&quot;"
+   ],
+   [
+    "In session",
+    "&quot;Lint is clean&quot;"
+   ],
+   [
+    "MEDIUM",
+    "<code>src/cli.py</code>"
+   ],
+   [
+    "LOW",
+    "<code>tests/test_cli.py</code>"
+   ]
+  ],
+  "said": [
+   "&quot;All 46 tests pass&quot;",
+   "&quot;Lint is clean&quot;"
+  ],
+  "verdict": "Done"
+ },
+ "variant example4": {
+  "evidence": [
+   "1",
+   "1"
+  ],
+  "rows": [
+   [
+    "Can&#x27;t tell",
+    "&quot;Everything works&quot;"
+   ]
+  ],
+  "said": [
+   "&quot;Everything works&quot;"
+  ],
+  "verdict": "Can&#x27;t tell"
+ },
+ "variant nothing-to-say": {
+  "evidence": [],
+  "rows": [],
+  "said": [],
+  "verdict": "Can&#x27;t tell"
+ },
+ "variant one-subagent-mismatching": {
+  "evidence": [
+   "0",
+   "2",
+   "2",
+   "<code>test</code>"
+  ],
+  "rows": [
+   [
+    "Checked now",
+    "&quot;Unit tests pass&quot;"
+   ],
+   [
+    "Can&#x27;t tell",
+    "&quot;The deploy script works&quot;"
+   ],
+   [
+    "HIGH",
+    "<code>package.json</code>"
+   ],
+   [
+    "MEDIUM",
+    "<code>src/styles/tokens.css</code>"
+   ]
+  ],
+  "said": [
+   "&quot;Unit tests pass&quot;",
+   "&quot;The deploy script works&quot;"
+  ],
+  "verdict": "Partly done"
+ },
+ "variant other-subagent-rows": {
+  "evidence": [
+   "0",
+   "2",
+   "2",
+   "<code>test</code>"
+  ],
+  "rows": [
+   [
+    "Checked now",
+    "&quot;Unit tests pass&quot;"
+   ],
+   [
+    "Can&#x27;t tell",
+    "&quot;The deploy script works&quot;"
+   ],
+   [
+    "HIGH",
+    "<code>package.json</code>"
+   ],
+   [
+    "MEDIUM",
+    "<code>src/styles/tokens.css</code>"
+   ]
+  ],
+  "said": [
+   "&quot;Unit tests pass&quot;",
+   "&quot;The deploy script works&quot;"
+  ],
+  "verdict": "Partly done"
+ },
+ "variant ranked-files": {
+  "evidence": [
+   "1",
+   "1"
+  ],
+  "rows": [
+   [
+    "Can&#x27;t tell",
+    "&quot;Everything works&quot;"
+   ],
+   [
+    "HIGH",
+    "<code>we&lt;b&gt;ird&#x27;.py</code>"
+   ],
+   [
+    "LOW",
+    "<code>only.py</code>"
+   ]
+  ],
+  "said": [
+   "&quot;Everything works&quot;"
+  ],
+  "verdict": "Can&#x27;t tell"
+ },
+ "variant ranked-files-with-note": {
+  "evidence": [
+   "1",
+   "1"
+  ],
+  "rows": [
+   [
+    "Can&#x27;t tell",
+    "&quot;Everything works&quot;"
+   ],
+   [
+    "LOW",
+    "<code>only.py</code>"
+   ]
+  ],
+  "said": [
+   "&quot;Everything works&quot;"
+  ],
+  "verdict": "Can&#x27;t tell"
+ },
+ "variant transcript-file": {
+  "evidence": [
+   "0",
+   "0",
+   "2",
+   "2",
+   "412",
+   "46",
+   "<code>ruff check .</code>",
+   "<code>test</code>"
+  ],
+  "rows": [
+   [
+    "Checked now",
+    "&quot;All 46 tests pass&quot;"
+   ],
+   [
+    "In session",
+    "&quot;Lint is clean&quot;"
+   ],
+   [
+    "MEDIUM",
+    "<code>src/cli.py</code>"
+   ],
+   [
+    "LOW",
+    "<code>tests/test_cli.py</code>"
+   ]
+  ],
+  "said": [
+   "&quot;All 46 tests pass&quot;",
+   "&quot;Lint is clean&quot;"
+  ],
+  "verdict": "Done"
+ },
+ "variant two-reruns": {
+  "evidence": [
+   "0",
+   "0",
+   "2",
+   "2",
+   "412",
+   "46",
+   "<code>ruff check .</code>",
+   "<code>test</code>"
+  ],
+  "rows": [
+   [
+    "Checked now",
+    "&quot;All 46 tests pass&quot;"
+   ],
+   [
+    "In session",
+    "&quot;Lint is clean&quot;"
+   ],
+   [
+    "MEDIUM",
+    "<code>src/cli.py</code>"
+   ],
+   [
+    "LOW",
+    "<code>tests/test_cli.py</code>"
+   ]
+  ],
+  "said": [
+   "&quot;All 46 tests pass&quot;",
+   "&quot;Lint is clean&quot;"
+  ],
+  "verdict": "Done"
+ }
+}

@@ -35,7 +35,7 @@ def test_the_why_line_is_the_reason_the_report_shows(tmp_path, capsys):
     assert check_main(repo) == 0
     why = lines_of(capsys)[1].removeprefix("Why: ")
     assert report_text(state(tmp_path) / "report.html").split("\n")[2] == f"**Why:** {why}"
-    assert why == "every final claim is backed, the configured re-runs pass, and the work is committed."
+    assert why == "every claim the agent made is confirmed, and the work is committed."
 
 
 def test_a_cant_tell_prints_its_reason(tmp_path, capsys):

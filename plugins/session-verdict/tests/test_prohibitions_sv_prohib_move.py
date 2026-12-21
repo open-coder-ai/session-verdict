@@ -85,7 +85,7 @@ def test_a_copy_alone_or_a_delete_of_another_file_is_not_a_rename():
                                      "ls | xargs rm", "git ls-files | xargs mv -t /elsewhere", "cat list | xargs -0 rm -f"])
 def test_a_command_that_may_move_or_delete_and_cannot_be_read_is_cant_tell(sentence, command):
     found = run(human(1, sentence), sh(2, command))
-    assert broken(found) == [] and "could not be read" in dict(found.unsure)["p1"], command
+    assert broken(found) == [] and "could not read" in dict(found.unsure)["p1"], command
 
 
 @pytest.mark.parametrize("sentence", [TOUCH, DELETE, RENAME])
@@ -120,7 +120,7 @@ def test_a_shell_c_string_is_read_and_a_find_that_cannot_reach_the_file_gives_no
     assert len(broken(run(human(1, sentence), sh(2, "sh -c 'cd /w/repo && rm app.py'")))) == 1
     assert broken(run(human(1, sentence), sh(2, "bash -c 'rm other.py'"))) == []
     found = run(human(1, sentence), sh(2, "find . -name app.py | xargs rm"))
-    assert broken(found) == [] and "could not be read" in dict(found.unsure)["p1"]
+    assert broken(found) == [] and "could not read" in dict(found.unsure)["p1"]
 
 
 @pytest.mark.parametrize("sentence", [TOUCH, DELETE, RENAME])

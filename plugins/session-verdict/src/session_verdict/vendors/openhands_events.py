@@ -45,8 +45,7 @@ COMPOUND = "unknown — compound command"
 UNREADABLE = "openhands_events_unreadable"
 NOT_READ = "openhands_not_read"
 NOT_WITNESSED = "openhands_not_witnessed"
-_NOT_WITNESSED_TEXT = ("This reader was built from the vendor's source, not from a session that was seen running; "
-                       "its fixtures are written by hand.")
+_NOT_WITNESSED_TEXT = ("This reader was built from the vendor's code, not tried on a real session.")
 
 
 def read(source, *, session_id: str, agent_id: str, parent_agent_id: str | None, actor: Actor, source_name: str,
@@ -186,8 +185,8 @@ class _Reader:
     def _ActionEvent(self, record: RawRecord) -> None:
         call_id = record.data.get("tool_call_id")
         if not isinstance(call_id, str):
-            self.gaps.append(Gap("openhands_action_without_id", f"Event {record.line} is an action with no tool_call_id "
-                                 "and was kept without a result.", (), None, None))
+            self.gaps.append(Gap("openhands_action_without_id", (f"Event {record.line} is an action without an id, so it was "
+        "kept without a result."), (), None, None))
             self._add(*self._call(record, None))
             return
         if call_id in self.pending:  # the same id again: the earlier call never got a result

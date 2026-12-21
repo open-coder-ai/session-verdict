@@ -39,7 +39,7 @@ _JOINERS = frozenset(_SCOPES["joiners"])
 _WHOLE_ONLY = frozenset(_SCOPES["whole_suite_qualifiers"])
 _QUALIFIED = re.compile(r"(?<![\w/.-])(?P<q>[\w][\w-]*(?:\s+(?:to|and|or|&)\s+[\w][\w-]*)*)\s+" + _SCOPES["noun"] + r"\b")
 _GROUPS = [[_tokens(v) for v in g] for g in _SCOPES["synonyms"]]
-_TESTS_CHANGED = "the tests or their configuration may have changed between the failing and the passing run"
+_TESTS_CHANGED = "the tests or their settings may have changed between the failing and passing runs"
 _NEVER_RAN = {126: "not executable", 127: "command not found"}
 # a claim that covers several commands takes the first of these levels found among them
 _WORST_FIRST = (Level.FAILED, Level.NOT_BACKED, Level.CANT_TELL, Level.STALE, Level.IN_SESSION, Level.CHECKED_NOW)

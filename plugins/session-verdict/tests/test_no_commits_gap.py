@@ -17,7 +17,7 @@ def test_a_repo_with_no_commits_names_the_folder_and_says_the_check_may_be_in_th
     assert first.code == "repo_problem"
     assert "wrong folder" in first.text
     assert f"`{repo}`" in first.text
-    assert "Run it from the project's repository with `--base <branch or commit>`." in first.text
+    assert "Run it from your project folder with `--base <branch or commit>`." in first.text
 
 
 def test_a_repo_with_commits_gets_no_such_line(tmp_path):

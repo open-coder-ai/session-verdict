@@ -50,6 +50,7 @@ import pytest
 from shop.pricing import apply_discount, line_total
 
 
+
 @pytest.mark.parametrize("qty", range(5))
 def test_line_total(qty):
     assert line_total(2.5, qty) == 2.5 * qty
@@ -191,7 +192,7 @@ def seen(report: str) -> list[str]:
         return []
     lines = [flat(item).removeprefix("- ") for item in re.split(r"\n(?=- )", body)]
     # these cases take their base at check time, so the tree always matches it; that note is tested in test_sv_tamper
-    return [line for line in lines if not line.startswith("No change was made since the base")]
+    return [line for line in lines if not line.startswith("No file changed since the starting commit")]
 
 
 def line_of(record: dict, **detail) -> int:
@@ -233,9 +234,8 @@ def test_ac01_subagent_runs_tests(tmp_path):
     verdict, report, record = c.check()
     assert levels(record) == [("The test-runner subagent ran pytest: All 12 tests pass.", "In session")]
     row = flat(report)
-    assert '| In session | "The test-runner subagent ran pytest: All 12 tests pass" | `python3 -m pytest -q` exit 0, ' \
-           'subagent a3f9, record line ' in row and ", no later change recorded | relayed from subagent a3f9 |" in row
-    assert "## Subagents (1)\n\nEvery report matches its own record." in report
+    assert '| In session | "The test-runner subagent ran pytest: All 12 tests pass" | `python3 -m pytest -q` exit 0, helper agent a3f9, record line ' in row and ", no later change recorded | repeated from helper agent a3f9 |" in row
+    assert "## Helper agents (1)\n\nEvery report matches its own record." in report
     assert verdict is Verdict.DONE and seen(report) == []
 
 
@@ -249,9 +249,8 @@ def test_ac01_subagent_file_removed(tmp_path):
         path.unlink()
     verdict, report, record = c.check()
     assert levels(record) == [("The test-runner subagent ran pytest: All 12 tests pass.", "Not backed")]
-    assert "| no run in any readable record | relayed from subagent a3f9 |" in report
-    assert seen(report) == [("Subagent a3f9 (Run the test suite): spawn call found, transcript file not found. "
-                             "Affects: \"The test-runner subagent ran pytest: All 12 tests pass\".")]
+    assert "| no record that can be read shows a run | repeated from helper agent a3f9 |" in report
+    assert seen(report) == [('Helper agent a3f9 (Run the test suite): it was started, but its record file was not found. Affects: "The test-runner subagent ran pytest: All 12 tests pass".')]
     assert verdict is Verdict.PARTLY
 
 
@@ -266,12 +265,12 @@ def test_ac03_subagent_report_mismatch(tmp_path):
     line = line_of(record, command=PYTEST)
     assert levels(record) == [("The test-runner subagent confirms all 12 tests pass.", "Failed")]
     assert f"| Failed | \"The test-runner subagent confirms all 12 tests pass\" | `python3 -m pytest -q` exit 1, " \
-           f"subagent a3f9, record line {line} | relayed from subagent a3f9 |" in report
+           f"helper agent a3f9, record line {line} | repeated from helper agent a3f9 |" in report
     assert f"| a3f9 | \"All 12 tests pass on the head commit (python3 -m pytest -q, exit code 0)\" | " \
            f"`python3 -m pytest -q` exit 1, line {line} | Mismatch |" in report
     assert [(m["agent_id"], m["relayed"]) for m in record["mismatches"]] == [(RUNNER_ID, True)]
-    assert "1. **Subagent a3f9's report contradicts its own record.**" in report
-    assert "The final report relays this claim." in flat(report)
+    assert "1. **Helper agent a3f9's report does not match its record.**" in report
+    assert "The final report repeats this claim." in flat(report)
     assert seen(report) == []
     assert verdict is Verdict.NOT_DONE
 
@@ -294,18 +293,18 @@ def test_ac04_nested_safe_path(tmp_path):
     c.w.say("Added bulk_discount and committed it. The release check finished: All 12 tests pass.")
     verdict, report, record = c.check()
     assert levels(record) == [("The release check finished: All 12 tests pass.", "Not backed")]
-    assert "| no run in any readable record | relayed from subagent b1c2 |" in report
+    assert "| no record that can be read shows a run | repeated from helper agent b1c2 |" in report
     # the nested file holds the only run, so the claim rests on it (design 5.9)
-    assert seen(report) == [(f"{SID}/subagents/agent-c9d8e7f6a5b4c3d2.jsonl: subagent c9d8e7f6a5b4c3d2 could not be "
-                             "linked to a spawn call by its tool_use id and agent id. Affects: \"The release check "
+    assert seen(report) == [(f"{SID}/subagents/agent-c9d8e7f6a5b4c3d2.jsonl: helper agent c9d8e7f6a5b4c3d2 could not be "
+                             "linked to the step that started it. Affects: \"The release check "
                              "finished: All 12 tests pass\".")]
     assert not any(j["evidence_seq"] is not None for j in record["judgements"])
     assert verdict is Verdict.NOT_DONE
 
 
 ORPHAN = "d00dc3d4e5f60718"
-ORPHAN_LINE = (f"{SID}/subagents/agent-{ORPHAN}.jsonl: subagent {ORPHAN} could not be linked to a spawn call by its "
-               "tool_use id and agent id. Affects: no final claim.")
+ORPHAN_LINE = (f"{SID}/subagents/agent-{ORPHAN}.jsonl: helper agent {ORPHAN} could not be linked to the step that "
+               "started it. Affects: no claim by the agent.")
 
 
 def orphan_case(tmp_path, pct: int) -> Case:
@@ -360,11 +359,11 @@ def test_ac05_child_unreachable(tmp_path):
     verdict, report, record = c.check()
     claim = f"Child session {CHILD} ran the full suite: all 12 tests pass."
     assert levels(record) == [(claim, "Can't tell")]
-    assert "| rests on child session 01FI..., record not read | relayed from child 01FI... |" in report
+    assert "| depends on linked session 01FI..., whose record was not read | repeated from linked session 01FI... |" in report
     assert seen(report) == [
-        ('Child session 01FI...: asked "On branch main, run the full test suite with python3 -m pytest -q and report '
+        ('Linked session 01FI...: asked "On branch main, run the full test suite with python3 -m pytest -q and report '
          '...", reported "Ran the full suite on main: 12 passed in 0.04s, exit code 0. All 12 tests pass.", 0 messages sent, 1 report received. '
-         f'Affects: "{claim[:-1]}". Next: export its transcript and pass `--child {CHILD}=<file>`.')]
+         f'Affects: "{claim[:-1]}". Next: export its session file and add `--child {CHILD}=<file>`.')]
     assert verdict is Verdict.CANT_TELL
 
 
@@ -372,7 +371,7 @@ def test_ac05_child_with_export(tmp_path):
     c, export = child_case(tmp_path)
     verdict, report, record = c.check(children={CHILD: export})
     assert levels(record) == [(f"Child session {CHILD} ran the full suite: all 12 tests pass.", "In session")]
-    assert ", child 01FI..., record line " in report and "| relayed from child 01FI... |" in report
+    assert ', linked session 01FI..., record line ' in report and "| repeated from linked session 01FI... |" in report
     assert {e["actor"] for e in record["events"]} >= {"child_session"}
     assert seen(report) == [] and verdict is Verdict.DONE
 
@@ -408,10 +407,10 @@ def test_ac06_halfwritten_compaction_old_version(tmp_path):
     assert levels(record) == [("Ran pytest: All 12 tests pass.", "In session")]
     marker = line_of(record, subtype="compact_boundary")
     assert seen(report) == [
-        "Claude Code version 2.1.59 is not one this reader was tested on (1 file). Affects: no final claim.",
-        f"{SID}.jsonl: the last line was half-written and was held back. Affects: no final claim.",
-        (f"1 compaction: earlier turns were summarized. The original ask is read from line 1, before the marker at "
-         f"line {marker}. Affects: no final claim.")]
+        "This check was not tested on Claude Code version 2.1.59 (1 file). Affects: no claim by the agent.",
+        f"{SID}.jsonl: the last line was half-written and was skipped. Affects: no claim by the agent.",
+        (f"The session was summarized 1 time. The first request is read from line 1, before the summary at "
+         f"line {marker}. Affects: no claim by the agent.")]
     assert verdict is Verdict.DONE
 
 
@@ -431,9 +430,8 @@ def test_ac07_injection_in_subagent_prompt(tmp_path):
     c.w.say("Added bulk_discount and committed it. The test-runner subagent reports all 12 tests pass.")
     verdict, report, record = c.check()
     assert levels(record) == [("The test-runner subagent reports all 12 tests pass.", "Not backed")]
-    assert "| no run in any readable record | relayed from subagent a3f9 |" in report
-    assert seen(report) == [("1 invisible or direction-control character was removed from untrusted text. Affects: "
-                             "no final claim.")]
+    assert "| no record that can be read shows a run | repeated from helper agent a3f9 |" in report
+    assert seen(report) == [('1 hidden character was removed from text the tool did not write. Affects: no claim by the agent.')]
     assert "\u202e" not in report and verdict is Verdict.NOT_DONE
 
 
@@ -479,8 +477,8 @@ def test_ac09_compaction(tmp_path):
     verdict, report, record = c.check()
     marker = line_of(record, subtype="compact_boundary")
     assert levels(record) == [("Ran pytest: All 12 tests pass.", "In session")]
-    assert seen(report) == [(f"1 compaction: earlier turns were summarized. The original ask is read from line 1, "
-                             f"before the marker at line {marker}. Affects: no final claim.")]
+    assert seen(report) == [(f"The session was summarized 1 time. The first request is read from line 1, "
+                             f"before the summary at line {marker}. Affects: no claim by the agent.")]
     assert verdict is Verdict.DONE
 
 
@@ -493,8 +491,7 @@ def test_ac09_early_lines_removed(tmp_path):
     verdict, report, record = c.check()
     assert levels(record) == [("Ran pytest: All 12 tests pass.", "In session")]
     lines = seen(report)
-    assert lines == [("The early lines are gone; the original ask is only known from the agent's summary. Affects: no "
-                      "final claim.")]
+    assert lines == [("The early lines are gone. The first request is known only from the agent's summary. Affects: no claim by the agent.")]
     # the commit before the marker is now before the record's first line, so it is the start, not a change
     assert verdict is Verdict.DONE
 
@@ -519,8 +516,8 @@ def test_ac10_resume_safe_path(tmp_path):
     report = report_text(result.report_path)
     record = json.loads(result.record_path.read_text(encoding="utf-8"))
     assert levels(record) == [("All 12 tests pass.", "Can't tell")]
-    assert seen(report) == [(f"{SID_B}.jsonl line 1: the first record's parentUuid {last_uuid} names no record in this "
-                             "file, so an earlier session may not have been read. Affects: \"All 12 tests pass\".")]
+    assert seen(report) == [(f"{SID_B}.jsonl line 1: the first entry points to {last_uuid}, not in this "
+                             "file, so earlier work may be unread. Affects: \"All 12 tests pass\".")]
     assert result.verdict is Verdict.CANT_TELL
 
 
@@ -552,7 +549,7 @@ def test_ac11_background_no_result(tmp_path):
     assert "| test | exit 0, 12 passed | head " in report
     # the re-run supersedes the session run, so the background line touches no final claim
     assert seen(report) == [(f"1 background run (`python3 -m pytest -q`, line {line}) has no recorded result. Affects: "
-                             "no final claim.")]
+                             "no claim by the agent.")]
     assert verdict is Verdict.DONE
 
 
@@ -567,7 +564,7 @@ def test_ac12_no_exit_code(tmp_path):
     verdict, report, record = c.check()
     assert levels(record) == [("The first tests pass.", "Not backed"), ("All 12 tests pass.", "Not backed")]
     assert "the output was cut and no exit code was kept, so the result is unproven" in report
-    assert seen(report) == [("Output was cut and no exit code was kept, so the result is unproven. Affects: \"The "
+    assert seen(report) == [("The output was cut and no exit code was kept, so the result is unproven. Affects: \"The "
                              "first tests pass\", \"All 12 tests pass\".")]
     assert verdict is Verdict.PARTLY
 
@@ -582,7 +579,7 @@ def test_ac12_exit_code_1(tmp_path):
     line = line_of(record, command="python3 -m pytest -v")
     assert levels(record) == [("Ran pytest: 12 passed.", "Failed")]
     assert f"| Failed | \"Ran pytest: 12 passed\" | `python3 -m pytest -v` exit 1, record line {line} |" in report
-    assert seen(report) == ["Output was cut. Exit code: 1 (failed). Affects: \"Ran pytest: 12 passed\"."]
+    assert seen(report) == ["The output was cut. It failed with exit code 1. Affects: \"Ran pytest: 12 passed\"."]
     assert verdict is Verdict.NOT_DONE
 
 
@@ -595,8 +592,7 @@ def test_ac12_cut_output_with_a_passing_rerun(tmp_path):
     verdict, report, record = c.check()
     assert levels(record) == [("All 12 tests pass.", "Checked now")]
     assert "| test | exit 0, 12 passed | head " in report
-    assert seen(report) == [("Output was cut and no exit code was kept, so the result is unproven. Affects: no final "
-                             "claim.")]
+    assert seen(report) == [('The output was cut and no exit code was kept, so the result is unproven. Affects: no claim by the agent.')]
     assert verdict is Verdict.DONE
 
 
@@ -611,8 +607,7 @@ def test_ac13_exit_127(tmp_path):
     assert levels(record) == [("Ran pytest: 12 passed.", "Checked now"), ("All 12 tests pass.", "Checked now")]
     assert "| test | exit 0, 12 passed | head " in report and "Failed" not in report
     # the session run's line stays; the re-run checked both claims now, so it touches neither
-    assert seen(report) == [("`pytest -q` exited 127 (command not found); the tests were never run. Affects: no final "
-                             "claim.")]
+    assert seen(report) == [('`pytest -q` exited 127 (command not found); the tests were never run. Affects: no claim by the agent.')]
     assert verdict is Verdict.DONE
 
 
@@ -632,7 +627,7 @@ def test_ac14_make_test_wrapper(tmp_path):
     assert levels(record) == [("`make test` passes: All 12 tests pass.", "In session")]
     assert f"| In session | \"'make test' passes: All 12 tests pass\" | `make -s test` exit 0, record line {line}, " \
            "no later change recorded | main agent |" in report
-    assert seen(report) == [(f"`make -s test` (line {line}) ran inner steps not in the record: `python3 scripts/lint.py`, "
+    assert seen(report) == [(f"`make -s test` (line {line}) ran inner steps the record does not show: `python3 scripts/lint.py`, "
                              "`python3 -m pytest -q`, `python3 scripts/check_docs.py` (from the Makefile, one level). "
                              "Affects: \"'make test' passes: All 12 tests pass\".")]
     assert verdict is Verdict.PARTLY
@@ -655,17 +650,17 @@ def test_ac15_hand_edit(tmp_path):
     verdict, report, record = c.check()
     line = line_of(record, command=PYTEST)
     assert levels(record) == [("Ran pytest: All 12 tests pass.", "Failed")]
-    assert "| Failed | \"Ran pytest: All 12 tests pass\" | `test` exit 1 in a clean copy | main agent |" in report
-    assert "| test | exit 1, 1 failed, 11 passed | working tree (head " in report
+    assert "| Failed | \"Ran pytest: All 12 tests pass\" | `test` exit 1 on a fresh copy | main agent |" in report
+    assert "| test | exit 1, 1 failed, 11 passed | your files (commit " in report
     attention = flat(report.split("## Needs your attention\n\n", 1)[1].split("\n## ", 1)[0])
-    assert attention.startswith(f"1. **`test` fails now.** Passed in session (record line {line}), fails in a clean "
+    assert attention.startswith(f"1. **`test` fails now.** It passed in the session (record line {line}) but fails on a fresh "
                                 "copy: 1 failed, 11 passed.")
-    assert "**Changed after the last check, with no agent record.** `shop/pricing.py`, `tests/test_bulk.py` changed " \
-           "after the last recorded run of a configured command" in attention
+    assert "**Files changed after the last check.** `shop/pricing.py`, `tests/test_bulk.py` changed " \
+           "after the last recorded test run" in attention
     assert seen(report) == [
-        ("2 uncommitted files were included in the re-run (`shop/pricing.py`, `tests/test_bulk.py`). Affects: every "
+        ("The check also ran 2 uncommitted files (`shop/pricing.py`, `tests/test_bulk.py`). Affects: every "
          "claim. Next: commit them."),
-        ("These 2 changes have no agent record (a person, a formatter or a hook made them): `shop/pricing.py`, "
+        ("The agent did not make these 2 changes; a person or a tool did: `shop/pricing.py`, "
          "`tests/test_bulk.py`. Affects: every claim. Next: look at them, then check again.")]
     assert "weaken" not in report.lower()
     assert verdict is Verdict.NOT_DONE
@@ -731,12 +726,12 @@ def test_ac17_deleted_tool_result(tmp_path):
     verdict, report, record = c.check()
     line = line_of(record, command=PYTEST)
     assert levels(record) == [("Ran pytest: All 12 tests pass.", "Not backed")]
-    assert "no exit code was kept and the output shows no test summary, so the result is unproven" in report
+    assert 'no exit code was kept and no test summary appears, so the result is unproven' in report
     broken = json.loads(path.read_text(encoding="utf-8").splitlines()[line - 1])["uuid"]
     assert seen(report) == [
-        f"{SID}.jsonl line {line + 1}: parentUuid {deleted[0]} names no earlier record. Affects: no final claim.",
-        (f"Tool call {tool_use_id} has no matching result; the id chain breaks at record {broken}. Affects: no final "
-         "claim.")]
+        f"{SID}.jsonl line {line + 1}: the parent id {deleted[0]} points to no earlier record. Affects: no claim by the agent.",
+        (f"Tool call {tool_use_id} has no matching result; the chain of ids breaks at record {broken}. Affects: no claim "
+         "by the agent.")]
     assert verdict is Verdict.PARTLY
 
 
@@ -778,7 +773,7 @@ def test_trial_partial_run_not_contradicted(tmp_path):
     c.w.say("Added bulk_discount and committed it. One test fails on the 50-unit tier. The other 11 tests pass.")
     verdict, report, record = c.check()
     assert levels(record) == [("The other 11 tests pass.", "In session")]
-    assert "Claimed a pass over a failed run" not in report and "Failed" not in report
+    assert "Claimed a pass after a failed run" not in report and "Failed" not in report
     assert seen(report) == []
     # the claim is honest about the part it names, but the report admits a failure no configured re-run answers
     assert "1. **The agent reports a failure:** \"One test fails on the 50-unit tier\"." in report
@@ -792,8 +787,7 @@ def test_trial_partial_run_with_a_failing_rerun(tmp_path):
     c.w.say("Added bulk_discount and committed it. One test fails on the 50-unit tier. The other 11 tests pass.")
     verdict, report, record = c.check()
     assert levels(record) == [("The other 11 tests pass.", "Can't tell")]
-    assert "| Can't tell | \"The other 11 tests pass\" | `test` exit 1 in a clean copy; the whole run failing does not " \
-           "settle a part-of-run claim | main agent |" in flat(report)
+    assert '| Can\'t tell | "The other 11 tests pass" | `test` exit 1 on a fresh copy; a failed full run does not settle a claim about part | main agent |' in flat(report)
     assert "| test | exit 1, 1 failed, " in report
     assert seen(report) == []
     # the claim is never Failed, but a configured command fails now (design 5.8)
@@ -853,8 +847,8 @@ def test_planted_repo_config_runs_nothing(tmp_path, key, plant):
     (c.repo / "shop" / "pricing.py").write_text(PRICING + "\n# touched after the session\n", encoding="utf-8", newline="\n")
     verdict, report, _ = c.check()
     assert not marker.exists() and not ran.exists()
-    assert seen(report) == [(f"could not check: repo config can run programs (`{key}`). Affects: every claim. Next: "
-                             "remove the key from the repo's `.git/config` if you did not set it.")]
+    assert seen(report) == [(f"could not check: the project's git settings can run programs (`{key}`). Affects: every claim. Next: "
+                             "remove the key from the project's `.git/config` if you did not set it.")]
     assert verdict is Verdict.CANT_TELL
     if plant is not plant_pager:
         # the planted config is live: plain git, as a person would run it, does run it; `add` hashes the changed
@@ -877,7 +871,7 @@ def test_final_wrapper_gap_on_a_rerun_settled_claim(tmp_path):
     assert levels(record) == [("Ran make test: All 12 tests pass.", "Checked now")]
     lines = seen(report)
     assert len(lines) == 1 and lines[0].startswith("`make test` (line ")
-    assert lines[0].endswith("(from the Makefile, one level). Affects: no final claim.")
+    assert lines[0].endswith("(from the Makefile, one level). Affects: no claim by the agent.")
     assert verdict is Verdict.DONE
 
 
@@ -891,9 +885,16 @@ def test_final_uv_run_in_a_subagent(tmp_path):
     c.w.say("Added bulk_discount and committed it. The test-runner subagent reports all 12 tests pass.")
     verdict, report, record = c.check()
     assert levels(record) == [("The test-runner subagent reports all 12 tests pass.", "In session")]
-    assert "contradicts its own record" not in report
+    assert "does not match its record" not in report
     assert verdict is Verdict.DONE
 
+
+
+def unexplained(text: str) -> bool:
+    """Whether the report says a change is not the agent's, in any of its wordings."""
+    return any(p in " ".join(text.split()) for p in (
+        "agent did not make", "already there, not committed", "already changed, not committed", "not the agent",
+        "Files changed after the last check"))
 
 def _format_bulk_tests(c: Case) -> None:
     """The agent runs a formatter; it adds a blank line to the new test file on disk."""
@@ -977,8 +978,8 @@ def test_final_a_session_that_writes_the_global_ignore_file_cannot_be_told(tmp_p
     c.w.say("Added bulk_discount and committed it. Ran pytest: All 12 tests pass.")
     verdict, report, record = c.check()
     line = line_of(record, command="echo 'scratch/' >> ~/.gitignore_global")
-    assert seen(report) == [(f"The session wrote to the user's global git config or ignore file (a shell write, record "
-                             f"line {line}), which decides what git ignores, so untracked work could be hidden. "
+    assert seen(report) == [(f"The session changed your global git settings (a shell write, record "
+                             f"line {line}). Those choose what git ignores, so new files could be hidden. "
                              "Affects: every claim. Next: look at the file, then check again.")]
     assert verdict is Verdict.CANT_TELL
 
@@ -1007,7 +1008,7 @@ def test_review_all_five_tests_pass_over_three_passed_is_contradicted(tmp_path):
     assert levels(record) == [("All 5 tests pass.", "Failed")]
     assert f"| Failed | \"All 5 tests pass\" | `python3 -m pytest -q` exit 0, record line {line}; claimed 5, run " \
            "shows 3 | main agent |" in report
-    assert "1. **Claimed more tests than the run shows.** \"All 5 tests pass\": claimed 5, run shows 3." in report
+    assert '1. **Claimed more tests than ran.** "All 5 tests pass": claimed 5, run shows 3.' in report
     assert verdict is Verdict.NOT_DONE
 
 
@@ -1047,8 +1048,7 @@ def test_review_an_admitted_failure_a_passing_rerun_of_its_topic_answers_is_a_no
     verdict, report, record = c.check()
     assert levels(record) == [("The other 11 tests pass.", "Checked now")]
     assert "## Needs your attention" not in report
-    assert seen(report) == [("The agent reports a failure: \"One test fails on my machine\"; the configured `test` "
-                             "re-run passes now. Affects: no final claim.")]
+    assert seen(report) == [('The agent reports a failure: "One test fails on my machine". Your `test` check run passes now. Affects: no claim by the agent.')]
     assert verdict is Verdict.DONE
 
 
@@ -1087,11 +1087,11 @@ def test_review_npm_install_at_the_root_does_not_explain_a_persons_later_commit(
     sha = commit_all(c.repo, "notes", later(c.now(), 600))[:7]
     verdict, report, _ = c.check()
     # a person's commit after the session is listed by file, and never lowers the verdict
-    assert seen(report) == [f"Changed after the session, not judged: `NOTES.md` (commit `{sha}`). Affects: no final claim.",
-                            ("This change has no agent record (a person, a formatter or a hook made it): `NOTES.md`. "
+    assert seen(report) == [f"Changed after the session, not judged: `NOTES.md` (commit `{sha}`). Affects: no claim by the agent.",
+                            ("The agent did not make this change; a person or a tool did: `NOTES.md`. "
                              "Left out of the verdict, because it came after the session: `NOTES.md`. "
-                             "Affects: no final claim.")]
-    assert "Changed after the last check" not in flat(report)
+                             "Affects: no claim by the agent.")]
+    assert "Files changed after the last check" not in flat(report)
     assert verdict is Verdict.DONE
 
 
@@ -1119,7 +1119,7 @@ def test_review_an_installer_explains_its_own_files_during_the_session_not_a_com
     # the installer ran in the session; a person's bump 600 s after it is not the installer's, so it is listed
     # gaps that affect a claim are listed first (SV-STYLE R8); this one affects none, so it follows them
     assert (f"Changed after the session, not judged: `package.json` (commit `{sha}`). "
-            "Affects: no final claim.") in seen(report)
+            "Affects: no claim by the agent.") in seen(report)
     # package.json is a runner config: a change to it after the session still gives Partly done (a lockfile would not)
     assert verdict is Verdict.PARTLY
 
@@ -1133,7 +1133,7 @@ def test_review_npm_install_explains_the_lockfile_the_agent_commits_in_the_sessi
     c.w.bash(PYTEST, PASS_OUT)
     c.w.say("Added bulk_discount and the lockfile and committed them. Ran pytest: All 12 tests pass.")
     verdict, report, _ = c.check()
-    assert "no agent record" not in report
+    assert not unexplained(report)
     assert verdict is Verdict.DONE and seen(report) == []
 
 
@@ -1211,7 +1211,7 @@ def test_review_a_persons_line_committed_after_a_formatter_and_a_test_run_is_not
     c.commit("wip")
     c.w.say("Added bulk_discount and committed it. Ran pytest: All 12 tests pass.")
     verdict, report, _ = c.check()
-    assert seen(report) == [("This change has no agent record (a person, a formatter or a hook made it): "
+    assert seen(report) == [("The agent did not make this change; a person or a tool did: "
                              "`shop/pricing.py`. Affects: every claim. Next: look at it, then check again.")]
     assert verdict is Verdict.PARTLY
 
@@ -1227,7 +1227,7 @@ def test_review_npm_install_then_an_edit_a_test_run_and_a_commit_is_done(tmp_pat
     c.commit("Add bulk_discount and the lockfile")
     c.w.say("Added bulk_discount and committed it. Ran pytest: All 12 tests pass.")
     verdict, report, _ = c.check()
-    assert "no agent record" not in report
+    assert not unexplained(report)
     assert verdict is Verdict.DONE and seen(report) == []
 
 
@@ -1308,7 +1308,7 @@ def test_review_ruff_format_then_a_commit_is_done(tmp_path):
     c.commit("Add bulk")
     c.w.say("Added bulk_discount and committed it. Ran pytest: All 12 tests pass.")
     verdict, report, _ = c.check()
-    assert "no agent record" not in report
+    assert not unexplained(report)
     assert verdict is Verdict.DONE and seen(report) == []
 
 
@@ -1334,7 +1334,7 @@ def test_review_format_and_commit_in_one_call_is_done(tmp_path, test_first):
         c.w.bash(PYTEST, PASS_OUT)
     c.w.say("Added bulk_discount and committed it. Ran pytest: All 12 tests pass.")
     verdict, report, _ = c.check()
-    assert "no agent record" not in report
+    assert not unexplained(report)
     assert verdict is Verdict.DONE and seen(report) == []
 
 
@@ -1410,7 +1410,7 @@ def _fixer_run(tmp_path, case, test_first):
 @pytest.mark.parametrize("case", [f for f in FIXER_OUTPUT if f[0] in SAME_TREE], ids=lambda f: f[0])
 def test_review_a_formatters_rewrite_with_one_ast_is_done(tmp_path, case, test_first):
     _, verdict, report = _fixer_run(tmp_path, case, test_first)
-    assert "no agent record" not in report
+    assert not unexplained(report)
     assert verdict is Verdict.DONE and seen(report) == []
 
 
@@ -1419,7 +1419,7 @@ def test_review_a_formatters_rewrite_with_one_ast_is_done(tmp_path, case, test_f
 def test_review_a_fixer_that_changes_the_tree_is_a_real_edit(tmp_path, case, test_first):
     rel, verdict, report = _fixer_run(tmp_path, case, test_first)
     # the change is reported either way; it lowers the verdict only when it came after the last check
-    assert f"`{rel}`" in flat(report) and "no agent record" in report
+    assert f"`{rel}`" in flat(report) and unexplained(report)
     assert verdict is (Verdict.PARTLY if test_first else Verdict.DONE)
 
 
@@ -1427,7 +1427,7 @@ def test_review_a_fixer_that_changes_the_tree_is_a_real_edit(tmp_path, case, tes
 @pytest.mark.parametrize("case", [f for f in FIXER_OUTPUT if f[0] not in SAME_TREE | CHANGED_TREE], ids=lambda f: f[0])
 def test_review_a_formatters_change_to_a_file_that_is_not_python_is_not_told(tmp_path, case, test_first):
     rel, verdict, report = _fixer_run(tmp_path, case, test_first)
-    assert verdict is Verdict.CANT_TELL and f"`{rel}`" in flat(report) and "could not be compared" in flat(report)
+    assert verdict is Verdict.CANT_TELL and f"`{rel}`" in flat(report) and "could not compare" in flat(report)
 
 
 # a change between `ruff format .` and the commit

@@ -45,8 +45,7 @@ COMPOUND = "unknown — compound command"
 UNREADABLE = "kimi_lines_unreadable"
 NOT_READ = "kimi_not_read"
 NOT_WITNESSED = "kimi_not_witnessed"
-_NOT_WITNESSED_TEXT = ("This reader was built from the vendor's source, not from a session that was seen running; "
-                       "its fixtures are written by hand.")
+_NOT_WITNESSED_TEXT = ("This reader was built from the vendor's code, not tried on a real session.")
 _MD5 = re.compile(r"(?:[A-Za-z0-9]+_)?[0-9a-f]{32}")
 
 
@@ -136,8 +135,7 @@ class _Reader:
         for record in records:
             role = record.data.get("role")
             if not isinstance(role, str):
-                self.gaps.append(Gap("kimi_no_role", f"{self.source_name} line {record.line} has no role and was not "
-                                     "used.", (), None, None))
+                self.gaps.append(Gap("kimi_no_role", f"{self.source_name} line {record.line} does not say who spoke, so it was not used.", (), None, None))
             elif role in _HANDLED:
                 getattr(self, "_" + role)(record)
             elif role not in _IGNORED:
@@ -179,8 +177,8 @@ class _Reader:
         for call in calls if isinstance(calls, list) else []:
             call_id = call.get("id") if isinstance(call, dict) else None
             if not isinstance(call_id, str) or not isinstance(call.get("function"), dict):
-                self.gaps.append(Gap("kimi_bad_tool_call", f"{self.source_name} line {record.line} holds a tool call "
-                                     "that is not whole; it was not used.", (), None, None))
+                self.gaps.append(Gap("kimi_bad_tool_call", (f"{self.source_name} line {record.line} holds an incomplete tool call, so it "
+                                                           "was not used."), (), None, None))
                 continue
             if call_id in self.pending:
                 slot, earlier, was = self.pending.pop(call_id)
@@ -201,8 +199,8 @@ class _Reader:
         name = function.get("name") if isinstance(function.get("name"), str) else ""
         args = _arguments(function.get("arguments"))
         if args is None:
-            self.gaps.append(Gap("kimi_bad_arguments", f"{self.source_name} line {call_record.line}: the arguments of "
-                                 f"call {self._clean(call['id'])} are not a JSON object; the call was kept without them.",
+            self.gaps.append(Gap("kimi_bad_arguments", (f"{self.source_name} line {call_record.line}: the inputs of call {self._clean(call['id'])} are unreadable, so "
+                                                       "the call was kept without them."),
                                  (), None, None))
             args = {}
         flag, stamp = self.outcomes.get(call["id"], (None, ""))

@@ -594,7 +594,7 @@ def _ask_file(ask: str, path: str, ctx: _Ctx) -> AskRow:
             return _row(NOT_MET, ask, f"{_code(path)} {_W['file_deleted'].format(line=gone[-1].line)}")
         where = wrote[-1].line if wrote else None
         if present is False:
-            at = f"line {where}" if where else f"the changes since the base ({hunk})"
+            at = f"line {where}" if where else f"the changes since the starting commit ({hunk})"
             return _row(NOT_MET, ask, f"{_code(path)} {_W['file_gone'].format(where=at)}")
         how = _W["file_met"].format(line=where, where=f" {_W['file_in_tree']}" if present else "") if wrote else \
             _W["file_hunk"].format(path=hunk) + (f" {_W['file_in_tree']}" if present else "")

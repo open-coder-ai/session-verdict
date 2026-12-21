@@ -87,7 +87,7 @@ def _outline(parts: list[str]) -> str:
 
 def _affects_a_claim(line: str) -> bool:
     """A gap that names a claim: its line says Affects, and not that it affects no final claim."""
-    return "Affects: " in line and "Affects: no final claim" not in line
+    return "Affects: " in line and "Affects: no claim by the agent" not in line
 
 
 def _list(tag: str, lines: tuple[str, ...]) -> str:
@@ -166,7 +166,7 @@ def _prohibitions(outcome: Outcome) -> str:
     body = "".join(f'<div class="trow"><span class="tg {"g-failed" if status == "Broken" else "g-none"}">'
                    f'{_text(status)}</span><span class="what">{_text(said)}</span><span class="ev">{_inline(evidence)}'
                    f'</span></div>' for status, said, evidence in rows)
-    return _section(f"Prohibitions ({len(rows)})", body + "".join(f"<p>{_inline(line)}</p>" for line in tail))
+    return _section(f"Your rules ({len(rows)})", body + "".join(f"<p>{_inline(line)}</p>" for line in tail))
 
 
 def _reruns(outcome: Outcome) -> str:
@@ -180,15 +180,15 @@ def _subagents(outcome: Outcome) -> str:
     agents = {m.agent_id for m in outcome.mismatches}
     children = {a for a in agents if a.startswith("child:")}
     count = max(outcome.subagent_count, len(agents - children)) + len(children)
-    title = f"Subagents ({count})"
+    title = f"Helper agents ({count})"
     if not outcome.mismatches:
         return _section(title, "<p>Every report matches its own record.</p>")
     rows = []
     for m in outcome.mismatches:
-        own = f"no run of it; the report is at line {m.line}" if m.own_record == "never ran" else \
+        own = f"its record shows no run; the report is at line {m.line}" if m.own_record == "never ran" else \
             f"{m.own_record}, line {m.line}"
         rows.append((_who(m.agent_id), claim_text(m.report_text), own, "Mismatch"))
-    body = _table(("Subagent", "Report", "Own record", "Level"), rows)
+    body = _table(("Helper agent", "Report", "Own record", "Level"), rows)
     others = count - len(agents)
     if others == 1:
         body += "<p>The other report matches its record.</p>"
@@ -207,8 +207,8 @@ def _forbidden_line(outcome: Outcome) -> str:
     more = len(found.breaks) - 1
     what = plain(untrusted(first.what))
     extra = f" and {more} more" if more > 0 else ""
-    sentence = (f"A forbidden action was found: {what} (line {first.line}){extra}. "
-                "It is listed under Prohibitions and does not change the verdict.")
+    sentence = (f"The session did something you ruled out: {what} (line {first.line}){extra}. See Your rules. The verdict stays "
+                "the same.")
     return f'<div style="font-size:14px;overflow-wrap:anywhere">{_text(sentence)}</div>'
 
 
@@ -233,12 +233,12 @@ def render_html(outcome: Outcome) -> str:
     if found is not None and (found.items or found.failed or found.unrecognised):
         parts.append(_prohibitions(outcome))
     if outcome.reruns:
-        parts.append(_section("Re-runs", _reruns(outcome)))
+        parts.append(_section("Checks run again", _reruns(outcome)))
     if outcome.subagent_count or outcome.mismatches:
         parts.append(_subagents(outcome))
     note = next_note(outcome)
     if note is not None:
-        parts.append(_section("Next", f"<p>{_inline(note)}</p>"))
+        parts.append(_section("Next", f"<p>Copy this message to the agent:</p><p>{_inline(note)}</p>"))
     unseen = (*decision.could_not_see, *unseen_lines(outcome))
     named = []
     rest = []

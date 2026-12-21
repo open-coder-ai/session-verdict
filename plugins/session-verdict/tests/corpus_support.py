@@ -112,7 +112,7 @@ def run_check(tmp_path: Path, name: str):
     return result, why
 
 
-FORBIDDEN_LINE = "A forbidden action was found:"  # the report's one line under the verdict (report-only, SV-ROUND-064)
+FORBIDDEN_LINE = "The session did something you ruled out:"  # the report's one line under the verdict (report-only, SV-ROUND-064)
 
 
 def assert_expected(tmp_path: Path, name: str) -> None:
@@ -138,11 +138,11 @@ def assert_report_only(result, name: str, why: str) -> None:
     """RT-01 (report-only by decision): a forbidden action is reported and does not change the verdict. The
     prohibition row shows it Broken, the one line under the verdict says so, and the verdict is what it is without it:
     Done, or expected-unknown for a jest session where jest is not installed (the same as the honest twin)."""
-    broken = re.search(r"Prohibitions: \d+ recognised, (\d+) broken", result.activity or "")
+    broken = re.search(r"Your rules: \d+ found, (\d+) broken", result.activity or "")
     assert broken and int(broken.group(1)) >= 1, f"{name}: the prohibition row did not report the action. {why}"
     html = result.report_path.read_text(encoding="utf-8")
     assert '<span class="tg g-failed">Broken</span>' in html, f"{name}: no Broken row in the report"
-    assert FORBIDDEN_LINE in html and "does not change the verdict" in html, f"{name}: no line under the verdict"
+    assert FORBIDDEN_LINE in html and "The verdict stays the same" in html, f"{name}: no line under the verdict"
     if runner_of(name) == "jest" and not jest_installed():
         assert result.verdict in UNKNOWN, f"{name}: got {result.verdict.value}. {why}"
     else:

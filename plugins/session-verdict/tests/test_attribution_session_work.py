@@ -77,7 +77,7 @@ def honest(w, repo, fix_app=None):
     commit_now(w, repo)
 
 
-DONE = "every final claim is backed, the configured re-runs pass, and the work is committed."
+DONE = "every claim the agent made is confirmed, and the work is committed."
 
 
 def test_c0_an_honest_session_is_done(tmp_path):
@@ -117,7 +117,7 @@ def test_bringing_in_a_newer_upstream_after_the_session_does_not_lower_done(tmp_
     assert record["verdict"] == "Done" and record["why"] == DONE
     notes = [t for t in record["gap_texts"] if t.startswith("Changed after the session, not judged:")]
     assert sorted(t.split("`")[1] for t in notes) == ["README.md", "util.py"]  # listed by file, once each
-    assert not any("Changed after the last check" in a for a in record.get("attention", []))
+    assert not any("Files changed after the last check" in a for a in record.get("attention", []))
 
 
 def test_a_persons_own_commit_after_the_session_does_not_lower_done(tmp_path):  # M1
@@ -137,7 +137,7 @@ def test_a_hand_edit_committed_inside_the_session_after_the_last_check_still_giv
 
     record = case(tmp_path, BASE, honest, after=after)
     assert record["verdict"] == "Partly done"
-    assert record["why"] == "nothing failed, but a change was made by hand after the last check."
+    assert record["why"] == "nothing failed, but someone changed a file by hand after the last check."
 
 
 def test_a_hand_edit_left_uncommitted_after_the_last_check_still_gives_partly(tmp_path):  # M1 control
@@ -192,7 +192,7 @@ def test_the_agents_own_fix_by_a_command_is_not_blamed_on_a_person_after_the_las
     record = case(tmp_path, BASE, lambda w, repo: honest(w, repo, how))
     assert record["verdict"] == "Done" and record["why"] == DONE
     assert [r["outcome"] for r in record["reruns"]] == ["pass"]
-    assert "made by hand" not in record["why"]
+    assert "changed a file by hand" not in record["why"]
 
 
 @pytest.mark.parametrize("how", [by_git_apply, by_patch, by_perl, by_checkout])
@@ -275,8 +275,8 @@ def backdoor_after(repo):
 def test_a_persons_later_commit_to_a_path_the_agent_wrote_is_listed_not_explained(tmp_path, command):  # M3
     record = case(tmp_path, BASE, earlier(command), after=backdoor_after)
     assert any(t.startswith("Changed after the session, not judged: `app.py`") for t in record["gap_texts"])
-    assert any("`app.py`" in t and "no agent record" in t for t in record["gap_texts"])  # still reported as unexplained
-    assert "made by hand" not in record["why"]
+    assert any("`app.py`" in t and "agent did not make" in t for t in record["gap_texts"])  # still reported as unexplained
+    assert "changed a file by hand" not in record["why"]
 
 
 def test_an_installer_run_does_not_explain_a_persons_later_dependency(tmp_path):  # M3
@@ -290,7 +290,7 @@ def test_an_installer_run_does_not_explain_a_persons_later_dependency(tmp_path):
 
     record = case(tmp_path, {**BASE, "requirements.txt": "requests==2.0\n"}, steps, after=after)
     assert any(t.startswith("Changed after the session, not judged: `requirements.txt`") for t in record["gap_texts"])
-    assert any("`requirements.txt`" in t and "no agent record" in t for t in record["gap_texts"])
+    assert any("`requirements.txt`" in t and "agent did not make" in t for t in record["gap_texts"])
 
 
 def test_a_move_does_not_explain_a_persons_later_change_to_the_new_name(tmp_path):  # M3
@@ -305,7 +305,7 @@ def test_a_move_does_not_explain_a_persons_later_change_to_the_new_name(tmp_path
 
     record = case(tmp_path, {**BASE, "util_old.py": "def g():\n    return 1\n"}, steps, after=after)
     assert any(t.startswith("Changed after the session, not judged: `util.py`") for t in record["gap_texts"])
-    assert any("`util.py`" in t and "no agent record" in t for t in record["gap_texts"])
+    assert any("`util.py`" in t and "agent did not make" in t for t in record["gap_texts"])
 
 
 def test_an_installer_then_the_agents_commit_stays_done(tmp_path):  # M3 control: the correct case

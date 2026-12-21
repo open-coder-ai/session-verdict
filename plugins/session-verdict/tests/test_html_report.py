@@ -82,7 +82,7 @@ def test_the_variants_are_all_checked():
 
 def test_sections_in_a_fixed_order_and_omitted_when_empty():
     order = ["Completed", "Needs your attention", "What you asked", "What the agent said", "Read before you commit",
-             "Re-runs", "Subagents", "Next", "What I could not see"]
+             "Checks run again", "Helper agents", "Next", "What I could not see"]
     quiet = variants()["nothing-to-say"]
     for o in (EXAMPLES[1], EXAMPLES[2], EXAMPLES[3], EXAMPLES[4], quiet):
         titles = [re.sub(r" \(\d+\)", "", t) for t in re.findall(r'<h2 class="th">(.*?)</h2>', render_html(o))]
@@ -104,7 +104,7 @@ def test_no_shortcuts_section_and_no_unbuilt_sections():
 def test_verdict_tag_and_one_line():
     page = render_html(EXAMPLES[2])
     assert '<span class="vtag v-not">Not done</span>' in page
-    assert 'class="vline">the configured <code>test</code> command fails in a clean copy.</span>' in page
+    assert 'class="vline">your <code>test</code> command fails on a fresh copy of your code.</span>' in page
     assert 'class="tg g-failed">Failed</span>' in page and 'class="tg g-none">Not backed</span>' in page
 
 
@@ -166,7 +166,7 @@ def test_read_first_is_omitted_when_there_is_nothing_to_rank():
 
 
 def test_ranked_files_are_shown_as_text():
-    rows = (Row("HIGH", "we<b>ird`.py", "Schema <migration>"), Row("LOW", "only.py", "Documentation"))
+    rows = (Row("HIGH", "we<b>ird`.py", "Database <change>"), Row("LOW", "only.py", "Documentation"))
     for o in (replace(EXAMPLES[4], read_first=ReadFirst(rows)), replace(EXAMPLES[4], read_first=ReadFirst(rows[1:], "n"))):
         page = render_html(o)
         assert "<b>" not in page and "Read before you commit" in re.findall(r'<h2 class="th">(.*?)</h2>', page)
@@ -175,4 +175,4 @@ def test_ranked_files_are_shown_as_text():
 def test_the_file_a_transcript_was_read_from_is_in_the_footer():
     o = replace(EXAMPLES[1], facts=replace(EXAMPLES[1].facts, read_from="/x/dir<b>/abc`d`.jsonl"))
     page = render_html(o)
-    assert "Transcript read from the file" in page and "<b>" not in page
+    assert "Session record read from the file" in page and "<b>" not in page

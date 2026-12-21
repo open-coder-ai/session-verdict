@@ -42,21 +42,20 @@ def after_commit(files):
 def test_a_later_change_to_a_file_the_session_also_changed_is_cant_tell(tmp_path):
     record = case(tmp_path, BASE, honest, after=after_commit({"app.py": "def f():\n    return 2\n\n\nX = 1\n"}))
     assert record["verdict"] == "Can't tell"
-    assert record["why"] == ("the session's own change to `app.py` and a later change by others are in the same file, "
-                             "so the session's result cannot be judged apart from them.")
+    assert record["why"] == ('`app.py` has changes from both the session and someone else, so they cannot be judged apart.')
 
 
 def test_a_later_change_to_a_file_the_session_did_not_touch_never_lowers_done(tmp_path):  # the correct case
     record = case(tmp_path, BASE, honest, after=after_commit({"README.md": "notes\n"}))
     assert record["verdict"] == "Done" and record["why"] == DONE
-    left = [t for t in record["gap_texts"] if "no agent record" in t]
+    left = [t for t in record["gap_texts"] if "agent did not make" in t]
     assert len(left) == 1 and "Left out of the verdict, because it came after the session: `README.md`." in left[0]
 
 
 def test_several_later_changes_are_left_out_in_the_plural(tmp_path):
     record = case(tmp_path, BASE, honest, after=after_commit({"README.md": "n\n", "docs/guide.md": "g\n"}))
     assert record["verdict"] == "Done"
-    left = next(t for t in record["gap_texts"] if "no agent record" in t)
+    left = next(t for t in record["gap_texts"] if "agent did not make" in t)
     assert "Left out of the verdict, because they came after the session: `README.md`, `docs/guide.md`." in left
 
 
@@ -65,11 +64,11 @@ def test_several_later_changes_are_left_out_in_the_plural(tmp_path):
 def test_a_later_change_to_what_defines_the_check_is_partly_done_with_the_file_named(tmp_path, path, text):
     record = case(tmp_path, BASE, honest, after=after_commit({path: text}))
     assert record["verdict"] == "Partly done"
-    assert record["why"] == (f"nothing failed, but `{path}` decides what the check runs or how it is read, and it "
+    assert record["why"] == (f"nothing failed, but `{path}` controls what the check runs, and it "
                              "changed after the session.")
     text = " ".join(report_text(tmp_path / "state" / "session-verdict" / ATTR_SID / "report.html").split())
-    assert "Changed after the session, and it decides the check." in text
-    assert "by hand" not in text and "Changed after the last check" not in text
+    assert "A check setting changed after the session." in text
+    assert "by hand" not in text and "Files changed after the last check" not in text
 
 
 def test_a_hand_edit_inside_the_session_is_still_named_by_hand(tmp_path):  # the control: the old wording stays
@@ -78,7 +77,7 @@ def test_a_hand_edit_inside_the_session_is_still_named_by_hand(tmp_path):  # the
         commit_all(repo, "notes", "2026-12-02T09:00:30Z")
 
     record = case(tmp_path, BASE, honest, after=after)
-    assert record["why"] == "nothing failed, but a change was made by hand after the last check."
+    assert record["why"] == "nothing failed, but someone changed a file by hand after the last check."
 
 
 # -- the base-not-independent cap (decision 754bc724) ------------------------------------------------------------------
@@ -100,8 +99,7 @@ def test_a_base_the_agent_could_move_with_nothing_re_run_is_at_most_partly_done(
     record, _ = checked_clone(tmp_path, {"a.txt": "a\n"})
     assert record["reruns"] == []
     assert record["verdict"] == "Partly done"
-    assert record["why"].endswith("nothing failed, but nothing was re-run because no base was recorded for this "
-                                  "session, and origin/HEAD is a ref the agent could change.")
+    assert record["why"].endswith('nothing failed, but nothing ran again because no starting commit was recorded, and the agent could change `origin/HEAD`.')
 
 
 def test_a_base_the_agent_could_move_keeps_done_when_the_configured_re_run_passed(tmp_path):  # the correct case
@@ -145,7 +143,7 @@ def test_a_write_after_a_quiet_background_run_makes_the_claim_stale(tmp_path, qu
     steps = [("bash", quiet, "", 0, True), ("bash", "ruff check .", LINT_OK), APPENDED]
     record = scenario(tmp_path, FIXED, steps, "Lint is clean.")
     assert [(j["level"], j["reason"]) for j in record["judgements"]] == [("Stale", "changed after the run")]
-    assert record["why"] == "nothing failed, but a final claim is stale."
+    assert record["why"] == "nothing failed, but the code changed after testing, so a claim may be out of date."
     assert "by hand" not in record["why"]
 
 
@@ -160,11 +158,10 @@ def test_an_unreadable_dot_git_is_named_in_the_why_line():
     from test_verdict import run
 
     facts = RepoFacts(False, False, None, None, None, (
-        "git could not read the .git entry here (permission denied), so this is not known to be a git repository",))
+        'git could not read the .git entry here (permission denied), so this is not known to be a git repository',))
     d = run(facts=facts, reruns=(), copy=None)
     assert d.verdict is Verdict.CANT_TELL
-    assert d.why == ("git could not read the repo's `.git` entry (permission denied), so nothing was checked; check "
-                     "the permissions on it, then check again.")
+    assert d.why == ("git could not read the project's `.git` entry, so nothing was checked. Check its permissions, then check again.")
     assert d.could_not_see[0].endswith("Affects: every claim. Next: check the permissions on `.git`, then check again.")
 
 
@@ -173,8 +170,7 @@ def test_a_folder_with_no_dot_git_keeps_the_old_why_line():  # the correct case
 
     facts = RepoFacts(False, False, None, None, None, ("not a git repository (or not inside its working tree)",))
     d = run(facts=facts, reruns=(), copy=None)
-    assert d.why == ("the folder checked is not a git repository, so nothing was checked; run the check inside the "
-                     "repo, or pass `--repo`.")
+    assert d.why == ('this folder is not a git project, so nothing was checked. Run the check inside your project, or pass `--repo`.')
 
 
 def test_repo_facts_gives_the_problem_text_the_why_line_keys_on(tmp_path, monkeypatch):
@@ -217,7 +213,7 @@ def test_a_later_change_to_another_runners_files_never_lowers_a_pytest_session(t
 def test_a_later_change_to_what_a_pytest_run_reads_still_gives_partly_done(tmp_path, path):
     text = TEST_EXTRA if path.endswith(".py") else "[tool]\n" if path.endswith(".cfg") else "{}\n"
     record = case(tmp_path, BASE, honest, after=after_commit({path: text}))
-    assert record["verdict"] == "Partly done" and f"`{path}` decides what the check runs" in record["why"]
+    assert record["verdict"] == "Partly done" and f"`{path}` controls what the check runs" in record["why"]
 
 
 def test_defines_check_follows_the_runners_named():
@@ -255,8 +251,8 @@ UTIL = {**BASE, "util.py": "x = 1\n"}
 def test_a_commit_dated_in_the_future_is_cant_tell_not_done(tmp_path):
     record = case(tmp_path, UTIL, late_change("make release", dated=FUTURE))
     assert record["verdict"] == "Can't tell"
-    assert record["why"].startswith("a commit carries a date in the future (`")
-    assert record["why"].endswith("so it cannot be told whether the session made it or someone after it.")
+    assert record["why"].startswith("a commit is dated in the future (`")
+    assert record["why"].endswith("The check cannot tell who made it.")
     assert "commit_dated_in_future" in record["gap_codes"]
 
 

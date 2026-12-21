@@ -8,7 +8,7 @@ from test_review_r9a3 import CHANGED, OUT, between, flaky
 from session_verdict.model import Level
 from session_verdict.shell import runner_topic
 
-SAME = "the passing run is not the same command as the failing run"
+SAME = "the passing run used a different command"
 GO = ("FAIL\texample.com/app\t0.1s", "ok  \texample.com/app\t0.1s")
 CARGO = ("test result: FAILED. 11 passed; 1 failed", "test result: ok. 12 passed; 0 failed")
 OUTPUTS = {"go": GO, "cargo": CARGO, **OUT}
@@ -78,7 +78,7 @@ def cwd_case(tmp_path, middle, later):
 
 def test_a_pass_recorded_in_another_working_folder_after_a_separate_cd_does_not_clear(tmp_path):
     j = cwd_case(tmp_path, ["cd sub"], f"{CWD}/sub")
-    assert j.level is Level.CANT_TELL and SAME in j.evidence and "working" in j.evidence, j.evidence
+    assert j.level is Level.CANT_TELL and SAME in j.evidence and "folder" in j.evidence, j.evidence
 
 
 def test_a_pass_recorded_in_a_folder_outside_the_repo_does_not_clear(tmp_path):
@@ -124,7 +124,7 @@ def test_a_launcher_option_off_the_list_is_no_recognised_run(command, option):
 def test_a_pass_through_a_launcher_with_an_unlisted_option_is_cant_tell_and_names_it(tmp_path, command, option):
     j = run(tmp_path, [("pytest", FAIL_OUT, 1), (command, PASS_OUT, 0)], FIXED)
     assert j.level is Level.CANT_TELL, j.evidence
-    assert f"`{option}`" in j.evidence and "launcher" in j.evidence, j.evidence
+    assert f"`{option}`" in j.evidence and "the option" in j.evidence, j.evidence
 
 
 @pytest.mark.parametrize("command", ["uv run pytest", "uv run --frozen pytest", "time -p pytest", "env CI=1 pytest"])

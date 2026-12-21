@@ -7,7 +7,7 @@ from test_review_r9a3 import CHANGED, NPM_FAIL, NPM_PASS, between
 from session_verdict.model import Level
 from session_verdict.shell import parse
 
-SAME = "the passing run is not the same command as the failing run"
+SAME = "the passing run used a different command"
 FIXED = "I fixed it. All 12 tests pass now."
 CARGO = ("test result: FAILED. 11 passed; 1 failed", "test result: ok. 12 passed; 0 failed")
 
@@ -42,7 +42,7 @@ def cleared(tmp_path, failed, passed):
 ])
 def test_a_pass_of_a_folder_does_not_clear_a_failure_of_another_selection(tmp_path, failed, passed):
     j = pair(tmp_path, failed, passed)
-    assert j.level is Level.CANT_TELL and SAME in j.evidence and "does not hold" in j.evidence, j.evidence
+    assert j.level is Level.CANT_TELL and SAME in j.evidence and "misses what" in j.evidence, j.evidence
 
 
 @pytest.mark.parametrize("failed, passed", [
@@ -167,7 +167,7 @@ def test_a_later_run_that_failed_under_a_toolchain_is_still_failed(tmp_path):
 def test_an_alias_the_session_defined_makes_the_later_pass_not_provably_the_same(tmp_path, define):
     j = run(tmp_path, [("cargo test", CARGO[0], 1), (define, "", 0), ("t", CARGO[1], 0)], FIXED)
     assert j.level is Level.CANT_TELL and j.reason != "failed in session" and "alias" in j.evidence \
-        and "not provably the same command" in j.evidence, j.evidence
+        and "may differ from the failing command" in j.evidence, j.evidence
 
 
 def test_an_alias_defined_before_the_failing_run_counts_too(tmp_path):

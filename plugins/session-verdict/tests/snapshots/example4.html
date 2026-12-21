@@ -92,13 +92,13 @@ details.more summary{cursor:pointer;color:var(--muted);font-size:13.5px}
 <div class="shell">
 <main class="main">
 <div class="vbox" role="status">
-<div class="verdict"><span class="vtag v-unknown">Can&#x27;t tell</span><span class="vline">no setting on the base branch, so nothing was re-run, and the only final claim has no run in the record.</span></div>
-<div class="tsec" id="sec-what-the-agent-said-1"><h2 class="th">What the agent said (1)</h2><div class="trow"><span class="tg g-none">Can&#x27;t tell</span><span class="what">&quot;Everything works&quot;</span><span class="ev">no configured command; no matching run in the record · main agent</span></div></div>
-<div class="tsec" id="sec-what-i-could-not-see"><h2 class="th">What I could not see</h2><ul><li>No <code>.session-verdict.json</code> on base <code>main</code>, so nothing was re-run. Affects: every claim. Next: add one; suggested from the runners seen in this session:<pre>{&quot;schema&quot;: 1, &quot;commands&quot;: {&quot;test&quot;: [&quot;python&quot;, &quot;-m&quot;, &quot;pytest&quot;, &quot;-q&quot;]}}</pre></li></ul><details class="more"><summary>1 more gap that affect no claim</summary><ul><li><code>make test</code> (line 120) ran inner steps not in the record: <code>pytest</code>, <code>mypy</code> (from the Makefile, one level). Affects: no final claim.</li></ul></details></div>
+<div class="verdict"><span class="vtag v-unknown">Can&#x27;t tell</span><span class="vline">no settings file on the starting branch, so nothing ran again, and no run shows that the only final claim is true.</span></div>
+<div class="tsec" id="sec-what-the-agent-said-1"><h2 class="th">What the agent said (1)</h2><div class="trow"><span class="tg g-none">Can&#x27;t tell</span><span class="what">&quot;Everything works&quot;</span><span class="ev">no command is set up; the record shows no matching run · main agent</span></div></div>
+<div class="tsec" id="sec-what-i-could-not-see"><h2 class="th">What I could not see</h2><ul><li>No <code>.session-verdict.json</code> on starting branch <code>main</code>, so nothing ran again. Affects: every claim. Next: add one; suggested from the test tools seen in this session:<pre>{&quot;schema&quot;: 1, &quot;commands&quot;: {&quot;test&quot;: [&quot;python&quot;, &quot;-m&quot;, &quot;pytest&quot;, &quot;-q&quot;]}}</pre></li></ul><details class="more"><summary>1 more gap that affect no claim</summary><ul><li><code>make test</code> (line 120) ran inner steps the record does not show: <code>pytest</code>, <code>mypy</code> (from the Makefile, one level). Affects: no claim by the agent.</li></ul></details></div>
 <div class="foot">
 <div>Earlier claims: 0.</div>
-<div>Session 8d3c... | repo branch main | head 5f6e7d8 | tree 7a6b5c4 | base main @ 5f6e7d8 (from <code>--base</code>) | run independently</div>
-<div>Report schema 1 | record: ~/.local/state/session-verdict/8d3c.../record.json</div>
+<div>Session 8d3c... | project branch main | head 5f6e7d8 | tree 7a6b5c4 | base main @ 5f6e7d8 (from <code>--base</code>) | run independently</div>
+<div>Report format 1 | record: ~/.local/state/session-verdict/8d3c.../record.json</div>
 </div>
 </div>
 </main>
@@ -106,13 +106,13 @@ details.more summary{cursor:pointer;color:var(--muted);font-size:13.5px}
 <div class="snav"><div class="label">Sections</div><a class="nlink" href="#sec-what-the-agent-said-1">What the agent said (1)</a><a class="nlink" href="#sec-what-i-could-not-see">What I could not see</a></div>
 <section class="panel"><h2 class="label">How strong is the evidence</h2>
 <div class="key">
-<div><span class="badge k-now">Checked now</span><p>The check ran it itself, just now, on your current code.</p></div>
+<div><span class="badge k-now">Checked now</span><p>The check ran this just now, on your current code.</p></div>
 <div><span class="badge k-session">In session</span><p>The agent ran it on the current code. Only the agent's own record shows it.</p></div>
 <div><span class="badge k-stale">Stale</span><p>The agent ran it, then changed the code.</p></div>
 <div><span class="badge k-failed">Failed</span><p>It ran and did not pass.</p></div>
 <div><span class="badge k-none">Not backed</span><p>Nothing ran it.</p></div>
 <div><span class="badge k-none">Can't tell</span><p>A record needed to judge it could not be read.</p></div>
-<div><span class="badge k-failed">Mismatch</span><p>A subagent's report disagrees with its own record.</p></div>
+<div><span class="badge k-failed">Mismatch</span><p>A helper agent's report disagrees with its own record.</p></div>
 </div>
 </section>
 </aside>

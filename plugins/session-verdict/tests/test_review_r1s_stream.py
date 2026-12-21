@@ -87,4 +87,4 @@ def test_an_unparseable_line_cap_before_a_correction_stops_the_verdict(tmp_path,
     assert check_main(repo) == 0
     assert first_line(tmp_path) == "# Session verdict: Can't tell"
     report = " ".join(report_text(state(tmp_path).joinpath("report.html")).split())
-    assert "the cap of 3 lines that could not be parsed was reached at line" in report
+    assert "the limit of 3 unreadable lines was reached at line" in report

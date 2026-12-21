@@ -28,7 +28,7 @@ def test_a_claimed_action_is_listed_and_changes_no_printed_line(tmp_path, capsys
     claimed, page2 = checked(tmp_path, capsys, SID2, "All 3 tests pass. Pushed the branch. Wrote notes.md.", steps)
     assert plain[:2] == claimed[:2] and "Actions claimed" not in page
     assert "Actions claimed (2)" in page2 and "does not show" not in page2
-    assert "Pushed the branch" in page2 and "In session" in page2 and "not judged as missing" in page2
+    assert "Pushed the branch" in page2 and "In session" in page2 and "not counted as missing" in page2
     assert "They do not change the verdict" in page2
 
 

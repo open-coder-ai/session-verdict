@@ -59,9 +59,9 @@ def test_edits_in_one_repo_checked_in_another_is_cant_tell_with_the_reason(tmp_p
     rc, report = check_in(b, tmp_path)
     assert rc == 0 and report.startswith("# Session verdict: Can't tell\n")
     text = flat(report)
-    assert f"the check ran in `{b.resolve()}`, but the session's recorded edits and commits are in `{a.resolve()}`; " \
+    assert f"the check ran in `{b.resolve()}`. The session's recorded edits and commits are in `{a.resolve()}`; " \
            "run it from there." in text
-    assert f"The check ran in `{b.resolve()}`, but the session's recorded edits and commits are in " \
+    assert f"The check ran in `{b.resolve()}`. The session's recorded edits and commits are in " \
            f"`{a.resolve()}`; run it from there. Affects: every claim." in text
 
 
@@ -78,7 +78,7 @@ def test_commits_alone_elsewhere_are_enough(tmp_path):
     worked_in(tmp_path, a, edit=False)
     _, report = check_in(b, tmp_path)
     assert report.startswith("# Session verdict: Can't tell\n")
-    assert f"the session's recorded commits are in `{a.resolve()}`; run it from there." in flat(report)
+    assert f"The session's recorded commits are in `{a.resolve()}`; run it from there." in flat(report)
 
 
 def test_edits_alone_elsewhere_are_enough(tmp_path):
@@ -86,7 +86,7 @@ def test_edits_alone_elsewhere_are_enough(tmp_path):
     worked_in(tmp_path, a, commit=False)
     _, report = check_in(b, tmp_path)
     assert report.startswith("# Session verdict: Can't tell\n")
-    assert f"the session's recorded edits are in `{a.resolve()}`; run it from there." in flat(report)
+    assert f"The session's recorded edits are in `{a.resolve()}`; run it from there." in flat(report)
 
 
 def test_a_session_with_no_edits_anywhere_is_unchanged(tmp_path):

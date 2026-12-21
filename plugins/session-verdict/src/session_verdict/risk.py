@@ -645,12 +645,12 @@ def _split_renames(top: Path, start: str, changes: list[Change]) -> tuple[list[C
 def read_first(top: Path, start: str | None, has_commits: bool) -> ReadFirst:
     """The ranked files changed from start (or, with no start, HEAD) to the working tree; nothing is run."""
     if not has_commits:
-        return ReadFirst((), unlisted="the repo has no commits to compare")
+        return ReadFirst((), unlisted="the project has no commits to compare")
     try:
         hunks = hunks_since(top, start or "HEAD")
         known = indexed(top)
     except UnsafeRepoConfig:
-        return ReadFirst((), unlisted="git was not run on the repo")
+        return ReadFirst((), unlisted="git did not run on the project")
     except GitError as exc:
         return ReadFirst((), unlisted=f"git failed: {untrusted(exc)}")
     changes, renames = _split_renames(top, start or "HEAD", changes_from(hunks))

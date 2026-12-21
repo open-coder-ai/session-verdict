@@ -190,7 +190,7 @@ def test_the_check_names_unread_untracked_files_and_the_verdict_is_not_changed(t
     monkeypatch.setitem(gitrepo._LIMITS, "max_untracked_total_bytes", 500)
     verdict, _, record = checked(tmp_path, repo, "--base", start)
     gaps = [g for g in record["gaps"] if g["code"] == "untracked_unread"]
-    assert gaps and "were counted as changed without being read" in gaps[0]["text"]
+    assert gaps and "were too big to read" in gaps[0]["text"]
     assert verdict == "Not done"  # the failed re-run still decides it
 
 
@@ -462,5 +462,5 @@ def test_the_unread_gap_says_its_scope_once(tmp_path, monkeypatch):
     write(repo, {f"data{i}.txt": "row\n" * 100 for i in range(4)})
     monkeypatch.setitem(gitrepo._LIMITS, "max_untracked_total_bytes", 500)
     _, report, _ = checked(tmp_path, repo, "--base", start)
-    line = next(ln for ln in report.splitlines() if "without being read" in ln)
-    assert line.count("Affects: no final claim") == 1
+    line = next(ln for ln in report.splitlines() if "too big to read" in ln)
+    assert line.count("Affects: no claim by the agent") == 1

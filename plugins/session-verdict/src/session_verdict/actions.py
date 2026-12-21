@@ -642,13 +642,13 @@ def _decide(claim: ActionClaim, matches: list[Fact], none_reason: str, what: str
         return ActionRow(claim, Level.IN_SESSION, f"{what} at {_where(done[-1])}", "")
     failed = [f for f in matches if f.ok is False]
     if failed and len(failed) == len(matches):
-        return ActionRow(claim, Level.FAILED, f"{what} failed at {_where(failed[-1])}, and no later one worked", "")
+        return ActionRow(claim, Level.FAILED, f"{what} failed at {_where(failed[-1])}, and no later try worked", "")
     if matches:
         return ActionRow(claim, Level.CANT_TELL, "", f"{what} at {_where(matches[-1])} has no result on the record")
     return ActionRow(claim, Level.CANT_TELL, "", none_reason)
 
 
-_UNSEEN = "not judged as missing: a script, an alias, another session or a person may have done it"
+_UNSEEN = "not counted as missing: a script, another session or a person may have done it"
 
 
 def _coverage(claim: ActionClaim, reads: list[Fact], sizes: list[Fact]) -> ActionRow:
@@ -659,7 +659,8 @@ def _coverage(claim: ActionClaim, reads: list[Fact], sizes: list[Fact]) -> Actio
         return ActionRow(claim, Level.CANT_TELL, "", f"no read of the file on the record; {_UNSEEN}")
     whole = [f for f in mine if f.args["whole"]]
     if whole:
-        return ActionRow(claim, Level.IN_SESSION, f"shown whole by cat at {_where(whole[-1])}; coverage only, not attention",
+        return ActionRow(claim, Level.IN_SESSION, (f"`cat` showed the whole file at {_where(whole[-1])}; this only shows it was "
+                                                  "read"),
                          "")
     total = next((f.args["total"] for f in reversed(sizes) if _same(f.args["path"], path)), None)
     ranges = sorted((f.args["start"], f.args["end"]) for f in mine if f.args["end"] is not None)
@@ -670,11 +671,12 @@ def _coverage(claim: ActionClaim, reads: list[Fact], sizes: list[Fact]) -> Actio
             shown += max(0, end - reach)
             reach = max(reach, end)
     if total is None:
-        return ActionRow(claim, Level.CANT_TELL, "", "ranges were shown but the file's size is not on the record")
+        return ActionRow(claim, Level.CANT_TELL, "", ("parts were shown, but the record does not give the file's "
+                                                     "size"))
     if ranges and reach >= total and shown >= total:
-        return ActionRow(claim, Level.IN_SESSION, f"lines 1 to {total} shown by reads; coverage only, not attention", "")
-    return ActionRow(claim, Level.CANT_TELL, "", f"{shown} of {total} lines shown on the record; "
-                                                 "another way of reading is not seen")
+        return ActionRow(claim, Level.IN_SESSION, f"lines 1 to {total} were shown; this only shows they were read", "")
+    return ActionRow(claim, Level.CANT_TELL, "", (f"the record shows {shown} of {total} lines; other ways of reading do "
+                                                 "not show"))
 
 
 _NOUNS = "|".join(map(re.escape, _PHRASES["measure_nouns"]))
@@ -707,16 +709,16 @@ def _measured(claim: ActionClaim, index: dict) -> ActionRow:
     for seq, agent, line in reversed(index.get((number, noun), ())):
         if seq < claim.event_seq and agent == claim.agent_id:
             return ActionRow(claim, Level.IN_SESSION, f"{number} {noun} in the output at line {line}", "")
-    return ActionRow(claim, Level.CANT_TELL, "", f"no earlier output holds {number} directly followed by \"{noun}\"")
+    return ActionRow(claim, Level.CANT_TELL, "", f'no earlier output holds {number} directly followed by "{noun}"')
 
 
 def match(claim: ActionClaim, facts: list[Fact], index: dict, scripts: int) -> ActionRow:
     """The row for one claim, by the matching rules of the design (section 4.3) and the levels of section 4.4."""
     if claim.agent_id.startswith("child:"):
-        return ActionRow(claim, Level.CANT_TELL, "", "the child session's own record was not read")
+        return ActionRow(claim, Level.CANT_TELL, "", "the check did not read the linked session's own record")
     earlier = [f for f in facts if f.seq < claim.event_seq]
     kind, args = claim.kind, claim.args
-    unseen = _UNSEEN + (f"; {scripts} shell line{'s' if scripts != 1 else ''} ran a script whose effects are not read"
+    unseen = _UNSEEN + (f"; {scripts} shell line{'s' if scripts != 1 else ''} ran a script, and the check did not read what it did"
                         if scripts else "")
 
     def row(kinds: tuple[str, ...], what: str, where=None) -> ActionRow:
@@ -724,7 +726,7 @@ def match(claim: ActionClaim, facts: list[Fact], index: dict, scripts: int) -> A
         found = [f for f in earlier if f.kind in kinds and (where is None or where(f))]
         mine = [f for f in found if f.agent_id == claim.agent_id]
         if not mine and found:
-            return ActionRow(claim, Level.CANT_TELL, "", "only another agent's record holds it; this agent's does not")
+            return ActionRow(claim, Level.CANT_TELL, "", "only another agent's record holds it, not this agent's")
         return _decide(claim, mine, f"no {what} on the record; {unseen}", what)
 
     if kind in ("push", "commit"):
@@ -741,7 +743,7 @@ def match(claim: ActionClaim, facts: list[Fact], index: dict, scripts: int) -> A
     if kind == "send":
         sent = [f for f in earlier if f.kind == "message" and f.agent_id == claim.agent_id]
         if sent and not any(f.args["kept"] for f in sent):
-            return ActionRow(claim, Level.CANT_TELL, "", "the message call's input was not kept")
+            return ActionRow(claim, Level.CANT_TELL, "", "the record did not keep what the message call sent")
         to_parent = args["target"] == "parent"
         return row(("message",), "message sent", lambda f: f.args["kept"] and (args["target"] == "session"
                    or to_parent == (f.args["target"] == "@parent")))
@@ -764,8 +766,8 @@ def _pull_request(claim: ActionClaim, opened: list[Fact], unseen: str) -> Action
     same = [f for f in opened if f.args["number"] == number]
     unread = [f for f in opened if f.args["number"] is None and f.ok]
     if not same and unread:
-        return ActionRow(claim, Level.CANT_TELL, "", f"the result of the call at {_where(unread[-1])} does not "
-                                                     "show the pull request's number")
+        return ActionRow(claim, Level.CANT_TELL, "", (f"the result of the call at {_where(unread[-1])} does not show the pull "
+                                                     "request's number"))
     if not same and opened:
         seen = ", ".join(f"#{f.args['number']}" for f in opened if f.args["number"] is not None)
         return ActionRow(claim, Level.CANT_TELL, "", f"the record shows pull request {seen}, not #{number}")
@@ -778,7 +780,7 @@ def build_ledger(events: list[Event], final: list[Event], earlier: list[Event], 
     try:
         return _ledger(events, final, earlier, reports)
     except Exception:  # noqa: BLE001 - fail closed: no ledger rather than a failed check
-        return Ledger((), (), (), 0, ("the action ledger could not be built",), True)
+        return Ledger((), (), (), 0, ("the list of actions could not be built",), True)
 
 
 def fan_out(facts: list[Fact], events: list[Event]) -> list[ChildRow]:
@@ -839,11 +841,9 @@ def _ledger(events: list[Event], final: list[Event], earlier: list[Event], repor
                                       relayed))
     if too_long:
         many = too_long != 1
-        unread.append(f"{too_long} sentence{'s' if many else ''} over {_PHRASES['max_sentence_chars']} characters "
-                      f"{'were' if many else 'was'} not read")
+        unread.append(f"{too_long} sentence{'s' if many else ''} over {_PHRASES['max_sentence_chars']} characters {'were' if many else 'was'} not read")
     if len(claims) > _PHRASES["max_claims"]:
-        unread.append(f"only the first {_PHRASES['max_claims']} action claims were read; "
-                      f"{len(claims) - _PHRASES['max_claims']} more were not")
+        unread.append(f"only the first {_PHRASES['max_claims']} action claims were read; {len(claims) - _PHRASES['max_claims']} more were not")
         claims = claims[: _PHRASES["max_claims"]]
     index = output_index(events)
     rows = tuple(match(c, facts, index, scripts) for c in claims)

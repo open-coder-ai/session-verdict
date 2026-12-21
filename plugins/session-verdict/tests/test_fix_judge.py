@@ -9,9 +9,8 @@ from session_verdict import claims, risk
 from session_verdict.stale import git_effect
 
 PASS1 = "1 passed in 0.10s"
-DONE_WHY = "every final claim is backed, the configured re-runs pass, and the work is committed."
-CI_WHY = ("every test and check claim is backed, the configured re-runs pass, and the work is committed "
-          "(1 CI claim not checked).")
+DONE_WHY = "every claim the agent made is confirmed, and the work is committed."
+CI_WHY = ('every test and check claim is confirmed, and the work is committed (1 CI claim not checked).')
 FAIL_ONE = "F.\n1 failed, 1 passed in 0.10s"
 LINT_OK = "All checks passed!"
 
@@ -37,8 +36,8 @@ def levels(record) -> list[tuple[str, str]]:
 
 # -- the shared root cause: a claim over an old failure (SV-CL M1, SV-V M7, SV-J) ----------------------------------
 
-PARTLY_WHY = ("nothing the session changed fails, but the configured `pytest` command already failed the same way at "
-              "the base commit.")
+PARTLY_WHY = ("the session's changes broke nothing, but `pytest` already failed the same way "
+              "before them.")
 OLD = [("bash", "python3 -m pytest -q tests/test_g.py", PASS1)]
 
 
@@ -54,7 +53,7 @@ def test_honest_wording_over_an_old_failure_is_partly_done(tmp_path, text):
 
 def test_a_whole_suite_claim_over_the_same_old_failure_stays_not_done(tmp_path):
     record = scenario(tmp_path, NEW_TEST, OLD, "All tests pass.", prompt="add g() returning 3 with a test")
-    assert verdict(record) == ("Not done", "a final claim is contradicted by the record.")
+    assert verdict(record) == ("Not done", "the session record shows a final claim is false.")
 
 
 def test_a_new_test_that_itself_fails_stays_not_done(tmp_path):

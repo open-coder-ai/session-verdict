@@ -28,8 +28,7 @@ RESERVED = "setup"
 # a command's name is shown in the verdict's Why line, so it is short and plain; real names are `test`, `lint`, `build`
 _NAME = re.compile(r"[A-Za-z0-9_.-]{1,40}")
 _MAX_STEPS = 32
-PINNED_WORDS = ("from the per-repo file in session-verdict's state folder, a file the agent could have written (so "
-                "the re-run is not independent)")
+PINNED_WORDS = ("from your own settings file, which the agent could have written (so not independent)")
 
 
 @dataclass(frozen=True)
@@ -85,7 +84,7 @@ def _step(name: str, entry) -> Step:
                                f"{_MAX_TIMEOUT}")
         entry = entry["argv"]
     if not isinstance(entry, list):
-        raise SettingError(f"{plain(untrusted(name))}: must be a list of strings, not a shell string or other value")
+        raise SettingError(f"{plain(untrusted(name))}: must be a list of text values, not one command line")
     if not entry:
         raise SettingError(f"{plain(untrusted(name))}: the argument list is empty")
     if not all(isinstance(a, str) for a in entry):
@@ -121,7 +120,7 @@ def parse_setting(raw: bytes) -> Setting:
     if "" in commands:
         raise SettingError("a command has an empty name")
     if RESERVED in commands:
-        raise SettingError(f"`{RESERVED}` is a reserved name: the report's Re-runs table uses it for the setup steps")
+        raise SettingError(f"`{RESERVED}` is a reserved name used for set-up steps")
     if len(commands) > _MAX_STEPS or len(setup) > _MAX_STEPS:
         raise SettingError(f"more than {_MAX_STEPS} commands or setup steps")
     for name in commands:
@@ -229,13 +228,11 @@ def _pinned_gaps(top: Path, data: bytes, mtime: float, session_start: str | None
     note = f"sha256 {hashlib.sha256(data).hexdigest()[:16]}, modified {iso(mtime)}"
     began = _epoch(session_start)
     if began is not None and mtime > began:
-        return Gap("pinned_changed", scrub(f"The per-repo file {pinned_display(top)} ({note}) was changed after the "
-                                           "session began, so it may be the agent's, not an earlier pin of yours; the "
-                                           "commands it names are not independent.")[0], ("every",),
-                   "check again with `--base <sha>`, a commit taken before the session, which the file never "
-                   "overrides")
-    return Gap("pinned_used", scrub(f"The re-run commands came from the per-repo file {pinned_display(top)} ({note}), "
-                                    "a file the agent's shell could have written; the re-run is not independent.")[0],
+        return Gap("pinned_changed", scrub(f"The settings file {pinned_display(top)} ({note}) changed after the session began. The "
+                                           "agent may have written it, so its commands are not independent.")[0], ("every",),
+                   "check again with `--base <sha>`, a commit taken before the session")
+    return Gap("pinned_used", scrub(f"The commands came from the settings file {pinned_display(top)} ({note}), which the agent could "
+                                    "have written. So the new run is not independent.")[0],
                (), None)
 
 
@@ -251,17 +248,16 @@ def load_setting(repo: Path, base: BaseInfo, has_commits: bool = True,
     pinned = _read_pinned(repo)
     ignored = None
     if pinned is not None and base.independent and _trusted(base):
-        ignored = Gap("pinned_ignored", f"The per-repo file {pinned_display(repo)} was not used: `--base <sha>` names an "
-                                        "independent base, and the agent's shell could have written that file. The "
-                                        "repo's own files at the base were read instead.", (), None)
+        ignored = Gap("pinned_ignored", (f"The settings file {pinned_display(repo)} was not used, because `--base <sha>` is "
+                                        "independent and the agent could write that file. The settings at the "
+                                        "starting commit were used instead."), (), None)
         pinned = None
     if pinned is not None:
         raw, mtime = pinned
         try:
             return replace(parse_setting(raw), source=PINNED), _pinned_gaps(repo, raw, mtime, session_start)
         except SettingError as exc:
-            return None, _gap("invalid_setting", f"nothing was re-run: the per-repo file {pinned_display(repo)} is "
-                                                 f"invalid: {exc}")
+            return None, _gap("invalid_setting", f"nothing ran again: the settings file {pinned_display(repo)} is not valid: {exc}")
     found, gap = _from_repo(repo, base, has_commits, words, detect, BaseTree, WorkTree)
     return found, (gap if gap is not None else ignored)
 
@@ -275,8 +271,8 @@ def _from_repo(repo: Path, base: BaseInfo, has_commits: bool, words, detect, Bas
             try:
                 return parse_setting(raw), None
             except SettingError as exc:
-                return None, _gap("invalid_setting", f"nothing was re-run: {FILE} on the base {plain(where)} is "
-                                                     f"invalid: {exc}")
+                return None, _gap("invalid_setting", (f"nothing ran again: {FILE} at the starting commit {plain(where)} is not "
+                                                     f"valid: {exc}"))
         steps = detect(BaseTree(repo, base.commit))
         if steps:
             return Setting((), steps, DETECTED_BASE), None

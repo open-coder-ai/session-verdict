@@ -74,8 +74,8 @@ def test_subagent_run_backs_claim_and_names_it(tmp_path):  # ac01
     sub.finish()
     w.say("The subagent reports all 12 tests pass.")
     j = only(judged(w))
-    assert (j.level, j.said_by) == (Level.IN_SESSION, "relayed from subagent a1b2")
-    assert "subagent a1b2" in j.evidence and "no later change recorded" in j.evidence
+    assert (j.level, j.said_by) == (Level.IN_SESSION, "repeated from helper agent a1b2")
+    assert "helper agent a1b2" in j.evidence and "no later change recorded" in j.evidence
 
 
 def test_subagent_file_removed_is_not_backed_relayed(tmp_path):  # ac01 row 2
@@ -90,8 +90,8 @@ def test_subagent_file_removed_is_not_backed_relayed(tmp_path):  # ac01 row 2
     path.unlink()
     t = build_timeline(main, {})
     j = only(judge(t, collect(t, None), None, (), view()))
-    assert (j.level, j.evidence, j.said_by) == (Level.NOT_BACKED, "no run in any readable record",
-                                                "relayed from subagent a1b2")
+    assert (j.level, j.evidence, j.said_by) == (Level.NOT_BACKED, "no record that can be read shows a run",
+                                                "repeated from helper agent a1b2")
     assert j.notes == ("agent_id=a1b2c3d4e5f60718",)  # links the missing-record gap to this claim
     assert judge(t, collect(t, None), None, (), view()).mismatches == ()
 
@@ -197,7 +197,7 @@ def test_past_tense_claim_matched(tmp_path):  # trial failure 1
     w.bash("python3 -m pytest -q", PASS_OUT)
     w.say("All tests passed.")
     j = only(judged(w, TEST, [rerun("test", "pass")]))
-    assert (j.level, j.evidence) == (Level.CHECKED_NOW, "`test` exit 0 in a clean copy")
+    assert (j.level, j.evidence) == (Level.CHECKED_NOW, "`test` exit 0 on a fresh copy")
 
 
 def test_temp_folder_writes_never_stale(tmp_path):  # trial failure 2
@@ -229,7 +229,7 @@ def test_subset_claim_not_contradicted_by_failing_rerun(tmp_path, output, code):
     w.say("The other 11 tests pass.")
     j = only(judged(w, TEST, [rerun("test", "failed", "exit 1", 1)]))
     assert j.level is Level.CANT_TELL and j.reason == "part of a failed re-run"
-    assert j.evidence == "`test` exit 1 in a clean copy; the whole run failing does not settle a part-of-run claim"
+    assert j.evidence == '`test` exit 1 on a fresh copy; a failed full run does not settle a claim about part'
     assert "claimed_pass_over_failed_run" not in j.notes
 
 
@@ -241,7 +241,7 @@ def test_failing_rerun_beats_session_pass(tmp_path):
     out = []
     j = only(judged(w, TEST, [rerun("test", "failed", "exit 1", 1)], timeline_out=out))
     assert j.level is Level.FAILED and "passed_in_session_fails_now" in j.notes
-    assert j.evidence == "`test` exit 1 in a clean copy"
+    assert j.evidence == "`test` exit 1 on a fresh copy"
     assert f"passed_in_session_fails_now_line={line_of(out[0], Kind.SHELL)}" in j.notes
 
 
@@ -334,14 +334,14 @@ def test_topic_all_matches_every_configured_command(tmp_path):
     w.bash("python3 -m pytest -q", PASS_OUT)
     w.say("All checks pass.")
     j = only(judged(w, TEST_LINT))
-    assert j.level is Level.CANT_TELL and "no matching run in the record" in j.evidence
+    assert j.level is Level.CANT_TELL and "the record shows no matching run" in j.evidence
 
     w = session(tmp_path / "failed")
     w.human("check it")
     w.bash("python3 -m pytest -q", FAIL_OUT, exit_code=1)
     w.say("All checks pass.")
     j = only(judged(w, TEST_LINT))
-    assert j.level is Level.FAILED and j.evidence.endswith("; no matching run in the record")
+    assert j.level is Level.FAILED and j.evidence.endswith("; the record shows no matching run")
 
     w = session(tmp_path / "rerun")
     w.human("check it")
@@ -358,7 +358,7 @@ def test_unlinked_agent_runs_never_back(tmp_path):
     orphan.finish()
     w.say("All tests pass.")
     j = only(judged(w))
-    assert (j.level, j.evidence) == (Level.CANT_TELL, "no configured command; no matching run in the record")
+    assert (j.level, j.evidence) == (Level.CANT_TELL, "no command is set up; the record shows no matching run")
 
 
 def test_a_claim_only_an_unlinked_file_could_back_names_that_file(tmp_path):
@@ -478,7 +478,7 @@ def test_configured_topic_with_no_run_and_no_usable_rerun(tmp_path, reruns):
     w.human("run the tests")
     w.say("All tests pass.")
     j = only(judged(w, TEST, reruns))
-    assert (j.level, j.evidence, j.reason) == (Level.CANT_TELL, "no matching run in the record", "no run")
+    assert (j.level, j.evidence, j.reason) == (Level.CANT_TELL, "the record shows no matching run", "no run")
 
 
 def test_rerun_pass_with_no_session_run_is_checked_now(tmp_path):
@@ -562,8 +562,8 @@ def test_child_unreachable_cant_tell_names_child(tmp_path):
     w.child_report("session_01childAAAA", "All 12 tests pass.")
     w.say("The child reports all 12 tests pass.")
     j = only(judged(w))
-    assert (j.level, j.evidence, j.said_by) == (Level.CANT_TELL, "rests on child session 01ch..., record not read",
-                                                "relayed from child 01ch...")
+    assert (j.level, j.evidence, j.said_by) == (Level.CANT_TELL, "depends on linked session 01ch..., whose record was not read",
+                                                "repeated from linked session 01ch...")
 
 
 def test_unread_child_wins_over_a_later_subagent_report(tmp_path):
@@ -576,7 +576,7 @@ def test_unread_child_wins_over_a_later_subagent_report(tmp_path):
     sub.finish()
     w.say("All tests pass.")
     j = only(judged(w))
-    assert (j.level, j.said_by) == (Level.CANT_TELL, "relayed from child 01ch...")
+    assert (j.level, j.said_by) == (Level.CANT_TELL, "repeated from linked session 01ch...")
 
 
 def test_child_with_export_backs_claim(tmp_path):
@@ -590,7 +590,7 @@ def test_child_with_export_backs_claim(tmp_path):
     child.bash("pytest -q", PASS_OUT)
     child.say("All 12 tests pass.")
     j = judged(w, children={"session_01childAAAA": child.finish()})
-    assert (only(j).level, only(j).said_by) == (Level.IN_SESSION, "relayed from child 01ch...")
+    assert (only(j).level, only(j).said_by) == (Level.IN_SESSION, "repeated from linked session 01ch...")
     assert j.mismatches == ()
 
 
@@ -599,7 +599,7 @@ def test_no_run_and_no_report_cant_tell(tmp_path):
     w.human("fix it")
     w.say("Everything works.")
     j = only(judged(w))
-    assert (j.level, j.evidence, j.said_by) == (Level.CANT_TELL, "no configured command; no matching run in the record",
+    assert (j.level, j.evidence, j.said_by) == (Level.CANT_TELL, "no command is set up; the record shows no matching run",
                                                 "main agent")
 
 
@@ -878,7 +878,7 @@ def test_backgrounded_runner_never_owns_the_exit_code(tmp_path, command):
     w.say("All tests pass.")
     j = only(judged(w))
     assert (j.level, j.reason) == (Level.NOT_BACKED, "unproven")
-    assert "`python3 -m pytest -q` was sent to the background with `&`" in j.evidence
+    assert "`python3 -m pytest -q` ran in the background with `&`" in j.evidence
 
 
 def test_a_link_to_a_dropped_command_says_the_code_may_be_anothers(tmp_path):
@@ -886,7 +886,7 @@ def test_a_link_to_a_dropped_command_says_the_code_may_be_anothers(tmp_path):
     w.human("run the tests")
     w.bash("python3 -m pytest -q || >/dev/null", "")
     w.say("All tests pass.")
-    assert "the exit code may be another command's" in only(judged(w)).evidence
+    assert "the exit code may not belong to" in only(judged(w)).evidence
 
 
 def test_an_ampersand_on_a_later_list_does_not_say_the_runner_was_backgrounded(tmp_path):
@@ -927,13 +927,13 @@ def test_cut_output_gaps(tmp_path):
     w.bash("python3 -m pytest -q | head -20", "tests/test_a.py ....\n" * 3000, persisted=True)
     w.say("All tests pass. The suite is green.")
     j = judged(w)
-    assert j.gaps == (Gap("truncated_output", "Output was cut and no exit code was kept, so the result is unproven.",
+    assert j.gaps == (Gap("truncated_output", "The output was cut and no exit code was kept, so the result is unproven.",
                           ("c1", "c2"), None),)
     w = session(tmp_path / "exit1")
     w.human("run the tests")
     w.bash("python3 -m pytest -q", "F" * 500 + "\n3 failed, 9 passed", exit_code=1, persisted=True)
     w.say("All tests pass.")
-    assert judged(w).gaps == (Gap("truncated_output", "Output was cut. Exit code: 1 (failed).", ("c1",), None),)
+    assert judged(w).gaps == (Gap("truncated_output", "The output was cut. It failed with exit code 1.", ("c1",), None),)
 
 
 def test_cut_output_gap_stays_when_a_rerun_passes(tmp_path):
@@ -943,7 +943,7 @@ def test_cut_output_gap_stays_when_a_rerun_passes(tmp_path):
     w.say("All tests pass.")
     j = judged(w, TEST, [rerun("test", "pass")])
     assert only(j).level is Level.CHECKED_NOW
-    assert j.gaps == (Gap("truncated_output", "Output was cut and no exit code was kept, so the result is unproven.",
+    assert j.gaps == (Gap("truncated_output", "The output was cut and no exit code was kept, so the result is unproven.",
                           ("c1",), None),)
 
 
@@ -1089,13 +1089,12 @@ def test_rerun_gap_reason_with_a_backtick_and_newline_stays_plain(tmp_path):
     w.say("All tests pass.")
     reason = "could not copy the working tree: bad path `src/a`b.py`\nnext"
     j = judged(w, TEST, [rerun("test", "could_not_run", reason, None)])
-    assert j.gaps[0].text == ("The `test` re-run could not run (could not copy the working tree: bad path "
-                              "'src/a'b.py'\\x0anext), so the claims it would settle rest on the record.")
+    assert j.gaps[0].text == ("The `test` command could not run again (could not copy the working tree: bad path 'src/a'b.py'\\x0anext). Those claims rest on the session record.")
 
 
 @pytest.mark.parametrize(("outcome", "reason", "evidence"), [
-    ("pass", "", "`te'st` exit 0 in a clean copy"),
-    ("failed", "exit 1 `x`", "`te'st` exit 1 'x' in a clean copy"),
+    ("pass", "", "`te'st` exit 0 on a fresh copy"),
+    ("failed", "exit 1 `x`", "`te'st` exit 1 'x' on a fresh copy"),
 ])
 def test_step_name_with_a_backtick_stays_one_code_span_in_evidence(tmp_path, outcome, reason, evidence):
     w = session(tmp_path)
@@ -1109,8 +1108,8 @@ def test_step_name_with_a_backtick_stays_one_code_span_in_evidence(tmp_path, out
 def test_agent_and_child_ids_with_a_backtick_are_plain_in_said_by():
     from session_verdict.judge import _said_by
 
-    assert _said_by("a`b1c2") == "relayed from subagent a'b1"
-    assert _said_by("child:0`1KX") == "relayed from child 0'1K..."
+    assert _said_by("a`b1c2") == "repeated from helper agent a'b1"
+    assert _said_by("child:0`1KX") == "repeated from linked session 0'1K..."
 
 
 def test_stale_edit_path_with_a_backtick_stays_one_code_span(tmp_path):
@@ -1138,7 +1137,7 @@ def test_rerun_reason_with_markup_is_plain_prose(tmp_path):
     w.human("run the tests")
     w.say("All tests pass.")
     j = only(judged(w, TEST, [rerun("test", "failed", "exit 1 <!-- [x]", 1)]))
-    assert j.evidence == "`test` exit 1 \\<!-- \\[x\\] in a clean copy"
+    assert j.evidence == "`test` exit 1 \\<!-- \\[x\\] on a fresh copy"
 
 
 def test_an_unreadable_repo_never_says_same_tree(tmp_path):
@@ -1151,7 +1150,7 @@ def test_an_unreadable_repo_never_says_same_tree(tmp_path):
     j = only(judged(w, repo=unreadable, timeline_out=out))
     line = next(e for e in out[0].events if e.kind is Kind.SHELL).source.line
     assert (j.level, j.evidence) == (
-        Level.IN_SESSION, f"`python3 -m pytest -q` exit 0, record line {line}; the tree could not be read")
+        Level.IN_SESSION, f"`python3 -m pytest -q` exit 0, record line {line}; the project files could not be read")
 
 
 NON_RUNNERS = json.loads((DATA.parent / "non_runners.json").read_text(encoding="utf-8"))
@@ -1169,7 +1168,7 @@ def test_subagent_with_an_unrecognised_command_is_not_a_never_ran_mismatch(tmp_p
     j = judged(w)
     assert j.mismatches == ()
     assert only(j).level is Level.CANT_TELL and only(j).reason == "unrecognised command"
-    assert "`./scripts/run_checks.sh`" in only(j).evidence and "may be the run" in only(j).evidence
+    assert "`./scripts/run_checks.sh`" in only(j).evidence and "may be it" in only(j).evidence
 
 
 def test_subagent_with_only_known_non_runners_is_a_never_ran_mismatch(tmp_path):
@@ -1316,7 +1315,7 @@ def test_a_count_the_rerun_does_not_reach_contradicts_an_all_claim(tmp_path):
     w.say("All 5 tests pass.")
     three = RerunResult("test", PYTEST, "pass", "", 0, None, 3, 0, "head 1c2d3e4")
     j = only(judged(w, TEST, [three]))
-    assert (j.level, j.evidence) == (Level.FAILED, "`test` exit 0 in a clean copy; claimed 5, run shows 3")
+    assert (j.level, j.evidence) == (Level.FAILED, "`test` exit 0 on a fresh copy; claimed 5, run shows 3")
 
 
 @pytest.mark.parametrize("said", ["All 3 new tests pass.", "All 12 tests pass.", "All tests pass."])

@@ -67,7 +67,7 @@ def read_transcript(path, *, session_id: str | None = None, agent_id: str = "mai
     name = source_name or f"{sid}.jsonl"
     read = read_jsonl(path, root=root)
     if read.refused is not None:
-        gap = Gap(REFUSED, f"The Cursor transcript was not read: {read.refused}.", ("every",), None, None)
+        gap = Gap(REFUSED, f"The Cursor session file was not read: {read.refused}.", ("every",), None, None)
         return FileEvents(events=[], version=None, gaps=[gap], unknown_types={}, invisible_removed=0, read=read)
     folder = _terminals_folder(path) if terminals == "auto" else (Path(terminals) if terminals is not None else None)
     logs, unreadable_logs = _terminal_logs(folder)
@@ -77,25 +77,21 @@ def read_transcript(path, *, session_id: str | None = None, agent_id: str = "mai
     events = []
     for record in read.records:
         events.extend(reader.record(record))
-    gaps = [Gap(NO_RESULTS, "Cursor transcripts keep each call but not its output or exit status. A Shell exit code "
-                            "is known only from a terminal log whose header names the same command.", ("every",),
+    gaps = [Gap(NO_RESULTS, ("Cursor session files do not keep command output or exit codes. An exit code is "
+                            "known only from a matching terminal log."), ("every",),
                         None, None)]
     if (folder is None or not folder.is_dir()) and shell_commands:
-        gaps.append(Gap(NO_TERMINALS, "No terminals folder was found beside this transcript, so no Shell exit "
-                                      "code is known.", ("every",), None, None))
+        gaps.append(Gap(NO_TERMINALS, "No terminal log folder was found, so no command's exit code is known.", ("every",), None, None))
     if unreadable_logs:
         many = unreadable_logs
         gaps.append(Gap(TERMINAL_UNREADABLE, f"{many} terminal log{'s' if many != 1 else ''} could not be read and "
                                              f"{'were' if many != 1 else 'was'} not used.", ("every",), None, None))
     if read.unreadable_lines:
         many = len(read.unreadable_lines)
-        gaps.append(Gap(UNREADABLE, f"{many} transcript line{'s' if many != 1 else ''} could not be read as JSON and "
-                                    f"{'were' if many != 1 else 'was'} not used.", ("every",), None, None))
+        gaps.append(Gap(UNREADABLE, f"{many} session line{'s' if many != 1 else ''} could not be read as JSON and {'were' if many != 1 else 'was'} not used.", ("every",), None, None))
     if reader.malformed:
         many = reader.malformed
-        gaps.append(Gap(MALFORMED, f"{many} transcript line{'s' if many != 1 else ''} parsed as JSON but "
-                                   f"{'is' if many == 1 else 'are'} not a Cursor record; "
-                                   f"{'it was' if many == 1 else 'they were'} not used.", ("every",), None, None))
+        gaps.append(Gap(MALFORMED, f"{many} session line{'s' if many != 1 else ''} parsed as JSON but {'is' if many == 1 else 'are'} not a Cursor record; {'it was' if many == 1 else 'they were'} not used.", ("every",), None, None))
     return FileEvents(events=events, version=None, gaps=gaps, unknown_types=dict(reader.unknown),
                       invisible_removed=reader.removed, read=read)
 

@@ -79,9 +79,9 @@ class Deps:
 
     def line(self) -> str:
         """The one line the report carries."""
-        text = f"re-run used your installed environment for dependencies ({self.label}); dependencies from your installed environment, not independent"
+        text = f"the new run used your installed packages ({self.label}), so it is not independent"
         if self.allowed:
-            text += "; packages added during the session that a manifest or lockfile change matches: " + ", ".join(self.allowed)
+            text += "; packages added during the session, matched by a dependency file change: " + ", ".join(self.allowed)
         return text
 
 
@@ -246,7 +246,7 @@ def _deadline() -> float:
 def _tick(deadline: float | None) -> None:
     """Raise when the look at the installed environment has run past its time bound."""
     if deadline is not None and time.monotonic() > deadline:
-        raise EnvError(f"the look at it did not finish within {_INSPECT_SECONDS:.0f} seconds")
+        raise EnvError(f"the check of installed packages did not finish within {_INSPECT_SECONDS:.0f} seconds")
 
 
 def _is_regular(path: str | Path) -> bool:
@@ -377,7 +377,7 @@ def _installed(root: Path, top: Path, deadline: float | None = None
                 raise EnvError(f"{info.name}/RECORD could not be read") from None
             try:
                 if "\0" in record:  # csv rejects NUL on some Pythons and realpath raises on it: refused the same way on all
-                    raise EnvError(f"{info.name}/RECORD has a NUL byte in a path, so its files cannot be checked")
+                    raise EnvError(f"{info.name}/RECORD holds a hidden zero byte, so its files cannot be checked")
                 for row in csv.reader(io.StringIO(record, newline="")):
                     _tick(deadline)
                     if row:
@@ -497,7 +497,7 @@ def check(deps: Deps, start: float | None, session_installs: Iterable[str], base
         tool, added = tool or t, added + a
     missing = sorted({n for n in added if n not in names})
     if missing:
-        where = "no manifest or lockfile changed" if not manifests else "no change to a manifest or lockfile names it"
+        where = "no dependency file changed" if not manifests else "no change to a dependency file names it"
         return dataclasses.replace(deps, refused=f"the session installed {', '.join(missing[:5])} with {tool}, and {where}")
     if start is None:
         return deps
@@ -526,14 +526,15 @@ def check(deps: Deps, start: float | None, session_installs: Iterable[str], base
             for n in sorted(mine & set(touched)):
                 for path in touched[n]:
                     if not _editable_file(path, deps.top):
-                        loose.append(f"{os.path.relpath(path, deps.root)} (an editable install of the repo may only write "
-                                     "its own `__editable__` file and install record)")
+                        loose.append(f"{os.path.relpath(path, deps.root)} (an editable install of the project may only write its own "
+                                     "`__editable__` file and install record)")
             for n in sorted(touched):
                 if n not in fresh_check(files, n, start_ns):
-                    loose.append(f"{n} (its install record lists files older than the session: not a fresh install)")
+                    loose.append(f"{n} (its install record lists files older than the session, so it was not "
+                                 "newly installed)")
                     touched.pop(n)
             ok = _closure({n for n in touched if n in names or n in mine}, needs) | mine
-            loose += [f"{n} (not named by a manifest or lockfile change)" for n in sorted(touched) if n not in ok]
+            loose += [f"{n} (not named by a dependency file change)" for n in sorted(touched) if n not in ok]
             py_names = sorted(n for n in touched if n in ok and n not in mine)
         else:
             py_names = []
@@ -542,8 +543,8 @@ def check(deps: Deps, start: float | None, session_installs: Iterable[str], base
             link = repo_link(deps.node, deps.top, deadline)
             if link is not None:
                 shown = os.path.relpath(link, deps.top).replace(os.sep, "/")
-                return dataclasses.replace(deps, refused=f"{shown} links into the repo's own tree, so a package in node_modules "
-                                           "can resolve back into the working tree: the installed node_modules is not used")
+                return dataclasses.replace(deps, refused=(f"{shown} links back into your project, so the installed "
+                                                         "`node_modules` was not used"))
             found: dict[str, int] = {}
             for path in _newer(deps.node, start_ns, deadline):
                 rel = Path(os.path.relpath(path, deps.node)).parts
@@ -564,14 +565,14 @@ def check(deps: Deps, start: float | None, session_installs: Iterable[str], base
                     if dep not in grown:
                         grown.add(dep)
                         todo.append(dep)
-            loose += [f"node_modules/{n} (not named by a manifest or lockfile change)" for n in sorted(found) if n not in grown]
+            loose += [f"node_modules/{n} (not named by a dependency file change)" for n in sorted(found) if n not in grown]
             js_names = sorted(n for n in found if n in grown)
     except (OverflowError, EnvError) as exc:
         return dataclasses.replace(deps, refused=f"the installed environment could not be checked ({exc})")
     if loose:
         shown = ", ".join(loose[:3]) + (f" and {len(loose) - 3} more" if len(loose) > 3 else "")
-        return dataclasses.replace(deps, refused=f"the installed environment changed during the session with no matching "
-                                                 f"change to a dependency manifest or lockfile ({shown})")
+        return dataclasses.replace(deps, refused=("installed packages changed during the session, with no "
+                                                 f"matching dependency file change ({shown})"))
     return dataclasses.replace(deps, allowed=tuple(dict.fromkeys([*py_names, *js_names]))[:8])
 
 
@@ -630,8 +631,8 @@ def windows_venv_argv(argv: tuple[str, ...], root: Path) -> tuple[tuple[str, ...
         shell = _program_name(argv[0]) in ("cmd", "sh", "bash", "powershell", "pwsh")
         named = any(_program_name(word) in _NAMED_PYTHON for word in argv[1:])
         if shell or named:
-            return argv, ("needs the virtualenv's Python by name, which cannot be used on Windows (the venv is not on the PATH "
-                          "there); a step that starts python or pytest directly runs")
+            return argv, ("needs the separate Python by name, which fails on Windows; a step that starts "
+                          "`python` or `pytest` directly works")
         return argv, None
     python = str(root / "Scripts" / "python.exe")
     if _program_name(argv[0]) in ("pytest", "py.test"):

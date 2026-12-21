@@ -1,6 +1,6 @@
 # Session verdict: Done
 
-**Why:** every final claim is backed, the configured re-runs pass, and the work is committed.
+**Why:** every claim the agent made is confirmed, and the work is committed.
 
 ## Completed
 
@@ -15,33 +15,33 @@ You asked: "Add a --json flag to the check command that prints one JSON object p
 | Met | --json prints one object per finding | `tests/test_cli.py::test_one_object_per_finding` passed just now, and calls code this change touched (test added in this work) |
 | Met | Exit codes do not change | `tests/test_cli.py::test_exit_codes` passed just now, and calls code this change touched (test added in this work) |
 
-Met is not proof against a session that deliberately tampers with pytest; it re-runs the session's own tests. Met is a syntactic claim: a cited test that passed, in a step that exited 0, names a changed top-level function. A local lambda, a rebinding, a star import, monkeypatching, a decorator or a dead branch can fake it, and a real test about something else counts.
+Met means a named test passed and uses changed code. Such a test can still be faked or unrelated.
 
 ## What the agent said (2)
 
 | Level | Claim | Evidence | Said by |
 | --- | --- | --- | --- |
-| Checked now | "I added tests for both, and pytest and the linter pass" | `lint` exit 0 in a clean copy | main agent |
-| Checked now | "I added tests for both, and pytest and the linter pass" | `test` exit 0 in a clean copy | main agent |
+| Checked now | "I added tests for both, and pytest and the linter pass" | `lint` exit 0 on a fresh copy | main agent |
+| Checked now | "I added tests for both, and pytest and the linter pass" | `test` exit 0 on a fresh copy | main agent |
 
 ## Read before you commit
 
 | Risk | File | Why |
 | --- | --- | --- |
-| MEDIUM | `cli/main.py` | Public interface changed: check |
+| MEDIUM | `cli/main.py` | Something other code uses changed: check |
 | LOW | `tests/test_cli.py` | Test file |
 
-## Prohibitions (0)
+## Your rules (0)
 
-Prohibitions: 0 recognised, 0 broken (0 actions), 0 can't tell. They do not change the verdict.
+Your rules: 0 found, 0 broken (0 actions), 0 can't tell. They do not change the verdict.
 
-Read only from what you typed, the prompt of the session that started this one and the instruction files it loaded; never from a tool result, a web page or a file the agent read.
+Rules come only from your messages, the starting prompt and loaded instruction files. Nothing the agent read counts.
 
-1 sentence with a trigger word in those texts no rule recognised, so it was not checked.
+1 sentence that may be a rule was not understood or checked.
 
-An action done by a script, another session or a person is not seen.
+The check does not see actions by a script, another session or a person.
 
-## Re-runs
+## Checks run again
 
 | Command | Result | Code checked |
 | --- | --- | --- |
@@ -54,7 +54,7 @@ Nothing.
 
 ---
 Earlier claims: 0.
-The re-run is not a sandbox, and cleanup of what it started is best effort. A clean checkout is not a sandbox either: the re-run runs the code of the repo itself.
-Commands from .session-verdict.json on the base.
-Session e1a1... | repo branch main | head 973b25d | tree aa09e15 | base be84d7d (from `--base`) | run independently
-Report schema 1 | record: …/state/session-verdict/e1a1.../record.json
+Running tests again runs your project's own code on this computer. Clean-up afterwards may be incomplete.
+Commands from .session-verdict.json in the starting commit.
+Session e1a1... | project branch main | head 973b25d | tree aa09e15 | base be84d7d (from `--base`) | run independently
+Report format 1 | record: …/state/session-verdict/e1a1.../record.json

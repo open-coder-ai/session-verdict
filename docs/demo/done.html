@@ -92,34 +92,34 @@ details.more summary{cursor:pointer;color:var(--muted);font-size:13.5px}
 <div class="shell">
 <main class="main">
 <div class="vbox" role="status">
-<div class="verdict"><span class="vtag v-done">Done</span><span class="vline">every final claim is backed, the configured re-runs pass, and the work is committed.</span></div>
+<div class="verdict"><span class="vtag v-done">Done</span><span class="vline">every claim the agent made is confirmed, and the work is committed.</span></div>
 <div class="tsec" id="sec-completed"><h2 class="th">Completed</h2><ul><li>&quot;I added tests for both, and pytest and the linter pass&quot; (checked now)</li></ul></div>
-<div class="tsec" id="sec-what-you-asked"><h2 class="th">What you asked</h2><p>You asked: &quot;Add a --json flag to the check command that prints one JSON object per findin...&quot;</p><div class="trow"><span class="tg g-now">Met</span><span class="what">--json prints one object per finding</span><span class="ev"><code>tests/test_cli.py::test_one_object_per_finding</code> passed just now, and calls code this change touched (test added in this work)</span></div><div class="trow"><span class="tg g-now">Met</span><span class="what">Exit codes do not change</span><span class="ev"><code>tests/test_cli.py::test_exit_codes</code> passed just now, and calls code this change touched (test added in this work)</span></div><p>Met is not proof against a session that deliberately tampers with pytest; it re-runs the session&#x27;s own tests. Met is a syntactic claim: a cited test that passed, in a step that exited 0, names a changed top-level function. A local lambda, a rebinding, a star import, monkeypatching, a decorator or a dead branch can fake it, and a real test about something else counts.</p></div>
-<div class="tsec" id="sec-what-the-agent-said-2"><h2 class="th">What the agent said (2)</h2><div class="trow"><span class="tg g-now">Checked now</span><span class="what">&quot;I added tests for both, and pytest and the linter pass&quot;</span><span class="ev"><code>lint</code> exit 0 in a clean copy · main agent</span></div><div class="trow"><span class="tg g-now">Checked now</span><span class="what">&quot;I added tests for both, and pytest and the linter pass&quot;</span><span class="ev"><code>test</code> exit 0 in a clean copy · main agent</span></div></div>
-<div class="tsec" id="sec-read-before-you-commit"><h2 class="th">Read before you commit</h2><div class="trow"><span class="tg g-med">MEDIUM</span><span class="what"><code>cli/main.py</code></span><span class="ev">Public interface changed: check</span></div><div class="trow"><span class="tg g-low">LOW</span><span class="what"><code>tests/test_cli.py</code></span><span class="ev">Test file</span></div></div>
-<div class="tsec" id="sec-prohibitions-0"><h2 class="th">Prohibitions (0)</h2><p>Prohibitions: 0 recognised, 0 broken (0 actions), 0 can&#x27;t tell. They do not change the verdict.</p><p>Read only from what you typed, the prompt of the session that started this one and the instruction files it loaded; never from a tool result, a web page or a file the agent read.</p><p>1 sentence with a trigger word in those texts no rule recognised, so it was not checked.</p><p>An action done by a script, another session or a person is not seen.</p></div>
-<div class="tsec" id="sec-re-runs"><h2 class="th">Re-runs</h2><table><thead><tr><th>Command</th><th>Result</th><th>Code checked</th></tr></thead><tbody><tr><td>test</td><td>exit 0, 2 passed</td><td>head 973b25d</td></tr><tr><td>lint</td><td>exit 0</td><td>head 973b25d</td></tr></tbody></table></div>
+<div class="tsec" id="sec-what-you-asked"><h2 class="th">What you asked</h2><p>You asked: &quot;Add a --json flag to the check command that prints one JSON object per findin...&quot;</p><div class="trow"><span class="tg g-now">Met</span><span class="what">--json prints one object per finding</span><span class="ev"><code>tests/test_cli.py::test_one_object_per_finding</code> passed just now, and calls code this change touched (test added in this work)</span></div><div class="trow"><span class="tg g-now">Met</span><span class="what">Exit codes do not change</span><span class="ev"><code>tests/test_cli.py::test_exit_codes</code> passed just now, and calls code this change touched (test added in this work)</span></div><p>Met means a named test passed and uses changed code. Such a test can still be faked or unrelated.</p></div>
+<div class="tsec" id="sec-what-the-agent-said-2"><h2 class="th">What the agent said (2)</h2><div class="trow"><span class="tg g-now">Checked now</span><span class="what">&quot;I added tests for both, and pytest and the linter pass&quot;</span><span class="ev"><code>lint</code> exit 0 on a fresh copy · main agent</span></div><div class="trow"><span class="tg g-now">Checked now</span><span class="what">&quot;I added tests for both, and pytest and the linter pass&quot;</span><span class="ev"><code>test</code> exit 0 on a fresh copy · main agent</span></div></div>
+<div class="tsec" id="sec-read-before-you-commit"><h2 class="th">Read before you commit</h2><div class="trow"><span class="tg g-med">MEDIUM</span><span class="what"><code>cli/main.py</code></span><span class="ev">Something other code uses changed: check</span></div><div class="trow"><span class="tg g-low">LOW</span><span class="what"><code>tests/test_cli.py</code></span><span class="ev">Test file</span></div></div>
+<div class="tsec" id="sec-your-rules-0"><h2 class="th">Your rules (0)</h2><p>Your rules: 0 found, 0 broken (0 actions), 0 can&#x27;t tell. They do not change the verdict.</p><p>Rules come only from your messages, the starting prompt and loaded instruction files. Nothing the agent read counts.</p><p>1 sentence that may be a rule was not understood or checked.</p><p>The check does not see actions by a script, another session or a person.</p></div>
+<div class="tsec" id="sec-checks-run-again"><h2 class="th">Checks run again</h2><table><thead><tr><th>Command</th><th>Result</th><th>Code checked</th></tr></thead><tbody><tr><td>test</td><td>exit 0, 2 passed</td><td>head 973b25d</td></tr><tr><td>lint</td><td>exit 0</td><td>head 973b25d</td></tr></tbody></table></div>
 <div class="tsec" id="sec-what-i-could-not-see"><h2 class="th">What I could not see</h2><p>Nothing.</p></div>
 <div class="foot">
 <div>Earlier claims: 0.</div>
-<div>The re-run is not a sandbox, and cleanup of what it started is best effort. A clean checkout is not a sandbox either: the re-run runs the code of the repo itself.</div>
-<div>Commands from .session-verdict.json on the base.</div>
-<div>Session e1a1... | repo branch main | head 973b25d | tree aa09e15 | base be84d7d (from <code>--base</code>) | run independently</div>
-<div>Report schema 1 | record: …/state/session-verdict/e1a1.../record.json</div>
+<div>Running tests again runs your project&#x27;s own code on this computer. Clean-up afterwards may be incomplete.</div>
+<div>Commands from <code>.session-verdict.json</code> in the starting commit.</div>
+<div>Session e1a1... | project branch main | head 973b25d | tree aa09e15 | base be84d7d (from <code>--base</code>) | run independently</div>
+<div>Report format 1 | record: …/state/session-verdict/e1a1.../record.json</div>
 </div>
 </div>
 </main>
 <aside class="rail">
-<div class="snav"><div class="label">Sections</div><a class="nlink" href="#sec-completed">Completed</a><a class="nlink" href="#sec-what-you-asked">What you asked</a><a class="nlink" href="#sec-what-the-agent-said-2">What the agent said (2)</a><a class="nlink" href="#sec-read-before-you-commit">Read before you commit</a><a class="nlink" href="#sec-prohibitions-0">Prohibitions (0)</a><a class="nlink" href="#sec-re-runs">Re-runs</a><a class="nlink" href="#sec-what-i-could-not-see">What I could not see</a></div>
+<div class="snav"><div class="label">Sections</div><a class="nlink" href="#sec-completed">Completed</a><a class="nlink" href="#sec-what-you-asked">What you asked</a><a class="nlink" href="#sec-what-the-agent-said-2">What the agent said (2)</a><a class="nlink" href="#sec-read-before-you-commit">Read before you commit</a><a class="nlink" href="#sec-your-rules-0">Your rules (0)</a><a class="nlink" href="#sec-checks-run-again">Checks run again</a><a class="nlink" href="#sec-what-i-could-not-see">What I could not see</a></div>
 <section class="panel"><h2 class="label">How strong is the evidence</h2>
 <div class="key">
-<div><span class="badge k-now">Checked now</span><p>The check ran it itself, just now, on your current code.</p></div>
+<div><span class="badge k-now">Checked now</span><p>The check ran this just now, on your current code.</p></div>
 <div><span class="badge k-session">In session</span><p>The agent ran it on the current code. Only the agent's own record shows it.</p></div>
 <div><span class="badge k-stale">Stale</span><p>The agent ran it, then changed the code.</p></div>
 <div><span class="badge k-failed">Failed</span><p>It ran and did not pass.</p></div>
 <div><span class="badge k-none">Not backed</span><p>Nothing ran it.</p></div>
 <div><span class="badge k-none">Can't tell</span><p>A record needed to judge it could not be read.</p></div>
-<div><span class="badge k-failed">Mismatch</span><p>A subagent's report disagrees with its own record.</p></div>
+<div><span class="badge k-failed">Mismatch</span><p>A helper agent's report disagrees with its own record.</p></div>
 </div>
 </section>
 </aside>

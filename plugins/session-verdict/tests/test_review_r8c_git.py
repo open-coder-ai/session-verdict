@@ -47,7 +47,7 @@ def _report(tmp_path, work):
 def test_a_missing_base_blob_in_a_promisor_clone_caps_the_verdict(tmp_path):
     report = _report(tmp_path, missing_base_blob_clone(tmp_path))
     assert report.splitlines()[0] != "# Session verdict: Done"
-    assert "were not looked for" in report
+    assert "did not look" in report
 
 
 def test_the_same_repo_with_its_blob_is_done(tmp_path):

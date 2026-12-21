@@ -329,7 +329,7 @@ def test_unanswered_call_followed_by_chain_records_is_a_break(tmp_path):
     assert of_kind(ev, Kind.SHELL)[0].status is Status.NO_RESULT
     assert gap_codes(ev) == ["consistency_break"] and tid in ev.gaps[0].text
     call = next(json.loads(line) for line in path.read_text().splitlines() if call_of(json.loads(line), tid))
-    assert ev.gaps[0].text == f"Tool call {tid} has no matching result; the id chain breaks at record {call['uuid']}."
+    assert ev.gaps[0].text == f"Tool call {tid} has no matching result; the chain of ids breaks at record {call['uuid']}."
 
 
 def test_unanswered_middle_and_trailing_calls_give_one_gap(tmp_path):
@@ -938,7 +938,7 @@ def test_unanswered_call_with_no_uuid_names_its_line(tmp_path):
     rewrite(path, lambda r: {k: v for k, v in r.items() if k != "uuid"} if call_of(r, tid) else r)
     ev = reread(path)
     breaks = [g.text for g in ev.gaps if g.code == "consistency_break"]
-    assert f"Tool call {tid} has no matching result; the id chain breaks at {SID}.jsonl line {line}." in breaks
+    assert f"Tool call {tid} has no matching result; the chain of ids breaks at {SID}.jsonl line {line}." in breaks
 
 
 # --- SV-B1: the evidence the reader keeps for later items (report-only: no verdict, gap or printed line changes) ---

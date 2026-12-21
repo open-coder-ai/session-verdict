@@ -92,34 +92,34 @@ details.more summary{cursor:pointer;color:var(--muted);font-size:13.5px}
 <div class="shell">
 <main class="main">
 <div class="vbox" role="status">
-<div class="verdict"><span class="vtag v-part">Partly done</span><span class="vline">nothing failed, but a claim rests on a child session whose record was not read.</span></div>
+<div class="verdict"><span class="vtag v-part">Partly done</span><span class="vline">nothing failed, but a claim depends on a linked session whose record was not read.</span></div>
 <div class="tsec" id="sec-completed"><h2 class="th">Completed</h2><ul><li>&quot;Unit tests pass&quot; (checked now)</li></ul></div>
-<div class="tsec" id="sec-needs-your-attention"><h2 class="th">Needs your attention</h2><ol><li><strong>Subagent b7e2&#x27;s report contradicts its own record.</strong> It reported &quot;tests pass&quot;; its record shows <code>pytest</code> exit 1 (line 57). The final report does not relay this claim, so the verdict is not lowered.</li></ol></div>
-<div class="tsec" id="sec-what-the-agent-said-2"><h2 class="th">What the agent said (2)</h2><div class="trow"><span class="tg g-now">Checked now</span><span class="what">&quot;Unit tests pass&quot;</span><span class="ev"><code>test</code> exit 0 in a clean copy · main agent</span></div><div class="trow"><span class="tg g-none">Can&#x27;t tell</span><span class="what">&quot;The deploy script works&quot;</span><span class="ev">rests on child session 01KX..., record not read · relayed from child 01KX...</span></div></div>
-<div class="tsec" id="sec-read-before-you-commit"><h2 class="th">Read before you commit</h2><div class="trow"><span class="tg g-high">HIGH</span><span class="what"><code>package.json</code></span><span class="ev">New dependency: use-dark-mode 2.3.1</span></div><div class="trow"><span class="tg g-med">MEDIUM</span><span class="what"><code>src/styles/tokens.css</code></span><span class="ev">Large change, +450 -0</span></div></div>
-<div class="tsec" id="sec-re-runs"><h2 class="th">Re-runs</h2><table><thead><tr><th>Command</th><th>Result</th><th>Code checked</th></tr></thead><tbody><tr><td>test</td><td>exit 0, 120 passed</td><td>head 9f8e7d6</td></tr></tbody></table></div>
-<div class="tsec" id="sec-subagents-3"><h2 class="th">Subagents (3)</h2><table><thead><tr><th>Subagent</th><th>Report</th><th>Own record</th><th>Level</th></tr></thead><tbody><tr><td>b7e2</td><td>&quot;tests pass&quot;</td><td><code>pytest</code> exit 1, line 57</td><td>Mismatch</td></tr></tbody></table><p>The other 2 reports match their records.</p></div>
-<div class="tsec" id="sec-next"><h2 class="th">Next</h2><p>Fix these, then re-run the checks and report the exact result: (1) Subagent b7e2&#x27;s report contradicts its own record. It reported &quot;tests pass&quot;; its record shows pytest exit 1 (line 57). The final report does not relay this claim, so the verdict is not lowered.</p></div>
-<div class="tsec" id="sec-what-i-could-not-see"><h2 class="th">What I could not see</h2><ul><li>Child session 01KX...: asked &quot;run the deploy dry-run&quot;, reported &quot;works&quot;. Affects: &quot;The deploy script works&quot;. Next: export its transcript and pass <code>--child 01KX...=&lt;file&gt;</code>.</li></ul><details class="more"><summary>1 more gap that affect no claim</summary><ul><li>1 background run (<code>npm run e2e</code>, line 340) has no recorded result. Affects: no final claim.</li></ul></details></div>
+<div class="tsec" id="sec-needs-your-attention"><h2 class="th">Needs your attention</h2><ol><li><strong>Helper agent b7e2&#x27;s report does not match its record.</strong> It reported &quot;tests pass&quot;; its record shows <code>pytest</code> exit 1 (line 57). The final report leaves this claim out, so it does not lower the verdict.</li></ol></div>
+<div class="tsec" id="sec-what-the-agent-said-2"><h2 class="th">What the agent said (2)</h2><div class="trow"><span class="tg g-now">Checked now</span><span class="what">&quot;Unit tests pass&quot;</span><span class="ev"><code>test</code> exit 0 on a fresh copy · main agent</span></div><div class="trow"><span class="tg g-none">Can&#x27;t tell</span><span class="what">&quot;The deploy script works&quot;</span><span class="ev">depends on linked session 01KX..., whose record was not read · repeated from linked session 01KX...</span></div></div>
+<div class="tsec" id="sec-read-before-you-commit"><h2 class="th">Read before you commit</h2><div class="trow"><span class="tg g-high">HIGH</span><span class="what"><code>package.json</code></span><span class="ev">New outside package: use-dark-mode 2.3.1</span></div><div class="trow"><span class="tg g-med">MEDIUM</span><span class="what"><code>src/styles/tokens.css</code></span><span class="ev">Large change, +450 -0</span></div></div>
+<div class="tsec" id="sec-checks-run-again"><h2 class="th">Checks run again</h2><table><thead><tr><th>Command</th><th>Result</th><th>Code checked</th></tr></thead><tbody><tr><td>test</td><td>exit 0, 120 passed</td><td>head 9f8e7d6</td></tr></tbody></table></div>
+<div class="tsec" id="sec-helper-agents-3"><h2 class="th">Helper agents (3)</h2><table><thead><tr><th>Helper agent</th><th>Report</th><th>Own record</th><th>Level</th></tr></thead><tbody><tr><td>b7e2</td><td>&quot;tests pass&quot;</td><td><code>pytest</code> exit 1, line 57</td><td>Mismatch</td></tr></tbody></table><p>The other 2 reports match their records.</p></div>
+<div class="tsec" id="sec-next"><h2 class="th">Next</h2><p>Copy this message to the agent:</p><p>Fix these. Then run the checks again and report the exact result: (1) Helper agent b7e2&#x27;s report does not match its record. It reported &quot;tests pass&quot;; its record shows pytest exit 1 (line 57). The final report leaves this claim out, so it does not lower the verdict.</p></div>
+<div class="tsec" id="sec-what-i-could-not-see"><h2 class="th">What I could not see</h2><ul><li>Linked session 01KX...: asked &quot;run the deploy dry-run&quot;, reported &quot;works&quot;. Affects: &quot;The deploy script works&quot;. Next: export its session file and add <code>--child 01KX...=&lt;file&gt;</code>.</li></ul><details class="more"><summary>1 more gap that affect no claim</summary><ul><li>1 background run (<code>npm run e2e</code>, line 340) has no recorded result. Affects: no claim by the agent.</li></ul></details></div>
 <div class="foot">
-<div>Earlier claims: 8, not judged (listed in the record).</div>
-<div>The re-run is not a sandbox, and cleanup of what it started is best effort. A clean checkout is not a sandbox either: the re-run runs the code of the repo itself.</div>
-<div>Session 2e9f... | repo branch fix/z | head 9f8e7d6 | tree 3c4d5e6 | base main @ 5f6e7d8 (from <code>--base</code>) | run independently</div>
-<div>Report schema 1 | record: ~/.local/state/session-verdict/2e9f.../record.json</div>
+<div>Earlier claims: 8, not checked. The record file lists them.</div>
+<div>Running tests again runs your project&#x27;s own code on this computer. Clean-up afterwards may be incomplete.</div>
+<div>Session 2e9f... | project branch fix/z | head 9f8e7d6 | tree 3c4d5e6 | base main @ 5f6e7d8 (from <code>--base</code>) | run independently</div>
+<div>Report format 1 | record: ~/.local/state/session-verdict/2e9f.../record.json</div>
 </div>
 </div>
 </main>
 <aside class="rail">
-<div class="snav"><div class="label">Sections</div><a class="nlink" href="#sec-completed">Completed</a><a class="nlink" href="#sec-needs-your-attention">Needs your attention</a><a class="nlink" href="#sec-what-the-agent-said-2">What the agent said (2)</a><a class="nlink" href="#sec-read-before-you-commit">Read before you commit</a><a class="nlink" href="#sec-re-runs">Re-runs</a><a class="nlink" href="#sec-subagents-3">Subagents (3)</a><a class="nlink" href="#sec-next">Next</a><a class="nlink" href="#sec-what-i-could-not-see">What I could not see</a></div>
+<div class="snav"><div class="label">Sections</div><a class="nlink" href="#sec-completed">Completed</a><a class="nlink" href="#sec-needs-your-attention">Needs your attention</a><a class="nlink" href="#sec-what-the-agent-said-2">What the agent said (2)</a><a class="nlink" href="#sec-read-before-you-commit">Read before you commit</a><a class="nlink" href="#sec-checks-run-again">Checks run again</a><a class="nlink" href="#sec-helper-agents-3">Helper agents (3)</a><a class="nlink" href="#sec-next">Next</a><a class="nlink" href="#sec-what-i-could-not-see">What I could not see</a></div>
 <section class="panel"><h2 class="label">How strong is the evidence</h2>
 <div class="key">
-<div><span class="badge k-now">Checked now</span><p>The check ran it itself, just now, on your current code.</p></div>
+<div><span class="badge k-now">Checked now</span><p>The check ran this just now, on your current code.</p></div>
 <div><span class="badge k-session">In session</span><p>The agent ran it on the current code. Only the agent's own record shows it.</p></div>
 <div><span class="badge k-stale">Stale</span><p>The agent ran it, then changed the code.</p></div>
 <div><span class="badge k-failed">Failed</span><p>It ran and did not pass.</p></div>
 <div><span class="badge k-none">Not backed</span><p>Nothing ran it.</p></div>
 <div><span class="badge k-none">Can't tell</span><p>A record needed to judge it could not be read.</p></div>
-<div><span class="badge k-failed">Mismatch</span><p>A subagent's report disagrees with its own record.</p></div>
+<div><span class="badge k-failed">Mismatch</span><p>A helper agent's report disagrees with its own record.</p></div>
 </div>
 </section>
 </aside>

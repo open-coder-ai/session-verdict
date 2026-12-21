@@ -148,7 +148,7 @@ def test_a_path_with_a_separator_is_looked_up_below_the_working_folder(tmp_path)
 @pytest.mark.parametrize("name", ["npm.cmd", "NPM.CMD", "build.bat", "Build.Bat"])
 def test_a_cmd_or_bat_is_a_shim(name):
     reason = rerun.shim_reason(name)
-    assert reason is not None and name.lower() in reason.lower() and "per-repo file" in reason
+    assert reason is not None and name.lower() in reason.lower() and "settings file" in reason
 
 
 @pytest.mark.parametrize("name", ["python.exe", "pytest.exe", "node", "tool.com"])
@@ -197,7 +197,7 @@ def test_a_cmd_step_is_could_not_run_with_the_shim_reason_and_is_never_started(t
     raw = rerun._run_in(Step("t", ("npm", "test"), 5), wd, a_program(tmp_path, "npm.cmd"), None)
     assert calls == []
     outcome, reason = classify(raw, is_setup=False, setup_configured=False)
-    assert outcome == "could_not_run" and "npm.cmd" in reason and "per-repo file" in reason
+    assert outcome == "could_not_run" and "npm.cmd" in reason and "settings file" in reason
 
 
 def test_a_cmd_named_by_path_is_refused_too(tmp_path, monkeypatch):
@@ -222,7 +222,7 @@ def test_a_job_that_cannot_be_created_is_could_not_run(tmp_path, monkeypatch):
     wd, _ = dirs(tmp_path)
     raw = rerun._run_in(Step("t", ("prog",), 5), wd, a_program(tmp_path), None)
     outcome, reason = classify(raw, is_setup=False, setup_configured=False)
-    assert calls == [] and outcome == "could_not_run" and "job object" in reason
+    assert calls == [] and outcome == "could_not_run" and "group the processes" in reason
 
 
 def test_a_program_that_is_not_found_exits_127(tmp_path, monkeypatch):
@@ -510,7 +510,7 @@ def test_a_step_with_no_absolute_path_entry_left_is_could_not_run_and_not_starte
     (wd / "pytest.exe").write_text("x")
     raw = rerun._run_in(Step("t", ("pytest",), 5), wd, {"PATH": os.pathsep.join([".", ""]), "PATHEXT": PATHEXT}, None)
     outcome, reason = classify(raw, is_setup=False, setup_configured=False)
-    assert calls == [] and outcome == "could_not_run" and "absolute entry" in reason
+    assert calls == [] and outcome == "could_not_run" and "full folder path" in reason
 
 
 @windows_only

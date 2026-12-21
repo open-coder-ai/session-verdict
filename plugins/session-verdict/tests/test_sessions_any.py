@@ -172,7 +172,7 @@ def test_a_cursor_session_with_no_hook_base_recovers_one_from_its_minute(tmp_pat
     result = check(session_id=str(path), repo=repo, base=None, children={}, out_dir=tmp_path / "out",
                    config=tmp_path / "config", in_session=False, agent="cursor", source=path)
     page = Path(result.report_path).read_text(encoding="utf-8")
-    assert "recovered from git history, not independent" in page
+    assert "worked out from git history, not independent" in page
     assert result.verdict.value != "Done"  # Cursor keeps no results, so nothing it claims is backed
 
 
@@ -182,8 +182,8 @@ def test_a_cursor_session_with_no_offset_recovers_nothing_and_says_so(tmp_path):
     result = check(session_id=str(path), repo=repo, base=None, children={}, out_dir=tmp_path / "out",
                    config=tmp_path / "config", in_session=False, agent="cursor", source=path)
     page = Path(result.report_path).read_text(encoding="utf-8")
-    assert "recovered from git history, not independent" not in page
-    assert "No base could be recovered from git history" in page
+    assert "worked out from git history, not independent" not in page
+    assert "No starting commit could be found in git history" in page
     assert BY_REFLOG  # the rule names exist for the report
 
 

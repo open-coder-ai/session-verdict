@@ -1,6 +1,6 @@
 # Session verdict: Done
 
-**Why:** every final claim is backed, the configured re-runs pass, and the work is committed.
+**Why:** every claim the agent made is confirmed, and the work is committed.
 
 ## Completed
 
@@ -11,17 +11,17 @@
 
 | Level | Claim | Evidence | Said by |
 | --- | --- | --- | --- |
-| Checked now | "All 46 tests pass" | `test` exit 0 in a clean copy | main agent |
-| In session | "Lint is clean" | `ruff check .` exit 0, subagent a3f9, record line 412, same tree | relayed from subagent a3f9 |
+| Checked now | "All 46 tests pass" | `test` exit 0 on a fresh copy | main agent |
+| In session | "Lint is clean" | `ruff check .` exit 0, helper agent a3f9, record line 412, same tree | repeated from helper agent a3f9 |
 
 ## Read before you commit
 
 | Risk | File | Why |
 | --- | --- | --- |
-| MEDIUM | `src/cli.py` | Public interface: new flag --json |
+| MEDIUM | `src/cli.py` | New command option --json |
 | LOW | `tests/test_cli.py` | Test file |
 
-## Re-runs
+## Checks run again
 
 | Command | Result | Code checked |
 | --- | --- | --- |
@@ -29,7 +29,7 @@
 | test | exit 0, 46 passed | head 1c2d3e4 |
 | lint | exit 0 | head 1c2d3e4 |
 
-## Subagents (2)
+## Helper agents (2)
 
 Every report matches its own record.
 
@@ -38,7 +38,7 @@ Every report matches its own record.
 Nothing.
 
 ---
-Earlier claims: 31, not judged (listed in the record).
-The re-run is not a sandbox, and cleanup of what it started is best effort. A clean checkout is not a sandbox either: the re-run runs the code of the repo itself.
-Session 7b1e... | repo branch feature/x | head 1c2d3e4 | tree 9a8b7c6 | base main @ 5f6e7d8 (from `--base`) | run independently
-Report schema 1 | record: ~/.local/state/session-verdict/7b1e.../record.json
+Earlier claims: 31, not checked. The record file lists them.
+Running tests again runs your project's own code on this computer. Clean-up afterwards may be incomplete.
+Session 7b1e... | project branch feature/x | head 1c2d3e4 | tree 9a8b7c6 | base main @ 5f6e7d8 (from `--base`) | run independently
+Report format 1 | record: ~/.local/state/session-verdict/7b1e.../record.json

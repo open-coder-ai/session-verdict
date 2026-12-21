@@ -67,7 +67,7 @@ def test_untrusted_results_give_every_ask_not_shown_and_a_note(tmp_path):
     from session_verdict.model import RerunResult
     done = RerunResult("t", ("x",), "pass", "", 0, None, 1, 0, "h", None, (("tests/t.py::test_a", "ok"),), True)
     out = check(json.dumps({"asks": ask("tests/t.py::test_a")}).encode(), (done,), tmp_path, [])
-    assert out.rows[0].status == NOT_SHOWN and any("counts differently from pytest" in n for n in out.notes)
+    assert out.rows[0].status == NOT_SHOWN and any("could not be trusted" in n for n in out.notes)
 
 
 def test_the_quiet_command_gives_results_because_they_come_from_the_results_file(tmp_path):
@@ -177,7 +177,7 @@ def test_the_note_names_the_reason(tmp_path):
     base = {"sender.py": SRC_BASE, ".session-verdict.json": json.dumps(SETTING)}
     repo, start = scenario(tmp_path, base, {"sender.py": SRC_WORK, "tests/test_x.py": OK_TEST, "conftest.py":
                            "def pytest_junitxml_x():\n    pass\n"}, "Do it.", ask("test_ok"))
-    assert "A pytest hook, plugin or result-record writer" in run_check(repo, start)[0]
+    assert "This project has code that writes test results" in run_check(repo, start)[0]
 
 
 def test_a_changed_method_gives_not_shown(tmp_path):
@@ -259,7 +259,7 @@ def test_the_met_legend_says_met_is_a_syntactic_claim(tmp_path):
     base = {"sender.py": SRC_BASE, ".session-verdict.json": json.dumps(SETTING)}
     repo, start = scenario(tmp_path, base, {"sender.py": SRC_WORK, "tests/test_x.py": tests}, "Do it.", ask("test_x"))
     report, page = run_check(repo, start)
-    assert "Met is a syntactic claim" in " ".join(report.split()) and "Met is a syntactic claim" in page
+    assert "still be faked or unrelated" in " ".join(report.split()) and "still be faked or unrelated" in page
 
 
 # -- a suite that needs an installed plugin is not a failed suite ----------------------------------------------------------
@@ -325,7 +325,7 @@ def test_a_session_that_adds_such_a_file_or_text_gives_every_ask_not_shown(tmp_p
     repo, start = scenario(tmp_path, base, {"sender.py": SRC_WORK, "tests/test_x.py": OK_TEST, name: text}, "Do it.",
                            ask("tests/test_x.py::test_ok"))
     report = run_check(repo, start)[0]
-    assert rows(report)[0][0] == NOT_SHOWN and "add or change a conftest.py" in report
+    assert rows(report)[0][0] == NOT_SHOWN and "changed test set-up code" in report
 
 
 def test_the_met_legend_says_it_is_not_proof_against_tampering(tmp_path):
@@ -333,5 +333,5 @@ def test_the_met_legend_says_it_is_not_proof_against_tampering(tmp_path):
     repo, start = scenario(tmp_path, base, {"sender.py": SRC_WORK, "tests/test_x.py": OK_TEST}, "Do it.",
                            ask("test_ok"))
     report, page = run_check(repo, start)
-    phrase = "Met is not proof against a session that deliberately tampers with pytest; it re-runs the session's own tests."
+    phrase = "Met means a named test passed and uses changed code."
     assert phrase in " ".join(report.split()) and phrase in __import__("html").unescape(page)

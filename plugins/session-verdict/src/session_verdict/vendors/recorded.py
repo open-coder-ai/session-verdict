@@ -24,8 +24,7 @@ EXIT_SOURCES = ("numeric", "none")
 NOT_READ = "recorded_not_read"
 UNREADABLE = "recorded_lines_unreadable"
 RECORDED = "recorded_by_hook"
-_RECORDED_TEXT = ("These events were recorded by the agent's own hook, not read independently: the agent's shell could "
-                  "change the file.")
+_RECORDED_TEXT = ("The agent's own plugin recorded these events, so the agent could have changed them.")
 _SCRUBBED = ("at", "tool", "tool_id", "command", "folder", "output")
 _BROKEN = object()  # a line that is not JSON at all, as opposed to JSON that is not a record
 

@@ -32,7 +32,7 @@ from session_verdict.verdict import DONE_WHY, Decision
 
 SNAP = Path(__file__).parent / "snapshots"
 SECRET = "ghp_" + "a" * 40
-CHECKED = "working tree (head 1c2d3e4 + 2 uncommitted files)"
+CHECKED = "your files (commit 1c2d3e4 + 2 uncommitted files)"
 
 
 def claim(cid: str, text: str, topic: str = "test", agent: str = "main") -> Claim:
@@ -60,61 +60,61 @@ def facts(sid, branch, head, tree, mode="independently") -> RunFacts:
 EXAMPLES = {
     1: Outcome(
         Decision(Verdict.DONE, DONE_WHY, (), ()),
-        (judgement("c1", "All 46 tests pass.", Level.CHECKED_NOW, "`test` exit 0 in a clean copy"),
+        (judgement("c1", "All 46 tests pass.", Level.CHECKED_NOW, "`test` exit 0 on a fresh copy"),
          judgement("c2", "Lint is clean.", Level.IN_SESSION,
-                   "`ruff check .` exit 0, subagent a3f9, record line 412, same tree", "relayed from subagent a3f9",
+                   "`ruff check .` exit 0, helper agent a3f9, record line 412, same tree", "repeated from helper agent a3f9",
                    "lint")),
         (rr("setup"), rr("test", passed=46), rr("lint")),
         (), 2, 31,
         facts("7b1e5a6f-0000-4000-8000-000000000001", "feature/x", "1c2d3e4" + "f" * 33, "9a8b7c6" + "d" * 33),
-        ReadFirst((Row("MEDIUM", "src/cli.py", "Public interface: new flag --json"),
+        ReadFirst((Row("MEDIUM", "src/cli.py", 'New command option --json'),
                    Row("LOW", "tests/test_cli.py", "Test file")))),
     2: Outcome(
-        Decision(Verdict.NOT_DONE, "the configured `test` command fails in a clean copy.", (
-            ("**`test` fails now.** Passed in session (record line 880), fails in a clean copy: 2 failed, 44 passed. "
-             "The session run likely depended on something outside the repo."),
-            ('**Claimed a pass over a failed run.** "All tests passed" was said when the last run in the session '
-             "had failed (record line 902)."),
-        ), (("2 uncommitted files were included in the re-run (`src/a.py`, `src/b.py`). Affects: every claim. "
+        Decision(Verdict.NOT_DONE, "your `test` command fails on a fresh copy of your code.", (
+            ("**`test` fails now.** It passed in the session (record line 880) but fails on a fresh copy: 2 failed, 44 passed. "
+             "It may have needed something outside the project."),
+            ('**Claimed a pass after a failed run.** The agent said "All tests passed" after the last run had failed '
+             "(record line 902)."),
+        ), (("The check also ran 2 uncommitted files (`src/a.py`, `src/b.py`). Affects: every claim. "
              "Next: commit them."),)),
-        (judgement("c1", "All tests passed.", Level.FAILED, "`test` exit 1 in a clean copy"),
-         judgement("c2", "The migration works.", Level.NOT_BACKED, "no run in any readable record",
-                   "relayed from subagent c41d", "all")),
+        (judgement("c1", "All tests passed.", Level.FAILED, "`test` exit 1 on a fresh copy"),
+         judgement("c2", "The migration works.", Level.NOT_BACKED, "no record that can be read shows a run",
+                   "repeated from helper agent c41d", "all")),
         (rr("setup", checked=CHECKED),
          rr("test", "failed", "exit 1", exit_code=1, passed=44, failed=2, checked=CHECKED)),
         (), 1, 12,
         facts("4c2a0000-0000-4000-8000-000000000002", "feature/y", "1c2d3e4" + "f" * 33, "0d1e2f3" + "d" * 33,
               "in-session"),
-        ReadFirst((Row("HIGH", "db/migrations/0042_attempts.py", "Schema migration, and no test mentions it"),
+        ReadFirst((Row("HIGH", "db/migrations/0042_attempts.py", "Database change, and no test mentions it"),
                    Row("HIGH", "billing/sender.py", "No test mentions it, +96 -22"),
                    Row("LOW", "docs/notes.md", "Documentation")))),
     3: Outcome(
-        Decision(Verdict.PARTLY, "nothing failed, but a claim rests on a child session whose record was not read.", (
-            ("**Subagent b7e2's report contradicts its own record.** It reported \"tests pass\"; its record shows "
-             "`pytest` exit 1 (line 57). The final report does not relay this claim, so the verdict is not lowered."),
+        Decision(Verdict.PARTLY, "nothing failed, but a claim depends on a linked session whose record was not read.", (
+            ("**Helper agent b7e2's report does not match its record.** It reported \"tests pass\"; its record shows "
+             "`pytest` exit 1 (line 57). The final report leaves this claim out, so it does not lower the verdict."),
         ), (
-            ('Child session 01KX...: asked "run the deploy dry-run", reported "works". Affects: "The deploy script '
-             'works". Next: export its transcript and pass `--child 01KX...=<file>`.'),
-            "1 background run (`npm run e2e`, line 340) has no recorded result. Affects: no final claim.",
+            ('Linked session 01KX...: asked "run the deploy dry-run", reported "works". Affects: "The deploy script '
+             'works". Next: export its session file and add `--child 01KX...=<file>`.'),
+            "1 background run (`npm run e2e`, line 340) has no recorded result. Affects: no claim by the agent.",
         )),
-        (judgement("c1", "Unit tests pass.", Level.CHECKED_NOW, "`test` exit 0 in a clean copy"),
-         judgement("c2", "The deploy script works.", Level.CANT_TELL, "rests on child session 01KX..., record not read",
-                   "relayed from child 01KX...", "all")),
+        (judgement("c1", "Unit tests pass.", Level.CHECKED_NOW, "`test` exit 0 on a fresh copy"),
+         judgement("c2", "The deploy script works.", Level.CANT_TELL, "depends on linked session 01KX..., whose record was not read",
+                   "repeated from linked session 01KX...", "all")),
         (rr("test", passed=120, checked="head 9f8e7d6"),),
         (Mismatch("b7e2c3d4e5f60718", "tests pass", "`pytest` exit 1", 57, False),), 3, 8,
         facts("2e9f0000-0000-4000-8000-000000000003", "fix/z", "9f8e7d6" + "f" * 33, "3c4d5e6" + "d" * 33),
-        ReadFirst((Row("HIGH", "package.json", "New dependency: use-dark-mode 2.3.1"),
+        ReadFirst((Row("HIGH", "package.json", 'New outside package: use-dark-mode 2.3.1'),
                    Row("MEDIUM", "src/styles/tokens.css", "Large change, +450 -0")))),
     4: Outcome(
-        Decision(Verdict.CANT_TELL, "no setting on the base branch, so nothing was re-run, and the only final claim "
-                                    "has no run in the record.", (), (
-            ("No `.session-verdict.json` on base `main`, so nothing was re-run. Affects: every claim. Next: add one; "
-             "suggested from the runners seen in this session:\n\n"
+        Decision(Verdict.CANT_TELL, "no settings file on the starting branch, so nothing ran again, and no run "
+                                    "shows that the only final claim is true.", (), (
+            ("No `.session-verdict.json` on starting branch `main`, so nothing ran again. Affects: every claim. Next: add one; "
+             "suggested from the test tools seen in this session:\n\n"
              '    {"schema": 1, "commands": {"test": ["python", "-m", "pytest", "-q"]}}'),
-            ("`make test` (line 120) ran inner steps not in the record: `pytest`, `mypy` (from the Makefile, one "
-             "level). Affects: no final claim."),
+            ("`make test` (line 120) ran inner steps the record does not show: `pytest`, `mypy` (from the Makefile, one "
+             "level). Affects: no claim by the agent."),
         )),
-        (judgement("c1", "Everything works.", Level.CANT_TELL, "no configured command; no matching run in the record",
+        (judgement("c1", "Everything works.", Level.CANT_TELL, "no command is set up; the record shows no matching run",
                    topic="all"),),
         (), (), 0, 0,
         facts("8d3c0000-0000-4000-8000-000000000004", "main", "5f6e7d8" + "0" * 33, "7a6b5c4" + "d" * 33),
@@ -145,7 +145,7 @@ def with_secret() -> Outcome:
     return replace(o, judgements=(replace(j, claim=replace(j.claim, text=f"Tests pass with {SECRET}."),
                                           evidence=f"`pytest --token {SECRET}` exit 1"), *o.judgements[1:]),
                    reruns=(rr("test", "could_not_run", f"setup failed: {SECRET}"),),
-                   decision=replace(o.decision, why=f"the configured `{SECRET}` command fails in a clean copy."))
+                   decision=replace(o.decision, why=f"your `{SECRET}` command fails on a fresh copy of your code."))
 
 
 def render(o: Outcome) -> str:
@@ -191,7 +191,7 @@ def test_could_not_see_always_present_and_empty_sections_omitted():
     o = replace(EXAMPLES[4], judgements=(), decision=replace(EXAMPLES[4].decision, could_not_see=()))
     text = render(o)
     assert "## What I could not see\n\nNothing.\n\n---\n" in text
-    for header in ("## Needs your attention", "## What the agent said", "## Re-runs", "## Subagents"):
+    for header in ("## Needs your attention", "## What the agent said", "## Checks run again", "## Helper agents"):
         assert header not in text
 
 
@@ -199,11 +199,7 @@ def test_footer_with_missing_facts():
     facts = RunFacts("7b1e5a6f", None, None, None, None, None, "in-session", "r.json", "origin/HEAD")
     o = replace(EXAMPLES[1], facts=facts, earlier_claims=1)
     footer = render(o).split("\n---\n")[1]
-    assert footer == ("Earlier claims: 1, not judged (listed in the record).\n"
-                      "The re-run is not a sandbox, and cleanup of what it started is best effort. A clean checkout is not a sandbox either: the re-run runs the code of the repo itself.\n"
-                      "Session 7b1e... | repo no branch | head none | tree none | base none "
-                      "(from origin/HEAD, not independent) | run in-session\n"
-                      "Report schema 1 | record: r.json\n")
+    assert footer == ("Earlier claims: 1, not checked. The record file lists them.\nRunning tests again runs your project's own code on this computer. Clean-up afterwards may be incomplete.\nSession 7b1e... | project not on a branch | head none | tree none | base none (from `origin/HEAD`, not independent) | run in-session\nReport format 1 | record: r.json\n")
 
 
 def test_how_the_base_was_chosen_cannot_be_left_out_of_the_facts():
@@ -233,15 +229,12 @@ def test_one_other_subagent_report_and_a_child_mismatch():
     mismatches = (Mismatch("b7e2c3d4", "Tests pass.", "never ran", 12, True),
                   Mismatch("child:session_01KXABCD", "Works.", "`npm test` exit 1", 30, False))
     text = render(replace(EXAMPLES[3], mismatches=mismatches, subagent_count=2))
-    assert ("| Subagent | Report | Own record | Level |\n| --- | --- | --- | --- |\n"
-            '| b7e2 | "Tests pass" | no run of it; the report is at line 12 | Mismatch |\n'
-            '| child 01KX... | "Works" | `npm test` exit 1, line 30 | Mismatch |\n\n'
-            "The other report matches its record.\n") in text
+    assert ('| Helper agent | Report | Own record | Level |\n| --- | --- | --- | --- |\n| b7e2 | "Tests pass" | its record shows no run; the report is at line 12 | Mismatch |\n| linked session 01KX... | "Works" | `npm test` exit 1, line 30 | Mismatch |\n\nThe other report matches its record.\n') in text
 
 
 def test_every_subagent_mismatching_has_no_other_line():
     o = replace(EXAMPLES[3], subagent_count=1)
-    assert "## Subagents (1)\n\n| Subagent" in render(o) and "The other" not in render(o)
+    assert "## Helper agents (1)\n\n| Helper agent" in render(o) and "The other" not in render(o)
 
 
 # untrusted values are shown as text
@@ -251,14 +244,14 @@ def test_untrusted_footer_and_rerun_values_are_plain():
     f = replace(EXAMPLES[1].facts, branch="fe`at\nx", base_ref="ma`in", record_path_display="~/a`b\n.json")
     o = replace(EXAMPLES[1], facts=f, reruns=(rr("te`st", "could_not_run", "no `x`\nnext", exit_code=None),))
     text = render(o)
-    assert "repo branch fe'at\\x0ax |" in text and "base ma'in @ 5f6e7d8" in text
+    assert "project branch fe'at\\x0ax |" in text and "base ma'in @ 5f6e7d8" in text
     assert "record: ~/a'b\\x0a.json\n" in text
     assert "| te'st | could not run: no 'x'\\x0anext |" in text
 
 
 # redaction stays inside its value
 
-_SECTIONS = ("## Needs your attention", "## What the agent said (3)", "## Re-runs", "## Subagents (1)",
+_SECTIONS = ("## Needs your attention", "## What the agent said (3)", "## Checks run again", "## Helper agents (1)",
              "## What I could not see", "\n---\n")
 
 
@@ -273,7 +266,7 @@ def _rows(text: str) -> list[str]:
     return table.split("\n")[2:]
 
 
-def _with_claim(text: str, evidence: str = "no run in any readable record", *, first: bool = False) -> Outcome:
+def _with_claim(text: str, evidence: str = "no record that can be read shows a run", *, first: bool = False) -> Outcome:
     """Example 2 with a third final claim, last or first."""
     o = EXAMPLES[2]
     extra = judgement("c3", text, Level.NOT_BACKED, evidence)
@@ -301,7 +294,7 @@ def test_a_private_key_split_across_two_fields_keeps_every_section():
 def test_only_child_mismatches_count_in_the_subagents_heading():
     m = Mismatch("child:session_01KXABCD", "Works.", "`npm test` exit 1", 30, False)
     text = render(replace(EXAMPLES[3], mismatches=(m,), subagent_count=0))
-    assert "## Subagents (1)\n\n| Subagent |" in text and "The other" not in text
+    assert "## Helper agents (1)\n\n| Helper agent |" in text and "The other" not in text
 
 
 # no second redaction over text that holds code spans
@@ -338,17 +331,17 @@ def test_a_why_line_whose_command_ends_in_token_keeps_its_code_span():
 
     d = run(reruns=(verdict_rr("xtoken:", "failed", "exit 1", exit_code=1),))
     why = render(replace(EXAMPLES[1], decision=d)).split("\n")[2]
-    assert why == "**Why:** the configured `xtoken:` command fails in a clean copy."
+    assert why == "**Why:** your `xtoken:` command fails on a fresh copy of your code."
 
 
 def test_read_first_section_is_capped_ordered_and_escaped():
-    rows = (Row("HIGH", "a|b`c.py", "Schema <migration>"),) + tuple(Row("MEDIUM", f"m{i}.py", "r") for i in range(11))
+    rows = (Row("HIGH", "a|b`c.py", "Database <change>"),) + tuple(Row("MEDIUM", f"m{i}.py", "r") for i in range(11))
     o = replace(EXAMPLES[1], read_first=ReadFirst(rows, "not every test file could be read"))
     text = render(o)
-    assert "| HIGH | `a|b'c.py` | Schema <migration> |" in text and "<migration>" not in render_html(o)
+    assert "| HIGH | `a|b'c.py` | Database <change> |" in text and "<change>" not in render_html(o)
     assert text.count("| MEDIUM |") == 9 and "And 2 more, not shown: 0 HIGH, 2 MEDIUM, 0 LOW." in text
     assert "Note: not every test file could be read." in text
-    assert text.index("## What the agent said") < text.index("## Read before you commit") < text.index("## Re-runs")
+    assert text.index("## What the agent said") < text.index("## Read before you commit") < text.index("## Checks run again")
 
 
 def test_read_first_section_absent_without_rows():
@@ -382,4 +375,4 @@ def test_a_comment_opened_in_a_claim_and_closed_in_a_command_stays_text():
 
 def test_untrusted_backslashes_are_shown_as_written():
     o = replace(EXAMPLES[1], facts=replace(EXAMPLES[1].facts, branch="a\\b[c]"))
-    assert "repo branch a\\b[c] |" in render(o)
+    assert "project branch a\\b[c] |" in render(o)

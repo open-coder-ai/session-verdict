@@ -3,7 +3,7 @@
 `record-base` reads the hook's JSON from stdin and writes `base.json` once into the session's state folder (the one the
 check writes its report to), or, when `base.json` is already there, appends one line to `base-events.jsonl`. A start in
 a folder that is in no git project records the projects lying directly in it (`start_above`). It prints
-nothing, because a hook's stdout enters the model's context, and it returns 0 on every path, because a failing
+nothing on stdout, because a hook's stdout enters the model's context, and it returns 0 on every path, because a failing
 SessionStart hook is only a non-blocking error. `check` reads the file back with `read_record` (further down). The file
 is "recorded by the hook": the agent's shell can rewrite it, so it is never independent; only a typed `--base <sha>` is.
 
@@ -277,7 +277,22 @@ def _hook(raw: dict, named: str | None = None) -> dict | None:
     if hook is None or not isinstance(hook["session_id"], str) or not valid_session_id(hook["session_id"]) \
             or not isinstance(hook["source"], str) or not _SOURCE.fullmatch(hook["source"]):
         return None
-    return hook
+    return _in_cursor_project(raw, hook) if named == "cursor" else hook
+
+
+def _in_cursor_project(raw: dict, hook: dict) -> dict | None:
+    """hook for the workspace root that is CURSOR_PROJECT_DIR, the folder the hook command starts in; None, said on
+    stderr, when the variable is not an absolute path to one of the roots."""
+    project = os.environ.get("CURSOR_PROJECT_DIR", "")
+    if os.path.isabs(project):
+        real = os.path.realpath(project)
+        roots = raw.get("workspace_roots")
+        for root in roots if isinstance(roots, list) else []:
+            if _text(root) and os.path.isabs(root) and not os.path.islink(root) and os.path.realpath(root) == real:
+                return {**hook, "cwd": root}
+    sys.stderr.write("session-verdict: CURSOR_PROJECT_DIR is not one of Cursor's workspace_roots, so no base was "
+                     "recorded\n")
+    return None
 
 
 def _repo_entry(cwd: Path, clock: _Clock) -> tuple[dict | None, str | None]:
@@ -488,7 +503,8 @@ def agent_arg(args: list[str]) -> str | None:
 
 
 def run(stream: BinaryIO | None = None, args: list[str] | None = None) -> int:
-    """The record-base command: record, print nothing to stdout or stderr, and return 0 whatever happens.
+    """The record-base command: record, print nothing to stdout, and return 0 whatever happens. The one line on stderr is
+    Cursor's, when its project folder and workspace roots disagree.
 
     With `--agent NAME` in args the recorded base carries that agent; without it the agent is told from the payload."""
     # a hook must never fail the session, and there is nowhere safe to say why, so every error is dropped

@@ -670,11 +670,20 @@ Each flag can only move a verdict down, except `settled_ask_done`, which can rai
 The plugin's `SessionStart` hook is meant to run `session-verdict record-base`. The command reads the hook's JSON from
 stdin and writes into the session's state folder, the one the check writes its report to
 (`$XDG_STATE_HOME/session-verdict/<session-id>/`). The command prints nothing, because a hook's stdout enters the model's context, and exits 0 on every
-path, because a failing `SessionStart` hook is only a non-blocking error: that holds for a bad argument, a damaged
+path, because a failing `SessionStart` hook is only a non-blocking error (for Cursor's two cases, see below): that holds for a bad argument, a damaged
 `data/limits.json` and a package that cannot be imported too, and in those cases nothing is written. The one exception
 is a Python older than 3.10: the launcher writes `session-verdict: needs Python 3.10 or later; this is 3.9` to stderr
 (never stdout) and exits 1, so the hook's chain moves on to its next interpreter; `check` and the other commands exit 2
 with the same line.
+
+**Cursor** starts a plugin's `sessionStart` hook in the plugin's install folder, so its hook command first moves to
+`CURSOR_PROJECT_DIR`, and the safe-Python rule below applies to that folder. When that variable or
+`CURSOR_PLUGIN_ROOT` is not an absolute path, or the project folder cannot be entered, the command records nothing,
+says so on stderr and exits 1. `record-base --agent cursor` records the project folder only when it is one of the
+payload's `workspace_roots` (compared as real paths); otherwise it records nothing, says so on stderr and exits 0.
+**Known limit:** in a workspace with several folders, the other folders are neither recorded nor guarded: a Python
+on `PATH` inside one of them can be started. This comes from the vendor's hooks page and has never been seen with a
+live Cursor payload. On Windows the start is not recorded yet (Cursor runs hook commands through PowerShell).
 
 The hook's command looks for each Python name along `PATH` itself, and skips an absolute entry whose program, at any
 link hop, lies under the repo's outermost root (the outermost folder with a `.git` above the start folder, and the main
@@ -1731,7 +1740,7 @@ program is on the `PATH` the client was started with; a client started from the 
 Homebrew folder on it.
 
 Other agents get the same skill through their own package. Their install steps are not witnessed in those clients.
-Only the Codex and Factory Droid packages reference a session-start hook; the others ship the manifest and skill only.
+Only the Codex, Cursor and Factory Droid packages reference a session-start hook; the others ship the manifest and skill only.
 Each agent's reader, hook file and what is not done are in [Other agents (2026-12-13)](#other-agents-2026-12-13).
 
 | Agent | Package | Install (not witnessed in that client) |
@@ -1758,11 +1767,11 @@ Vibe, Tabnine) are not listed. The evidence tiers are:
 
 | Agent | Session reader (`check --agent NAME --session PATH`) | Session-start hook file | Plugin manifest | Evidence tier | Not done |
 |---|---|---|---|---|---|
-| Codex | `codex_cli` | `hooks/codex-hooks.json`, referenced by the manifest | `.codex-plugin/plugin.json` | Owner-sampled | File edits are read from `apply_patch` calls, and their results are not read. The Legacy rollout shape is not read (the report says so), and neither are subagents. A command PowerShell ran with its syntax is not read (the report says so); its recorded exit code is kept, except one strict `Set-Content`/`Add-Content` write (a single-quoted value or here-string, one plain path), which is read as an edit, and a statement made only of the listed read-only cmdlets, as for Copilot. |
+| Codex | `codex_cli` | `hooks/codex-hooks.json`, referenced by the manifest | `.codex-plugin/plugin.json` | Owner-sampled | File edits are read from `apply_patch` calls, and their results are not read. The Legacy rollout shape is not read (the report says so), and neither are subagents. OpenAI's hooks page says hook commands run from the session's folder, so the hook does not move there itself (not seen live). A command PowerShell ran with its syntax is not read (the report says so); its recorded exit code is kept, except one strict `Set-Content`/`Add-Content` write (a single-quoted value or here-string, one plain path), which is read as an edit, and a statement made only of the listed read-only cmdlets, as for Copilot. |
 | Copilot | `copilot` | `hooks/copilot-hooks.json`: inert until a manifest exists | none | Owner-sampled (VS Code agent `events.jsonl`) | The hook does nothing without a manifest. A `bash` call is read as a plain command. A shell call that uses PowerShell syntax is not read (the report says so); its recorded exit code is kept, except one strict `Set-Content`/`Add-Content` write (a single-quoted value or here-string, one plain path), which is read as an edit, and a statement made only of the read-only cmdlets in `data/powershell_reads.json` with plain arguments (no variable, bracket, redirect, call operator, backtick or script block), which has no effect. `apply_patch` calls are read as edits, with the patch as a plain string (seen in a real CLI 1.0.129 record) or inside an object (not seen), and not read when its `fileEdits` name other files. Only a `user.message` with no `source` and no `agentId` is the person's words. A sub-agent's events (`agentId`) are that sub-agent's: its edits and commands are work of the session and its messages are not claims to the person. Seen in real records: a successful and a failed Add File, an Update, sub-agents; not seen: delete, move, object arguments, `create` and `edit`; `create`, `edit` and `str_replace_editor` calls are not read, and the report names them. |
-| Cursor | `cursor` | `hooks/cursor-hooks.json`, not referenced by the manifest | `.cursor-plugin/plugin.json` | Sample-tested | A Shell exit is known only when exactly one terminal log matches; otherwise it is unknown (4 of 143 in the owner's real sessions). The transcript never holds a call's output, so the report always lists that gap; it stops lowering the verdict only when the checker's own re-run settled every claim. |
+| Cursor | `cursor` | `hooks/cursor-hooks.json`, referenced by the manifest | `.cursor-plugin/plugin.json` | Sample-tested | A Shell exit is known only when exactly one terminal log matches; otherwise it is unknown (4 of 143 in the owner's real sessions). The transcript never holds a call's output, so the report always lists that gap; it stops lowering the verdict only when the checker's own re-run settled every claim. The session-start hook is built from the vendor's docs and has never been seen with a live Cursor payload. On Windows the start is not recorded yet: Cursor runs hook commands through PowerShell, which cannot run this command. In a workspace with several folders only the project folder (`CURSOR_PROJECT_DIR`) is recorded and guarded. |
 | Devin | `devin` | none | `.devin-plugin/plugin.json` | Sample-tested | The sample ran no command, so the shell path is not sampled. |
-| Factory Droid | none: the session format is not documented | `hooks/droid-hooks.json`, referenced by the manifest | `.factory-plugin/plugin.json` | n/a (no reader) | `check` cannot read a Factory Droid session. |
+| Factory Droid | none: the session format is not documented | `hooks/droid-hooks.json`, referenced by the manifest | `.factory-plugin/plugin.json` | n/a (no reader) | `check` cannot read a Factory Droid session. Factory's hooks page says hooks run from Droid's working directory, so the hook does not move there itself (not seen live). |
 | Gemini CLI | `gemini_cli` | `hooks/gemini-hooks.json`: inert until a manifest exists | none | Docs-only | The shell exit is never stored, so every shell exit is unknown. |
 | Goose | `goose` | none: its session-start payload has no `cwd` | none | Docs-only | A compound command's exit is unknown. |
 | Kimi Code | `kimi_code` | `hooks/kimi-hooks.toml`: a block to append to `~/.kimi/config.toml`, not a plugin file | `kimi.plugin.json` | Docs-only | No exit number is stored, so no Kimi run is ever "In session". |

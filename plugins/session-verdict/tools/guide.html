@@ -8,41 +8,41 @@
 <title>session-verdict: what you will see</title>
 <style>
 __CSS__
-.gwrap{max-width:1180px;margin:0 auto;padding:16px 16px 48px;display:flex;flex-direction:column;gap:16px}
-.gwrap h1{font-size:26px;font-weight:700}
-.gwrap h2.gh{font:700 19px/1.4 var(--sans);letter-spacing:0;text-transform:none;color:var(--ink);margin:0}
+.gsky h1{width:min(94%,980px);margin:6px auto 0;font-size:clamp(24px,4vw,36px);line-height:1.2;text-wrap:balance}
+.gwrap{max-width:1180px;margin:0 auto;padding:20px 16px 48px;display:flex;flex-direction:column;gap:16px}
+.gwrap h2.gh{margin:12px 0 0;font-size:15px}
 .gwrap p.lead{color:var(--muted);max-width:70ch}
 .fixnote{background:var(--warn-bg);color:var(--warn-ink);border-radius:12px;padding:10px 14px;font-size:14px}
-.gl .verdict .vtag{color:var(--ink);font-size:20px}
-.gl .sky,.gl .verdict{justify-content:flex-start}
-.gl code{color:var(--ink)}
-.gl .gold{margin:0;border-radius:12px}
 .grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:0 16px;align-items:stretch}
-.gl{background:var(--t-panel);color:var(--t-ink);font-family:var(--mono);font-size:13.5px;line-height:1.6;padding:10px 16px;min-width:0;display:flex;flex-direction:column;gap:10px;justify-content:flex-start;border-left:1px solid var(--t-line);border-right:1px solid var(--t-line)}
-.gl.first{border-radius:12px 12px 0 0;border-top:1px solid var(--t-line)}
-.gl.last{border-radius:0 0 12px 12px;border-bottom:1px solid var(--t-line)}
-.gl.plain{background:transparent;color:var(--ink);border:0;font-family:var(--sans);font-size:15px;padding:0}
+.gl{background:var(--card);color:var(--ink);font-size:15px;padding:12px 18px;min-width:0;display:flex;flex-direction:column;gap:10px;justify-content:flex-start;border-left:1px solid var(--line);border-right:1px solid var(--line)}
+.gl.first{border-radius:19px 19px 0 0;border-color:#2c3a57;padding:22px 18px;color:#f8f9ff;background:radial-gradient(ellipse 90% 70% at bottom,#2c4a84,#101c40 66%,#020417)}
+.gl.first code{background:rgba(255,255,255,.14);color:#fff}
+.gl.last{border-radius:0 0 19px 19px;border-bottom:1px solid var(--line)}
+.gl.plain{background:transparent;border:0;padding:8px 0}
+.gl .verdict{justify-content:flex-start}
+.gl .gold{margin:0;border-radius:12px}
 .gl .th{margin-bottom:2px}
 .gr{padding:8px 0 8px 4px;min-width:0}
-.co{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;height:100%}
-.co h3{font-size:15px;display:flex;gap:8px;align-items:center}
-.co p{font-size:13.5px}
-.co .n{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:24px;border-radius:12px;background:var(--accent);color:var(--surface);font-size:12px;font-weight:700}
-.co b{font-weight:600;color:var(--accent)}
+.co{background:var(--code);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;height:100%}
+.co h3{margin:0;font-size:15px;display:flex;gap:8px;align-items:center}
+.co p{font-size:14px}
+.co .n{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:24px;border-radius:12px;background:var(--gold);color:var(--gold-ink);border:1px solid var(--gold-ink);font-size:12px;font-weight:700}
+.co b{font-weight:700;color:var(--gold-ink)}
 .co .src{font-size:12px;color:var(--muted)}
 .co code,.panel code,.how code{background:var(--rec-bg);color:var(--rec-ink);border-radius:4px;padding:0 4px;font-size:12.5px}
-.unseen{display:flex;flex-direction:column;gap:12px}
-.how{display:flex;flex-direction:column;gap:10px}
-.how .panel{gap:6px}
-.how h3{font-size:15px}
-.how p{color:var(--ink);font-size:14px}
+.unseen,.how{display:flex;flex-direction:column;gap:12px}
+.how .panel{display:flex;flex-direction:column;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.how h3{margin:0;font-size:15px}
+.how p{font-size:14px}
 @media (max-width:760px){.grid{grid-template-columns:minmax(0,1fr)}.gl.first,.gl.last{border-radius:0}.gr{padding:6px 0}}
 </style>
 </head>
 <body>
-<div class="gwrap">
-<header><div class="word">session-verdict <span>what you will see</span></div></header>
+<header class="sky gsky">
+<div class="word"><span class="brand">Session verdict</span> <span class="kind">what you will see</span></div>
 <h1>What a report from a real session looks like</h1>
+</header>
+<div class="gwrap">
 <p class="lead">After a coding session, <code>session-verdict</code> writes one page, <code>report.html</code>, that says whether the agent's work was really done. This guide shows one whole report and explains every part of it: what it shows, where its evidence comes from, and what you do with it.</p>
 <p class="fixnote">This is a fixture, not your session: a small recorded-shape session built for this demo (__FIXTURE__), checked by the real tool. Your own report has the same parts, with your session's rows.</p>
 <h2 class="gh">The report, part by part</h2>

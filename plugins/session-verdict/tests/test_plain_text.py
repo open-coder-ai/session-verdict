@@ -9,6 +9,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
+from demo_recorded import partial_page
 from test_report import EXAMPLES
 from variants import variants
 
@@ -203,7 +204,7 @@ def facts_of(page: str) -> dict:
 
 def test_the_verdicts_and_counts_are_those_from_before_the_wording_changed():
     before = json.loads(BASELINE.read_text(encoding="utf-8"))
-    now = pages()
+    now = {**pages(), "partial.html": partial_page()}  # the run the baseline was read from
     assert sorted(before) == sorted(now)
     for name, page in now.items():
         assert facts_of(page)["verdict"] == before[name]["verdict"], name

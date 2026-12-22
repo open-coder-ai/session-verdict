@@ -12,6 +12,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
+from demo_recorded import partial_page
 from test_report import EXAMPLES
 
 from session_verdict.html_report import render_html
@@ -141,8 +142,8 @@ def check_parity(md, page):
 
 @pytest.mark.parametrize("name", PARITY)
 def test_demo_report_pages_keep_every_detail(name):
-    check_parity((HERE / "parity" / f"{name}.md").read_text(encoding="utf-8"),
-                 (DEMO / f"{name}.html").read_text(encoding="utf-8"))
+    page = partial_page() if name == "partial" else (DEMO / f"{name}.html").read_text(encoding="utf-8")
+    check_parity((HERE / "parity" / f"{name}.md").read_text(encoding="utf-8"), page)
 
 
 @pytest.mark.parametrize("n", [1, 2, 3, 4])

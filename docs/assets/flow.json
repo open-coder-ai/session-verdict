@@ -1,22 +1,22 @@
 {
  "_": "Every word of the README flow chart (flow.svg). The steps are the sections of docs/design.md (5.1 to 5.11). Drawn by render.mjs: node docs/assets/render.mjs flow",
  "layout": "flow",
- "width": 1200,
- "height": 620,
+ "width": 1100,
+ "height": 680,
  "columns": [
   {
-   "x": 30,
-   "w": 270,
+   "x": 24,
+   "w": 250,
    "title": "IN"
   },
   {
-   "x": 345,
-   "w": 510,
+   "x": 310,
+   "w": 500,
    "title": "THE CHECKS"
   },
   {
-   "x": 900,
-   "w": 270,
+   "x": 846,
+   "w": 230,
    "title": "OUT"
   }
  ],
@@ -24,121 +24,121 @@
   {
    "id": "transcript",
    "kind": "input",
-   "x": 30,
+   "x": 24,
    "y": 90,
-   "w": 270,
-   "h": 150,
-   "name": "Session transcript",
+   "w": 250,
+   "h": 160,
+   "name": "Session record",
    "lines": [
-    "the main agent and every subagent,",
-    "found by their content, not by",
-    "file date"
+    "The main agent",
+    "and every",
+    "subagent"
    ]
   },
   {
    "id": "git",
    "kind": "input",
-   "x": 30,
-   "y": 290,
-   "w": 270,
-   "h": 170,
+   "x": 24,
+   "y": 394,
+   "w": 250,
+   "h": 160,
    "name": "Git history",
    "lines": [
-    "the base commit you pass with",
-    "--base, the commits since, the",
-    "working tree, and the setting file",
-    "read from the base commit"
+    "The start commit,",
+    "changes since,",
+    "and files now"
    ]
   },
   {
    "id": "claims",
    "kind": "check",
-   "x": 345,
+   "x": 310,
    "y": 90,
-   "w": 245,
-   "h": 120,
+   "w": 232,
+   "h": 136,
    "name": "1  Claims",
    "lines": [
-    "Each claim in the final report",
-    "is matched to the run that",
-    "backs it, per command"
+    "Each claim is",
+    "matched to the",
+    "run that backs it"
    ]
   },
   {
    "id": "rerun",
    "kind": "check",
-   "x": 610,
+   "x": 578,
    "y": 90,
-   "w": 245,
-   "h": 120,
-   "name": "2  Re-run",
+   "w": 232,
+   "h": 136,
+   "name": "2  Run again",
    "lines": [
-    "The configured commands run",
-    "on a clean copy of the tree",
-    "(not a sandbox)"
+    "Only with --rerun:",
+    "your tests, on a",
+    "clean copy"
    ]
   },
   {
    "id": "subagents",
    "kind": "check",
-   "x": 345,
-   "y": 240,
-   "w": 245,
-   "h": 120,
+   "x": 310,
+   "y": 242,
+   "w": 232,
+   "h": 136,
    "name": "3  Subagents",
    "lines": [
-    "Does a subagent's report match",
-    "its own record? A mismatch is",
-    "shown"
+    "Does each report",
+    "match its own",
+    "record?"
    ]
   },
   {
    "id": "unattributed",
    "kind": "check",
-   "x": 610,
-   "y": 240,
-   "w": 245,
-   "h": 120,
-   "name": "4  Unexplained changes",
+   "x": 578,
+   "y": 242,
+   "w": 232,
+   "h": 136,
+   "name": "4  Other changes",
    "lines": [
-    "Files that changed with no",
-    "agent record to explain them"
+    "Files changed with",
+    "no agent record"
    ]
   },
   {
    "id": "stale",
    "kind": "check",
-   "x": 345,
-   "y": 390,
-   "w": 245,
-   "h": 120,
-   "name": "5  Fresh?",
+   "x": 310,
+   "y": 394,
+   "w": 232,
+   "h": 136,
+   "name": "5  Still fresh?",
    "lines": [
-    "Is the code that was checked",
-    "the code that is there now?",
-    "Uncommitted work is flagged"
+    "Did code change",
+    "after the check?",
+    "Is it committed?"
    ]
   },
   {
    "id": "gaps",
    "kind": "gap",
-   "x": 610,
-   "y": 390,
-   "w": 245,
-   "h": 120,
-   "name": "6  What I could not see",
+   "x": 578,
+   "y": 394,
+   "w": 232,
+   "h": 136,
+   "name": "6  Not seen",
    "lines": [
-    "Every gap is listed, with the",
-    "claims it affects"
+    "Every gap is",
+    "listed, with what",
+    "it affects"
    ]
   },
   {
    "id": "verdict",
    "kind": "output",
-   "x": 900,
+   "x": 846,
    "y": 90,
-   "w": 270,
-   "h": 210,
+   "w": 230,
+   "h": 212,
    "name": "Verdict",
    "lines": [
     "Done",
@@ -151,20 +151,17 @@
   {
    "id": "record",
    "kind": "output",
-   "x": 900,
-   "y": 340,
-   "w": 270,
-   "h": 240,
-   "name": "Record",
+   "x": 846,
+   "y": 338,
+   "w": 230,
+   "h": 192,
+   "name": "Report",
    "lines": [
-    "report.html (the report)",
+    "report.html",
     "record.json",
     "run-info.json",
-    "",
-    "the verdict, why, the path and",
-    "the report's SHA-256 are printed,",
-    "and the same inputs give the",
-    "same report bytes"
+    "Its SHA-256",
+    "is printed"
    ]
   }
  ],
@@ -215,5 +212,5 @@
    "side": "down"
   }
  ],
- "footer": "A re-run only happens for a base commit you name; with any other base nothing is re-run and the report says so."
+ "footer": "Without --rerun, none of your code is run."
 }

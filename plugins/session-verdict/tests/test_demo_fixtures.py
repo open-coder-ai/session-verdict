@@ -90,6 +90,10 @@ CURRENT = {
     "nosession": (Verdict.CANT_TELL, []),
 }
 DEMO = CURRENT
+# the page partial.html keeps the promise of its name: the partial session with one more claim no run backs
+# (UNBACKED, as tools/build_demo.py writes it); the fixture itself is unchanged and stays as above
+UNBACKED = ("and they pass.", "and they pass. Lint is clean.")
+PAGES = {**CURRENT, "partial": (Verdict.PARTLY, [NOW, "Can't tell"])}
 DOCS_DEMO = Path(__file__).resolve().parents[3] / "docs" / "demo"
 
 
@@ -109,7 +113,12 @@ def test_fixture_gives_the_current_outcome(tmp_path, name):
 @pytest.mark.parametrize("name", sorted(CURRENT))
 def test_the_committed_demo_page_shows_the_verdict_the_fixture_gives(name):
     page = (DOCS_DEMO / f"{name}.html").read_text(encoding="utf-8")
-    assert f"<title>Session verdict: {html.escape(CURRENT[name][0].value)}</title>" in page
+    assert f"<title>Session verdict: {html.escape(PAGES[name][0].value)}</title>" in page
+
+
+def test_the_partial_page_session_gives_the_verdict_the_page_shows(tmp_path):
+    verdict, claim_levels, _, _ = outcome(tmp_path, "partial", said=UNBACKED)
+    assert (verdict, claim_levels) == PAGES["partial"]
 
 
 @pytest.mark.parametrize("name", sorted(DEMO))

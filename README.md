@@ -1,69 +1,65 @@
 <img src="docs/assets/cover.svg" width="100%" alt="session-verdict cover: the question 'Was the agent's work really done?', the four verdicts Done, Partly done, Not done and Can't tell, and an example report.">
 
 # Check whether an agent session's work was really done
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE) [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](plugins/session-verdict/pyproject.toml)
 
-[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](plugins/session-verdict/pyproject.toml)
-
-It reads a session's own record, matches each claim in the agent's final report to the run that backs it, and answers **Done**, **Partly done**, **Not done** or **Can't tell**, listing what it could not see. By default it runs nothing itself; with `--rerun` it also re-runs your checks on a clean copy of the tree.
+It reads the record of a coding session and checks what the agent said in its final report against what really ran. The answer is **Done**, **Partly done**, **Not done** or **Can't tell**, and it lists what it could not see. By default it runs none of your code. With `--rerun` it also runs your tests again, on a clean copy of your files.
 
 ## Install and run
 
-You need Python 3.10 or later and git; it uses the Python standard library only. In Claude Code, install the plugin, then run `/session-verdict` in a session to check it from inside:
+You need Python 3.10 or later and git. In Claude Code, install the plugin, then type `/session-verdict` in a session:
 
 ```
 /plugin marketplace add open-coder-ai/session-verdict
 /plugin install session-verdict@session-verdict
 ```
 
-From a terminal, with no plugin, one command with [uv](https://docs.astral.sh/uv/) checks the repo's last Claude Code session; it finds that session itself:
+With no plugin, run this in a terminal, inside your repo ([uv](https://docs.astral.sh/uv/) needed). It checks the last Claude Code session there:
 
 ```
 uvx --with pytest --from "git+https://github.com/open-coder-ai/session-verdict#subdirectory=plugins/session-verdict" session-verdict
 ```
 
+An example, for an agent that said "all tests pass" over a failing test (it prints the session and the report's SHA-256 too):
+
 ```
 Session verdict: Not done
-Why: the session record shows the opposite of what the agent said.
+Why: The session record shows the opposite of what the agent said.
 Report (HTML): …/session-verdict/11111111-1111-4111-8111-111111111111/report.html
 ```
 
-That session said "all tests pass" over a failing test, and its own record shows the failure, so no re-run is needed to contradict it: the default check reads the record and runs nothing. The re-run is opt-in: append `--rerun` to the command and the configured commands run once in a clean copy of the tree, with dependencies from the installed environment (the repo's own `.venv` or `venv` when there is one) but never its code; the same session then reads `Session verdict: Not done`, why `your pytest command fails on a fresh copy of your code`.
+To run the tests again, add `verdict --rerun` to the end of the command. In the example, the reason is then ``Your `pytest` command fails on a fresh copy of your code.`` This takes as long as your tests, and runs the repo's own code on your computer. Tests use the packages in your `.venv`, `venv` or active virtualenv; without one, install them where session-verdict runs.
 
-The re-run costs the time the tests take and the environment they need, and the clean copy executes the repository's own code. A repo whose tests need its own packages cannot be re-run from an isolated uv or pipx environment unless they are put there (`pipx install` the same address and `pipx inject` them, or install session-verdict into that environment with `pip`); `--with pytest` puts pytest there for `python -m pytest`, and without pytest the report says "pytest could not run". The exit code is the verdict: 0 Done, 3 Partly done, 4 Not done, 5 Can't tell (1 git failed, 2 a usage error); only Done is 0. Another session: `session-verdict list`, then `session-verdict check --session <id>`. `report.html` is the full report:
+Exit code: 0 Done, 3 Partly done, 4 Not done, 5 Can't tell (1 git failed, 2 wrong usage).\
+For another session, use `session-verdict list`, then `session-verdict check --session <id>`; `check` exits 0 for any verdict. Click the picture for a report explained part by part:
 
-[![A session-verdict report: the verdict, what you asked, each claim and its level, and what the check could not see](docs/demo/img/guide-light.png)](https://open-coder-ai.github.io/session-verdict/demo/guide.html)
+[![A session-verdict report that says Partly done: nothing failed, but the session changed a test file in a way that may switch off tests. The open part, What you asked, marks two requests Met and one, never retry a 4xx, Not shown.](docs/demo/img/report.png)](https://open-coder-ai.github.io/session-verdict/demo/guide.html)
 
-Windows runs: its test suite passes on a Windows CI runner, but it has not yet been seen running in a real Claude Code session on Windows; WSL runs the Linux path, and the limits are in [docs/reference.md](docs/reference.md#windows). The repo is a plugin marketplace for the other agents too ([install table](docs/reference.md#install-in-an-agent-and-from-a-clone)). The base the plugin's hook records is labelled "saved by the plugin, not independent": only a `--base <sha>` you type is independent. Other agents' readers, what is checked and what is not, the FAQ and every limit are in [docs/reference.md](docs/reference.md).
+Windows runs: the tests pass on a Windows CI runner, but it has not yet been seen working in a real Claude Code session on Windows. WSL runs the Linux path ([limits](docs/reference.md#windows)). The repo is a plugin marketplace for other agents too ([install table](docs/reference.md#install-in-an-agent-and-from-a-clone)).
 
 ## How it works
 
 <img src="docs/assets/flow.svg" width="100%"
-     alt="Flow chart. In: the session transcript (the main agent and every subagent) and git history (the base
-         commit, the commits since, the working tree and the setting file read from the base commit). The
-         checks: 1 claims are matched to the run that backs them; 2 the configured commands are re-run on a
-         clean copy; 3 each subagent's report is compared with its own record; 4 files that changed with no
-         agent record are found; 5 the checked code is compared with the code now, and uncommitted work is
-         flagged; 6 every gap is listed under &quot;What I could not see&quot;. Out: a verdict of Done, Partly done,
-         Not done or Can't tell, and one report, the page report.html, with record.json and run-info.json beside
-         it, and the report's SHA-256.">
+     alt="Flow chart. In: the session record (the main agent and every subagent) and git history (the starting commit, what changed since, and the files now). The checks: 1 each claim is matched to the run that backs it; 2 only with --rerun, your tests run again on a clean copy; 3 each subagent's report is compared with its own record; 4 changes with no agent record are found; 5 the code checked is compared with the code now, and work not committed is flagged; 6 every gap is listed under &quot;What I could not see&quot;. Out: a verdict of Done, Partly done, Not done or Can't tell, and the report, report.html, with record.json and run-info.json beside it; the report's SHA-256 is printed.">
 
-Only the agent's final report is judged. Each claim in it, such as "all tests pass", is matched to a command the
-session really ran. `--rerun` adds a re-run of your own test command in a clean copy, found from the repo's own files (pytest, `npm test`, `go test`, `cargo test`, `mvn`, `gradle`, `dotnet test`, or `unittest` for a repo whose tests use only the standard library): what it shows is on the current code, independent of what the agent saw. The files are read at the base commit when one is known: the one the plugin's hook recorded when the session began (labelled "saved
-by the plugin, not independent") or one you name with `--base <sha>`. With no base the report says "found in your changed files", because the agent could have edited those files. The
-A forbidden action found in a session (a force-push, say, that the person ruled out) is reported under "Your rules" and in one line under the verdict, and it makes the verdict Not done when you typed the rule. steps are described in [docs/design.md](docs/design.md), and every limit in [docs/reference.md](docs/reference.md).
+- **What is judged.** The claims in the agent's final report, such as "all tests pass". Each is matched to a command the session really ran. If the final report has no claim to check, the claims made since the last change count.
+- **Run again (`--rerun`).** It runs your test command in a clean copy (pytest, `npm test`, `go test`, `cargo test`, `mvn`, `gradle`, `dotnet test` or `unittest`). This shows the code as it is now, not what the agent saw.
+- **Which commit it starts from.** The one the plugin's hook saved when the session began ("saved by the plugin, not independent"), or one you give with `--base <sha>`. Only the one you give is independent. With no commit it can trust, the test command is found in your changed files, which the agent could have edited, and the report says so.
+- **Your rules.** If the agent did something you ruled out, such as a force-push, the report says so. A rule you typed, with no condition, makes the verdict Not done.
+
+The steps are in [docs/design.md](docs/design.md), and every limit in [docs/reference.md](docs/reference.md).
 
 ## More
 
-- [Guided walkthrough](https://open-coder-ai.github.io/session-verdict/demo/guide.html) and [all demo reports](https://open-coder-ai.github.io/session-verdict/demo/index.html), made by running this tool on fixture sessions; the same as Markdown in [docs/demo/](docs/demo/).
-- [docs/reference.md](docs/reference.md): the agent matrix ([Other agents](docs/reference.md#other-agents-2026-12-13)), [what it checks and what it does not](docs/reference.md#what-it-checks-and-what-it-does-not) (the threat notes and the Met rules), the [FAQ](docs/reference.md#faq), the [quick start](docs/reference.md#quick-start) that builds a demo session, and every named limit. macOS is not claimed as supported.
-- [docs/action.md](docs/action.md): the GitHub Action that reports the verdict on a pull request. It runs the repo's own tests, so use `pull_request`, never `pull_request_target`.
+- [Guided walkthrough](https://open-coder-ai.github.io/session-verdict/demo/guide.html) and [all demo reports](https://open-coder-ai.github.io/session-verdict/demo/index.html), made by running this tool on example sessions. The same as text: [docs/demo/](docs/demo/).
+- [docs/reference.md](docs/reference.md): [other agents](docs/reference.md#other-agents-2026-12-13), [what it checks and what it does not](docs/reference.md#what-it-checks-and-what-it-does-not), the [FAQ](docs/reference.md#faq), a [quick start](docs/reference.md#quick-start) with a demo session, and every limit. macOS is not claimed as supported.
+- [docs/action.md](docs/action.md): the GitHub Action that puts the verdict on a pull request. It runs the repo's own tests, so use `pull_request`, never `pull_request_target`.
 - [docs/design.md](docs/design.md): the design.
 
 ## Develop
 
-Python 3.10 or later and git. Run these from `plugins/session-verdict`; they are the commands CI runs
-(`.github/workflows/ci.yml`):
+Python 3.10 or later and git. Run these in `plugins/session-verdict` (CI runs them too, see
+`.github/workflows/ci.yml`):
 
 ```
 python -m pip install pytest ruff
@@ -78,11 +74,12 @@ Layout:
 - `plugins/session-verdict/scripts/session-verdict`: the command-line launcher
 - `plugins/session-verdict/skills/session-verdict/SKILL.md`: the `/session-verdict` skill
 - `plugins/session-verdict/tests/`: the tests, helpers and fixture sessions
-- `plugins/session-verdict/tools/`: the demo builder (`build_demo.py`) and its page text
-- `docs/`: `reference.md`, `design.md`, `plan.md`, the demo in `docs/demo/` and the README pictures in `docs/assets/`
+- `plugins/session-verdict/tools/`: the demo builder (`build_demo.py`), its page text and the screenshot script
+- `docs/`: `reference.md`, `design.md`, `action.md`, `plan.md`, the demo in `docs/demo/` and drawn pictures in `docs/assets/`
 
-To rebuild the demo, run `python3 plugins/session-verdict/tools/build_demo.py` from the repo root. It writes
-`docs/demo/`, and a test fails if the committed files differ from a fresh run.
+To rebuild the demo, run `python3 plugins/session-verdict/tools/build_demo.py` from the repo root. It writes the pages in
+`docs/demo/`, and a test fails if they differ from a fresh run. `tools/screenshot_demo.py` (needs Playwright) then
+draws the pictures in `docs/demo/img/`.
 
 ## Contributing
 

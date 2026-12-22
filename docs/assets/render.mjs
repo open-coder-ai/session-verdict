@@ -89,8 +89,8 @@ const cover = () => {
 
 const flow = () => {
   const N = Object.fromEntries(F.nodes.map((n) => [n.id, n]));
-  let out = `<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="${C.muted}"/></marker></defs>`;
-  for (const c of F.columns) out += text(c.x, 56, c.title, { fill: C.accent, size: 14, weight: 700, spacing: 3, mono: true });
+  let out = sky(F.width, F.height) + `<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="${C.muted}"/></marker></defs>`;
+  for (const c of F.columns) out += text(c.x, 56, c.title, { fill: C.accent, size: 20, weight: 700, spacing: 3, mono: true });
   // Edges first, so that boxes sit on top of them.
   for (const e of F.edges) {
     const a = N[e.from], b = N[e.to];
@@ -107,19 +107,19 @@ const flow = () => {
   const tones = { 'Done': 'ok', 'Partly done': 'warm', 'Not done': 'bad', "Can't tell": 'unsure' };
   for (const n of F.nodes) {
     out += `<rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="14" fill="${C.fill[n.kind]}" stroke="${C.line}" stroke-width="2"${n.kind === 'gap' ? ' stroke-dasharray="7 5"' : ''}/>`;
-    out += text(n.x + 18, n.y + 30, n.name, { size: 16, weight: 700 });
-    let y = n.y + 56;
+    out += text(n.x + 16, n.y + 34, n.name, { size: 22, weight: 700, fill: C.accent });
+    let y = n.y + 66;
     for (const l of n.lines) {
       if (n.chips && tones[l]) {
-        out += `<circle cx="${n.x + 26}" cy="${y - 5}" r="6" fill="${C[tones[l]]}"/>`;
-        out += text(n.x + 42, y, l, { size: 15, weight: 700, fill: C[tones[l]] });
-        y += 30;
-      } else if (n.id === 'record' && /\.(md|json)$/.test(l)) {
-        out += text(n.x + 18, y, l, { size: 14, mono: true, fill: C.ink }); y += 22;
-      } else { out += text(n.x + 18, y, l, { size: 13, fill: C.soft }); y += 19; }
+        out += `<circle cx="${n.x + 24}" cy="${y - 6}" r="7" fill="${C[tones[l]]}"/>`;
+        out += text(n.x + 42, y, l, { size: 20, weight: 700, fill: C[tones[l]] });
+        y += 36;
+      } else if (n.id === 'record' && /\.(html|json)$/.test(l)) {
+        out += text(n.x + 16, y, l, { size: 18, mono: true, fill: C.ink }); y += 26;
+      } else { out += text(n.x + 16, y, l, { size: 19, fill: C.soft }); y += 25; }
     }
   }
-  out += text(30, F.height - 12, F.footer, { size: 13, fill: C.muted });
+  out += text(F.width / 2, 576, F.footer, { size: 20, fill: C.ink, anchor: 'middle' });
   return out;
 };
 

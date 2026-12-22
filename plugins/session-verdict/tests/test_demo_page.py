@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 
 import build_demo
 
-VERDICTS = {"done": "Done", "partial": "Done", "corners": "Partly done", "corners-stale": "Partly done",
+VERDICTS = {"done": "Done", "partial": "Partly done", "corners": "Partly done", "corners-stale": "Partly done",
             "partial-rerun-fails": "Not done", "nosession": "Can&#x27;t tell"}
 
 
@@ -35,6 +35,17 @@ def test_each_report_has_its_verdict_and_no_local_path():
         page = (DEMO / f"{name}.html").read_text(encoding="utf-8")
         assert f"<title>Session verdict: {verdict}" in page
         assert not re.search(r"/(tmp|home|Users)/", page)
+
+
+def test_each_page_shows_what_its_name_promises():
+    # other sites link these pages by name, so a name must keep its meaning when the rules change
+    promises = {"done": "Every claim the agent made is confirmed", "partial": "cannot settle a final claim",
+                "corners": "may switch off tests", "corners-stale": "changed after testing",
+                "partial-rerun-fails": "fails on a fresh copy", "nosession": "Without the agent&#x27;s session"}
+    assert set(promises) == set(VERDICTS) == set(build_demo.SCENARIOS)
+    for name, why in promises.items():
+        page = (DEMO / f"{name}.html").read_text(encoding="utf-8")
+        assert why in re.search(r'<span class="vline"[^>]*>(.*?)</span>', page).group(1), name
 
 
 def test_every_page_pins_a_content_security_policy():

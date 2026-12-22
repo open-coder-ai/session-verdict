@@ -13,7 +13,7 @@ from session_verdict.shell import runner_topic
 DATA = Path(__file__).parent.parent / "src" / "session_verdict" / "data"
 NOT_BACKED = (Level.IN_SESSION, Level.CHECKED_NOW)
 PYF = ("pytest", FAIL_OUT, 1)
-CHANGED = "the tests or their configuration may have changed between the failing and the passing run"
+CHANGED = "the tests or their settings may have changed between the failing and passing runs"
 
 
 def scenario(tmp_path, steps, claim="All 12 tests pass."):

@@ -60,11 +60,10 @@ def test_an_admitted_test_failure_the_record_confirms_is_partly_done(tmp_path):
     record, report = run(tmp_path, DOC, "Added a docstring to f. 394 passed, 10 failed.")
     assert record["verdict"] == "Partly done"
     assert record["why"].endswith(
-        "the agent's claims match the session record; it reported 10 failing tests "
-        "(confirmed from the record, not re-run).")
+        "the session record matches the agent's claims; it reported 10 failing tests (confirmed from the record, not run again).")
     assert '"394 passed, 10 failed" (confirmed from the session record)' in report
-    assert "Reported by the agent: 10 tests failed (confirmed from the session record; not re-run)." in report
-    assert "If you want to compare with the code before this change, run with `--rerun`." in report
+    assert 'The agent said 10 tests failed (confirmed from the session record; not run again).' in report
+    assert "To compare with the code before this change, add `--rerun`." in report
 
 
 def test_a_failing_test_in_a_file_the_session_changed_stays_not_done(tmp_path):
@@ -78,7 +77,7 @@ def test_a_failing_test_in_a_file_the_session_changed_stays_not_done(tmp_path):
 def test_all_tests_pass_over_a_failing_run_is_still_contradicted(tmp_path):
     record, _ = run(tmp_path, DOC, "Added a docstring to f. All tests pass.")
     assert record["verdict"] == "Not done"
-    assert record["why"].endswith("a final claim is contradicted by the record.")
+    assert record["why"].endswith("the session record shows a final claim is false.")
 
 
 def test_a_non_test_admission_stays_not_done(tmp_path):
@@ -106,8 +105,8 @@ def test_an_unattributed_path_changed_at_the_start_is_said_so_in_needs_attention
     judged = Judged((), (), (), None)
     items = _attention(judged, (), Attribution((), ("notes.txt",), None, (), predating=("notes.txt",)))
     assert len(items) == 1
-    assert "was already changed, uncommitted, when the session started" in items[0]
-    assert "a person, a formatter or a hook made" not in items[0]
+    assert "already changed, not committed, when the session started" in items[0]
+    assert "A person or a tool made" not in items[0]
     both = _attention(judged, (), Attribution((), ("a.txt", "b.txt"), None, (), predating=("a.txt",)))
-    assert any("a person, a formatter or a hook made it" in i and "`b.txt`" in i for i in both)
-    assert any("was already changed, uncommitted, when the session started" in i and "`a.txt`" in i for i in both)
+    assert any("A person or a tool made" in i and "`b.txt`" in i for i in both)
+    assert any("already changed, not committed, when the session started" in i and "`a.txt`" in i for i in both)

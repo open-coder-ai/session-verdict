@@ -175,8 +175,8 @@ Then say, in a few sentences, what the printed lines can and cannot show:
   fake these four lines. The user should read `report.html` and check the hash themselves: `sha256sum <path to
   report.html>` (macOS: `shasum -a 256 <path to report.html>`) must give the fourth line.
 - Name the base. The check takes its base from the commit the plugin's SessionStart hook recorded when the session
-  began, and the report's footer says so: "recorded by the hook, not independent". The agent's shell can rewrite that
-  record, so it is not independent. When the footer instead says no base was recorded (the hook did not run, was
+  began, and the report's footer says so: "saved by the plugin, not independent". The agent's shell can rewrite that
+  record, so it is not independent. When the footer instead says no starting commit was recorded (the hook did not run, was
   installed after the session began, failed, or the file was removed), nothing was re-run from a recorded base, and the
   check cannot tell which.
 - Never call the recorded base independent, verified or trusted.

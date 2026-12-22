@@ -101,8 +101,8 @@ def _said_by(agent: str | None) -> str:
     if agent is None:
         return "main agent"
     if agent.startswith("child:"):
-        return f"relayed from child {plain(short_id('child', redact(agent.removeprefix('child:'))))}"
-    return f"relayed from subagent {plain(short_id('agent', redact(agent)))}"
+        return f"repeated from linked session {plain(short_id('child', redact(agent.removeprefix('child:'))))}"
+    return f"repeated from helper agent {plain(short_id('agent', redact(agent)))}"
 
 
 def _unlisted_option(argv: tuple[str, ...]) -> str | None:

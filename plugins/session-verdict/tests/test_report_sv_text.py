@@ -25,9 +25,9 @@ def section(page, title):
 def test_claim_rows_are_capped_and_the_page_says_so():
     page = render_html(many(1000))
     assert page.count('class="trow"') < 260
-    assert "800 more final claims are not listed here: only the first 200 of 1000 are shown" in page
+    assert "800 more final claims are not listed: only the worst 200 of 1000 are shown" in page
     assert "Not listed: 800 Checked now." in page
-    assert "Only the first 200 of 1000 final claims are listed in this report; the other 800 are not shown (800 Checked now)." in section(
+    assert "Only 200 of 1000 final claims are listed, and 800 are not (800 Checked now)." in section(
         page, "What I could not see")
     assert len(page) < 150_000
 
@@ -146,7 +146,7 @@ def test_activity_line_shows_unrecognised_even_without_an_action_claim():
     from session_verdict.prohibitions import Prohibitions
     from session_verdict.report import activity_line
     assert activity_line(None, Prohibitions((), (), (), 2, ())) == (
-        "Actions: 0 matched, 0 failed, 0 can't tell; Prohibitions: 0 recognised, 0 broken, 2 not recognised")
+        "Actions: 0 matched, 0 failed, 0 can't tell; Your rules: 0 found, 0 broken, 2 not understood")
     assert activity_line(None, Prohibitions((), (), (), 0, ())) is None
 
 
@@ -156,9 +156,9 @@ def test_activity_line_shows_unrecognised_even_without_an_action_claim():
 def test_an_events_only_cut_keeps_its_wording():
     from session_verdict.report import truncation_note
     cut = {"events_kept": 3, "events_total": 9, "sections_dropped": {}}
-    assert truncation_note(cut, 100, 3, 9) == " (truncated to 3 of 9 events: over the 100-byte limit)"
+    assert truncation_note(cut, 100, 3, 9) == " (cut to 3 of 9 events: over the 100-byte limit)"
     cut = {"gaps_kept": 1, "gaps_total": 4, "sections_dropped": {"claims": 0}}
-    assert truncation_note(cut, 100, 3, 9) == " (truncated to 3 of 9 events, 1 of 4 gaps: over the 100-byte limit)"
+    assert truncation_note(cut, 100, 3, 9) == " (cut to 3 of 9 events, 1 of 4 gaps: over the 100-byte limit)"
 
 
 def test_a_cut_that_dropped_sections_names_them():

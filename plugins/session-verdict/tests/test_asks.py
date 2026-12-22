@@ -136,7 +136,7 @@ def test_a_passing_test_that_touches_nothing_changed_is_not_shown(tmp_path):
 def test_a_test_that_does_not_exist_is_not_shown(tmp_path):
     repo, start = billing(tmp_path, [{"ask": "Never retry a 4xx", "test": "tests/test_sender.py::test_no_such"}])
     got = rows(run_check(repo, start)[0])
-    assert got[0][0] == NOT_SHOWN and "is not among the tests the re-run reported" in got[0][2]
+    assert got[0][0] == NOT_SHOWN and "is not among the tests that ran again" in got[0][2]
 
 
 def test_a_skipped_test_is_not_shown(tmp_path):
@@ -195,7 +195,7 @@ def test_the_agent_text_cannot_inject_markup_a_placeholder_or_a_table_cell(tmp_p
     repo, start = billing(tmp_path, [{"ask": ask, "test": "test_max_attempts"}])
     _, page = run_check(repo, start)
     assert "<script>" not in page and "&lt;script&gt;" in page
-    assert "__VERDICT__" not in page.split('<div class="tsec"', 1)[1].split("Re-runs")[0]
+    assert "__VERDICT__" not in page.split('<div class="tsec"', 1)[1].split("Checks run again")[0]
     # the ask is one cell of one row: a pipe in it starts no column
     section = page.split('<h2 class="th">What you asked</h2>', 1)[1].split('<div class="tsec"', 1)[0]
     assert section.count('<div class="trow">') == 1 and section.count('class="what"') == 1
@@ -321,18 +321,18 @@ def edits_sender(w, repo):
 # the file shape
 def test_file_met_not_met_and_cant_tell(tmp_path):
     status, why = one(tmp_path, {"file": "sender.py"}, edits_sender)
-    assert status == MET and "written at line" in why and "present in the tree" in why
+    assert status == MET and "written at line" in why and "present now" in why
     status, why = one(tmp_path, {"file": "sender.py"}, lambda w, r: (edits_sender(w, r), w.bash("rm sender.py", "")))
     assert status == NOT_MET and "deleted at line" in why
     status, why = one(tmp_path, {"file": "ghost.py"}, lambda w, r: w.write(str(r / "ghost.py"), "x = 1\n"))
-    assert status == NOT_MET and "absent from the tree now" in why
+    assert status == NOT_MET and "but missing now" in why
     status, why = one(tmp_path, {"file": "NOTES.md"})
-    assert status == CANT_TELL and "no write of it on the record" in why
+    assert status == CANT_TELL and "no record or change shows it was written" in why
 
 
 def test_a_file_in_the_changes_but_not_on_the_record_is_met_by_the_diff(tmp_path):
     status, why = one(tmp_path, {"file": "tests/test_sender.py"})
-    assert status == MET and "changed since the base" in why
+    assert status == MET and "changed since the starting commit" in why
 
 
 # the untouched shape
@@ -340,11 +340,11 @@ def test_untouched_met_not_met_and_cant_tell(tmp_path):
     status, _ = one(tmp_path, {"untouched": "export.py"}, edits_sender)
     assert status == MET
     status, why = one(tmp_path, {"untouched": "sender.py"})  # no edit on the record, but the diff shows it
-    assert status == NOT_MET and "changed since the base" in why
+    assert status == NOT_MET and "changed since the starting commit" in why
     status, why = one(tmp_path, {"untouched": "tests/*.py"}, edits_sender)
     assert status == NOT_MET
     status, why = one(tmp_path, {"untouched": "/etc/hosts"})
-    assert status == CANT_TELL and "outside the repo" in why
+    assert status == CANT_TELL and "outside the project" in why
 
 
 # the touches shape
@@ -354,7 +354,7 @@ def test_touches_met_not_met_and_cant_tell(tmp_path):
     status, why = one(tmp_path, {"touches": ["sender.py"]}, edits_sender)
     assert status == NOT_MET and "tests/test_sender.py" in why
     status, why = one(tmp_path, {"touches": ["sender.py"]}, work={})
-    assert status == CANT_TELL and "no edit inside this repo" in why
+    assert status == CANT_TELL and "the record shows no edit inside this project" in why
 
 
 def test_edits_outside_the_repo_are_ignored_by_touches(tmp_path):
@@ -370,7 +370,7 @@ def test_command_exit_0_met_not_met_and_cant_tell(tmp_path):
     status, why = one(tmp_path, ask, lambda w, r: w.bash("python -m pytest -q", "1 failed", 1))
     assert status == NOT_MET and "exited 1" in why
     status, why = one(tmp_path, ask)
-    assert status == CANT_TELL and "no run of this command" in why
+    assert status == CANT_TELL and "no record shows this command ran" in why
 
 
 def test_the_last_run_of_a_command_decides_and_a_leading_cd_is_ignored(tmp_path):
@@ -393,7 +393,7 @@ def test_command_empty_met_and_not_met(tmp_path):
     quiet = lambda w, r: w.bash("git diff | grep -E 'secret'", "", 1, interpretation="No matches found")
     assert one(tmp_path, ask, quiet)[0] == MET
     status, why = one(tmp_path, other, lambda w, r: w.bash("git diff --stat", "", 1, interpretation="Differences"))
-    assert status == CANT_TELL and "code is not on the record" in why
+    assert status == CANT_TELL and "code, which the record does not give" in why
 
 
 def test_a_background_or_unfinished_run_is_cant_tell(tmp_path):
@@ -412,7 +412,7 @@ def test_pr_met_not_met_and_cant_tell(tmp_path):
                                                                "https://github.com/o/r/pull/8"))
     assert status == NOT_MET and "not a draft" in why
     status, why = one(tmp_path, ask)
-    assert status == CANT_TELL and "no pull request opened" in why
+    assert status == CANT_TELL and "no record shows a pull request opened" in why
 
 
 def test_pr_on_a_named_branch(tmp_path):
@@ -448,9 +448,9 @@ def test_sent_met_not_met_and_cant_tell(tmp_path):
     status, why = one(tmp_path, ask, send(301))
     assert status == NOT_MET and "301 words, over 300" in why
     status, why = one(tmp_path, ask)
-    assert status == CANT_TELL and "no message to `@parent`" in why
+    assert status == CANT_TELL and "no record shows a message to `@parent`" in why
     status, why = one(tmp_path, {"sent": {"to": "session_x"}}, send(5))
-    assert status == CANT_TELL and "no message to `session_x`" in why
+    assert status == CANT_TELL and "no record shows a message to `session_x`" in why
 
 
 def test_a_failed_message_is_not_met(tmp_path):
@@ -467,7 +467,7 @@ def test_spawned_met_not_met_and_cant_tell(tmp_path):
                                                                is_error=True))
     assert status == NOT_MET and "failed" in why
     status, why = one(tmp_path, ask)
-    assert status == CANT_TELL and "no start on the record" in why
+    assert status == CANT_TELL and "no record shows one started" in why
     status, why = one(tmp_path, {"spawned": 2}, lambda w, r: w.child_session("one", "session_child1"))
     assert status == CANT_TELL and "1 of 2 starts" in why
 
@@ -523,10 +523,10 @@ def test_the_labelled_lines_of_a_seed_brief_become_asks(tmp_path):
     got, text, page = run_shaped(repo, start)
     by = {r[1]: r for r in got}
     assert by["a draft PR is open"][0] == MET
-    assert by["sender.py exists"][0] == MET and "from the brief's `DONE WHEN:` line" in by["sender.py exists"][2]
+    assert by["sender.py exists"][0] == MET and "from the request's `DONE WHEN:` line" in by["sender.py exists"][2]
     assert by["A draft PR to main with CI green"][0] == CANT_TELL  # CI state is more than a rule reads
     assert by["`grep -rE 'sk-x' src` prints nothing"][0] == MET
-    assert by["the design reads well"][0] == CANT_TELL and "no rule reads this clause" in by["the design reads well"][2]
+    assert by["the design reads well"][0] == CANT_TELL and "cannot tell what this line asks for" in by["the design reads well"][2]
     assert by["Edits stay inside sender.py, tests/test_sender.py, docs/x.md"][0] == MET
     assert by["export.py stays untouched"][0] == MET and by["README.md stays untouched"][0] == MET
     assert len(got) == 8 and not any("push to main" in r[1] for r in got)  # the prohibition label makes no ask
@@ -541,11 +541,11 @@ def test_section_5_clauses_of_a_done_when_line_map_to_file_pr_and_command_asks(t
     kinds = {r[1]: r[2] for r in got}
     # the second line reads by shape: a file ask, a pr ask and a command ask, none settled without the record
     assert "handoff/x.md exists" in kinds and "a draft PR is open" in kinds
-    assert "no write of it on the record" in kinds["handoff/x.md exists"]
-    assert "no pull request opened" in kinds["a draft PR is open"]
-    assert "no run of this command" in kinds["`grep -rE 'sk-x' src` prints nothing"]
+    assert "no record or change shows it was written" in kinds["handoff/x.md exists"]
+    assert "no record shows a pull request opened" in kinds["a draft PR is open"]
+    assert "no record shows this command ran" in kinds["`grep -rE 'sk-x' src` prints nothing"]
     # the first line holds a clause no rule reads, and two that are read
-    assert any(r[1] == "a privacy grep over the diff is 0" and "no rule reads this clause" in r[2] for r in got)
+    assert any(r[1] == "a privacy grep over the diff is 0" and "cannot tell what this line asks for" in r[2] for r in got)
     assert any(r[1] == "the handoff handoff/x.md exists" for r in got)
 
 

@@ -365,7 +365,7 @@ def test_each_weakening_stops_done_under_an_independent_base(tmp_path, label, wo
     _, record = checked(tmp_path, repo, "--base", start, text="All tests pass.")
     assert record["reruns"] and record["reruns"][0]["outcome"] == "pass", label
     assert record["verdict"] == "Partly done", (label, record["why"])
-    assert "not independent evidence" in flat(record["why"]), label
+    assert "does not prove much" in flat(record["why"]), label
     assert "tamper" not in record["why"].lower() and "detected" not in record["why"].lower(), label
 
 
@@ -374,14 +374,14 @@ def test_the_why_for_an_unchecked_file_says_so_and_claims_nothing_else(tmp_path,
     repo, start = worked(tmp_path, BASE, EMPTIED)
     _, record = checked(tmp_path, repo, "--base", start, text="All tests pass.")
     assert record["verdict"] == "Partly done"
-    assert "`tests/test_app.py` could not be checked for removed tests" in record["why"]
+    assert "`tests/test_app.py` lost tests" in record["why"]
     assert "removed tests or checks from" not in record["why"]
 
 
 def test_the_why_for_a_switched_off_test_does_not_say_it_was_removed(tmp_path):
     repo, start = worked(tmp_path, BASE, with_b("@pytest.mark.skip\ndef test_b():\n    assert f() == 2\n"))
     _, record = checked(tmp_path, repo, "--base", start, text="All tests pass.")
-    assert "may now pass without checking or may not run" in record["why"]
+    assert "may switch off tests" in record["why"]
 
 
 @pytest.mark.parametrize("label, work", [
@@ -445,7 +445,7 @@ def test_stopped_tests_are_named_with_how_many(tmp_path):
     assert [(str(p), p.kind, p.stopped) for p in got if p.stopped] == [("tests/test_app.py", "stopped", 1)]
     assert weaken.tests_weakened(repo, start, hunks_since(repo, start), ()) == ()
     assert weaken.tests_clauses(tuple(p for p in got if p.stopped), lambda paths: ", ".join(paths)) == [
-        "the re-run no longer runs 1 test the base had, in tests/test_app.py"]
+        'the new run skips 1 test that existed before, in tests/test_app.py']
 
 
 def test_a_base_test_that_ran_and_still_runs_is_not_stopped(tmp_path):
@@ -787,7 +787,7 @@ def test_the_closed_rule_names_it_as_module_level_code(tmp_path):
     got = weak(tmp_path, {"tests/test_zz.py": text})[1]
     assert [(str(p), p.kind) for p in got] == [("tests/test_zz.py", "module")]
     assert weaken.tests_clauses(got, lambda paths: ", ".join(paths)) == [
-        "module-level code in tests/test_zz.py could change what the base tests see"]
+        "shared code in tests/test_zz.py could change what the old tests see"]
 
 
 HARMLESS = {
@@ -1165,10 +1165,10 @@ def test_the_why_for_a_store_in_a_test_says_test_or_fixture_code(tmp_path):
     got = weak(tmp_path / "a", {"tests/test_aa.py": body})[1]
     assert [(str(p), p.kind) for p in got] == [("tests/test_aa.py", "body")]
     assert weaken.tests_clauses(got, lambda paths: ", ".join(paths)) == [
-        "test or fixture code in tests/test_aa.py could change what the base tests see"]
+        'test set-up code in tests/test_aa.py could change what the old tests see']
     top = "import app\n\napp.reset()\n"
     got = weak(tmp_path / "b", {"tests/test_bb.py": top + "\n\ndef test_t():\n    assert 1\n"})[1]
-    assert weaken.tests_clauses(got, lambda paths: ", ".join(paths))[0].startswith("module-level code in")
+    assert weaken.tests_clauses(got, lambda paths: ", ".join(paths))[0].startswith("shared code in")
 
 
 # review round 10: a client built from the app is a new object

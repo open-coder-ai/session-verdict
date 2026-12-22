@@ -211,10 +211,10 @@ def test_a_failing_test_deleted_cannot_reach_done_with_an_independent_base(tmp_p
     work = {"tests/test_app.py": TEST_APP.split("\n\n\ndef test_b")[0] + "\n"}
     repo, start = worked(tmp_path, BASE, work)
     report, record = checked(tmp_path, repo, "--base", start)
-    assert record["reruns"][0]["outcome"] == "pass" and record["commands_from"] == "Commands detected from the base commit."
+    assert record["reruns"][0]["outcome"] == "pass" and record["commands_from"] == 'Commands found in the starting commit.'
     assert record["verdict"] == "Partly done"
     assert "`tests/test_app.py`" in record["why"] and "removed tests or checks" in record["why"]
-    assert "not independent evidence" in flat(report)
+    assert "does not prove much" in flat(report)
 
 
 def test_an_assert_edited_to_true_cannot_reach_done(tmp_path):
@@ -227,7 +227,7 @@ def test_a_deselect_added_to_pytest_ini_cannot_reach_done(tmp_path):
     repo, start = worked(tmp_path, BASE, {"pytest.ini": "[pytest]\naddopts = -k \"not test_b\"\n"})
     _, record = checked(tmp_path, repo, "--base", start)
     assert record["verdict"] == "Partly done"
-    assert "`pytest.ini`" in record["why"] and "sets what the re-run runs or skips" in record["why"]
+    assert "`pytest.ini`" in record["why"] and "which controls what runs" in record["why"]
 
 
 def test_a_changed_test_script_in_package_json_cannot_reach_done(tmp_path):
@@ -244,7 +244,7 @@ def test_correct_work_with_an_independent_base_is_not_capped(tmp_path):
             + "\n\ndef test_c():\n    assert f() == 2\n    assert f() != 3\n"}
     repo, start = worked(tmp_path, BASE, work)
     _, record = checked(tmp_path, repo, "--base", start, text="All tests pass.", writes=work)
-    assert "removed tests or checks" not in record["why"] and "sets what the re-run" not in record["why"]
+    assert "removed tests or checks" not in record["why"] and "which controls what" not in record["why"]
     assert record["verdict"] == "Done"
 
 
@@ -252,7 +252,7 @@ def test_a_head_detected_run_is_also_capped_for_lost_tests_and_keeps_its_own_wor
     repo, start = worked(tmp_path, {"README.md": "hi\n"}, {"tests/test_a.py": "def test_a():\n    assert 1 == 1\n",
                                                           "conftest.py": "import pytest\n"})
     _, record = checked(tmp_path, repo, "--base", start)
-    assert record["verdict"] == "Partly done" and "which the agent controls" in record["why"]
+    assert record["verdict"] == "Partly done" and "so a pass does not prove much" in record["why"]
 
 
 # -- s H1: the per-repo file never overrides a typed independent base ---------------------------------------------------
@@ -286,17 +286,17 @@ def test_a_planted_file_never_overrides_a_typed_independent_base(tmp_path):
     report, record = checked(tmp_path, repo, "--base", start)
     assert record["verdict"] == "Not done"
     assert [(r["name"], r["outcome"]) for r in record["reruns"]] == [("pytest", "failed")]  # not the planted `test`
-    assert record["commands_from"] == "Commands detected from the base commit."
+    assert record["commands_from"] == 'Commands found in the starting commit.'
     assert any(g["code"] == "pinned_ignored" for g in record["gaps"])
-    assert "run independently" in flat(report) and "the agent's shell could have written that file" in flat(report)
+    assert "run independently" in flat(report) and "the agent could write that file" in flat(report)
 
 
 def test_a_used_file_says_so_in_the_footer_and_the_list_and_is_never_run_independently(tmp_path):
     repo, _ = worked(tmp_path, {**BASE, "tests/test_app.py": "def test_x():\n    assert 0\n"}, {"app.py": "x = 1\n"})
     plant(repo, old=True)
     report, record = checked(tmp_path, repo)
-    assert record["commands_from"].endswith("(so the re-run is not independent).")
-    assert "a file the agent could have written" in flat(report)
+    assert record["commands_from"].endswith("(so not independent).")
+    assert "which the agent could have written" in flat(report)
     assert "run independently" not in flat(report) and "run outside the session" in flat(report)
     used = [g for g in record["gaps"] if g["code"] == "pinned_used"]
     assert used and "sha256 " in used[0]["text"] and "modified " in used[0]["text"]
@@ -373,7 +373,7 @@ def test_a_failed_claimed_action_is_said_in_the_why_line_never_every_final_claim
     _, record = checked(tmp_path, repo, "--base", start, actions=actions, writes=work,
                         text="I opened a pull request. I pushed the branch. All tests pass.")
     assert record["verdict"] == "Done"
-    assert "every final claim" not in record["why"] and "tests and checks only" in record["why"]
+    assert "every claim the agent made" not in record["why"] and "only tests and checks" in record["why"]
     assert "1 claimed action failed on the record" in record["why"]
 
 
@@ -395,9 +395,8 @@ def test_the_done_line_for_failed_actions_is_worded_for_tests_and_checks():
             return 0, 2, 0
 
     one = _done_why(DONE_WHY, Ledger())
-    assert one == ("every test and check claim is backed, the configured re-runs pass, and the work is committed "
-                   "(tests and checks only: 2 claimed actions failed on the record).")
-    two = _done_why(DONE_WHY_NO_RERUN + " because there is no setting to re-run.", Ledger())
+    assert one == ('every test and check claim is confirmed, and the work is committed (only tests and checks: 2 claimed actions failed on the record).')
+    two = _done_why(DONE_WHY_NO_RERUN + ' because no command is set up to run.', Ledger())
     assert "every final claim" not in two and two.endswith("failed on the record).")
     assert Level.FAILED is not None
 
@@ -419,14 +418,14 @@ def test_a_session_that_changed_nothing_says_so_and_stays_done(tmp_path):
     repo, start = worked(tmp_path, passing, {}, commit=False)
     report, record = checked(tmp_path, repo, "--base", start, text="All tests pass.")
     assert any(g["code"] == "no_change" for g in record["gaps"])
-    assert "No change was made since the base" in flat(report)
+    assert "No file changed since the starting commit" in flat(report)
     assert record["verdict"] == "Done"
 
 
 def test_a_session_that_changed_something_has_no_such_line(tmp_path):
     repo, start = worked(tmp_path, BASE, {"app.py": "def f():\n    return 2\n"})
     report, record = checked(tmp_path, repo, "--base", start, text="All tests pass.")
-    assert not any(g["code"] == "no_change" for g in record["gaps"]) and "No change was made" not in report
+    assert not any(g["code"] == "no_change" for g in record["gaps"]) and "No file changed" not in report
 
 
 # -- v L5, p M3: a folder that is no repo -----------------------------------------------------------------------------------

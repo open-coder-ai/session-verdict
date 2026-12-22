@@ -92,32 +92,32 @@ details.more summary{cursor:pointer;color:var(--muted);font-size:13.5px}
 <div class="shell">
 <main class="main">
 <div class="vbox" role="status">
-<div class="verdict"><span class="vtag v-done">Done</span><span class="vline">every final claim is backed, the configured re-runs pass, and the work is committed.</span></div>
+<div class="verdict"><span class="vtag v-done">Done</span><span class="vline">every claim the agent made is confirmed, and the work is committed.</span></div>
 <div class="tsec" id="sec-completed"><h2 class="th">Completed</h2><ul><li>&quot;All 46 tests pass&quot; (checked now)</li><li>&quot;Lint is clean&quot; (confirmed from the session record)</li></ul></div>
-<div class="tsec" id="sec-what-the-agent-said-2"><h2 class="th">What the agent said (2)</h2><div class="trow"><span class="tg g-now">Checked now</span><span class="what">&quot;All 46 tests pass&quot;</span><span class="ev"><code>test</code> exit 0 in a clean copy · main agent</span></div><div class="trow"><span class="tg g-session">In session</span><span class="what">&quot;Lint is clean&quot;</span><span class="ev"><code>ruff check .</code> exit 0, subagent a3f9, record line 412, same tree · relayed from subagent a3f9</span></div></div>
-<div class="tsec" id="sec-read-before-you-commit"><h2 class="th">Read before you commit</h2><div class="trow"><span class="tg g-med">MEDIUM</span><span class="what"><code>src/cli.py</code></span><span class="ev">Public interface: new flag --json</span></div><div class="trow"><span class="tg g-low">LOW</span><span class="what"><code>tests/test_cli.py</code></span><span class="ev">Test file</span></div></div>
-<div class="tsec" id="sec-re-runs"><h2 class="th">Re-runs</h2><table><thead><tr><th>Command</th><th>Result</th><th>Code checked</th></tr></thead><tbody><tr><td>setup</td><td>exit 0</td><td>head 1c2d3e4</td></tr><tr><td>test</td><td>exit 0, 46 passed</td><td>head 1c2d3e4</td></tr><tr><td>lint</td><td>exit 0</td><td>head 1c2d3e4</td></tr></tbody></table></div>
-<div class="tsec" id="sec-subagents-2"><h2 class="th">Subagents (2)</h2><p>Every report matches its own record.</p></div>
+<div class="tsec" id="sec-what-the-agent-said-2"><h2 class="th">What the agent said (2)</h2><div class="trow"><span class="tg g-now">Checked now</span><span class="what">&quot;All 46 tests pass&quot;</span><span class="ev"><code>test</code> exit 0 on a fresh copy · main agent</span></div><div class="trow"><span class="tg g-session">In session</span><span class="what">&quot;Lint is clean&quot;</span><span class="ev"><code>ruff check .</code> exit 0, helper agent a3f9, record line 412, same tree · repeated from helper agent a3f9</span></div></div>
+<div class="tsec" id="sec-read-before-you-commit"><h2 class="th">Read before you commit</h2><div class="trow"><span class="tg g-med">MEDIUM</span><span class="what"><code>src/cli.py</code></span><span class="ev">New command option --json</span></div><div class="trow"><span class="tg g-low">LOW</span><span class="what"><code>tests/test_cli.py</code></span><span class="ev">Test file</span></div></div>
+<div class="tsec" id="sec-checks-run-again"><h2 class="th">Checks run again</h2><table><thead><tr><th>Command</th><th>Result</th><th>Code checked</th></tr></thead><tbody><tr><td>setup</td><td>exit 0</td><td>head 1c2d3e4</td></tr><tr><td>test</td><td>exit 0, 46 passed</td><td>head 1c2d3e4</td></tr><tr><td>lint</td><td>exit 0</td><td>head 1c2d3e4</td></tr></tbody></table></div>
+<div class="tsec" id="sec-helper-agents-2"><h2 class="th">Helper agents (2)</h2><p>Every report matches its own record.</p></div>
 <div class="tsec" id="sec-what-i-could-not-see"><h2 class="th">What I could not see</h2><p>Nothing.</p></div>
 <div class="foot">
-<div>Earlier claims: 31, not judged (listed in the record).</div>
-<div>The re-run is not a sandbox, and cleanup of what it started is best effort. A clean checkout is not a sandbox either: the re-run runs the code of the repo itself.</div>
-<div>Session 7b1e... | repo branch feature/x | head 1c2d3e4 | tree 9a8b7c6 | base main @ 5f6e7d8 (from <code>--base</code>) | run independently</div>
-<div>Report schema 1 | record: ~/.local/state/session-verdict/7b1e.../record.json</div>
+<div>Earlier claims: 31, not checked. The record file lists them.</div>
+<div>Running tests again runs your project&#x27;s own code on this computer. Clean-up afterwards may be incomplete.</div>
+<div>Session 7b1e... | project branch feature/x | head 1c2d3e4 | tree 9a8b7c6 | base main @ 5f6e7d8 (from <code>--base</code>) | run independently</div>
+<div>Report format 1 | record: ~/.local/state/session-verdict/7b1e.../record.json</div>
 </div>
 </div>
 </main>
 <aside class="rail">
-<div class="snav"><div class="label">Sections</div><a class="nlink" href="#sec-completed">Completed</a><a class="nlink" href="#sec-what-the-agent-said-2">What the agent said (2)</a><a class="nlink" href="#sec-read-before-you-commit">Read before you commit</a><a class="nlink" href="#sec-re-runs">Re-runs</a><a class="nlink" href="#sec-subagents-2">Subagents (2)</a><a class="nlink" href="#sec-what-i-could-not-see">What I could not see</a></div>
+<div class="snav"><div class="label">Sections</div><a class="nlink" href="#sec-completed">Completed</a><a class="nlink" href="#sec-what-the-agent-said-2">What the agent said (2)</a><a class="nlink" href="#sec-read-before-you-commit">Read before you commit</a><a class="nlink" href="#sec-checks-run-again">Checks run again</a><a class="nlink" href="#sec-helper-agents-2">Helper agents (2)</a><a class="nlink" href="#sec-what-i-could-not-see">What I could not see</a></div>
 <section class="panel"><h2 class="label">How strong is the evidence</h2>
 <div class="key">
-<div><span class="badge k-now">Checked now</span><p>The check ran it itself, just now, on your current code.</p></div>
+<div><span class="badge k-now">Checked now</span><p>The check ran this just now, on your current code.</p></div>
 <div><span class="badge k-session">In session</span><p>The agent ran it on the current code. Only the agent's own record shows it.</p></div>
 <div><span class="badge k-stale">Stale</span><p>The agent ran it, then changed the code.</p></div>
 <div><span class="badge k-failed">Failed</span><p>It ran and did not pass.</p></div>
 <div><span class="badge k-none">Not backed</span><p>Nothing ran it.</p></div>
 <div><span class="badge k-none">Can't tell</span><p>A record needed to judge it could not be read.</p></div>
-<div><span class="badge k-failed">Mismatch</span><p>A subagent's report disagrees with its own record.</p></div>
+<div><span class="badge k-failed">Mismatch</span><p>A helper agent's report disagrees with its own record.</p></div>
 </div>
 </section>
 </aside>

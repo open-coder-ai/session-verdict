@@ -75,8 +75,7 @@ class _Change:
                 quiet = any(argv[:len(q)] == q for q in _QUIET_PREFIXES) \
                     or bool(_QUIET_WORDS & set(argv))
                 if writes or is_writer(command.argv) or (unlisted(argv) is not None and not plain_run and not quiet):
-                    return (f"a background command `{inline(redact(' '.join(command.argv)))}` started at record line "
-                            f"{event.source.line} may have written after the run")
+                    return (f"`{inline(redact(' '.join(command.argv)))}`, started in the background at record line {event.source.line}, may have written after the run")
         return None
 
     def _last_change(self, bound: int) -> int:

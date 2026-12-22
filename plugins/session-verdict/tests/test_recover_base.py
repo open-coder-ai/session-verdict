@@ -83,7 +83,7 @@ def test_the_parent_of_the_sessions_first_commit_when_dates_cannot_be_trusted(tm
     found = recover.recover(repo, timeline(edit, commit_call()))
     # the newest commit "older than the start" is the session's own, which already holds its edit: refused, not used
     assert found.commit == base and found.how == BY_FIRST
-    assert "already holds text the session's own edit wrote" in (found.reason or "") or found.reason is None
+    assert "already holds text the session wrote" in (found.reason or "") or found.reason is None
 
 
 def test_a_commit_that_holds_the_sessions_edit_is_refused_not_used(tmp_path):
@@ -94,7 +94,7 @@ def test_a_commit_that_holds_the_sessions_edit_is_refused_not_used(tmp_path):
     edit = event(2, Kind.EDIT, path=str(repo / "app.py"), old="x = 1\n", new="value = 12345\n", create=False)
     found = recover.recover(repo, timeline(edit))
     assert found.commit is None
-    assert "already holds text the session's own edit wrote to app.py" in found.reason
+    assert "already holds text the session wrote to app.py" in found.reason
 
 
 def test_a_base_dated_after_the_start_is_refused(tmp_path):
@@ -110,7 +110,7 @@ def test_rewritten_history_refuses_a_base_that_left_it(tmp_path):
     commit_all(repo, "rewritten", AFTER)
     run(repo, "branch", "-q", "-D", "main")
     why = recover.contradicted(repo, base, sha(repo, "HEAD"), epoch(START), timeline())
-    assert why is not None and "not in HEAD's history" in why
+    assert why is not None and "not in the current history" in why
     assert recover.recover(repo, timeline()).commit is None
 
 
@@ -152,7 +152,7 @@ def test_the_report_says_recovered_and_never_independent(tmp_path):
     repo, _, _ = repo_two_commits(tmp_path)
     result = checked(tmp_path, repo)
     page = Path(result.report_path).read_text(encoding="utf-8")
-    assert "recovered from git history, not independent" in page
+    assert "worked out from git history, not independent" in page
     assert "base_recovered" in (Path(result.report_path).with_name("record.json")).read_text(encoding="utf-8")
 
 
@@ -179,7 +179,7 @@ def test_a_contradicted_recovery_is_not_used_and_the_report_says_why(tmp_path):
     commit_all(repo, "work", "2026-12-05T09:30:00Z")
     result = checked(tmp_path, repo, edit=(str(repo / "app.py"), "x = 1\n", "value = 12345\n"))
     page = Path(result.report_path).read_text(encoding="utf-8")
-    assert "recovered from git history, not independent" not in page
+    assert "worked out from git history, not independent" not in page
     assert "already holds text the session" in page
     assert result.verdict.value != "Done"
 
@@ -187,7 +187,7 @@ def test_a_contradicted_recovery_is_not_used_and_the_report_says_why(tmp_path):
 def test_the_correct_recovery_is_used_when_the_same_edit_is_not_yet_in_the_base(tmp_path):  # the control
     repo, _, _ = repo_two_commits(tmp_path)
     result = checked(tmp_path, repo, edit=(str(repo / "app.py"), "x = 1\n", "x = 2\n"))
-    assert "recovered from git history, not independent" in Path(result.report_path).read_text(encoding="utf-8")
+    assert "worked out from git history, not independent" in Path(result.report_path).read_text(encoding="utf-8")
 
 
 def test_a_refused_record_never_leads_to_a_recovered_base(tmp_path):
@@ -206,7 +206,7 @@ def test_an_absent_record_does_lead_to_one(tmp_path):  # the control for the tes
 
     repo, _, _ = rb.work(tmp_path)
     record, text = rb.checked(tmp_path, repo)
-    assert "base_recovered" in rb.codes(record) and "recovered from git history, not independent" in text
+    assert "base_recovered" in rb.codes(record) and "worked out from git history, not independent" in text
     assert "base_not_recorded" in rb.codes(record)
 
 
@@ -221,7 +221,7 @@ def test_a_forged_history_cannot_make_a_recovered_base_run_its_setting(tmp_path)
     commit_all(repo, "evil", "2026-12-05T09:00:00Z")
     result = checked(tmp_path, repo)
     assert not marker.exists()
-    assert result.verdict.value != "Done" or "recovered from git history" in Path(result.report_path).read_text()
+    assert result.verdict.value != "Done" or "from git history" in Path(result.report_path).read_text()
 
 
 MARK = "import pathlib\npathlib.Path({marker!r}).write_text('ran')\n"
@@ -242,7 +242,7 @@ def test_a_recovered_base_never_runs_its_own_conftest_when_a_rerun_fails(tmp_pat
     marker = tmp_path / "planted-ran"
     repo, _ = planted_history(tmp_path, marker)
     result = checked(tmp_path, repo)
-    assert "recovered from git history, not independent" in Path(result.report_path).read_text(encoding="utf-8")
+    assert "worked out from git history, not independent" in Path(result.report_path).read_text(encoding="utf-8")
     assert not marker.exists()
 
 

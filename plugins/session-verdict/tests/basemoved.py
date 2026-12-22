@@ -3,12 +3,10 @@ import re
 
 DONE = "# Session verdict: Done"
 PARTLY = "# Session verdict: Partly done"
-MOVED = ("The base's reflog shows it moved during the session (a hint only; the reflog can be rewritten). "
-         "Affects: no final claim.")
-UNSHOWN = ("The base's reflog could not show it unchanged during the session (a hint only; the reflog can be "
-           "rewritten). Affects: no final claim.")
+MOVED = ('The starting branch may have moved during the session. This is only a hint; git history can be rewritten. Affects: no claim by the agent.')
+UNSHOWN = ('Git history could not show that the starting branch stayed put. This is only a hint. Affects: no claim by the agent.')
 CHANGED = re.compile(r"Changed after the session, not judged: `\.session-verdict\.json` \(commit `[0-9a-f]{7,}`\)\. "
-                     r"Affects: no final claim\.")
+                     r"Affects: no claim by the agent\.")
 
 
 def assert_report(report: str, first: str, *hints: str, changed: bool = False) -> None:

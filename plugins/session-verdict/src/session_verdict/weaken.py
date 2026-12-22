@@ -647,9 +647,9 @@ def reason(config: tuple[str, ...], tests: tuple[Named, ...], shown) -> str:
     tests = tuple(t for t in tests if t not in config)  # a path already named as config is not named twice
     parts = []
     if config:
-        parts.append(f"the session changed {shown(config)}, which sets what the re-run runs or skips")
+        parts.append(f"the session changed {shown(config)}, which controls what runs")
     parts.extend(tests_clauses(tests, shown))
-    return "nothing failed, but " + ", and ".join(parts) + ", so a green re-run is not independent evidence"
+    return "nothing failed, but " + ", and ".join(parts) + ", so a pass does not prove much"
 
 
 def tests_clauses(tests: tuple[Named, ...], shown) -> list[str]:
@@ -657,17 +657,16 @@ def tests_clauses(tests: tuple[Named, ...], shown) -> list[str]:
     them says what the session meant: it says what could not be ruled out."""
     said = []
     for kind, words in (("removed", "the session removed tests or checks from {}"),
-                        ("off", "the session changed {}, where a test may now pass without checking or may not run"),
-                        ("module", "module-level code in {} could change what the base tests see"),
-                        ("body", "test or fixture code in {} could change what the base tests see"),
-                        ("snapshot", "the session changed snapshot files, {}, which a test run rewrites to whatever output the code gives"),
-                        ("unchecked", "{} could not be checked for removed tests"),
+                        ("off", "the session changed {}, which may switch off tests"),
+                        ("module", "shared code in {} could change what the old tests see"),
+                        ("body", "test set-up code in {} could change what the old tests see"),
+                        ("snapshot", "the session changed saved test outputs, {}, which a test run overwrites"),
+                        ("unchecked", "the check could not tell whether {} lost tests"),
                         ("stopped", "")):
         paths = tuple(t for t in tests if getattr(t, "kind", "removed") == kind)
         if paths and kind == "stopped":
             total = sum(t.stopped for t in tests)
-            said.append(f"the re-run no longer runs {total} test{'s' if total != 1 else ''} the base had, in "
-                        f"{shown(tuple(t for t in tests if t.stopped))}")
+            said.append(f"the new run skips {total} test{'s' if total != 1 else ''} that existed before, in {shown(tuple(t for t in tests if t.stopped))}")
         elif paths:
             said.append(words.format(shown(paths)))
     return said

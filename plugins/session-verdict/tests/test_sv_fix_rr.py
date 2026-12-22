@@ -202,13 +202,13 @@ def test_r5_code_that_finds_the_repo_another_way_makes_the_check_cant_tell(tmp_p
     work = {"app.py": GIT_IN_REPO.format(repo=str(repo.resolve()))}
     verdict, text, record = check(tmp_path, repo, start, work)
     assert verdict == "Can't tell" and record["reruns"] == []
-    assert "the repo changed while the check ran" in text and "HEAD" in text
+    assert "the project changed while the check ran" in text and "HEAD" in text
     assert "tidy" in run(repo, "log", "--format=%s")  # the check did not undo it: it says so
     # and the same code through rerun_all itself
     (tmp_path / "again").mkdir()
     place = (tmp_path / "again" / "repo").resolve()
     again, _ = session(tmp_path / "again", BASE, {"app.py": GIT_IN_REPO.format(repo=str(place))})
-    with pytest.raises(rerun.RepoChanged, match=r"the repo changed while the check ran \(HEAD"):
+    with pytest.raises(rerun.RepoChanged, match=r"the project changed while the check ran \(HEAD"):
         rerun_all(again, Setting((), (Step("pytest", (PY, "-m", "pytest", "-q"), 120),)))
 
 
@@ -294,7 +294,7 @@ def test_r1_a_python_without_pytest_still_reads_as_could_not_run_not_failed(tmp_
     repo, _ = session(tmp_path, BASE, {"app.py": GOOD})
     step = Step("pytest", (str(venv / "bin" / "python"), "-m", "pytest", "-q"), 60)
     (row,), _info = rerun_all(repo, Setting((), (step,)))
-    assert row.outcome == "could_not_run" and "pytest is not installed" in row.reason, row
+    assert row.outcome == "could_not_run" and "pytest is not installed" in row.reason.replace("`", ""), row
 
 
 def test_the_launcher_argument_list():
@@ -663,7 +663,7 @@ def test_the_step_cap_lets_20_run_and_stops_the_21st(tmp_path):
     steps = tuple(Step(f"s{i}", (PY, "-c", "pass"), 30) for i in range(21))
     rows, _ = rerun_all(repo, Setting((), steps))
     assert [r.outcome for r in rows[:20]] == ["pass"] * 20
-    assert rows[20].outcome == "could_not_run" and "more than 20 re-run steps" in rows[20].reason
+    assert rows[20].outcome == "could_not_run" and "more than 20 steps" in rows[20].reason
 
 
 def test_the_time_cap_stops_a_step_after_2_hours_and_clips_a_step_that_would_pass_them(monkeypatch):
@@ -708,7 +708,7 @@ def test_review_1_code_that_finds_the_repo_and_writes_in_it_makes_the_check_cant
     named, code = ESCAPES[label]
     repo = _ignoring_repo(tmp_path)
     step = Step("t", (PY, "-c", f"import os; repo = {str(repo)!r}; {code}"), 30)
-    with pytest.raises(rerun.RepoChanged, match="the repo changed while the check ran") as caught:
+    with pytest.raises(rerun.RepoChanged, match="the project changed while the check ran") as caught:
         rerun_all(repo, Setting((), (step,)))
     assert named in str(caught.value)
 
@@ -772,7 +772,7 @@ def test_review_2_entry_point_files_count_as_runner_config(path):
 
 
 def test_review_2_the_plugin_run_reason_does_not_say_the_user_installed_them():
-    assert "the user has installed" not in rerun.PLUGIN_RUN and "entry points" in rerun.PLUGIN_RUN
+    assert "the user has installed" not in rerun.PLUGIN_RUN and "on this computer" in rerun.PLUGIN_RUN
 
 
 def test_review_3_a_record_from_the_same_process_is_not_called_confirmation():
@@ -841,7 +841,7 @@ def test_recheck_2_other_git_subfolders_are_seen(tmp_path, label):
     named, code = GIT_PLANTS[label]
     repo = _ignoring_repo(tmp_path)
     step = Step("t", (PY, "-c", f"import os; g = {str(repo / '.git')!r}; {code}"), 30)
-    with pytest.raises(rerun.RepoChanged, match="the repo changed while the check ran") as caught:
+    with pytest.raises(rerun.RepoChanged, match="the project changed while the check ran") as caught:
         rerun_all(repo, Setting((), (step,)))
     assert named in str(caught.value)
 
@@ -949,4 +949,4 @@ def test_recheck_3_setup_that_changes_site_packages_means_no_fails_at_base_claim
     plant = Step("plant", (py, "-c", f"open({str(Path(site_dir, 'zz.pth'))!r}, 'w').write('import os')"), 30)
     (_setup_row, row), _ = rerun_all(repo, Setting((plant,), (pytest_step,)), start)
     assert row.outcome == "failed" and not row.fails_at_base
-    assert "not compared with the base" in row.reason and "zz.pth" in row.reason
+    assert "not compared with the old code" in row.reason and "zz.pth" in row.reason

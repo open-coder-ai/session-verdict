@@ -57,7 +57,7 @@ own state folder. The commands to re-run come from the first of these that appli
    base is known and trusted (a typed `--base <sha>`, or the commit the hook recorded, not moved and shown unchanged);
    the report says "Commands detected from the base commit." When there is no trusted base (a ref name, a moved base,
    no base at all) or the base holds none of these files (a new project the agent built from nothing), they are read
-   from the working tree, and the report says "Commands detected from the changed tree." and adds a line to "What I
+   from the working tree, and the report says "Commands found in your changed files." and adds a line to "What I
    could not see": the agent could have edited the files the commands came from. A `.session-verdict.json` in the
    changed tree is never read.
 
@@ -231,7 +231,7 @@ The shape of the per-repo file and of a `.session-verdict.json` at the base:
   tag is refused with a plain line (pass the full 40-character id), and an id that matches no commit or more than one
   is refused too; else (2) the commit
   the plugin's SessionStart hook recorded for this session and this repo (`base.json`, see "The recorded base" below),
-  labelled **"recorded by the hook, not independent"**; else (3) a base recovered from git history (below),
+  labelled **"saved by the plugin, not independent"**; else (3) a base recovered from git history (below),
   labelled **"recovered from git history, not independent"**; else (4) no trusted base.
 - With no typed `--base` and no usable record, the base is the default one (`origin/HEAD`), used for the diff only, and
   with `--base <ref name>` (a branch, a tag, `origin/main`) nothing is read from the base: every ref and reflog can be
@@ -267,7 +267,7 @@ main agent's own file that has text, no `tool_result`, is not `isMeta`, `isCompa
 other origin (peer, task notification and the like), and does not start with a system wrapper such as
 `<task-notification>`, `<system-reminder>` or `<command-` (the list is `data/system_wrappers.json`). With no human turn
 before the call, the report is the last text before the skill load or the call. The base is the commit the plugin's
-SessionStart hook recorded when the session began, labelled "recorded by the hook, not independent" (see "The recorded
+SessionStart hook recorded when the session began, labelled "saved by the plugin, not independent" (see "The recorded
 base" below). The agent being judged could have changed files before the check ran, and its shell can rewrite the
 recorded base, so this run is not independent. **The judged agent can fake these four lines:** it can print any
 verdict, reason, path and hash. Read `report.html` at the path, and check the hash yourself: `sha256sum <path to
@@ -281,23 +281,22 @@ session" (any other check run from a terminal, whose base is labelled "not indep
 the hook's recorded base is late (its `source` is not `startup`: `resume`, `clear`, `compact` or `fork` wrote it after
 the earlier work) or the transcript carries an earlier session id in its records (history copied in by a resume, clear
 or fork). The earlier work is then not covered by any base, so no re-run and no claim about it can be told. The `Why:`
-line reads: "this session was reopened, so its earlier work cannot be re-checked here; to check it, start a new session
-and name the earlier one (its id or transcript file)." A Not done reason (a failing re-run, a contradicted claim, an
+line reads: "this session was reopened, so earlier work cannot be checked here. Start a new session and name the earlier one." A Not done reason (a failing re-run, a contradicted claim, an
 admitted failure) and the unsafe-config, repo-mismatch, git-failed and global-ignore reasons come first and are
 unchanged. A check run from a terminal with `--session` is not changed by this: a late base there is the footer label
 and the gap "The recorded base was written late".
 
 **When no base was recorded, the `Why:` line says so.** A base the agent could move (origin/HEAD or a typed ref) gives at
 most Partly done unless a configured re-run ran and passed, and the `Why:` line names why nothing was re-run:
-- no record at all: "nothing was re-run because no base was recorded for this session, and origin/HEAD is a ref the
-  agent could change";
-- a record that is refused, with the hook's note when the file holds one (`cwd is not inside a git work tree`, `the repo
-  has no commits yet`, `git did not finish before the deadline` and the others in the `note` row below): "because the
-  hook recorded no base for this session (<note>), and origin/HEAD is a ref the agent could change", or, with no note,
-  "because the recorded base was refused, and origin/HEAD is a ref the agent could change";
-- a typed `--base <ref>` that is not a commit id: "because the base is a ref the agent could change".
+- no record at all: "nothing ran again because no starting commit was recorded, and the agent could change
+  `origin/HEAD`";
+- a record that is refused, with the plugin's note when the file holds one (`cwd is not inside a git work tree`, `the
+  repo has no commits yet`, `git did not finish before the deadline` and the others in the `note` row below): "because
+  no starting commit was recorded (<note>), and the agent could change `origin/HEAD`", or, with no note, "because the
+  recorded starting commit was refused, and the agent could change `origin/HEAD`";
+- a typed `--base <ref>` that is not a commit id: "because the agent could change the starting commit".
 
-The refused line in "What I could not see" ends with "The hook's note: <note>." when the file holds one. The hook
+The refused line in "What I could not see" ends with "The plugin's note: <note>." when the file holds one. The hook
 itself stays silent: it prints nothing into the session, and every reason is given by the check.
 
 `check` takes `--rerun` in either way of running it: the re-run is opt-in, and without the flag the check judges from the record alone (see "What is re-run" above). The skill adds the flag only when the user asks for the tests to be re-run.
@@ -703,9 +702,9 @@ with one link and a size from 1 byte to 64 KiB, strict JSON of the fixed keys (n
 be 40 lower-case hex digits naming a commit in the repo that is an ancestor of `HEAD` (or `HEAD` itself). A record that
 fails any of these is **refused**: nothing is re-run from it, the base falls back to today's rules, and "What I could
 not see" says why, in one line that starts "The recorded base was refused:", naming the failing check (absent file
-excepted). A file that is not there gives "No base was recorded for this session" and the cause the check cannot tell apart (the hook did not run, was installed
+excepted). A file that is not there gives "No starting commit was recorded for this session" and the cause the check cannot tell apart (the hook did not run, was installed
 after the session began, failed, or the file was removed); next step "start the session again with the plugin
-installed". The absent line names the repo's top folder: "No base was recorded for this session in `<top>`." Both
+installed". The absent line names the repo's top folder: "No starting commit was recorded for this session in `<top>`." Both
 lines affect every re-run, as the default-base line does, and neither changes a verdict rule: a session that was Done
 or Partly done with no record is the same with a refused or absent one (only the `Why:` words differ, above). A worktree session records
 the worktree as `top`: a check run from another folder of the same repo finds a `top` that differs and says so.
@@ -715,7 +714,7 @@ setting file is read as it is, whatever it holds) and a commit the agent made in
 independent. **A record whose `source` is not `startup`** (`resume`, `clear`, `compact`, `fork`; a `clear` or a `fork`
 starts a new session id, so its `base.json` is written at the then-current `HEAD`, which already holds earlier work) is
 **late**: in a check from a terminal it still re-runs, and in an in-session check the verdict is Can't tell (see "A
-reopened session is never Done"); the footer reads `(recorded by the hook at <time>, late: written after <source>, so earlier
+reopened session is never Done"); the footer reads `(saved by the plugin at <time>, late: saved after <source>, so earlier
 work is not covered, not independent)`, and a gap, "The recorded base was written late", says what it does not cover.
 
 **Hints.** These print as gaps that affect no claim and never change a verdict: the base commit is dated after the
@@ -1782,7 +1781,7 @@ source, is [docs/demo/README.md](demo/README.md).
    command can be pinned in its python, node or `.exe` form (see `docs/reference.md`).
 
 2. Run `/session-verdict` in the session. It re-runs those commands in a clean copy, from the base the hook recorded
-   when the session began. That base is labelled "recorded by the hook, not independent": the agent's shell can
+   when the session began. That base is labelled "saved by the plugin, not independent": the agent's shell can
    rewrite it.
 
 3. To audit another session after the fact, from the repo in a terminal, list its sessions, then check one. A typed
@@ -1880,7 +1879,7 @@ with `sha256sum <path to report.html>` (macOS: `shasum -a 256 <path to report.ht
 **Why is a typed `--base <sha>` the only independent base?** A branch name or a ref can be forged by the judged agent,
 and so can the file the hook records, which the agent's shell can rewrite. A commit id you type, taken before the
 session, cannot be changed by the agent, so only that is independent. The recorded base supplies the commands to re-run
-in a session, and the report says "recorded by the hook, not independent".
+in a session, and the report says "saved by the plugin, not independent".
 
 **Where are the details?** [docs/reference.md](reference.md) holds how the commands are found, the optional per-repo file, the two ways to run it (in
 session, and after the fact) and every named limit. [docs/design.md](design.md) holds the design.

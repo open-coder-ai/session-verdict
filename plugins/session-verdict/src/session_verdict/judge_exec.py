@@ -144,7 +144,7 @@ class _Exec:
         text = f"`{inline(redact(other))}`"
         if other.split()[0] in ("set", "shopt"):
             return f"the call holds a second {text}, so `set -o pipefail` is not proven"
-        return f"the call holds {text}, which can change the shell's options or hide a command, so `set -o pipefail` is not proven"
+        return f"the call holds {text}, which may change the shell, so `set -o pipefail` is not proven"
 
     def _outcome(self, run: _Run, bound: int) -> tuple[str, int | None]:
         """pass, fail, never_ran, unproven or no_result as known before bound, with the exit code that decided it."""

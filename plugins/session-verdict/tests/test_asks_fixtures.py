@@ -86,7 +86,7 @@ def test_a_wrong_test_that_passes_and_touches_the_change_is_met_and_its_name_is_
 def test_the_skipped_integration_test_is_never_met(tmp_path):
     skipped = [{"ask": "Retries on a timeout", "test": "tests/integration/test_delivery.py::test_delivery_timeout"}]
     got, _ = asked(tmp_path, "corners", skipped)
-    assert got[0][0] == NOT_SHOWN and "is not among the tests the re-run reported" in got[0][2]
+    assert got[0][0] == NOT_SHOWN and "is not among the tests that ran again" in got[0][2]
 
 
 def test_a_test_in_another_fixture_is_not_in_this_rerun(tmp_path):

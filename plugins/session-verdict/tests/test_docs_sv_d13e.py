@@ -42,8 +42,8 @@ def test_the_skill_no_longer_sends_the_user_to_a_terminal_and_names_the_recorded
     text = flat(SKILL)
     tail = text[text.index("Then say, in a few sentences"):]
     assert "terminal" not in tail and "--session" not in tail
-    assert "recorded by the hook, not independent" in tail and "can fake these four lines" in tail
-    assert "no base was recorded" in tail
+    assert "saved by the plugin, not independent" in tail and "can fake these four lines" in tail
+    assert "no starting commit was recorded" in tail
 
 
 def test_the_readme_install_leads_with_plugin_install():
@@ -90,15 +90,15 @@ def test_the_wordings_the_docs_quote_are_the_ones_the_code_prints():
     src = PLUGIN / "src" / "session_verdict"
     report = (src / "report.py").read_text(encoding="utf-8")
     verdict = (src / "verdict.py").read_text(encoding="utf-8")
-    assert "recorded by the hook" in report and "not independent" in report and "run {_run(f)}" in report
-    assert "No base was recorded for this session" in verdict
+    assert "saved by the plugin" in report and "not independent" in report and "run {_run(f)}" in report
+    assert "No starting commit was recorded for this session" in verdict
     for path in [ROOT / "docs" / "reference.md", ROOT / "docs" / "design.md", SKILL, ROOT / "README.md"]:
-        assert "recorded by the hook, not independent" in flat(path), path
-    assert "No base was recorded for this session" in flat(ROOT / "docs" / "design.md")
+        assert "saved by the plugin, not independent" in flat(path), path
+    assert "No starting commit was recorded for this session" in flat(ROOT / "docs" / "design.md")
 
 
 def test_the_no_record_line_does_not_repeat_that_nothing_was_re_run():
     verdict = (PLUGIN / "src" / "session_verdict" / "verdict.py").read_text(encoding="utf-8")
     start = verdict.index('Gap("base_not_recorded"')
     block = re.sub(r'"\s*"', "", verdict[start:verdict.index("elif base.record_state", start)])
-    assert "nothing was re-run" not in block and "the check cannot tell" in block
+    assert "nothing was re-run" not in block and "The check cannot tell why" in block

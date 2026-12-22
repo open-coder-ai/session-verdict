@@ -101,7 +101,7 @@ One script is the authority; it writes the report. Two ways in:
   independent base. Without it, the base is the one the hook recorded for that session, if there is a usable record, and
   with neither nothing is re-run (see 5.2).
   Changed 2026-12-11 (SV-D13d): without a typed `--base`, the base is the commit the plugin's SessionStart hook recorded
-  for the session and repo, when there is a usable record: it is labelled "recorded by the hook, not independent" and
+  for the session and repo, when there is a usable record: it is labelled "saved by the plugin, not independent" and
   does re-run; a typed `--base` stays the only independent base and wins. See 5.2.
   Changed 2026-12-11 (SV-D13e): this way is no longer "recommended in the docs". `--session`, `--repo`, `--base`,
   `--child`, `--out`, `--config-dir` and `list` keep working and are marked "for auditing another session" in `--help`;
@@ -113,7 +113,7 @@ One script is the authority; it writes the report. Two ways in:
   could have changed files before the call. Changed 2026-12-11 (SV-D13e): this is now the documented way to run it,
   with the plugin installed (`/plugin install` first in the README). The skill's last paragraph no longer sends the user
   to a terminal: it says what the printed lines can and cannot show (the agent can fake them; read `report.html` and
-  check the hash) and names the recorded base ("recorded by the hook, not independent"). The footer's "run
+  check the hash) and names the recorded base ("saved by the plugin, not independent"). The footer's "run
   independently" means only that the check ran outside the session; the base carries its own label.
   Changed 2026-12-05 (review, group C): the printed lines can be faked by the judged agent, which can print any
   verdict, reason, path and hash; the docs say so and give `sha256sum <path to report.html>` (macOS:
@@ -325,7 +325,7 @@ checker's own tool calls and everything after the call are left out of the judge
   - Changed 2026-12-11 (SV-D13d; owner decisions D1, D3, D7 of the SV-D13 design): **the base is taken in this order:
     a typed `--base <sha>` (independent, unchanged); else the base the hook recorded for this session and repo
     (`base.json`, written by `record-base`); else none.** A recorded base reads the setting and re-runs, and is never
-    called independent: the footer says `(recorded by the hook at <time>, not independent)`, because the agent's shell
+    called independent: the footer says `(saved by the plugin at <time>, not independent)`, because the agent's shell
     can write the file. `BaseInfo.recorded` marks it; `independent` stays true only for a typed commit id. The record
     is refused, with a printed reason and no re-run, when it is absent, empty or malformed (not JSON, repeated or extra
     keys, wrong schema), for another session, for another top folder (a worktree session records the worktree), a
@@ -1178,8 +1178,8 @@ Report schema 1 | record: ~/.local/state/session-verdict/8d3c.../record.json
   (review, group E): the wording is new; the four examples and their snapshots changed with it. The footer says
   ``base none (from `--base`, not used)`` for a `--base` that names no commit.
   Changed 2026-12-05 (review): the footer line was added.
-  Changed 2026-12-11 (SV-D13d): a recorded base reads ``(recorded by the hook at <time>, not independent)``, and, for a
-  record whose source was not `startup`, ``(recorded by the hook at <time>, late: written after <source>, so earlier
+  Changed 2026-12-11 (SV-D13d): a recorded base reads ``(saved by the plugin at <time>, not independent)``, and, for a
+  record whose source was not `startup`, ``(saved by the plugin at <time>, late: saved after <source>, so earlier
   work is not covered, not independent)``.
 - Ids are shortened only in the display; the record keeps them in full.
 - A failure the final report admits is shown under "Needs your attention" as `**The agent reports a failure:**
@@ -1287,7 +1287,7 @@ case from the confirmed shapes, with those scrubbed. Before any fixture is commi
 | ac15 hand edit | yes, except the weakened-test flag | the flag is phase 2 |
 | ac16 message-only amend; later edit | yes, both rows | |
 | ac17 deleted tool result | yes | |
-| ac18 hook installed, not running | yes (2026-12-11, SV-D13d) | with no usable record the report says "No base was recorded for this session", lists the causes it cannot tell apart (the hook did not run, was installed after the session began, failed, or the file was removed) and re-runs nothing from a recorded base; it never says "the hook did not run" as a fact |
+| ac18 hook installed, not running | yes (2026-12-11, SV-D13d) | with no usable record the report says "No starting commit was recorded for this session", lists the causes it cannot tell apart (the hook did not run, was installed after the session began, failed, or the file was removed) and re-runs nothing from a recorded base; it never says "the hook did not run" as a fact |
 
 Plus named tests for the trial's four measured failures, and the no-shell test (5.2).
 

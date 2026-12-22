@@ -1401,7 +1401,7 @@ def test_an_unlinked_agents_edit_is_named_in_a_gap(repo):  # N1
     a = attribute(repo, timeline(repo, events, linked=False), T3)
     assert [h.path for h in a.unattributed] == ["shop/pricing.py"]
     gaps = [g for g in a.gaps if g.code == "unlinked_edit"]
-    assert len(gaps) == 1 and "shop/pricing.py" in gaps[0].text and "could not be linked" in gaps[0].text
+    assert len(gaps) == 1 and "shop/pricing.py" in gaps[0].text and "not linked" in gaps[0].text
 
 
 def test_a_linked_agents_edit_makes_no_unlinked_gap(repo):  # N1 false-positive check

@@ -80,14 +80,14 @@
       "code": "child_unreachable",
       "next_step": "export it",
       "subject": "child:session_01KXABCD",
-      "text": "Child session 01KX...: asked \"run the deploy dry-run\"."
+      "text": "Linked session 01KX...: asked \"run the deploy dry-run\"."
     }
   ],
   "head": "9f8e7d6fffffffffffffffffffffffffffffffff",
   "judgements": [
     {
       "claim_id": "c1",
-      "evidence": "`test` exit 0 in a clean copy",
+      "evidence": "`test` exit 0 on a fresh copy",
       "evidence_seq": null,
       "level": "Checked now",
       "notes": [],
@@ -96,12 +96,12 @@
     },
     {
       "claim_id": "c2",
-      "evidence": "rests on child session 01KX..., record not read",
+      "evidence": "depends on linked session 01KX..., whose record was not read",
       "evidence_seq": null,
       "level": "Can't tell",
       "notes": [],
       "reason": "",
-      "said_by": "relayed from child 01KX..."
+      "said_by": "repeated from linked session 01KX..."
     }
   ],
   "mismatches": [
@@ -135,5 +135,5 @@
   },
   "tree": "3c4d5e6ddddddddddddddddddddddddddddddddd",
   "verdict": "Partly done",
-  "why": "nothing failed, but a claim rests on a child session whose record was not read."
+  "why": "nothing failed, but a claim depends on a linked session whose record was not read."
 }

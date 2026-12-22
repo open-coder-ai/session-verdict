@@ -78,7 +78,7 @@ def read(source, *, session_id: str, agent_id: str, parent_agent_id: str | None,
     """The events of one Antigravity transcript; session_dir is accepted for the reader keywords and unused."""
     found = read_jsonl(Path(os.fspath(source)), root=root)
     if found.refused is not None:
-        gap = Gap(NOT_READ, f"The Antigravity transcript was not read: {found.refused}.", ("every",), None, None)
+        gap = Gap(NOT_READ, f"The Antigravity session file was not read: {found.refused}.", ("every",), None, None)
         return FileEvents(events=[], version=None, gaps=[gap], unknown_types={}, invisible_removed=0, read=found)
     return _Pass(session_id, agent_id, parent_agent_id, actor, source_name).run(found)
 
@@ -307,12 +307,11 @@ class _Pass:
         gaps: list[Gap] = []
         if bad:
             many = len(bad)
-            gaps.append(Gap(UNREADABLE, f"{many} line{'s' if many != 1 else ''} could not be read as a step and "
-                                        f"{'were' if many != 1 else 'was'} not used.", ("every",), None, None))
+            gaps.append(Gap(UNREADABLE, f"{many} line{'s' if many != 1 else ''} could not be read as a step and {'were' if many != 1 else 'was'} not used.", ("every",), None, None))
         missing = sum(1 for call in self.calls if call.spec is not None
                       and (call.result is None and call.finish is None))
         if missing:
-            gaps.append(Gap(UNPAIRED, f"{missing} tool call{'s' if missing != 1 else ''} had no result in the "
-                                      f"transcript; the exit code of {'each' if missing != 1 else 'it'} is unknown.",
+            gaps.append(Gap(UNPAIRED, (f"{missing} tool call{'s' if missing != 1 else ''} had no result in the session file; the exit code of {'each' if missing != 1 else 'it'} "
+                                      "is unknown."),
                             ("every",), None, None))
         return gaps

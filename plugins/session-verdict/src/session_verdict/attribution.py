@@ -46,8 +46,8 @@ from .wrappers import inner_steps
 
 _MANY = 1 << 30
 _DATA = json.loads(Path(__file__).with_name("data").joinpath("attribution.json").read_text(encoding="utf-8"))
-_NO_START = Gap("start_not_found", "The commit the session started from could not be found, so changes "
-                "with no agent record were not looked for.", (), None)
+_NO_START = Gap("start_not_found", ("The starting commit of the session could not be found. So the check did not "
+                                   "look for changes by others."), (), None)
 _INCOMING = frozenset(_DATA["incoming_git"])
 _WRITERS = json.loads(Path(__file__).with_name("data").joinpath("writers.json").read_text(encoding="utf-8"))["writers"]
 _PYTHON = re.compile(r"python(\d+)(\.\d+)*$")
@@ -170,7 +170,7 @@ def attribute(repo: Path, timeline: Timeline, last_check_time: str | None, *, ba
     clock = _Clock(repo, start, timeline)
     opaque = _opaque_times(timeline)
     if last_check_time is not None and any(t is None or t > epoch(last_check_time) for t in opaque):
-        clock.force("a script or a command that was not read ran after the last check")
+        clock.force("a script or an unread command ran after the last check")
     after = clock.after_session()
     gone = {h.path for h in hunks if not os.path.lexists(os.path.join(root, h.path))}
     # a file git rm --cached kept explains its removal only while it is still out of the index
@@ -190,14 +190,14 @@ def attribute(repo: Path, timeline: Timeline, last_check_time: str | None, *, ba
     late = _late_paths(repo, start, last_check_time, own, clock, opaque, runners)
     touched = {h.path for h in later if _session_touched(h, edits, writes, moves, gone, unindexed, clock, repo)}
     if clock.forged and any(clock.when(c) > clock.real_end for c in clock.commits):
-        gaps.append(Gap("commits_may_be_the_sessions", f"{clock.forged[0].upper()}{clock.forged[1:]}, so a commit made "
-                        "after the session is not called someone else's.", (), None))
+        gaps.append(Gap("commits_may_be_the_sessions", (f"{clock.forged[0].upper()}{clock.forged[1:]}, so a commit made later is not called someone "
+                                                       "else's."), (), None))
     ahead = [c for c in clock.commits if c not in clock.agent and not clock.forged
              and max(clock.dated[c], clock.when(c)) > time.time() + FUTURE_GRACE]
     if ahead:
         shown = ", ".join(f"`{c[:7]}`" for c in ahead[:3])
-        gaps.append(Gap("commit_dated_in_future", f"A commit carries a date in the future ({shown}), so it cannot be "
-                        "told whether the session made it or someone after it.", ("every",),
+        gaps.append(Gap("commit_dated_in_future", (f"A commit is dated in the future ({shown}). The check cannot tell "
+                                                  "who made it."), ("every",),
                         "look at the commit, then check again"))
     gaps = [*gaps, *_check_gaps({h.path for h in later if defines_check(h.path, runners)}),
             *_after_gaps(after, {h.path for h in later}, clock, timeline),
@@ -519,11 +519,12 @@ def _forging(timeline: Timeline, repo: Path | None = None) -> str | None:
         if event.kind is not Kind.SHELL or not isinstance(command, str) or not _linked(timeline, event):
             continue
         if _DATED.search(command):
-            return "a command set a commit's date (GIT_COMMITTER_DATE, GIT_AUTHOR_DATE, --date, --reset-author)"
+            return ("a command set a commit's date (`GIT_COMMITTER_DATE`, `GIT_AUTHOR_DATE`, `--date`, "
+                   "`--reset-author`)")
         if _MAKES_COMMITS.search(command) and _LATER.search(command):
-            return "a command left git to make a commit later (a background job, nohup, setsid, at or sleep)"
+            return "a command may make a commit later, in the background"
     if repo is not None and _wrapper_commits(timeline, repo):
-        return "a make or npm command ran a step that makes a commit, with a date of its own"
+        return "a `make` or `npm` step made a commit with its own date"
     return None
 
 
@@ -908,9 +909,9 @@ def _start(repo: Path, timeline: Timeline, base: str | None, root: str) -> tuple
     if start is None and first is not None and base is not None and not base.startswith("-"):
         merge_base = git(repo, "merge-base", "HEAD", base, check=False).strip()
         if merge_base:
-            gaps.append(Gap("start_from_merge_base", "The commit the session started from was not in git's log, "
-                            "so the merge base with the base branch was used. Earlier work on the branch may be "
-                            "reported as having no agent record.", (), None))
+            gaps.append(Gap("start_from_merge_base", ("Git's log did not hold the session's starting commit, so "
+                                                     "the branch point was used. Earlier branch work may look "
+                                                     "like someone else's."), (), None))
             return merge_base, gaps
     if start is None:
         gaps.append(_NO_START)
@@ -919,8 +920,8 @@ def _start(repo: Path, timeline: Timeline, base: str | None, root: str) -> tuple
     if moved is not None and not _foreign(repo, timeline, start, moved):
         seen, moved = False, None  # everything it merged is work the session committed itself
     if seen:
-        gaps.append(Gap("incoming_changes_not_attributed", "The session pulled, merged, rebased or applied "
-                        "changes from elsewhere. Work before the last of those was not looked at.", (), None))
+        gaps.append(Gap("incoming_changes_not_attributed", ("The session brought in changes from elsewhere. Work "
+                                                           "before the last of those was not checked."), (), None))
     return (moved or start), gaps
 
 
@@ -1340,16 +1341,15 @@ def _after_gaps(after: _After, paths: set[str], clock: _Clock, timeline: Timelin
         commits = after.commits.get(path, ())
         if not commits or any(clock.dated[c] > seen_by_findings for c in commits):
             continue
-        out.append(Gap("changed_after_session", f"Changed after the session, not judged: `{inline(untrusted(path))}` "
-                                                f"(commit `{commits[0][:7]}`).", (), None))
+        out.append(Gap("changed_after_session", f"Changed after the session, not judged: `{inline(untrusted(path))}` (commit `{commits[0][:7]}`).", (), None))
     return out
 
 
 def _check_gaps(paths: set[str]) -> list[Gap]:
     """A note per file that decides what the check runs or how it is read and that others changed after the session."""
     return [Gap("check_defining_changed_after_session",
-                f"`{inline(untrusted(path))}` decides what the check runs or how it is read, and it changed after the "
-                "session, so the result is not judged apart from that change.", (), None) for path in sorted(paths)]
+                (f"`{inline(untrusted(path))}` controls what the check runs. It changed after the session, so the result depends on that "
+                "change."), (), None) for path in sorted(paths)]
 
 
 def _unlinked_edits(timeline: Timeline, root: str, paths: set[str]) -> list[Gap]:
@@ -1361,8 +1361,8 @@ def _unlinked_edits(timeline: Timeline, root: str, paths: set[str]) -> list[Gap]
         rel = _relative(str(event.detail.get("path") or ""), root, timeline.cwd)
         if rel in paths:
             named.add(rel)
-    return [Gap("unlinked_edit", f"A record that could not be linked to this session holds an edit to "
-                                 f"`{inline(untrusted(path))}`; it was not used to explain the change.", (), None)
+    return [Gap("unlinked_edit", (f"A record not linked to this session edited `{inline(untrusted(path))}`. It was not used to explain "
+                                 "the change."), (), None)
             for path in sorted(named)]
 
 

@@ -64,16 +64,15 @@ class _Judge(_Between, _Exec, _Clear, _After, _Claimed, _Change):
             judgements.append(judgement)
             if agent is not None:
                 relayed.add((claim.topic, agent))
-        gaps = tuple(Gap("rerun_could_not_run", f"The `{inline(redact(name))}` re-run could not run "
-                                                f"({plain(redact(reason))}), so the claims it would settle rest on "
-                                                "the record.", tuple(ids), None, f"rerun:{name}")
+        gaps = tuple(Gap("rerun_could_not_run", (f"The `{inline(redact(name))}` command could not run again ({plain(redact(reason))}). Those claims rest "
+                                                "on the session record."), tuple(ids), None, f"rerun:{name}")
                      for name, (reason, ids) in self.could_not_run.items())
         gaps += tuple(Gap(code, text, tuple(ids), None) for (code, _), (text, ids) in self.run_gaps.items())
-        gaps += tuple(Gap("review_claim", f"The final report says: {plain(redact(c.text))} A review is not a test, and "
-                                         "this checker did not repeat it.", (), None) for c in claims.notes)
+        gaps += tuple(Gap("review_claim", (f"The final report says: {plain(redact(c.text))} A review is not a test, and this check did "
+                                          "not repeat it."), (), None) for c in claims.notes)
         if not claims.final and not_english(claims.final_text):
-            gaps += (Gap("report_not_english", "The final report is not in English, and this checker reads claims in "
-                                               "English only.", ("every",), None),)
+            gaps += (Gap("report_not_english", ("The final report is not in English, and this check reads only "
+                                               "English."), ("every",), None),)
         return Judged(tuple(judgements), self._mismatches(claims.reports, relayed), gaps, self._last_check(),
                       tuple(self._admitted(a, claims.final_text, judgements) for a in admissions(claims.final_text)),
                       ci_unchecked=tuple(unchecked), touched=frozenset(r.name for r in self.reruns.values()

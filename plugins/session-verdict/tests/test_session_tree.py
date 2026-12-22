@@ -76,7 +76,7 @@ def test_a_message_claim_matches_only_a_kept_message():
     assert [(r.level, r.evidence) for r in kept.rows] == [(Level.IN_SESSION, "message sent at line 1")]
     not_kept = ledger_of(send(1, None), text(2, "I told the worker to rerun the tests."))
     assert [(r.level, r.reason) for r in not_kept.rows] == [
-        (Level.CANT_TELL, "the message call's input was not kept")]
+        (Level.CANT_TELL, "the record did not keep what the message call sent")]
 
 
 def test_fan_out_counts_messages_and_reports_for_a_remote_child():
@@ -109,7 +109,7 @@ def test_the_child_gap_line_carries_the_messages_sent_and_the_reports_received(t
     w.say("Done.")
     gaps = [g for g in build_timeline(w.finish(), {}).gaps if g.code == "child_unreachable"]
     assert len(gaps) == 1
-    assert gaps[0].text.startswith('Child session a1ch...: asked "lint it remotely", reported "Lint is clean."')
+    assert gaps[0].text.startswith('Linked session a1ch...: asked "lint it remotely", reported "Lint is clean."')
     assert gaps[0].text.endswith(", 1 message sent, 1 report received.")
     assert gaps[0].affects == ()
 

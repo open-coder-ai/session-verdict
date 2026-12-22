@@ -74,7 +74,7 @@ def test_a_recorded_base_re_runs_and_is_labelled(tmp_path):
     put(tmp_path, body(repo, base))
     record, text = checked(tmp_path, repo)
     assert [r["name"] for r in record["reruns"]] == ["setup", "test"] and record["verdict"] == Verdict.DONE.value
-    assert re.search(rf"\| base {base[:7]} \(recorded by the hook at {AT}, not independent\) \| run outside the session ", text)
+    assert re.search(rf"\| base {base[:7]} \(saved by the plugin at {AT}, not independent\) \| run outside the session ", text)
     assert "late" not in text.split("| base ")[1].split(" | run ")[0]
     assert never_independent(text) and "base_not_recorded" not in codes(record)
     assert not any(c.startswith("base_") for c in codes(record))
@@ -99,7 +99,7 @@ def test_a_recorded_base_read_for_the_in_session_run(tmp_path, monkeypatch, caps
     assert capsys.readouterr().out.startswith("Session verdict: Done")
     record = json.loads(state(tmp_path).joinpath("record.json").read_text(encoding="utf-8"))
     assert len(record["reruns"]) == 2
-    assert re.search(r"\(recorded by the hook at .*, not independent\) \| run in-session ",
+    assert re.search(r"\(saved by the plugin at .*, not independent\) \| run in-session ",
                      " ".join(report_text(state(tmp_path).joinpath("report.html")).split()))
 
 
@@ -127,7 +127,7 @@ def test_a_record_written_by_the_real_hook_command_is_read(tmp_path, monkeypatch
     state(tmp_path).joinpath("base.json").unlink()
     put(tmp_path, put_back)
     record, text = checked(tmp_path, repo)
-    assert len(record["reruns"]) == 2 and "recorded by the hook" in text
+    assert len(record["reruns"]) == 2 and "saved by the plugin" in text
 
 
 # done-when 2: each detectable tamper is refused, with the reason, and nothing is re-run
@@ -170,7 +170,7 @@ def _wrong_top(tmp_path, repo, base, head):
 
 
 def _no_repo_recorded(tmp_path, repo, base, head):
-    put(tmp_path, {**body(repo, base), "repos": [], "note": "cwd is not inside a git work tree"})
+    put(tmp_path, {**body(repo, base), "repos": [], "note": "the folder is not inside a git project"})
 
 
 def _not_a_commit(tmp_path, repo, base, head):
@@ -230,14 +230,14 @@ def _not_a_file(tmp_path, repo, base, head):
 
 REFUSED = [
     (_malformed, "not valid JSON"),
-    (_not_json_object, "fixed keys"),
+    (_not_json_object, "expected fields"),
     (_empty, "is empty"),
-    (_wrong_schema, "schema this version does not read"),
-    (_extra_key, "fixed keys"),
+    (_wrong_schema, "cannot read the file's format"),
+    (_extra_key, "expected fields"),
     (_duplicate_key, "not valid JSON"),
     (_wrong_session, "for another session"),
-    (_wrong_top, "no base was recorded for"),
-    (_no_repo_recorded, "no base was recorded for"),
+    (_wrong_top, "no starting commit was recorded for"),
+    (_no_repo_recorded, "no starting commit was recorded for"),
     (_not_a_commit, "is not a commit in this repo"),
     (_a_tree, "is not a commit in this repo"),
     (_not_hex, "is not a commit id"),
@@ -258,8 +258,8 @@ def test_a_detectable_tamper_is_refused_with_its_reason_and_nothing_is_re_run(tm
     assert record["reruns"] == []
     assert "base_record_refused" in codes(record) and "base_not_recorded" not in codes(record)
     line = next(g["text"] for g in record["gaps"] if g["code"] == "base_record_refused")
-    assert reason in line and "nothing was re-run from it" in line
-    assert "recorded by the hook" not in text.split("Session ")[-1] and never_independent(text)
+    assert reason in line and "Nothing ran again from it" in line
+    assert "saved by the plugin" not in text.split("Session ")[-1] and never_independent(text)
 
 
 def test_an_absent_record_prints_the_reason_and_today_s_rules_apply(tmp_path, monkeypatch):
@@ -268,8 +268,8 @@ def test_an_absent_record_prints_the_reason_and_today_s_rules_apply(tmp_path, mo
     record, text = checked(tmp_path, repo)
     assert record["reruns"] == [] and "base_not_recorded" in codes(record)
     line = next(g for g in record["gaps"] if g["code"] == "base_not_recorded")
-    assert line["text"].startswith("No base was recorded for this session") and line["affects"] == ["reruns"]
-    assert "the check cannot tell which" in line["text"] and "plugin installed" in line["next_step"]
+    assert line["text"].startswith("No starting commit was recorded for this session") and line["affects"] == ["reruns"]
+    assert "The check cannot tell why" in line["text"] and "plugin installed" in line["next_step"]
     assert "did not run" not in line["text"].replace("(it did not run", "")
     assert never_independent(text)  # and the verdict is what no record gives: the next test compares it
 
@@ -296,7 +296,7 @@ def test_an_older_ancestor_is_accepted_and_labelled(tmp_path):
     put(tmp_path, body(repo, older))
     record, text = checked(tmp_path, repo)
     assert len(record["reruns"]) == 2
-    assert re.search(rf"base {older[:7]} \(recorded by the hook at {AT}, not independent\)", text)
+    assert re.search(rf"base {older[:7]} \(saved by the plugin at {AT}, not independent\)", text)
     assert never_independent(text) and not any(c.startswith("base_") for c in codes(record))
 
 
@@ -306,7 +306,7 @@ def test_a_commit_made_in_the_session_is_accepted_and_labelled(tmp_path):
     forged = commit_all(repo, "agent writes its own setting", "2026-12-01T09:05:00Z")
     put(tmp_path, body(repo, forged))
     record, text = checked(tmp_path, repo)
-    assert len(record["reruns"]) == 1 and re.search(r"\(recorded by the hook at .*, not independent\)", text)
+    assert len(record["reruns"]) == 1 and re.search(r"\(saved by the plugin at .*, not independent\)", text)
     assert never_independent(text)
 
 
@@ -318,7 +318,7 @@ def test_a_late_record_re_runs_and_says_it_is_late(tmp_path, source):
     put(tmp_path, body(repo, base, source=source))
     record, text = checked(tmp_path, repo)
     assert len(record["reruns"]) == 2
-    assert f"(recorded by the hook at {AT}, late: written after {source}, so earlier work is not covered, not " \
+    assert f"(saved by the plugin at {AT}, late: saved after {source}, so earlier work is not covered, not " \
            "independent)" in text
     late = next(g for g in record["gaps"] if g["code"] == "base_recorded_late")
     assert f"`{source}`" in late["text"] and "earlier work" in late["text"] and late["affects"] == []
@@ -345,7 +345,7 @@ def test_hints_are_printed_and_change_nothing(tmp_path):
     hints = [g for g in record["gaps"] if g["code"] == "base_hint"]
     assert len(hints) == 3 and all(g["affects"] == [] and "a hint only" in g["text"] for g in hints)
     assert (record["verdict"], record["why"], record["reruns"]) == (clean["verdict"], clean["why"], clean["reruns"])
-    assert "recorded by the hook" in text and never_independent(text)
+    assert "saved by the plugin" in text and never_independent(text)
 
 
 # done-when 4: a typed --base still wins and is still independent
@@ -357,7 +357,7 @@ def test_a_typed_base_wins_over_a_record_and_is_independent(tmp_path):
     put(tmp_path, body(repo, forged))
     record, text = checked(tmp_path, repo, "--base", base)
     assert re.search(rf"\| base {base[:7]} \(from `--base`\) \|", text)
-    assert "recorded by the hook" not in text and not any(c.startswith("base_") for c in codes(record))
+    assert "saved by the plugin" not in text and not any(c.startswith("base_") for c in codes(record))
     assert [r["name"] for r in record["reruns"]] == ["setup", "test"]
 
 
@@ -372,7 +372,7 @@ def test_a_ref_given_as_base_is_still_not_independent_and_the_record_is_not_used
     repo, base, _ = work(tmp_path)
     put(tmp_path, body(repo, base))
     record, text = checked(tmp_path, repo, "--base", "main")
-    assert "a ref the agent could change, not independent" in text and "recorded by the hook" not in text
+    assert "which the agent could change, not independent" in text and "saved by the plugin" not in text
     assert record["reruns"] == []
 
 

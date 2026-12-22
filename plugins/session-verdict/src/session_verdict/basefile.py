@@ -57,13 +57,13 @@ _HEX40 = re.compile(r"[0-9a-f]{40}")
 _KEY = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
 # the only texts a `note` can hold; none carries text from git or from the repo, except a vetted config key
-NOTE_NOT_REPO = "cwd is not inside a git work tree"
-NOTE_NO_COMMITS = "the repo has no commits yet"
+NOTE_NOT_REPO = "the folder is not inside a git project"
+NOTE_NO_COMMITS = "the project has no commits yet"
 NOTE_GIT_FAILED = "git could not be run or failed"
 NOTE_GIT_OLD = "git is older than the version this needs"
-NOTE_UNSAFE = "repo config can run programs"
-NOTE_TIMEOUT = "git did not finish before the deadline"
-NOTE_CUT = "fields dropped to fit the size cap"
+NOTE_UNSAFE = "the project's git settings can run programs"
+NOTE_TIMEOUT = "git did not finish in time"
+NOTE_CUT = "details dropped to fit the size limit"
 
 
 class _Late(Exception):
@@ -534,14 +534,14 @@ def _step(fd: int, name: str, shown: str) -> tuple[int | None, str | None]:
     except FileNotFoundError:
         return None, None
     except OSError:
-        return None, f"the state folder {shown} is a link or cannot be opened"
+        return None, f"the folder {shown} is a link or cannot be opened"
     if os.name == "nt":
         theirs = not fsops.owned_by_me(nxt)
     else:
         theirs = hasattr(os, "getuid") and os.fstat(nxt).st_uid != os.getuid()
     if theirs:
         os.close(nxt)
-        return None, f"the state folder {shown} belongs to another user"
+        return None, f"the folder {shown} belongs to another user"
     return nxt, None
 
 
@@ -554,21 +554,21 @@ def _open_record(session_id: str, repo: Path) -> tuple[int | None, str | None, P
     shown, parts = _state_split(target)
     where = Path(os.path.realpath(shown.parent)) / shown.name
     if _home_is_link(shown.parent):
-        return None, f"the state folder {shown.parent} is a link", target
+        return None, f"the folder {shown.parent} is a link", target
     try:
         if fsops.is_link(os.lstat(where)):
-            return None, f"the state folder {where} is a link", target
+            return None, f"the folder {where} is a link", target
         fd = fsops.open_dir(where)
     except FileNotFoundError:
         return None, None, target
     except OSError:
-        return None, f"the state folder {where} cannot be opened", target
+        return None, f"the folder {where} cannot be opened", target
     try:
         _vet_root(fd, where)
         _refuse_inside_repo(where, repo)
     except Exception as exc:  # noqa: BLE001  UsageError from the writer's own vet; its text says "nothing was written"
         os.close(fd)
-        return None, f"the state folder {where} is not usable: {str(exc).split(';')[0].split(' (chmod')[0]}", target
+        return None, f"the folder {where} cannot be used: {str(exc).split(';')[0].split(' (chmod')[0]}", target
     here = where
     for part in parts:
         here = here / part
@@ -590,9 +590,9 @@ def _parse(data: bytes, session_id: str) -> tuple[dict | None, str | None]:
         return None, "the file is not valid JSON"
     if not isinstance(body, dict) or not _TOP_KEYS.issuperset(body) or not {"schema", "session_id", "source", "at",
                                                                           "repos"} <= set(body):
-        return None, "the file does not have the fixed keys"
+        return None, "the file lacks the expected fields"
     if body["schema"] != SCHEMA or isinstance(body["schema"], bool):
-        return None, "the file has a schema this version does not read"
+        return None, "this version cannot read the file's format"
     if not isinstance(body["session_id"], str) or not isinstance(body["source"], str) or \
             not _SOURCE.fullmatch(body["source"]) or not isinstance(body["at"], str):
         return None, "the file has a field of the wrong type"
@@ -603,7 +603,7 @@ def _parse(data: bytes, session_id: str) -> tuple[dict | None, str | None]:
     if not isinstance(body["repos"], list) or len(body["repos"]) > MAX_REPOS or \
             not all(isinstance(r, dict) and _REPO_KEYS.issuperset(r) and isinstance(r.get("top"), str) and
                     isinstance(r.get("head"), str) for r in body["repos"]):
-        return None, "the file's repos are not of the fixed shape"
+        return None, "the file's list of projects is in the wrong form"
     if "agent" in body and (not isinstance(body["agent"], str) or not _AGENT.fullmatch(body["agent"])):
         return None, "the file has a field of the wrong type"
     if body["session_id"] != session_id:
@@ -661,11 +661,11 @@ def read_record(session_id: str, top: Path, repo: Path) -> RecordRead:
     if entry is None:
         seen = ", ".join(f"`{untrusted(t)[:200]}`" for t in tops[:3]) or "no repo"
         note = body.get("note")
-        return _no(f"no base was recorded for `{untrusted(real)[:200]}`; the hook recorded {seen}",
+        return _no(f"no starting commit was recorded for `{untrusted(real)[:200]}`; the plugin recorded {seen}",
                    untrusted(note)[:300] if isinstance(note, str) and note else None)
     head, count = entry["head"], entry.get("reflog_count")
     if not _HEX40.fullmatch(head):
-        return _no("the recorded base is not a commit id")
+        return _no("the recorded starting point is not a commit id")
     dirty = entry.get("dirty")
     return RecordRead("found", None, head, body["source"], body["at"],
                       count if isinstance(count, int) and not isinstance(count, bool) else None, info.st_mtime,

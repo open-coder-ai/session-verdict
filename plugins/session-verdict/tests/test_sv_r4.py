@@ -12,8 +12,8 @@ from session_verdict.cli import main
 from session_verdict.model import Verdict
 
 EARLIER = "0a1b2c3d-0000-4000-8000-000000000099"
-REOPENED = "this session was reopened, so its earlier work cannot be re-checked here"
-NEW_SESSION = "start a new session and name the earlier one"
+REOPENED = "this session was reopened, so earlier work cannot be checked here"
+NEW_SESSION = "Start a new session and name the earlier one"
 
 
 def in_session(tmp_path, monkeypatch, capsys, repo):
@@ -96,19 +96,19 @@ def test_a_failing_rerun_still_wins_over_the_reopened_reason(tmp_path, monkeypat
 
 # (2) the hook's note is named
 
-@pytest.mark.parametrize("note", ["cwd is not inside a git work tree", "the repo has no commits yet",
-                                  "git did not finish before the deadline"])
+@pytest.mark.parametrize("note", ["the folder is not inside a git project", 'the project has no commits yet',
+                                  "git did not finish in time"])
 def test_the_hooks_note_is_named_in_the_gap(tmp_path, note):
     repo, _, _ = work(tmp_path)
     put(tmp_path, {"schema": 1, "session_id": SID, "source": "startup", "at": AT, "repos": [], "note": note,
                    "cwd": str(repo), "transcript_path": None})
     record, _ = checked(tmp_path, repo)
     refused = next(g["text"] for g in record["gaps"] if g["code"] == "base_record_refused")
-    assert f"The hook's note: {note}." in refused
+    assert f"The plugin's note: {note}." in refused
 
 
-@pytest.mark.parametrize("note", ["cwd is not inside a git work tree", "the repo has no commits yet",
-                                  "git did not finish before the deadline"])
+@pytest.mark.parametrize("note", ["the folder is not inside a git project", 'the project has no commits yet',
+                                  "git did not finish in time"])
 def test_the_hooks_note_is_named_in_the_why_line(tmp_path, note):
     from test_review_r5c import marker_remote
 
@@ -116,8 +116,8 @@ def test_the_hooks_note_is_named_in_the_why_line(tmp_path, note):
     put(tmp_path, {"schema": 1, "session_id": SID, "source": "startup", "at": AT, "repos": [], "note": note})
     record, _ = checked(tmp_path, repo)
     assert record["verdict"] == Verdict.PARTLY.value
-    assert record["why"].endswith(f"nothing was re-run because the hook recorded no base for this session ({note}), "
-                                  "and origin/HEAD is a ref the agent could change.")
+    assert record["why"].endswith(f"nothing ran again because no starting commit was recorded ({note}), "
+                                  "and the agent could change `origin/HEAD`.")
 
 
 def test_a_record_with_no_note_gets_no_note_text(tmp_path):
@@ -125,7 +125,7 @@ def test_a_record_with_no_note_gets_no_note_text(tmp_path):
     put(tmp_path, {"schema": 1, "session_id": SID, "source": "startup", "at": AT, "repos": []})
     record, _ = checked(tmp_path, repo)
     refused = next(g["text"] for g in record["gaps"] if g["code"] == "base_record_refused")
-    assert "The hook's note" not in refused
+    assert "The plugin's note" not in refused
 
 
 # (3) SV-D13h
@@ -142,8 +142,7 @@ def test_the_no_record_partly_done_why_names_the_missing_record_not_independence
     work_dir = remote_repo(tmp_path)
     record, _ = checked(tmp_path, work_dir)
     assert record["verdict"] == Verdict.PARTLY.value
-    assert record["why"].endswith("nothing was re-run because no base was recorded for this session, and origin/HEAD "
-                                  "is a ref the agent could change.")
+    assert record["why"].endswith('nothing ran again because no starting commit was recorded, and the agent could change `origin/HEAD`.')
     assert "not independent" not in record["why"]
 
 
@@ -152,7 +151,7 @@ def test_a_refused_record_partly_done_why_says_so(tmp_path):
     put(tmp_path, {"schema": 1, "session_id": SID, "source": "startup", "at": AT, "repos": []})
     record, _ = checked(tmp_path, work_dir)
     assert record["verdict"] == Verdict.PARTLY.value
-    assert "because the recorded base was refused, and origin/HEAD is a ref the agent could change." in record["why"]
+    assert 'because the recorded starting commit was refused, and the agent could change `origin/HEAD`.' in record["why"]
 
 
 def test_a_typed_ref_partly_done_why_says_the_ref_can_change(tmp_path):
@@ -161,15 +160,15 @@ def test_a_typed_ref_partly_done_why_says_the_ref_can_change(tmp_path):
     assert main(["check", "--session", SID, "--repo", str(work_dir), "--base", "origin/main", "--rerun"]) == 0
     record = json.loads(state(tmp_path).joinpath("record.json").read_text(encoding="utf-8"))
     assert record["verdict"] == Verdict.PARTLY.value  # decision 754bc724: nothing was re-run from a movable base
-    assert record["why"].endswith("because the base is a ref the agent could change.")
+    assert record["why"].endswith("because the agent could change the starting commit.")
 
 
 def test_the_footer_never_prints_run_independently_beside_a_not_independent_base(tmp_path):
     repo, base, _ = work(tmp_path)
     put(tmp_path, body(repo, base))
     _, text = checked(tmp_path, repo)
-    footer = text.split(" | base ")[1].split("Report schema")[0]
-    assert "recorded by the hook" in footer and "not independent" in footer
+    footer = text.split(" | base ")[1].split("Report format")[0]
+    assert "saved by the plugin" in footer and "not independent" in footer
     assert "run independently" not in footer and "run outside the session" in footer
 
 
@@ -187,7 +186,7 @@ def test_the_no_record_line_names_the_repo_top(tmp_path):
     repo, _, _ = work(tmp_path)
     record, _ = checked(tmp_path, repo)
     line = next(g["text"] for g in record["gaps"] if g["code"] == "base_not_recorded")
-    assert f"No base was recorded for this session in `{os.path.realpath(repo)}`." in line
+    assert f"No starting commit was recorded for this session in `{os.path.realpath(repo)}`." in line
 
 
 # (4) the no-session line carries SV-R1's advice
@@ -197,9 +196,9 @@ def test_the_no_session_line_carries_the_worktree_and_cleanup_advice(tmp_path, c
     assert main(["check", "--repo", str(repo), "--base", sha(repo)]) == 0
     capsys.readouterr()
     report = " ".join(report_text(tmp_path.joinpath("state", "session-verdict", "no-session", "report.html")).split())
-    line = re.search(r"No session was given, and none was found for this repo\..*?Affects: every claim", report).group()
-    assert "`--repo <worktree path>`" in line and "transcript file path" in line
-    assert "deletes transcripts after 30 days" in line and "cleanupPeriodDays" in line
+    line = re.search(r"No session was given, and none was found for this project\..*?Affects: every claim", report).group()
+    assert "`--repo <worktree path>`" in line and "session file path" in line
+    assert "deletes session files after 30 days" in line and "cleanupPeriodDays" in line
 
 
 # the reference describes each new Why
@@ -209,11 +208,10 @@ def test_the_reference_describes_each_new_why():
 
     text = " ".join((Path(__file__).resolve().parents[3] / "docs" / "reference.md").read_text(encoding="utf-8").split())
     for phrase in (REOPENED, NEW_SESSION, "session_reopened",
-                   ("nothing was re-run because no base was recorded for this session, and origin/HEAD is a ref the "
-                    "agent could change"),
-                   "because the hook recorded no base for this session (<note>)",
-                   "because the recorded base was refused, and origin/HEAD is a ref the agent could change",
-                   "because the base is a ref the agent could change",
-                   "The hook's note: <note>.", "No base was recorded for this session in `<top>`.",
+                   ('because no starting commit was recorded, and the agent could change `origin/HEAD`'),
+                   "because no starting commit was recorded (<note>)",
+                   'because the recorded starting commit was refused, and the agent could change `origin/HEAD`',
+                   "because the agent could change the starting commit",
+                   "The plugin's note: <note>.", "No starting commit was recorded for this session in `<top>`.",
                    "run outside the session", "`--repo <worktree path>`", "30 days by default"):
         assert phrase in text, phrase

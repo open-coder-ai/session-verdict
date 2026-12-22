@@ -52,7 +52,7 @@ def passing(name):
 def test_pytest_fails_then_other_runner_passes_is_not_done(tmp_path, other, claim, setting):
     j = run(tmp_path, [failing("pytest"), passing(other)], claim, setting)
     assert j.level is Level.FAILED and j.reason == "failure not cleared"
-    assert "no later pass of that command or a wider one clears it" in j.evidence
+    assert "no later run of it, or of a wider one, passed" in j.evidence
     assert "claimed_pass_over_failed_run" in j.notes
 
 
@@ -291,7 +291,7 @@ def test_a_pytest_summary_wins_over_marker_lines():
 
 REVIEW_ALARMS_BEFORE, NEW_ALARMS_BEFORE = 12, 22  # measured at 6887bf6
 # R9a2 (ruling): cargo prints one summary per binary, so a pass line read through tail is not proof: Can't tell
-TAILED = "its output went through a pipe, and a pass line there is proof only as the runner's whole final summary"
+TAILED = "its output was filtered, so a pass line there proves nothing"
 LEFT_74 = {"cargo-tail": TAILED}
 LEFT_30 = {
     "yarn-cd": "a `cd` into a repo subfolder runs part of the suite, so a claim about all tests is Can't tell",

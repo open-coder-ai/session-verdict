@@ -61,7 +61,7 @@ def test_set_e_with_exit_zero_proves_each_command_passed(tmp_path):
 
 def test_set_e_with_a_failing_exit_does_not_say_which_command_failed(tmp_path):
     j = _call(tmp_path, "set -e; mypy src; ruff check .", MYPY_OUT, code=1, claim="Lint is clean.")
-    assert j.level is Level.NOT_BACKED and "may be what failed" in j.evidence
+    assert j.level is Level.NOT_BACKED and "maybe in an earlier command" in j.evidence
 
 
 def test_a_unit_only_rerun_does_not_answer_an_integration_admission(tmp_path):

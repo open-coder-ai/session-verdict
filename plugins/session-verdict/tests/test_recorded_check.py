@@ -72,7 +72,7 @@ def test_a_recorded_session_of_another_agent_gets_a_verdict(isolated, capsys, ag
     out = capsys.readouterr().out
     assert out.startswith("Session verdict: ")
     text = (state(isolated, SID) / "record.json").read_text(encoding="utf-8")
-    assert "These events were recorded by the agent's own hook, not read independently" in text
+    assert "The agent's own plugin recorded these events" in text
     assert "events.jsonl" in text
 
 

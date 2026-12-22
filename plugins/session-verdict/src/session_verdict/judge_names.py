@@ -50,7 +50,7 @@ def _hides_errors(argv: tuple[str, ...]) -> str | None:
             # a configuration file the repo does not hold (`/dev/null`, an absolute or parent path) can switch rules off
             value = arg.partition("=")[2] if "=" in arg else (argv[k + 1] if k + 1 < len(argv) else "")
             if re.match(r"(?:[/\\~$]|\.\.|[A-Za-z]:)", value) or not value:
-                return f"`{inline(redact(name))}` reads rules from a file the repo does not hold"
+                return f"`{inline(redact(name))}` reads rules from a file outside the project"
         # a bundle of short flags (`-eq`) holds each of its letters
         letters = {f"-{c}" for c in arg[1:]} if re.fullmatch(r"-[A-Za-z]+", arg) else set()
         if name in options["exit_zero"] or letters & options["exit_zero"]:

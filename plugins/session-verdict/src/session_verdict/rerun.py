@@ -45,17 +45,15 @@ _RESULTS_CAP = 1 << 25
 # per-test results the asks read. A suite that does not pass that way runs once more with autoload as the user has it,
 # and that run decides pass or fail.
 # pytest's exit codes for an interrupted run, an internal error and a usage error: what a missing plugin gives
-NEEDS_PLUGIN = ("pytest could not start in the re-run (a usage or internal error); the suite may need a plugin that "
-                "is not installed where the check runs")
-PLUGIN_RUN = ("the suite passes only with the pytest plugins that the Python running the re-run finds (installed "
-              "packages' entry points), so the re-run ran it with them and shows no per-test result")
+NEEDS_PLUGIN = ("pytest could not start when run again (a usage or internal error); it may need a plugin that is "
+                "missing")
+PLUGIN_RUN = ("the tests pass only with pytest plugins found on this computer, so no per-test result is shown")
 _NO_PLUGIN_CODES = frozenset({2, 3, 4})
 _NO_AUTOLOAD = {"PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"}
 _IGNORED_SKIP = _DETECT["ignored_hint_skip"]
 _MAX_STEPS = 20
 _MAX_SECONDS = 7200
-_TOOLCHAIN = ("the toolchain was not found in the re-run's own environment (it runs with a HOME of its own); this is not "
-              "a test failure")
+_TOOLCHAIN = ("the build tools were missing in the separate test setup; this is not a test failure")
 _NO_HOOKS = "session-verdict-no-hooks"
 _KILL_GRACE = 10
 _OVERLAY_CAP = 1 << 30
@@ -66,9 +64,8 @@ if _NT:
     from . import winfs
 # the names of what a step sees on Windows, as data
 _ENV = json.loads(Path(__file__).with_name("data").joinpath("rerun_env.json").read_text(encoding="utf-8"))
-_SHIM = ("{program} is a {suffix} file; the re-run does not run .cmd or .bat files, because they need cmd.exe and its "
-         "argument quoting. Pin the python, node or .exe form of the command in the per-repo file in "
-         "session-verdict's state folder")
+_SHIM = ("{program} is a {suffix} file, which this check does not run. Set the `python`, `node` or `.exe` form "
+         "of the command in your settings file")
 
 
 @dataclass(frozen=True)
@@ -286,7 +283,7 @@ def _overlay(top: Path, copy: Path, letter: str, rel: str, room: int, skipped: l
                 return None
             size = os.fstat(src).st_size
             if size > room:
-                raise CopyError("uncommitted files exceed 1 GiB")
+                raise CopyError("files not yet committed add up to more than 1 GiB")
         elif st is not None:
             return None
         dst_fd = _dest_dir(copy, parts)
@@ -383,7 +380,7 @@ def _cut_ties(dest: Path, top: Path) -> None:
             if os.path.lexists(dest / ".git" / name)]
     remotes = git(dest, "remote", also=(top,)).strip()
     if not os.path.isdir(dest / ".git") or os.path.islink(dest / ".git") or left or remotes:
-        raise CopyError("the copy still points at the real repo" + (f" ({', '.join(left)})" if left else ""))
+        raise CopyError("the copy still points at your real project" + (f" ({', '.join(left)})" if left else ""))
 
 
 def _ignored_here(top: Path) -> tuple[str, ...]:
@@ -721,7 +718,7 @@ def _run_nt(step: Step, workdir: Path, env: dict[str, str], out) -> RawRun:
     run, and a step that cannot be put in a job is not run at all."""
     bare = not any(c in step.argv[0] for c in "/\\") and not os.path.isabs(step.argv[0])
     if bare and not absolute_entries(env["PATH"]):
-        return _not_started(step, "no absolute entry is left on PATH to look for the program in")
+        return _not_started(step, "`PATH` has no full folder path to look for the program in")
     found = find_program(step.argv[0], env["PATH"], env.get("PATHEXT") or _ENV["windows_default_pathext"], workdir)
     if found is None:
         return RawRun(127, None, False, f"{step.argv[0]}: command not found", step.timeout)
@@ -730,7 +727,7 @@ def _run_nt(step: Step, workdir: Path, env: dict[str, str], out) -> RawRun:
     try:
         job = winfs.Job()
     except OSError as exc:
-        return _not_started(step, f"could not create a job object: {exc.strerror or exc}")
+        return _not_started(step, f"could not group the processes: {exc.strerror or exc}")
     try:
         try:
             proc = winfs.start_in_job(job, step.argv, executable=found, cwd=workdir, env=env, stdout=out)
@@ -748,10 +745,11 @@ def _run_nt(step: Step, workdir: Path, env: dict[str, str], out) -> RawRun:
         try:
             code = proc.wait(timeout=_KILL_GRACE)
         except subprocess.TimeoutExpired:
-            return RawRun(None, None, True, _read_kept(out), step.timeout, "the step did not end after it was killed")
+            return RawRun(None, None, True, _read_kept(out), step.timeout, ("the step did not end after it was "
+        "stopped"))
         if not job.wait_empty(_KILL_GRACE):
             return RawRun(None, None, timed_out, _read_kept(out), step.timeout,
-                          "a process the step started did not end after it was killed")
+                          "a process the step started did not end after it was stopped")
         return RawRun(code, None, timed_out, _read_kept(out), step.timeout)
     finally:
         job.close()
@@ -798,7 +796,7 @@ def _run_started(step: Step, workdir: Path, env: dict[str, str], out, before: se
     try:
         code = proc.wait(timeout=_KILL_GRACE)
     except subprocess.TimeoutExpired:
-        return RawRun(None, None, True, _kept(out), step.timeout, "the step did not end after it was killed")
+        return RawRun(None, None, True, _kept(out), step.timeout, "the step did not end after it was stopped")
     output = _kept(out)
     if code < 0:
         return RawRun(None, -code, timed_out, output, step.timeout)
@@ -820,7 +818,7 @@ def python_fallback(step: Step, env: dict[str, str], workdir: Path) -> tuple[Ste
     if name not in ("python", "python3") or _on_path(name, env, workdir):
         return step, None
     other = "python3" if name == "python" else "python"
-    for argv, label in (((other,), other), (("py", "-3"), "py -3"), ((sys.executable,), "the checker's own Python")):
+    for argv, label in (((other,), other), (("py", "-3"), "py -3"), ((sys.executable,), "the check's own Python")):
         if (os.path.isfile(argv[0]) if argv[0] == sys.executable else _on_path(argv[0], env, workdir)):
             return dataclasses.replace(step, argv=(*argv, *step.argv[1:])), f"ran with {label}: {name} was not found"
     return step, None
@@ -830,7 +828,7 @@ def run_step(step: Step, workdir: Path, run_root: Path, repo: Path | None = None
              extra_env: dict[str, str] | None = None) -> RawRun:
     """Run one step in its own session with no shell, no stdin and the minimal env; kill what it leaves behind."""
     if not os.path.isdir(workdir):
-        return _not_started(step, "the copy of the working tree is gone")
+        return _not_started(step, "the copy of your files is gone")
     try:
         env = _env(run_root, repo, extra_env)
         ran, note = python_fallback(step, env, workdir)
@@ -886,8 +884,8 @@ def classify(raw: RawRun, *, is_setup: bool, setup_configured: bool, tree: Path 
         return "could_not_run", _TOOLCHAIN
     if summary is not None and summary.collection_error and not setup_configured:
         if tree is not None and _broken_code(raw.output, tree):
-            return "failed", "collection error: the code does not load"
-        return "could_not_run", "no setup configured; collection error"
+            return "failed", "the code does not load"
+        return "could_not_run", "no set-up command is listed; the code did not load"
     if summary is not None and summary.no_tests and not summary.collection_error:
         return "could_not_run", "no tests collected"
     return bad, f"exit {raw.exit_code}"
@@ -968,7 +966,7 @@ def _code_checked(info: CopyInfo) -> str:
     """What code the re-run checked: the head alone, or the head plus uncommitted files."""
     if not info.uncommitted:
         return f"head {info.head[:7]}"
-    return f"working tree (head {info.head[:7]} + {len(info.uncommitted)} uncommitted files)"
+    return f"your files (commit {info.head[:7]} + {len(info.uncommitted)} uncommitted files)"
 
 
 def _delete(run_root: Path) -> None:
@@ -1077,7 +1075,7 @@ def _ignored_files(top: Path) -> dict[str, str]:
         if skip and rel.startswith(skip):
             continue
         if len(found) >= _IGNORED_CAP:
-            raise RepoChanged(f"could not check all files: more than {_IGNORED_CAP} ignored files in the repo")
+            raise RepoChanged(f"could not check all files: more than {_IGNORED_CAP} git-ignored files in the project")
         try:
             st = os.lstat(top / rel)
         except OSError:
@@ -1256,10 +1254,11 @@ def _results_check(xml: Path | None) -> tuple[str, str] | None:
         return None
     counts = _results_counts(xml)
     if counts is None:
-        return "could_not_run", "pytest exited 0 but wrote no readable results file, so the pass cannot be confirmed"
+        return "could_not_run", ("pytest exited `0` but wrote no readable results file, so the pass cannot be "
+                                "confirmed")
     failed, passed, skipped = counts
     if failed:
-        return "failed", f"exit 0, but pytest's results file records {failed} failed"
+        return "failed", f"`exit 0`, but pytest's results file records {failed} failed"
     if passed == 0:
         return "could_not_run", "pytest exited 0 but no test passed" + (f" ({skipped} skipped)" if skipped else "")
     return None
@@ -1275,7 +1274,8 @@ def _unittest_check(output: str) -> tuple[str, str] | None:
     that replace the pass. No `Ran N tests` line, or no test that passed, is not a pass."""
     summary = summarize(output)
     if summary.runner != "unittest" or summary.passed is None:
-        return "could_not_run", "unittest exited 0 but printed no `Ran N tests` summary, so the pass cannot be confirmed"
+        return "could_not_run", ("unittest exited `0` but printed no `Ran N tests` summary, so the pass cannot be "
+                                "confirmed")
     if summary.passed == 0:
         return "could_not_run", "unittest exited 0 but no test passed" + (f" ({summary.skipped} skipped)" if summary.skipped else "")
     return None
@@ -1307,7 +1307,7 @@ def _judge(raw: RawRun, step: Step, tree: Path, xml: Path | None, setup_configur
 def _label(ran: tuple[str, ...], argv: tuple[str, ...]) -> str:
     """What replaced the program of a step: `python3`, `py -3`, or the checker's own Python."""
     head = ran[: len(ran) - len(argv) + 1]
-    return "the checker's own Python" if head == (sys.executable,) else " ".join(head)
+    return "the check's own Python" if head == (sys.executable,) else " ".join(head)
 
 
 def _interrupted_row(step: Step, note: str, checked: str, ran: bool) -> RerunResult:
@@ -1377,7 +1377,7 @@ def rerun_all(repo: Path, setting: Setting, base: str | None = None, session_sta
                              for s in names), None
             tree, checked = run_root / "tree", _code_checked(info)
             if refused is not None:
-                why = f"{refused}; the re-run did not use that environment (a clean environment and a typed --base do)"
+                why = f"{refused}; the new run did not use that setup (`--base` with a commit you type does)"
                 return tuple(RerunResult(s.name, s.argv, "could_not_run", why, None, None, None, None, checked)
                              for s in names), info
             refusals: dict[str, str] = {}  # step name -> why it could not run here (Windows venv steps only)
@@ -1424,7 +1424,8 @@ def rerun_all(repo: Path, setting: Setting, base: str | None = None, session_sta
             if base is not None and tainted is not None and any(r.outcome == "failed" for r in results):
                 # a setup step changed what the Python starts with, and the base run starts with it too: whether the
                 # same tests fail at the base cannot be told, and "fails at the base" is never claimed
-                note = f"; not compared with the base: setup changed the Python's site-packages ({tainted})"
+                note = ("; not compared with the old code, because set-up changed Python's installed packages "
+                       f"({tainted})")
                 results = [dataclasses.replace(r, reason=r.reason + note) if r.outcome == "failed" else r
                            for r in results]
             elif base is not None and any(r.outcome == "failed" for r in results):
@@ -1435,18 +1436,18 @@ def rerun_all(repo: Path, setting: Setting, base: str | None = None, session_sta
                 # and every changed path is named so the developer can remove it
                 written = rerun_deps.changed_in_node(node_before, rerun_deps.node_state(_DEPS.node))
                 if written:
-                    raise RepoChanged("the re-run wrote into your installed node_modules, so it is not Done; remove these "
-                                      f"that the run created or changed: {', '.join(written[:10])}"
+                    raise RepoChanged(("running again wrote into your installed packages, so it is not Done; "
+                                      f"remove these: {', '.join(written[:10])}")
                                       + (f" and {len(written) - 10} more" if len(written) > 10 else ""))
             moved = repo_moved({**before, **site_before},
                                {**repo_state(repo), **startup_state(setting, site_env, site_before)})
             if moved is not None:
                 # the re-run ran the change's own code; whatever it did to the real repo, no result of it can be trusted
-                raise RepoChanged(f"the repo changed while the check ran ({moved})")
+                raise RepoChanged(f"the project changed while the check ran ({moved})")
             return tuple(results), info
         except Interrupted as stop:
             note = str(stop)
-            print(f"session-verdict: interrupted ({note}); the re-run was stopped and its copy deleted, so the report is partial",
+            print(f"session-verdict: stopped ({note}); the copy was deleted, so the report is partial",
                   file=sys.stderr)
             done = len(results)
             rest = names[done:]
@@ -1510,8 +1511,8 @@ def _below(tree: Path, folder: str) -> Path:
 def _late() -> str:
     """The reason for a step the time cap leaves no time to start."""
     if _MAX_SECONDS >= 3600:
-        return f"limit: the re-run steps together took more than {_MAX_SECONDS // 3600} hours"
-    return f"limit: the re-run steps together took more than {_MAX_SECONDS} s"
+        return f"limit: the steps together took more than {_MAX_SECONDS // 3600} hours"
+    return f"limit: the steps together took more than {_MAX_SECONDS} s"
 
 
 def _clipped(step: Step, deadline: float | None) -> Step:
@@ -1524,7 +1525,7 @@ def _clipped(step: Step, deadline: float | None) -> Step:
 def _limit(position: int, started: float) -> str | None:
     """Why a step must not start: too many steps or too much time spent already; None when it may start."""
     if position > _MAX_STEPS:
-        return f"limit: more than {_MAX_STEPS} re-run steps"
+        return f"limit: more than {_MAX_STEPS} steps"
     if time.monotonic() - started >= _MAX_SECONDS:
         return _late()
     return None
@@ -1537,9 +1538,8 @@ def _command(step: Step, tree: Path, run_root: Path, repo: Path, n: int, setup_c
     bad = rerun_deps.leaks(run_root)
     if bad:
         (run_root / "deps-leaks.txt").unlink(missing_ok=True)
-        why = ("the re-run loaded the repo's own code from outside the clean copy "
-               f"({', '.join(bad[:3])}): an installed copy or an editable install of the working tree, so the result is not "
-               "about the clean copy")
+        why = (f"the new run loaded your project's code from outside the test copy ({', '.join(bad[:3])}). So the result is not "
+               "about the copy.")
         return RerunResult(step.name, step.argv, "could_not_run", why, result.exit_code, result.signal, None, None, checked)
     return result
 
@@ -1611,13 +1611,13 @@ def _affected_only(step: Step, tree: Path, run_root: Path, repo: Path, n: int, s
     named = ", ".join(f"`{f}`" for f in files[:5]) + (f" and {len(files) - 5} more" if len(files) > 5 else "")
     if outcome == "failed":
         per_test = _per_test(xml, tree, raw.output)
-        return RerunResult(step.name, step.argv, "failed", f"{reason}; only the affected tests were re-run ({named}) "
-                           f"because the whole suite {why}", raw.exit_code, raw.signal, summary.passed, summary.failed,
+        return RerunResult(step.name, step.argv, "failed", (f"{reason}; only the affected tests ran again ({named}), "
+                                                           f"because the whole suite {why}"), raw.exit_code, raw.signal, summary.passed, summary.failed,
                            checked, summary.skipped, *per_test)
     if outcome == "pass":
         return RerunResult(step.name, step.argv, "could_not_run",
-                           f"{rerun_env.PREFIX}the whole suite {why}; only the affected tests were re-run ({named}) "
-                           "and they passed; the rest of the suite was not re-run", raw.exit_code, raw.signal,
+                           (f"{rerun_env.PREFIX}the whole suite {why}; only the affected tests ran again ({named}) and passed, the rest "
+                           "did not run"), raw.exit_code, raw.signal,
                            summary.passed, summary.failed, checked, summary.skipped, environment=True)
     return None
 

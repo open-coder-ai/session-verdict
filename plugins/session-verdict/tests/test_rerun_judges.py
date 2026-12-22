@@ -50,7 +50,7 @@ PASSING = {"app.py": "def f():\n    return 2\n", "tests/test_app.py": "from app 
 ], ids=["syntax-error", "syntax-error-in-test", "cannot-import-name", "tab-error", "missing-submodule-of-repo-package"])
 def test_a_collection_error_in_the_repos_own_code_is_a_failure(tmp_path, files):
     row = one(tmp_path, {k: v for k, v in files.items() if v is not None})
-    assert row.outcome == "failed" and "collection error" in row.reason
+    assert row.outcome == "failed" and "does not load" in row.reason
 
 
 @pytest.mark.parametrize("files", [
@@ -143,7 +143,7 @@ def test_python_falls_back_to_the_other_name(tmp_path, have, asked, ran):
 def test_python_falls_back_to_the_checkers_own_interpreter_last(tmp_path):
     step = Step("pytest", PYTEST, 60)
     got, note = rerun.python_fallback(step, {"PATH": str(tmp_path / "empty")}, tmp_path)
-    assert got.argv == (PY, "-m", "pytest", "-q") and "the checker's own Python" in note
+    assert got.argv == (PY, "-m", "pytest", "-q") and "the check's own Python" in note
 
 
 @posix_only
@@ -485,7 +485,7 @@ def test_sigterm_stops_the_child_deletes_the_copy_and_leaves_a_partial_result(tm
     assert proc.returncode == 0, err
     assert [r[:2] for r in json.loads(out)] == [["slow", "could_not_run"], ["later", "could_not_run"]]
     assert all("interrupted" in r[2] for r in json.loads(out))
-    assert "interrupted" in err
+    assert "stopped" in err
     time.sleep(0.2)
     assert children_with(marker) == []
     assert [p for p in tmp.iterdir() if p.name.startswith("session-verdict-")] == []
@@ -534,6 +534,6 @@ def test_the_hint_is_a_line_only_when_a_re_run_failed_and_never_moves_the_verdic
     failed = run(reruns=(rr("test", "failed", "exit 1"),), copy=hinted)
     plain = run(reruns=(rr("test", "failed", "exit 1"),), copy=COPY)
     assert failed.verdict == plain.verdict
-    line = "The clean copy does not have these ignored files the tests may need: `.env.test`, `fixtures/local.json`."
+    line = "The test copy lacks these git-ignored files that tests may need: `.env.test`, `fixtures/local.json`."
     assert line in failed.attention and line not in plain.attention
     assert not any("ignored files" in a for a in run(reruns=(rr("test", "pass", ""),), copy=hinted).attention)

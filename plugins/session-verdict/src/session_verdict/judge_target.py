@@ -39,7 +39,7 @@ class _Claimed:
         """One target's answer: its re-run when that settles it, else the record."""
         if not _covers(target.step, claim.text):
             name = inline(redact(target.step.name))
-            why = f"the configured `{name}` command runs only part of the suite, not the scope the claim names"
+            why = f"the set-up `{name}` command runs only some tests, fewer than the claim names"
             return Level.CANT_TELL, why, "different scope", None, ()
         runs = self._runs((target,), claim.event_seq)
         if (quoted := _quoted_counts(claim.text)) is not None:
@@ -64,7 +64,7 @@ class _Claimed:
             return record
         name = target.step.name
         if rerun.outcome == "pass":
-            evidence = f"`{inline(redact(name))}` exit 0 in a clean copy"
+            evidence = f"`{inline(redact(name))}` exit 0 on a fresh copy"
             if (skip := _skipped_count(claim, rerun.passed, rerun.skipped)) is not None:
                 return Level.NOT_BACKED, f"{evidence}; {skip}", _RERUN_SKIPPED, record[3], ()
             short = _short_count(claim, rerun.passed, rerun.skipped)
@@ -84,9 +84,9 @@ class _Claimed:
                 line = record[3].source.line
                 notes = ("passed_in_session_fails_now", f"passed_in_session_fails_now_line={line}",
                          f"passed_in_session_fails_now_step={line}:{name}")
-            evidence = f"`{inline(redact(name))}` {plain(redact(rerun.reason))} in a clean copy"
+            evidence = f"`{inline(redact(name))}` {plain(redact(rerun.reason))} on a fresh copy"
             if claim.scope == "subset":
-                return Level.CANT_TELL, f"{evidence}; the whole run failing does not settle a part-of-run claim", \
+                return Level.CANT_TELL, f"{evidence}; a failed full run does not settle a claim about part", \
                     _PART_FAILED, record[3], notes
             return Level.FAILED, evidence, _FAILED, record[3], notes
         self.could_not_run.setdefault(name, (rerun.reason, []))[1].append(claim.id)
@@ -114,8 +114,8 @@ class _Claimed:
                              event.seq, "CI failed in session", ())
         if event.detail.get("exit_code") != 0 or not _CI_PASS.search(output) or _CI_NOT_PASS.search(output):
             return None  # pending, no checks or no readable result: nothing contradicts the claim, nothing backs it
-        return Judgement(claim, Level.IN_SESSION, f"`{shown}` in the session showed passing checks; it does not "
-                         "confirm the head commit", _said_by(None), event.seq, "CI passed in session", ())
+        return Judgement(claim, Level.IN_SESSION, (f"`{shown}` in the session showed passing checks, but not for the "
+                                                  "latest commit"), _said_by(None), event.seq, "CI passed in session", ())
 
     def _not_cleared(self, failed: _Run, why: str | None, detail: str, last: _Run) -> _Part:
         """The part for a run that failed and was never re-run by the same command or a table-equivalent."""
@@ -128,15 +128,14 @@ class _Claimed:
             text = f"{command} failed{where}; a background command may have changed files: {detail}"
             return Level.CANT_TELL, text, "background command", failed.event, ()
         if why == "command":
-            text = f"{command} failed{where}; the passing run is not the same command as the failing run: {detail}"
+            text = f"{command} failed{where}; the passing run used a different command: {detail}"
             return Level.CANT_TELL, text, "not the same command", failed.event, ()
         if why == "runner":
-            text = (f"{command} failed{where}; whether {later} runs the same tests depends on the project's package.json, "
-                    "which the record does not show")
+            text = (f"{command} failed{where}; `package.json` decides whether {later} runs the same tests, and the record does "
+                    "not show it")
             return Level.CANT_TELL, text, "runner not known equal", failed.event, ()
         line = failed.event.source.line
-        why = (f"{command} failed{where}; no later pass of that command or a wider one clears it "
-               f"(the last run, {later}, is another command)")
+        why = (f"{command} failed{where}; no later run of it, or of a wider one, passed (the last, {later}, differs)")
         return Level.FAILED, why, "failure not cleared", failed.event, \
             ("claimed_pass_over_failed_run", f"claimed_pass_over_failed_run_line={line}")
 
@@ -151,9 +150,9 @@ class _Claimed:
             command, _ = self._shown(run)
             found = "could_not_run", f"{command} exited {code} ({_NEVER_RAN[code]}); the tests were never run."
         elif cut and outcome == "unproven":
-            found = "truncated_output", "Output was cut and no exit code was kept, so the result is unproven."
+            found = "truncated_output", "The output was cut and no exit code was kept, so the result is unproven."
         elif cut and outcome == "fail" and code is not None:
-            found = "truncated_output", f"Output was cut. Exit code: {code} (failed)."
+            found = "truncated_output", f"The output was cut. It failed with exit code {code}."
         else:
             return
         ids = self.run_gaps.setdefault((found[0], run.event.seq), (found[1], []))[1]

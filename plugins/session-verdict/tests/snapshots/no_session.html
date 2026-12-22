@@ -94,28 +94,28 @@ details.more summary{cursor:pointer;color:var(--muted);font-size:13.5px}
 <div class="vbox" role="status">
 <div class="verdict"><span class="vtag v-unknown">Can&#x27;t tell</span><span class="vline">without the agent&#x27;s session I can&#x27;t check what you asked</span></div>
 <div class="tsec" id="sec-read-before-you-commit"><h2 class="th">Read before you commit</h2><div class="trow"><span class="tg g-med">MEDIUM</span><span class="what"><code>app.py</code></span><span class="ev">No test mentions it, +1 -1</span></div><div class="trow"><span class="tg g-med">MEDIUM</span><span class="what"><code>new_feature.py</code></span><span class="ev">No test mentions it, +1 -0</span></div></div>
-<div class="tsec" id="sec-re-runs"><h2 class="th">Re-runs</h2><table><thead><tr><th>Command</th><th>Result</th><th>Code checked</th></tr></thead><tbody><tr><td>setup</td><td>exit 0</td><td>working tree (head <id> + 2 uncommitted files)</td></tr><tr><td>test</td><td>exit 0, 3 passed</td><td>working tree (head <id> + 2 uncommitted files)</td></tr></tbody></table></div>
-<div class="tsec" id="sec-what-i-could-not-see"><h2 class="th">What I could not see</h2><ul><li>No session was given, and none was found for this repo. A session that ran in a git worktree needs <code>--repo &lt;worktree path&gt;</code> or a transcript file path, and Claude Code deletes transcripts after 30 days by default (cleanupPeriodDays). Affects: every claim. Next: run it inside the agent&#x27;s session, or pass <code>--session</code> with a session id or a transcript file path.</li><li>2 uncommitted files were included in the re-run (<code>app.py</code>, <code>new_feature.py</code>). Affects: every claim. Next: commit them.</li></ul></div>
+<div class="tsec" id="sec-checks-run-again"><h2 class="th">Checks run again</h2><table><thead><tr><th>Command</th><th>Result</th><th>Code checked</th></tr></thead><tbody><tr><td>setup</td><td>exit 0</td><td>your files (commit <id> + 2 uncommitted files)</td></tr><tr><td>test</td><td>exit 0, 3 passed</td><td>your files (commit <id> + 2 uncommitted files)</td></tr></tbody></table></div>
+<div class="tsec" id="sec-what-i-could-not-see"><h2 class="th">What I could not see</h2><ul><li>No session was given, and none was found for this project. A session in a separate git folder needs <code>--repo &lt;worktree path&gt;</code> or a session file path. Claude Code deletes session files after 30 days by default (<code>cleanupPeriodDays</code>). Affects: every claim. Next: run it inside the agent&#x27;s session, or pass <code>--session</code> with a session id or a file path.</li><li>The check also ran 2 uncommitted files (<code>app.py</code>, <code>new_feature.py</code>). Affects: every claim. Next: commit them.</li></ul></div>
 <div class="foot">
 <div>Earlier claims: 0.</div>
-<div>The re-run is not a sandbox, and cleanup of what it started is best effort. A clean checkout is not a sandbox either: the re-run runs the code of the repo itself.</div>
-<div>Commands from .session-verdict.json on the base.</div>
+<div>Running tests again runs your project&#x27;s own code on this computer. Clean-up afterwards may be incomplete.</div>
+<div>Commands from <code>.session-verdict.json</code> in the starting commit.</div>
 <div>Session</div>
-<div>Report schema</div>
+<div>Report format</div>
 </div>
 </div>
 </main>
 <aside class="rail">
-<div class="snav"><div class="label">Sections</div><a class="nlink" href="#sec-read-before-you-commit">Read before you commit</a><a class="nlink" href="#sec-re-runs">Re-runs</a><a class="nlink" href="#sec-what-i-could-not-see">What I could not see</a></div>
+<div class="snav"><div class="label">Sections</div><a class="nlink" href="#sec-read-before-you-commit">Read before you commit</a><a class="nlink" href="#sec-checks-run-again">Checks run again</a><a class="nlink" href="#sec-what-i-could-not-see">What I could not see</a></div>
 <section class="panel"><h2 class="label">How strong is the evidence</h2>
 <div class="key">
-<div><span class="badge k-now">Checked now</span><p>The check ran it itself, just now, on your current code.</p></div>
+<div><span class="badge k-now">Checked now</span><p>The check ran this just now, on your current code.</p></div>
 <div><span class="badge k-session">In session</span><p>The agent ran it on the current code. Only the agent's own record shows it.</p></div>
 <div><span class="badge k-stale">Stale</span><p>The agent ran it, then changed the code.</p></div>
 <div><span class="badge k-failed">Failed</span><p>It ran and did not pass.</p></div>
 <div><span class="badge k-none">Not backed</span><p>Nothing ran it.</p></div>
 <div><span class="badge k-none">Can't tell</span><p>A record needed to judge it could not be read.</p></div>
-<div><span class="badge k-failed">Mismatch</span><p>A subagent's report disagrees with its own record.</p></div>
+<div><span class="badge k-failed">Mismatch</span><p>A helper agent's report disagrees with its own record.</p></div>
 </div>
 </section>
 </aside>

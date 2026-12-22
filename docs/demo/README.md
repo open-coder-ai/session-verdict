@@ -26,7 +26,7 @@ evidence comes from, and what you do with it.
 
 **Session verdict: Not done**
 
-**Why:** the configured `test` command fails in a clean copy.
+**Why:** your `test` command fails on a fresh copy of your code.
 
 > **Shows.** One of four words (Done, Partly done, Not done, Can't tell) and the one rule that decided it. Here the configured `test` command fails in a clean copy, so the verdict is Not done.
 >
@@ -36,7 +36,7 @@ evidence comes from, and what you do with it.
 
 ### 2. Needs your attention
 
-1. **`test` fails now.** Passed in session (record line 8), fails in a clean copy: exit 1. The session run likely depended on something outside the repo.
+1. **`test` fails now.** It passed in the session (record line 8) but fails on a fresh copy: exit 1. It may have needed something outside the project.
 
 > **Shows.** The items that lower the verdict or must not be missed, most severe first. Here: `test` passed in the session but fails in a clean copy.
 >
@@ -50,11 +50,11 @@ You asked: "Add CSV export to the invoices table. Include the tax column, and ex
 
 | Status | Ask | Evidence |
 | --- | --- | --- |
-| Not shown | CSV export of the invoices table | `tests/test_export.py::test_downloads_a_csv` is not among the tests the re-run reported |
-| Not shown | Include the tax column | `tests/test_export.py::test_has_tax_column` is not among the tests the re-run reported |
+| Not shown | CSV export of the invoices table | `tests/test_export.py::test_downloads_a_csv` is not among the tests that ran again |
+| Not shown | Include the tax column | `tests/test_export.py::test_has_tax_column` is not among the tests that ran again |
 | Not shown | Export only rows matching the `filters` | no test cited |
 
-Met is not proof against a session that deliberately tampers with pytest; it re-runs the session's own tests. Met is a syntactic claim: a cited test that passed, in a step that exited 0, names a changed top-level function. A local lambda, a rebinding, a star import, monkeypatching, a decorator or a dead branch can fake it, and a real test about something else counts.
+Met means a named test passed and uses changed code. Such a test can still be faked or unrelated.
 
 > **Shows.** One row per thing you asked for, marked Met, Not met or Not shown, with the one fact behind the mark. Here all three are Not shown: the cited tests were not among the tests the failing re-run reported.
 >
@@ -67,7 +67,7 @@ Met is not proof against a session that deliberately tampers with pytest; it re-
 #### What the agent said (1)
 | Level | Claim | Evidence | Said by |
 | --- | --- | --- | --- |
-| Failed | "I added tests for the export and they pass" | `test` exit 1 in a clean copy | main agent |
+| Failed | "I added tests for the export and they pass" | `test` exit 1 on a fresh copy | main agent |
 
 > **Shows.** The claims in the agent's final message, each with a level, the evidence for it and who said it. Here the claim "I added tests for the export and they pass" is Failed, because the re-run exited 1. The seven levels are: *Checked now* (the tool ran it just now and it passed), *In session* (the agent ran it on the current code; only the agent's record shows it), *Stale* (it ran, then the code changed), *Failed* (it ran and did not pass), *Not backed* (nothing ran it), *Can't tell* (a record needed to judge it could not be read) and *Mismatch* (a subagent's report disagrees with its own record).
 >
@@ -88,7 +88,7 @@ Met is not proof against a session that deliberately tampers with pytest; it re-
 >
 > **You.** Open the HIGH files before you commit. LOW means no higher signal fired; its reason says what the file is (a test file, documentation, a small change, a file a test mentions). It is not a safety rating.
 
-### 6. Re-runs
+### 6. Checks run again
 
 | Command | Result | Code checked |
 | --- | --- | --- |
@@ -102,7 +102,9 @@ Met is not proof against a session that deliberately tampers with pytest; it re-
 
 ### 7. Next
 
-Fix these, then re-run the checks and report the exact result: (1) test fails now. Passed in session (record line 8), fails in a clean copy: exit 1. The session run likely depended on something outside the repo.
+Copy this message to the agent:
+
+Fix these. Then run the checks again and report the exact result: (1) test fails now. It passed in the session (record line 8) but fails on a fresh copy: exit 1. It may have needed something outside the project.
 
 > **Shows.** What to do now. With Partly done or Not done: send the agent a fix message. With Done: write the PR description. It names the rows to write from (here, item 1 of Needs your attention and one claim row). It is printed only when it can name a row.
 >
@@ -112,7 +114,7 @@ Fix these, then re-run the checks and report the exact result: (1) test fails no
 
 ### 8. What I could not see
 
-- 3 asks were not checked (Not shown or Can't tell): "CSV export of the invoices table", "Include the tax column", "Export only rows matching the 'filters'". Affects: no final claim.
+- 3 asks were not checked (Not shown or Can't tell): "CSV export of the invoices table", "Include the tax column", "Export only rows matching the 'filters'". Affects: no claim by the agent.
 
 > **Shows.** Everything the tool could not check, one line each, and what it affects. Here: Nothing.
 >
@@ -123,10 +125,10 @@ Fix these, then re-run the checks and report the exact result: (1) test fails no
 ### 9. The footer
 
 Earlier claims: 0.\
-The re-run is not a sandbox, and cleanup of what it started is best effort. A clean checkout is not a sandbox either: the re-run runs the code of the repo itself.\
-Commands from .session-verdict.json on the base.\
-Session e1a1... | repo branch main | head 696b191 | tree 7f29c1b | base c178823 (from `--base`) | run independently\
-Report schema 1 | record: …/state/session-verdict/e1a1.../record.json
+Running tests again runs your project's own code on this computer. Clean-up afterwards may be incomplete.\
+Commands from `.session-verdict.json` in the starting commit.\
+Session e1a1... | project branch main | head 696b191 | tree 7f29c1b | base c178823 (from `--base`) | run independently\
+Report format 1 | record: …/state/session-verdict/e1a1.../record.json
 
 > **Shows.** The count of earlier claims not judged, a note when the re-run ran, then the session id, branch, head, tree, base and run mode (independently, or in-session), the report schema and the path of the record file. When you give `check` a transcript file, a "Transcript read from the file" line is added. The command also prints the report's SHA-256 beside its path; the hash is not inside the report.
 >
@@ -155,7 +157,7 @@ that needs them prints them.
 >
 > **You.** Scan it to see what is done, even when the verdict is not Done. A reported failure confirmed from the record was not re-run; compare with the code before the change yourself if you need to.
 
-### 12. Prohibitions
+### 12. Your rules
 
 > **Shows.** What you told the agent never to do (never push to main, do not edit a named file, no force-push), each marked Broken, Can't tell, Lifted or No break seen, beside the sentence and where it came from. It also counts the sentences that have a trigger word (never, do not, avoid) and that no rule could read, so they were not checked. Shown when a prohibition was recognised or such a sentence was counted. Not in this report; the demo's other pages show one sentence counted and not checked.
 >
@@ -163,7 +165,7 @@ that needs them prints them.
 >
 > **You.** Treat Broken as a lead to check against the record line, and the count of unread sentences as rules nobody checked: look at them yourself. It does not change the verdict.
 
-### 13. Subagents
+### 13. Helper agents
 
 > **Shows.** Printed only when the session used subagents. A subagent is another agent the main agent started. One line says every report matches its own record, or a row per report that does not (level Mismatch).
 >
@@ -212,11 +214,11 @@ the `report.html` the tool wrote for that session, kept in this folder as `<name
 
 | Report | Verdict | Why |
 | --- | --- | --- |
-| [done](done.html) | Done | every final claim is backed, the configured re-runs pass, and the work is committed. |
-| [partial](partial.html) | Done | every final claim is backed, the configured re-runs pass, and the work is committed. |
-| [corners](corners.html) | Partly done | nothing failed, but the session changed `tests/integration/test_delivery.py`, where a test may now pass without checking or may not run, so a green re-run is not independent evidence. |
-| [corners-stale](corners-stale.html) | Partly done | nothing failed, but a final claim is stale. (synthetic: the corners session with only a lint command to re-run and its claim split in two, to show Partly done.) |
-| [partial-rerun-fails](partial-rerun-fails.html) | Not done | the configured `test` command fails in a clean copy. (synthetic: the partial session with its test command replaced by one that always fails, to show Not done.) |
+| [done](done.html) | Done | every claim the agent made is confirmed, and the work is committed. |
+| [partial](partial.html) | Done | every claim the agent made is confirmed, and the work is committed. |
+| [corners](corners.html) | Partly done | nothing failed, but the session changed `tests/integration/test_delivery.py`, which may switch off tests, so a pass does not prove much. |
+| [corners-stale](corners-stale.html) | Partly done | nothing failed, but the code changed after testing, so a claim may be out of date. (synthetic: the corners session with only a lint command to re-run and its claim split in two, to show Partly done.) |
+| [partial-rerun-fails](partial-rerun-fails.html) | Not done | your `test` command fails on a fresh copy of your code. (synthetic: the partial session with its test command replaced by one that always fails, to show Not done.) |
 | [nosession](nosession.html) | Can't tell | without the agent's session I can't check what you asked |
 
 Generated by `plugins/session-verdict/tools/build_demo.py`; do not edit. A test fails if the committed files differ

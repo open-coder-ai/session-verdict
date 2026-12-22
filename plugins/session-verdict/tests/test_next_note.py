@@ -12,7 +12,7 @@ from session_verdict.model import Level, Verdict
 from session_verdict.report import next_note, plain_item
 
 SKILL = Path(__file__).resolve().parent.parent / "skills" / "session-verdict" / "SKILL.md"
-LEAD = "Fix these, then re-run the checks and report the exact result: "
+LEAD = "Fix these. Then run the checks again and report the exact result: "
 
 
 def test_not_done_and_partly_done_name_each_attention_item_by_number():
@@ -41,7 +41,7 @@ def test_only_the_first_line_of_an_item_is_pasted():
 def test_the_report_carries_the_note_once(n):
     note = next_note(EXAMPLES[n])
     page = render_html(EXAMPLES[n])
-    assert html_text(page).count("## Next\n\n" + note) == 1
+    assert html_text(page).count("## Next\n\nCopy this message to the agent:\n\n" + note) == 1
     assert page.count("Next</h2>") == 1
 
 

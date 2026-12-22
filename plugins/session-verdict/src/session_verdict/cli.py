@@ -88,11 +88,10 @@ from .verdict import _paths as _shown_paths
 # the state folder and the report's session id when no session was read
 NO_SESSION = "no-session"
 NO_SESSION_WHY = "without the agent's session I can't check what you asked"
-_NO_SESSION_SEEN = ("No session was given, and none was found for this repo. A session that ran in a git worktree needs "
-                    "`--repo <worktree path>` or a transcript file path, and Claude Code deletes transcripts after 30 "
-                    "days by default (cleanupPeriodDays).")
-_NO_SESSION_NEXT = ("run it inside the agent's session, or pass `--session` with a session id or a transcript file "
-                    "path")
+_NO_SESSION_SEEN = ("No session was given, and none was found for this project. A session in a separate git "
+                    "folder needs `--repo <worktree path>` or a session file path. Claude Code deletes session "
+                    "files after 30 days by default (`cleanupPeriodDays`).")
+_NO_SESSION_NEXT = ("run it inside the agent's session, or pass `--session` with a session id or a file path")
 
 
 # the exit code of the terminal verdict (`session-verdict` with no arguments, or `verdict`): 0 only for Done. 1 is git
@@ -409,9 +408,8 @@ def _no_session_text(agent: str) -> tuple[str, str]:
     """
     if agent == CLAUDE:
         return _NO_SESSION_SEEN, _NO_SESSION_NEXT
-    missing = (f"No {agent} session was read: the reader for {agent} is not witnessed (basis: reader not witnessed), "
-               "so its session format is unverified and nothing in its sessions was judged.")
-    return missing, f"use a {agent} reader once a real session has been read; this check reports the repo only"
+    missing = (f"No {agent} session was read. Nobody has seen the {agent} reader work on a real session.")
+    return missing, f"use a {agent} reader once a real session has been read; this check looks at files only"
 
 
 def without_session(decision: Decision, missing: str, why_not: str | None = None,
@@ -607,7 +605,7 @@ def _attribution(side: _Side, timeline: Timeline, judged: Judged) -> Attribution
         side.unsafe = exc
     except GitError as exc:
         gap = lookup_failed_gap("attribution_failed",
-                                f"Changes with no agent record were not looked for: {untrusted(exc)}.")
+                                f"The check did not look for changes by others: {untrusted(exc)}.")
         return Attribution((), (), None, (gap,))
     return Attribution((), (), None, ())
 
@@ -655,9 +653,8 @@ def _extra_gaps(side: _Side, timeline: Timeline, judged: Judged, differs: bool,
     gaps += global_ignore_gaps(timeline, global_ignore())
     unread = untracked_unread()
     if unread:
-        gaps.append(Gap("untracked_unread", f"{unread} untracked file(s) were counted as changed without being read: "
-                                            "together they are past the byte budget for one check, so their lines "
-                                            "are not compared.", (), None))
+        gaps.append(Gap("untracked_unread", (f"{unread} new file(s) not added to git were too big to read. They count "
+                                            "as changed."), (), None))
     return tuple(gaps)
 
 

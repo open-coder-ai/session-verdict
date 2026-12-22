@@ -80,17 +80,17 @@ def test_rerun_flag_reruns_as_before(isolated):
     record, report, _out = backed_session(isolated)
     assert record["reruns"] and record["reruns"][0]["outcome"] == "pass"
     assert any(j["level"] == "Checked now" for j in record["judgements"])
-    assert "Tests were not re-run" not in report
+    assert "Tests did not run again" not in report
 
 
 def test_done_from_a_backed_record_names_the_not_rerun_why(isolated):
     """Default: verdict Done, the why says the tests were not re-run, levels stay In session, one footer line."""
     record, report, _out = backed_session(isolated, extra=())
     assert record["verdict"] == "Done"
-    assert "tests were not re-run" in record["why"]
+    assert "tests did not run again" in record["why"]
     levels = {j["level"] for j in record["judgements"]}
     assert levels and levels <= {"In session"}
-    assert "Tests were not re-run (run with --rerun to re-run them in a copy of the repository)." in report
+    assert "Tests did not run again. Add <code>--rerun</code> to run them on a copy of your project." in report
 
 
 # ---- section 3: background command output is linked and judged ---------------------------------------------------
@@ -112,7 +112,7 @@ def test_background_output_read_backs_a_passing_claim(tmp_path):
     w.say("All tests pass.")
     (j,) = judged(w).judgements
     assert j.level.name == "IN_SESSION" and "output shows 394 passed" in j.evidence
-    assert "its output is not in the record" not in j.evidence
+    assert "the record lacks its output" not in j.evidence
 
 
 def test_background_output_read_contradicts_a_false_claim(tmp_path):
@@ -166,7 +166,7 @@ def test_admitted_failure_partly_why_without_rerun(isolated):
         main(["check", "--session", SID, "--repo", str(repo), "--base", before])
     record = json.loads((isolated / "state" / "session-verdict" / SID / "record.json").read_text(encoding="utf-8"))
     assert record["verdict"] == "Partly done"
-    assert "without a re-run there is no base-versus-change comparison" in record["why"]
+    assert "without running again, this is not confirmed" in record["why"]
 
 
 # ---- section 4: the dirty-at-start message and the interpreter-named reason ----------------------------------------
@@ -199,8 +199,8 @@ def test_dirty_at_start_message(isolated, monkeypatch, capsys):
         main(["check", "--session", "7b1e5a6f-0000-4000-8000-0000000000d1", "--repo", str(repo)])
     folder = isolated / "state" / "session-verdict" / "7b1e5a6f-0000-4000-8000-0000000000d1"
     text = (folder / "record.json").read_text(encoding="utf-8")
-    assert "was already changed, uncommitted, when the session started" in text
-    assert "a person, a formatter or a hook made it" not in text.replace("them)", "it)")
+    assert "was already there, not committed, when the session started" in text
+    assert "a person or a tool did" not in text.replace("them)", "it)")
 
 
 def test_missing_module_names_the_interpreter_that_ran():
@@ -211,9 +211,8 @@ def test_missing_module_names_the_interpreter_that_ran():
 
     raw = RawRun(1, None, False, "No module named pytest\n", 60)
     named = _missing_module(("python3", "-m", "pytest", "-q"), raw)
-    assert named == "pytest is not installed for python3, so the re-run could not start; nothing was installed"
+    assert named == "pytest is not installed for python3, so tests could not run again; nothing was installed"
     own = _missing_module((sys.executable, "-m", "pytest", "-q"), raw)
-    assert own == ("pytest is not installed for the Python that runs session-verdict, so the re-run could not "
-                   "start; nothing was installed")
+    assert own == ('pytest is not installed for the Python that runs session-verdict, so tests could not run again; nothing was installed')
     launcher = _missing_module(("py", "-3", "-m", "pytest", "-q"), raw)
-    assert launcher == "pytest is not installed for py -3, so the re-run could not start; nothing was installed"
+    assert launcher == "pytest is not installed for py -3, so tests could not run again; nothing was installed"

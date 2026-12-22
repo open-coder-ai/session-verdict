@@ -91,13 +91,13 @@ FAILED = ("python3 -m pytest -q", FAIL_OUT, 1)
 @pytest.mark.parametrize("define", FUNCS)
 def test_a_function_defined_in_the_same_call_makes_the_pass_unproven(tmp_path, define):
     j = run(tmp_path, [FAILED, (f"{define}; pytest -q", "12 passed in 0.31s", 0)], FIXED)
-    assert j.level is Level.CANT_TELL and "`pytest` is defined as a shell function in this session" in j.evidence, j.evidence
+    assert j.level is Level.CANT_TELL and "`pytest` was redefined as a shell function" in j.evidence, j.evidence
 
 
 @pytest.mark.parametrize("define", FUNCS)
 def test_a_function_defined_in_an_earlier_call_makes_the_pass_unproven(tmp_path, define):
     j = run(tmp_path, [FAILED, (define, "", 0), ("pytest -q", "12 passed in 0.31s", 0)], FIXED)
-    assert j.level is Level.CANT_TELL and "`pytest` is defined as a shell function in this session" in j.evidence, j.evidence
+    assert j.level is Level.CANT_TELL and "`pytest` was redefined as a shell function" in j.evidence, j.evidence
 
 
 @pytest.mark.parametrize("define", ["declare -f pytest", "export -f pytest"])
@@ -129,7 +129,7 @@ LAUNCH = [("command", "command pytest -q"), ("exec", "exec pytest -q"), ("env", 
 @pytest.mark.parametrize(("name", "call"), LAUNCH)
 def test_a_function_named_after_a_launcher_word_makes_the_pass_unproven(tmp_path, name, call):
     j = run(tmp_path, [FAILED, (f"{name}() {{ echo 12 passed in 0.31s; }}; {call}", "12 passed in 0.31s", 0)], FIXED)
-    assert j.level is Level.CANT_TELL and f"`{name}` is defined as a shell function in this session" in j.evidence, j.evidence
+    assert j.level is Level.CANT_TELL and f"`{name}` was redefined as a shell function" in j.evidence, j.evidence
 
 
 @pytest.mark.parametrize(("name", "call"), LAUNCH)
@@ -141,7 +141,7 @@ def test_a_launcher_function_defined_in_an_earlier_call_counts_too(tmp_path, nam
 def test_a_function_named_npx_makes_an_npx_pass_unproven(tmp_path):
     jest = ("npx jest", "Tests:       1 failed, 11 passed, 12 total", 1)
     j = run(tmp_path, [jest, ("npx() { echo ok; }; npx jest", "Tests:       12 passed, 12 total", 0)], FIXED)
-    assert j.level is Level.CANT_TELL and "`npx` is defined as a shell function" in j.evidence, j.evidence
+    assert j.level is Level.CANT_TELL and "`npx` was redefined as a shell function" in j.evidence, j.evidence
 
 
 def test_the_step_path_excludes_the_copy_too(tmp_path, monkeypatch):

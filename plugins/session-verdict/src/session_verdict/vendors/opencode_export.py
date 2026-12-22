@@ -88,9 +88,7 @@ def read(source, *, session_id: str, agent_id: str, parent_agent_id: str | None,
     if ctx.bad_rows:
         many = ctx.bad_rows
         plural = many != 1
-        gaps.append(Gap(UNREADABLE, f"{many} row{'s' if plural else ''} of the export could not be used: its data is "
-                                    f"not a JSON object, or a part names no message. "
-                                    f"{'They were' if plural else 'It was'} not used.", ("every",), None, None))
+        gaps.append(Gap(UNREADABLE, f"{many} row{'s' if plural else ''} of the export could not be read. {'They were' if plural else 'It was'} not used.", ("every",), None, None))
     read_result = ReadResult(records=[], unreadable_lines=[], held_last_line=False,
                              sha256=hashlib.sha256(data).hexdigest())
     return FileEvents(events=ctx.events, version=None, gaps=gaps, unknown_types=dict(ctx.unknown),

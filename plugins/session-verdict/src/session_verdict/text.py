@@ -263,11 +263,16 @@ def untrusted(value) -> str:
     return redact(scrub(str(value))[0])
 
 
-def quote(text: str, limit: int = 80) -> str:
-    """Quote text with control characters removed, cut to limit characters including the ellipsis."""
+def quote(text: str, limit: int = 80, words: bool = False) -> str:
+    """Quote text with control characters removed, cut to limit characters including the ellipsis.
+
+    `words` cuts before a word that does not fit whole, when the text has a space to cut at."""
     text = _CONTROL.sub("", text.replace("\t", " "))
     if len(text) > limit:
-        text = text[: limit - 3] + "..."
+        kept = text[: limit - 3]
+        if words and not text[limit - 3].isspace() and " " in kept:
+            kept = kept.rsplit(" ", 1)[0]
+        text = kept.rstrip(" .,;:") + "..." if words else kept + "..."
     return f'"{text}"'
 
 

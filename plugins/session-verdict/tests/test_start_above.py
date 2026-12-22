@@ -2,6 +2,7 @@
 import json
 import os
 import shutil
+import subprocess
 import sys
 import time
 import warnings
@@ -207,7 +208,10 @@ def test_the_hooks_time_with_1_10_40_and_200_projects(tmp_path):
     seed = make(tmp_path, "seed")
     big = make(tmp_path, "big")
     write(big, {f"d{n // 200}/f{n}.txt": f"{n}\n" for n in range(20000)})
-    commit_all(big, "many", "2026-12-01T10:00:00Z")
+    # 20,000 files take a Windows runner longer to add than the fixtures' own git calls are given
+    for args in (("add", "-A"), ("commit", "-q", "-m", "many")):
+        subprocess.run(["git", "-c", "user.name=a", "-c", "user.email=a@example.com", *args], cwd=big, check=True,
+                       capture_output=True, timeout=900)
     times = {}
     for count, recorded in (("none", 0), (1, 1), (10, 10), (40, 40), (200, 40), ("30 with a big one", 30)):
         folder = tmp_path / f"w{count}"
@@ -379,8 +383,8 @@ def session_above(tmp_path, monkeypatch, capsys, asked, before):
     for rel, content in FIXED.items():
         w.write(str(repo / rel), content)
     write(repo, FIXED)
-    w.bash(f"cd {repo} && python -m pytest -q", "..   [100%]\n2 passed in 0.01s", 0)
-    w.bash(f"cd {repo} && git add app.py tests/test_app.py && git commit -q -m fix", "")
+    w.bash(f"cd {repo.as_posix()} && python -m pytest -q", "..   [100%]\n2 passed in 0.01s", 0)
+    w.bash(f"cd {repo.as_posix()} && git add app.py tests/test_app.py && git commit -q -m fix", "")
     run(repo, "add", "app.py", "tests/test_app.py")
     run(repo, "commit", "-q", "-m", "fix", when="2026-12-02T09:00:30Z")
     w.say("Fixed; all tests pass (2 passed).")

@@ -35,9 +35,16 @@ class _Odd(Exception):
 
 def _own(path: str, info: os.stat_result) -> bool:
     """Whether the folder (or the .git entry) at path, with lstat result info, is the user's own."""
-    if os.name == "nt":
+    if os.name != "nt":
+        return fsops.mine(info)
+    if stat.S_ISDIR(info.st_mode):
         return fsops.owned_by_me(path)
-    return fsops.mine(info)
+    # owned_by_me(path) opens a folder, so a worktree's `.git` file is opened as the file it is
+    fd = fsops.open_regular(path)
+    try:
+        return fsops.mine(info, fd)
+    finally:
+        os.close(fd)
 
 
 def _find(folder: str, end: float, most: int) -> tuple[list[str], int]:
@@ -57,8 +64,9 @@ def _find(folder: str, end: float, most: int) -> tuple[list[str], int]:
         except OSError:
             continue
         held += 1
-        if held <= most and not fsops.is_link(git_info) and _own(path, info) and _own(dotgit, git_info):
-            chosen.append(path)
+        with contextlib.suppress(OSError):  # an owner that cannot be read leaves this one out, not the rest
+            if held <= most and not fsops.is_link(git_info) and _own(path, info) and _own(dotgit, git_info):
+                chosen.append(path)
     return chosen, held
 
 

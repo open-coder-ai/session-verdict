@@ -156,7 +156,8 @@ def _scenario(name: str, out: Path) -> None:
 GUIDE_FROM = "partial-rerun-fails"  # the demo report that prints the most sections
 GUIDE = HERE / "guide.html"
 README = HERE / "demo_readme.md"
-_HEAD = re.compile(r'<h2 class="th">([^<]*)</h2>')
+# one block of the report: its heading and its body
+_SECTION = re.compile(r'^<div class="tsec"[^>]*><h2 class="th">([^<]*)</h2>(.*?)</div>$', re.MULTILINE | re.DOTALL)
 
 
 def _guide(report: str) -> str:
@@ -166,13 +167,16 @@ def _guide(report: str) -> str:
     page = template
     body = report[report.index('<div class="verdict">'):report.index("</main>")]
     parts = [("verdict", re.search(r'<div class="verdict">.*?</div>', body).group(0))]
-    sections = [m.group(0) for m in re.finditer(r'^<div class="tsec"[^>]*>.*</div>$', body, re.MULTILINE)]
-    for html_part in sections:
-        name = re.sub(r" \(\d+\)$", "", _HEAD.search(html_part).group(1))
-        parts.append((name, html_part))
+    gold = re.search(r'<section class="gold">.*?</section>', body, re.DOTALL)
+    if gold:
+        parts.append(("Do this next", gold.group(0)))
+    sections: dict[str, list[str]] = {}
+    for m in _SECTION.finditer(body):
+        sections.setdefault(_MD_COUNT.sub("", html.unescape(m.group(1))), []).append(m.group(0))
+    parts += [(name, "\n".join(found)) for name, found in sections.items()]
     parts.append(("footer", re.search(r'<div class="foot">.*?\n</div>', body, re.DOTALL).group(0)))
-    rail = re.search(r'<aside class="rail">.*?</aside>', report, re.DOTALL).group(0)
-    parts.append((_HEAD.search(rail.replace('class="label"', 'class="th"')).group(1), rail))
+    key = re.search(r'<details class="key">.*?</details>', report, re.DOTALL).group(0)
+    parts.append((re.search(r"<summary>(.*?)</summary>", key).group(1), key.replace("<details ", "<details open ")))
     shown = {name for name, _ in parts}
     rows, number = [], 0
     for at, (name, piece) in enumerate(parts):
@@ -194,11 +198,14 @@ def _guide(report: str) -> str:
     return page
 
 
-_MD_COUNT = re.compile(r" \(\d+\)$")
+_MD_COUNT = re.compile(r" \(\d+(?: of \d+)?\)$")
 # the columns of a section whose rows are laid out as tagged lines (div.trow) in the page
 _ROW_COLUMNS = {"What you asked": ("Status", "Ask", "Evidence"),
-                "What the agent said": ("Level", "Claim", "Evidence", "Said by"),
-                "Read before you commit": ("Risk", "File", "Why")}
+                "What it said": ("Level", "Claim", "Evidence", "Said by"),
+                "Read before you commit": ("Risk", "File", "Why"),
+                "Actions claimed": ("Level", "Action", "Evidence"),
+                "Your rules": ("Status", "Rule", "Evidence"),
+                "Rules of yours that were broken": ("Status", "Rule", "Evidence")}
 
 
 def _md_inline(raw: str) -> str:
@@ -217,10 +224,11 @@ def _md_body(heading: str, body: str) -> str:
     """A section's HTML body as Markdown: its lists, tables, tagged rows and paragraphs, in page order."""
     name = _MD_COUNT.sub("", heading)
     out = []
-    for m in re.finditer(r"<(ol|ul)>(.*?)</\1>|<table>(.*?)</table>|((?:<div class=\"trow\">.*?</div>)+)|<p>(.*?)</p>",
-                         body, re.DOTALL):
+    for m in re.finditer(r"<(ol|ul)(?: class=\"facts\")?>(.*?)</\1>|<table>(.*?)</table>"
+                         r"|((?:<div class=\"trow\">.*?</div>)+)|<p(?: class=\"(?:lv|step)\")?>(.*?)</p>",
+                         body.replace('<span class="why">', " <span>").replace("<br>", " "), re.DOTALL):
         if m.group(1):
-            items = re.findall(r"<li>(.*?)</li>", m.group(2), re.DOTALL)
+            items = re.findall(r"<li[^>]*>(.*?)</li>", m.group(2), re.DOTALL)
             lines = []
             for n, item in enumerate(items, 1):
                 text, _, block = item.partition("<pre>")
@@ -238,7 +246,7 @@ def _md_body(heading: str, body: str) -> str:
             rows = []
             for row in re.findall(r'<div class="trow">(.*?)</div>', m.group(4), re.DOTALL):
                 cells = [_md_inline(c) for c in re.findall(r"<span[^>]*>(.*?)</span>", row, re.DOTALL)]
-                if name == "What the agent said":  # the page joins the evidence and who said it with a dot
+                if name == "What it said":  # the page joins the evidence and who said it with a dot
                     evidence, _, said_by = cells[2].rpartition(" \u00b7 ")
                     cells[2:] = [evidence, said_by]
                 rows.append(cells)
@@ -249,14 +257,21 @@ def _md_body(heading: str, body: str) -> str:
 
 
 def md_parts(page: str) -> list[tuple[str, str | tuple[str, str]]]:
-    """The report page in print order as (callout name, Markdown): the verdict lines, each section as (its heading as
-    printed, its Markdown body), then the footer."""
+    """The report page in print order as (callout name, Markdown): the verdict lines, the next step, each section as
+    (its heading as printed, its Markdown body), then the footer. Blocks under one heading (the claims) are one part."""
     body = page[page.index('<div class="verdict">'):page.index("</main>")]
-    tag = re.search(r'<span class="vtag [^"]*">(.*?)</span><span class="vline">(.*?)</span>', body)
+    tag = re.search(r'<span class="vtag [^"]*">(.*?)</span><span class="vline"[^>]*>(.*?)</span>', body)
     parts = [("verdict", f"**Session verdict: {_md_inline(tag.group(1))}**\n\n**Why:** {_md_inline(tag.group(2))}")]
-    for section in re.finditer(r'^<div class="tsec"[^>]*><h2 class="th">([^<]*)</h2>(.*)</div>$', body, re.MULTILINE):
+    gold = re.search(r'<section class="gold"><h2 class="gh">(.*?)</h2>(.*?)</section>', body, re.DOTALL)
+    if gold:
+        parts.append(("Do this next", (gold.group(1), _md_body(gold.group(1), gold.group(2)))))
+    sections: dict[str, list[tuple[str, str]]] = {}
+    for section in _SECTION.finditer(body):
         heading = html.unescape(section.group(1))
-        parts.append((_MD_COUNT.sub("", heading), (heading, _md_body(heading, section.group(2)))))
+        sections.setdefault(_MD_COUNT.sub("", heading), []).append((heading, _md_body(heading, section.group(2))))
+    for name, found in sections.items():
+        heading = found[0][0] if len(found) == 1 else name
+        parts.append((name, (heading, "\n\n".join(text for _, text in found))))
     foot = re.search(r'<div class="foot">(.*?)\n</div>', body, re.DOTALL).group(1)
     parts.append(("footer", "\\\n".join(_md_inline(line) for line in re.findall(r"<div>(.*?)</div>", foot))))
     return parts
@@ -319,7 +334,7 @@ def build(out: Path) -> None:
         _scenario(name, out)
         page = (out / f"{name}.html").read_text(encoding="utf-8")
         # the verdict and its one-line reason, exactly as the report page wrote them (already escaped)
-        tag = re.search(r'<span class="vtag [^"]*">(.*?)</span><span class="vline">(.*?)</span>', page)
+        tag = re.search(r'<span class="vtag [^"]*">(.*?)</span><span class="vline"[^>]*>(.*?)</span>', page)
         note = f"<p><em>{VARIANTS[name]}</em></p>" if name in VARIANTS else ""
         rows.append(f"| [{demo_text.cell(name)}]({name}.html) | {demo_text.cell(_md_inline(tag.group(1)))} | "
                     f"{demo_text.cell(_md_inline(tag.group(2)))}"

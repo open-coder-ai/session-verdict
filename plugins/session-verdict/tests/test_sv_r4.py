@@ -45,7 +45,7 @@ def test_an_in_session_check_with_a_late_base_is_cant_tell_and_says_the_session_
     printed, record, text = in_session(tmp_path, monkeypatch, capsys, repo)
     assert printed.startswith(f"Session verdict: {Verdict.CANT_TELL.value}\n")
     why = next(line for line in printed.splitlines() if line.startswith("Why: "))
-    assert REOPENED in why and NEW_SESSION in why and "Done" not in why
+    assert REOPENED[0].upper() + REOPENED[1:] in why and NEW_SESSION in why and "Done" not in why
     assert record["verdict"] == Verdict.CANT_TELL.value and "session_reopened" in codes(record)
     assert f"`{source}` start" in text
 
@@ -72,7 +72,7 @@ def test_a_transcript_that_carries_an_earlier_session_id_is_cant_tell_even_with_
     carry_earlier_id(done_session(tmp_path, repo))
     printed, record, text = in_session(tmp_path, monkeypatch, capsys, repo)
     assert printed.startswith("Session verdict: Can't tell\n")
-    assert REOPENED in printed and NEW_SESSION in printed
+    assert REOPENED[0].upper() + REOPENED[1:] in printed and NEW_SESSION in printed
     assert "session_reopened" in codes(record) and f"`{EARLIER}`" in text
 
 

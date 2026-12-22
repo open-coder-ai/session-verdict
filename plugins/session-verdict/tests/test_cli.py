@@ -120,7 +120,7 @@ def test_in_session_prints_four_lines(tmp_path, capsys, monkeypatch):
     report = report_text(Path(lines[2][8:]))
     assert report.startswith("# Session verdict: Done\n\n**Why:** " + lines[1][5:] + "\n")
     # the cut-off: only the report before the checker's call is judged
-    assert "## What the agent said (1)" in report and '"All 3 tests pass"' in report and "migration" not in report
+    assert "## What it said (1)" in report and '"All 3 tests pass"' in report and "migration" not in report
     assert "run in-session" in report
 
 
@@ -164,7 +164,7 @@ def test_child_mapping_merges_export(tmp_path, capsys):
     assert check_main(repo, "--child", f"{CHILD}={export}") == 0
     report = report_text(state(tmp_path).joinpath("report.html"))
     record = json.loads(state(tmp_path).joinpath("record.json").read_text(encoding="utf-8"))
-    assert "| In session | " in report and "repeated from linked session 01ch..." in report
+    assert "| Seen in the session | " in report and "repeated from linked session 01ch..." in report
     assert "record not read" not in report and "--child" not in report
     actors = {e["actor"] for e in record["events"]}
     assert "child_session" in actors
@@ -806,7 +806,7 @@ def test_git_failing_is_a_gap_and_a_written_verdict(tmp_path, monkeypatch, capsy
     _failing_git(monkeypatch, fail)
     assert check_main(repo) == 0
     report = report_text(state(tmp_path).joinpath("report.html"))
-    assert report.startswith("# Session verdict: Can't tell\n\n**Why:** git could not run on the project, so nothing was checked.")
+    assert report.startswith("# Session verdict: Can't tell\n\n**Why:** Git could not run on the project, so nothing was checked.")
     assert f"- Git could not run on the project (git rev-parse {why}). Affects: every claim. Next: check that git " \
            "runs in the project, then check again." in flat(report)
     assert "Traceback" not in capsys.readouterr().err
@@ -857,7 +857,7 @@ def test_report_ranks_the_changed_files_in_both_outputs(tmp_path, capsys):
 
 # SV-P4c: no session given and none found for this repo
 
-NO_SESSION_WHY = "without the agent's session I can't check what you asked"
+NO_SESSION_WHY = "Without the agent's session I can't check what you asked"
 NO_SESSION_DIR = ("state", "session-verdict", "no-session")
 
 
@@ -937,7 +937,7 @@ def test_a_verdict_above_cant_tell_is_refused_without_a_session(above):
     from session_verdict.cli import without_session
     from session_verdict.verdict import Decision
     decided = without_session(Decision(above, "all good.", (), ()), "No session.")
-    assert decided.verdict is Verdict.CANT_TELL and decided.why == NO_SESSION_WHY
+    assert decided.verdict is Verdict.CANT_TELL and decided.why == NO_SESSION_WHY[0].lower() + NO_SESSION_WHY[1:]
 
 
 def test_no_session_with_a_failing_rerun_is_not_done_whether_or_not_a_session_was_read(tmp_path):
@@ -946,7 +946,7 @@ def test_no_session_with_a_failing_rerun_is_not_done_whether_or_not_a_session_wa
     assert run_no_session(repo) == 0
     report = no_session_report(tmp_path)
     assert report.startswith("# Session verdict: Not done\n")
-    assert "your `test` command fails on a fresh copy" in report and "exit 1" in report
+    assert "Your `test` command fails on a fresh copy" in report and "exit 1" in report
     assert "## Read before you commit" in report and "`new_feature.py`" in report
 
 
@@ -1037,7 +1037,7 @@ def test_session_may_be_a_transcript_file_path_and_the_report_names_the_file(tmp
     assert main(["check", "--session", str(path), "--repo", str(repo), "--base", sha(repo)]) == 0
     [folder] = path_folders(tmp_path)
     report = report_text(tmp_path / "state" / "session-verdict" / folder / "report.html")
-    assert report.startswith("# Session verdict: Done\n") and "## What the agent said (1)" in report
+    assert report.startswith("# Session verdict: Done\n") and "## What it said (1)" in report
     assert "Session record read from the file" in flat(report) and SID in report
     assert "read from the file" not in report.split("## What I could not see")[1].split("\n---\n")[0]
 

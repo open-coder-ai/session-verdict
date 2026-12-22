@@ -35,7 +35,7 @@ def test_the_why_line_is_the_reason_the_report_shows(tmp_path, capsys):
     assert check_main(repo) == 0
     why = lines_of(capsys)[1].removeprefix("Why: ")
     assert report_text(state(tmp_path) / "report.html").split("\n")[2] == f"**Why:** {why}"
-    assert why == "every claim the agent made is confirmed, and the work is committed."
+    assert why == "Every claim the agent made is confirmed, and the work is committed."
 
 
 def test_a_cant_tell_prints_its_reason(tmp_path, capsys):
@@ -44,7 +44,7 @@ def test_a_cant_tell_prints_its_reason(tmp_path, capsys):
     assert main(["check", "--repo", str(repo), "--base", sha(repo)]) == 0
     lines = lines_of(capsys)
     assert lines[0] == "Session verdict: Can't tell"
-    assert lines[1] == "Why: without the agent's session I can't check what you asked"
+    assert lines[1] == "Why: Without the agent's session I can't check what you asked"
     assert len(lines) == 4
 
 
@@ -73,7 +73,7 @@ def test_the_same_record_and_repo_give_byte_identical_pages(tmp_path):
 
 
 @pytest.mark.parametrize(("raw", "shown"), [
-    ("plain `test` fails", "plain `test` fails"),
+    ("plain `test` fails", "Plain `test` fails"),
     (f"the `{SECRET}` command fails", None),
     ("a\u202eb\u2066c\u200bd", "abcd"),
     ("a\x1b[31mb\x00c\x9bd", "a\\x1b[31mb\\x00c\\x9bd"),

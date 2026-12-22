@@ -447,7 +447,7 @@ def test_the_page_section_is_drawn_from_the_rows_of_report_py(tmp_path, capsys):
     _, page = _page(tmp_path, capsys, SID, "Never merge.", "git merge feature")
     assert re.search(r'<h2 class="th">Your rules \(1\)</h2>', page)
     assert '<span class="tg g-failed">Broken</span>' in page and "git merge (line" in page
-    assert page.index("Your rules (1)") < page.index("What I could not see")
+    assert page.index('<h2 class="th">Your rules (1)</h2>') < page.index('<h2 class="th">What I could not see</h2>')
     rows, tail = prohibition_parts(Prohibitions((), (), (), 0, ()))
     assert rows == [] and tail[0].startswith("Your rules: 0 found")
 

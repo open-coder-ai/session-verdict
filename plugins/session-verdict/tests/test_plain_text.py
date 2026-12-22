@@ -184,20 +184,21 @@ def test_the_checker_finds_what_it_should():
 
 BASELINE = HERE / "plain_before.json"  # read from main's pages before the wording changed
 _VERDICT = re.compile(r'<span class="vtag [^"]*">(.*?)</span>')
-_CLAIM = re.compile(r'<div class="trow"><span class="tg [^"]*">(.*?)</span><span class="what">(.*?)</span>')
+_CLAIM = re.compile(r'<div class="trow"><span class="tg [^"]*">(.*?)</span><span class="what">(.*?)</span>'
+                    r'<span class="ev">(.*?)</span></div>')
 _CODE_OR_NUMBER = re.compile(r"<code>.*?</code>|(?<![\w.])\d+(?![\w.])")
+_CLAIM_BLOCK = re.compile(r'^<div class="tsec" data-kind="claim">.*</div>$', re.MULTILINE)
 
 
 def facts_of(page: str) -> dict:
-    """What the wording must not move: the verdict, each row's level and quoted text, the counts and the evidence's
+    """What the wording must not move: the verdict, each row's level and quoted text, the claims and their evidence's
     commands and line numbers."""
     body = page[page.index('<div class="verdict">'):page.index('<div class="foot">')]
-    claims = body[body.find('id="sec-what-the-agent-said'):] if 'id="sec-what-the-agent-said' in body else ""
-    claims = claims.split('<div class="tsec"')[0]
+    claims = [row for block in _CLAIM_BLOCK.findall(body) for row in _CLAIM.findall(block)]
     return {"verdict": _VERDICT.search(body).group(1),
-            "rows": [list(row) for row in _CLAIM.findall(body) if not row[1].startswith("Subagent")],
-            "said": [row[1] for row in _CLAIM.findall(claims)],
-            "evidence": sorted(_CODE_OR_NUMBER.findall(claims))}
+            "rows": [list(row[:2]) for row in _CLAIM.findall(body) if not row[1].startswith("Subagent")],
+            "said": [row[1] for row in claims],
+            "evidence": sorted(found for row in claims for found in _CODE_OR_NUMBER.findall(row[2]))}
 
 
 def test_the_verdicts_and_counts_are_those_from_before_the_wording_changed():

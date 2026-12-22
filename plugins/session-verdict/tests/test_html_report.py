@@ -63,8 +63,7 @@ def test_self_contained_no_script_no_network(n):
                 or (a[1] == "href" and not (a[2] or "").startswith("#"))]
     assert not re.search(r"https?://|url\(|@import", page)
     assert "Content-Security-Policy" in page and "__" not in page
-    assert "font-family" in page and page.index('"Outfit"') < page.index("system-ui")
-    assert page.index('"IBM Plex Mono"') < page.index("ui-monospace")
+    assert "font-family" in page and "--sans:Arial" in page and "--mono:ui-monospace" in page
     assert "prefers-color-scheme: dark" in page
 
 
@@ -81,13 +80,17 @@ def test_the_variants_are_all_checked():
 
 
 def test_sections_in_a_fixed_order_and_omitted_when_empty():
-    order = ["Completed", "Needs your attention", "What you asked", "What the agent said", "Read before you commit",
-             "Checks run again", "Helper agents", "Next", "What I could not see"]
+    order = ["In short", "What was completed", "Needs your attention", "A note for you", "Gaps that affect a claim", "Next", "What you asked",
+             "What it said", "Files the agent edited", "Read before you commit", "Helper agents", "What passed",
+             "Checks run again", "What failed", "Checks run again", "Helper agents", "What I could not see"]
     quiet = variants()["nothing-to-say"]
     for o in (EXAMPLES[1], EXAMPLES[2], EXAMPLES[3], EXAMPLES[4], quiet):
-        titles = [re.sub(r" \(\d+\)", "", t) for t in re.findall(r'<h2 class="th">(.*?)</h2>', render_html(o))]
-        assert titles == sorted(titles, key=order.index) and titles[-1] == "What I could not see"
-    assert re.findall(r'<h2 class="th">(.*?)</h2>', render_html(quiet)) == ["What I could not see"]
+        titles = [re.sub(r" \([^()]*\)$", "", t) for t in re.findall(r'<h2 class="th">(.*?)</h2>', render_html(o))]
+        at = 0
+        for title in titles:
+            at = order.index(title, at)  # ValueError: a heading out of its group's place
+        assert titles[-1] == "What I could not see"
+    assert re.findall(r'<h2 class="th">(.*?)</h2>', render_html(quiet)) == ["In short", "What I could not see"]
 
 
 def test_no_shortcuts_section_and_no_unbuilt_sections():
@@ -104,7 +107,7 @@ def test_no_shortcuts_section_and_no_unbuilt_sections():
 def test_verdict_tag_and_one_line():
     page = render_html(EXAMPLES[2])
     assert '<span class="vtag v-not">Not done</span>' in page
-    assert 'class="vline">your <code>test</code> command fails on a fresh copy of your code.</span>' in page
+    assert 'class="vline">Your <code>test</code> command fails on a fresh copy of your code.</span>' in page
     assert 'class="tg g-failed">Failed</span>' in page and 'class="tg g-none">Not backed</span>' in page
 
 
@@ -148,7 +151,7 @@ def test_a_stray_double_star_is_text_not_bold():
 
 def test_markdown_escapes_are_shown_as_the_character():
     page = render_html(replace(EXAMPLES[1], decision=replace(EXAMPLES[1].decision, why="a \\<b> \\[c\\] \\\\d")))
-    assert "a &lt;b&gt; [c] \\d" in page
+    assert "A &lt;b&gt; [c] \\d" in page
 
 
 def test_read_first_tags_use_the_demo_classes_and_are_capped():

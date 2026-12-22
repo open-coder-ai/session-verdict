@@ -191,7 +191,7 @@ def test_could_not_see_always_present_and_empty_sections_omitted():
     o = replace(EXAMPLES[4], judgements=(), decision=replace(EXAMPLES[4].decision, could_not_see=()))
     text = render(o)
     assert "## What I could not see\n\nNothing.\n\n---\n" in text
-    for header in ("## Needs your attention", "## What the agent said", "## Checks run again", "## Helper agents"):
+    for header in ("## Needs your attention", "## What it said", "## Checks run again", "## Helper agents"):
         assert header not in text
 
 
@@ -251,7 +251,7 @@ def test_untrusted_footer_and_rerun_values_are_plain():
 
 # redaction stays inside its value
 
-_SECTIONS = ("## Needs your attention", "## What the agent said (3)", "## Checks run again", "## Helper agents (1)",
+_SECTIONS = ("## Needs your attention", "## What it said (3)", "## Checks run again", "## Helper agents (1)",
              "## What I could not see", "\n---\n")
 
 
@@ -262,7 +262,7 @@ def _cells(row: str) -> list[str]:
 
 def _rows(text: str) -> list[str]:
     """The claims rows."""
-    table = text.split("## What the agent said")[1].split("\n\n")[1]
+    table = text.split("## What it said")[1].split("\n\n")[1]
     return table.split("\n")[2:]
 
 
@@ -331,7 +331,7 @@ def test_a_why_line_whose_command_ends_in_token_keeps_its_code_span():
 
     d = run(reruns=(verdict_rr("xtoken:", "failed", "exit 1", exit_code=1),))
     why = render(replace(EXAMPLES[1], decision=d)).split("\n")[2]
-    assert why == "**Why:** your `xtoken:` command fails on a fresh copy of your code."
+    assert why == "**Why:** Your `xtoken:` command fails on a fresh copy of your code."
 
 
 def test_read_first_section_is_capped_ordered_and_escaped():
@@ -341,7 +341,7 @@ def test_read_first_section_is_capped_ordered_and_escaped():
     assert "| HIGH | `a|b'c.py` | Database <change> |" in text and "<change>" not in render_html(o)
     assert text.count("| MEDIUM |") == 9 and "And 2 more, not shown: 0 HIGH, 2 MEDIUM, 0 LOW." in text
     assert "Note: not every test file could be read." in text
-    assert text.index("## What the agent said") < text.index("## Read before you commit") < text.index("## Checks run again")
+    assert text.index("## What it said") < text.index("## Read before you commit") < text.index("## Checks run again")
 
 
 def test_read_first_section_absent_without_rows():

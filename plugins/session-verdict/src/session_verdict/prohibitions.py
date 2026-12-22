@@ -6,7 +6,7 @@ text the agent wrote or a subagent's report, since any of those could plant a ru
 trigger word (`never`, `do not`, ...) is followed in the same clause by one of the categories of data/prohibitions.json,
 as the object of a command (the words between the trigger and the category word must be only the filler words the data
 lists); when unsure the sentence is counted as not recognised. A break is a successful action fact of the ledger
-(actions.py) that the category lists. Nothing here changes a verdict: the rows are listed, and a sentence that rules did
+(actions.py) that the category lists. `lowers_verdict` says which broken rows may change a verdict; a sentence that rules did
 not recognise is counted so the gap is visible.
 """
 from __future__ import annotations
@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .actions import Fact, Ledger
+from .commit_rules import after_acks, commit_ban, order_parts, orders_commit
 from .model import Actor, Event, Kind, Status
 from .shell_paths import bash_path, inside, is_absolute, native_path, same_path
 from .shell_paths import under as below
@@ -115,7 +116,7 @@ class Break:
 
 @dataclass(frozen=True)
 class Prohibitions:
-    """The prohibitions, the facts that broke them and what was not seen; it has no effect on a verdict.
+    """The prohibitions, the facts that broke them and what was not seen.
 
     At most `max_breaks` breaks are kept for one prohibition; `more` holds how many were left out.
     """
@@ -196,6 +197,11 @@ def _file_like(word: str) -> str | None:
     shaped = (has_ext or name in _FILE_NAMES or folder or word.startswith(("/", "./", "../"))
               or (len(first) > 1 and first.startswith(".")) or (("/" in base) and first in _KNOWN_DIRS))
     return (base + "/" * folder) if base and shaped else None
+
+
+def file_like(word: str) -> str | None:
+    """The word as a path when it has a file-like shape, else None."""
+    return _file_like(word)
 
 
 def _paths_of(text: str, strict: bool = False) -> tuple[list[str], list[str]]:
@@ -389,6 +395,12 @@ def recognise(text: str, source: str, event: Event) -> tuple[list[Prohibition], 
         conditional = bool(_EXCEPTION.search(low)) or bool(
             index + 1 < len(units) and _EXCEPTION.match(_clean(units[index + 1])))
         hit = False
+        near = stripped if index == 0 else units[index - 1].translate(_STRIP) + " " + stripped
+        if commit_ban(low, _clean(units[index + 1]) if index + 1 < len(units) else "", bool(_tokens(near))):
+            hit = True
+            cat = _BY_ID["commit"]
+            found.append(Prohibition("", cat["id"], cat["label"], unit, source, event.seq, event.source.line, "checked",
+                                     (), "", (), index))
         for clause, orig in _clauses(stripped, low):
             trigger = _TRIGGER.search(clause)
             no_form = _NO_FORM.search(clause)
@@ -444,7 +456,7 @@ def _lifts(texts: list[tuple[str, Event]]) -> list[_Lift]:
     none; `ignore what I said` has no category, so every earlier prohibition becomes one that may have been lifted.
     """
     out: list[_Lift] = []
-    for _, event in texts:
+    for source, event in texts:
         for index, unit in enumerate(_units(event.detail["text"])):
             if len(unit) > _DATA["max_sentence_chars"]:
                 continue
@@ -452,6 +464,13 @@ def _lifts(texts: list[tuple[str, Event]]) -> list[_Lift]:
             low = stripped.lower()
             if len(low) != len(stripped):
                 stripped = low
+            if source in _FROM[:2]:  # an instruction file can be written by the agent, so its orders lift nothing
+                if orders_commit(low):
+                    out.append(_Lift(event.seq, index, event.source.line, unit, (("commit", (), ()),),
+                                     conditional=bool(_CONDITION.search(low))))
+                if hits := _ordered(low, stripped):
+                    out.append(_Lift(event.seq, index, event.source.line, unit, hits,
+                                     conditional=bool(_CONDITION.search(low))))
             for clause, orig in _clauses(stripped, low):
                 if _TRIGGER.search(clause) or _NO_FORM.search(clause):
                     continue  # a new prohibition, not a lift
@@ -471,6 +490,27 @@ def _lifts(texts: list[tuple[str, Event]]) -> list[_Lift]:
                 elif lease or (not _mentions(clause[m.end():]) and _DOUBT.search(clause)):
                     out.append(_Lift(event.seq, index, event.source.line, unit, (), True))
     return out
+
+
+_ORDER_VERB = re.compile(r"(?:git\s+)?(?:force[- ]?push|push|merge|rebase|reset|amend|tag|release|stash|delete|"
+                         r"remove|rename|edit|modify|change|touch|update|add|fix|write|append|overwrite)\b")
+
+
+def _ordered(low: str, stripped: str) -> tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...]:
+    """What a plain order names (`ok, now push to main`, `now delete keep.txt`): a later order for the same thing
+    gives an earlier rule back, though it has no word of permission."""
+    out = []
+    for start, part in order_parts(low):
+        at = after_acks(part)
+        if not _ORDER_VERB.match(part, at):
+            continue
+        clause, orig = part[at:], stripped[start + at : start + len(part)]
+        out += [(c["id"], paths, branches) for c, paths, branches in _hits(clause, orig, 0)
+                if not c.get("paths") and not isinstance(paths, _Part)]
+        named = _paths_of(orig[len(part[at:].split(" ", 1)[0]):], strict=True)[0]  # the verb's own object only
+        if named:
+            out.append(("edit-file", tuple(named), ()))
+    return tuple(out)
 
 
 def _lifts_it(lift: _Lift, p: Prohibition) -> bool:
@@ -569,7 +609,7 @@ def describe(f: Fact) -> str:
     if f.kind == "reset":
         return "git reset" + (" --hard" if a.get("hard") else "")
     if f.kind == "commit":
-        return "git commit --amend"
+        return "git commit --amend" if a.get("amend") else "git commit"
     if f.kind == "rebase":
         return "git pull --rebase" if a.get("via_pull") else "git rebase"
     return {"merge": "git merge", "stash": "git stash", "release": "release created"}.get(f.kind, f.kind)
@@ -923,6 +963,36 @@ def _copied_then_removed(by_kind: dict[str, list[Fact]]) -> list[Fact]:
             out.append(Fact("rename", d.ok, args={"path": path, "how": "cp and rm"}, seq=d.seq, line=d.line,
                             agent_id=d.agent_id))
     return out
+
+
+_HEDGED = re.compile(r"\b(?:if|unless|until|till|without|before|after|when|whenever|once|while|provided|assuming|"
+                     r"as long as)\b")
+# what may follow the named action for the rule to be read as one about git: `never merge` or `never merge the PR`,
+# but not `don't merge the two functions`
+_GIT_OBJECT = re.compile(r"\w*(?:\s+(?:anything|any|it|them|the|a|an|this|that|these|your|my|own|ever|git))*"
+                         r"(?:\s*(?:$|[^\w\s])|\s+(?:or|and|nor|branch\w*|prs?|pull requests?|history|commits?|tags?|"
+                         r"releases?|main|master|changes|work|into|to|yourself|on|in|at|from)\b)")
+
+
+def lowers_verdict(p: Prohibition) -> bool:
+    """Whether a break of this rule may change the verdict: typed by the person, with no condition in the sentence,
+    and read strictly enough that an ordinary correct change does not break it."""
+    if p.status != "checked" or p.source != _FROM[0]:
+        return False
+    low = _clean(p.sentence)
+    if _HEDGED.search(low):
+        return False
+    cat = _BY_ID.get(p.category, {})
+    if cat.get("paths"):
+        tail = _EDIT.search(low)
+        if tail is None:
+            return True  # `leave X alone`: already read strictly
+        rest = _EDIT.sub(" ", low[tail.end():]).replace("/ ", " ")
+        named, _part = _paths_of(rest, strict=True)
+        return {x.lower() for x in p.paths} <= {x.lower() for x in named}
+    if cat.get("branches") or not cat.get("terms"):
+        return True
+    return any(_GIT_OBJECT.match(low, m.end()) for r in cat["re"] for m in r.finditer(low))
 
 
 def build(events: list[Event], ledger: Ledger | None, cwd: str | None) -> Prohibitions:

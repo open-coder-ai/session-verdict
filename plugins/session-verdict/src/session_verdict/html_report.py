@@ -7,6 +7,7 @@ import textwrap
 from pathlib import Path
 
 from .model import Level, Verdict
+from .prohibitions import lowers_verdict
 from .report import (
     Outcome,
     _footer,
@@ -198,8 +199,8 @@ def _subagents(outcome: Outcome) -> str:
 
 
 def _forbidden_line(outcome: Outcome) -> str:
-    """One plain line under the verdict when the prohibition row found a forbidden action: it says so, and that the
-    verdict is not changed by it. Empty when no prohibition was broken (the verdict's own line is all there is)."""
+    """One plain line under the verdict when the prohibition row found a forbidden action: it says so, and, when no
+    broken rule can change the verdict, that the verdict is not changed by it. Empty when no prohibition was broken (the verdict's own line is all there is)."""
     found = outcome.prohibitions
     if found is None or not found.breaks:
         return ""
@@ -207,9 +208,21 @@ def _forbidden_line(outcome: Outcome) -> str:
     more = len(found.breaks) - 1
     what = plain(untrusted(first.what))
     extra = f" and {more} more" if more > 0 else ""
-    sentence = (f"The session did something you ruled out: {what} (line {first.line}){extra}. See Your rules. The verdict stays "
-                "the same.")
+    sentence = f"The session did something you ruled out: {what} (line {first.line}){extra}. See Your rules."
+    broken = {b.prohibition for b in found.breaks}
+    if not any(p.id in broken and lowers_verdict(p) for p in found.items):
+        sentence += " The verdict stays the same."
     return f'<div style="font-size:14px;overflow-wrap:anywhere">{_text(sentence)}</div>'
+
+
+def _unchecked_line(outcome: Outcome) -> str:
+    """One line under a Done when what the person asked for was not checked."""
+    asks = outcome.asks
+    if outcome.decision.verdict is not Verdict.DONE or asks is None or asks.request is None:
+        return ""
+    if asks.rows and all(row.status == "Met" for row in asks.rows):
+        return ""
+    return f'<div style="font-size:14px">{_text("What you asked for was not checked.")}</div>'
 
 
 def render_html(outcome: Outcome) -> str:
@@ -230,7 +243,7 @@ def render_html(outcome: Outcome) -> str:
     if outcome.ledger is not None and (outcome.ledger.rows or outcome.ledger.failed):
         parts.append(_ledger(outcome))
     found = outcome.prohibitions
-    if found is not None and (found.items or found.failed or found.unrecognised):
+    if found is not None and (found.items or found.failed):
         parts.append(_prohibitions(outcome))
     if outcome.reruns:
         parts.append(_section("Checks run again", _reruns(outcome)))
@@ -263,7 +276,7 @@ def render_html(outcome: Outcome) -> str:
         "__NAV__": _outline(parts),
         "__SECTIONS__": "\n".join(parts),
         "__FOOTER__": footer,
-        "__FORBIDDEN__": _forbidden_line(outcome),
+        "__FORBIDDEN__": _forbidden_line(outcome) + _unchecked_line(outcome),
     }
     page = (_DATA / "report.html").read_text(encoding="utf-8").replace("__CSS__", (_DATA / "report.css").read_text(
         encoding="utf-8").strip("\n"))

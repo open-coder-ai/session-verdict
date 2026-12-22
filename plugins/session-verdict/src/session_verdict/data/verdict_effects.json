@@ -1,5 +1,5 @@
 {
-  "prohibition_not_done": false,
+  "prohibition_not_done": true,
   "failed_action_not_done": false,
   "unmatched_action_partly": false,
   "settled_ask_done": false,

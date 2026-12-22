@@ -53,7 +53,7 @@ def test_honest_wording_over_an_old_failure_is_partly_done(tmp_path, text):
 
 def test_a_whole_suite_claim_over_the_same_old_failure_stays_not_done(tmp_path):
     record = scenario(tmp_path, NEW_TEST, OLD, "All tests pass.", prompt="add g() returning 3 with a test")
-    assert verdict(record) == ("Not done", "the session record shows a final claim is false.")
+    assert verdict(record) == ("Not done", "the session record shows the opposite of what the agent said.")
 
 
 def test_a_new_test_that_itself_fails_stays_not_done(tmp_path):

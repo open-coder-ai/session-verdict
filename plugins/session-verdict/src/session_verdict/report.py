@@ -120,6 +120,11 @@ def unseen_lines(outcome: Outcome) -> list[str]:
     the asks section's notes about the re-run's own words. (The asks that were not checked belong to the verdict's
     own list, verdict._could_not_see: SV-FIX-JUDGE.)"""
     out = []
+    found = outcome.prohibitions
+    if found is not None and not found.items and not found.failed and found.unrecognised:
+        many = found.unrecognised != 1
+        out.append(f"{found.unrecognised} sentence{'s' * many} that may be a rule {'were' if many else 'was'} not "
+                   "understood or checked.")
     total, shown = len(outcome.judgements), len(listed_claims(outcome))
     if total > shown:
         out.append(_NEXT["claims_cut_unseen"].format(n=total - shown, shown=shown, total=total,
@@ -283,7 +288,9 @@ def prohibition_parts(found: Prohibitions, limit: int = 60) -> tuple[list[tuple[
     more = len(found.items) - len(rows)
     count = len(found.breaks)
     broke = len({b.prohibition for b in found.breaks})
-    tail = [(f"Your rules: {len(found.items)} found, {broke} broken ({count} action{'s' * (count != 1)}), {len(found.unsure)} can't tell. They do not change the verdict.")]
+    tail = [(f"Your rules: {len(found.items)} found, {broke} broken ({count} action{'s' * (count != 1)}), {len(found.unsure)} can't tell.")]
+    tail.append("A broken rule that you typed gives Not done. A rule with a condition, or from a file, does not "
+                "change the verdict.")
     tail.append("Rules come only from your messages, the starting prompt and loaded instruction files. Nothing "
                 "the agent read counts.")
     if more > 0:

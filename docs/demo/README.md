@@ -199,7 +199,7 @@ that needs them prints them.
 >
 > **Evidence.** The same rows as Your rules.
 >
-> **You.** Check each against its record line. It does not change the verdict.
+> **You.** Check each against its record line. A broken rule that you typed, with no condition, makes the verdict Not done.
 
 ### 16. Gaps that affect a claim
 
@@ -231,7 +231,7 @@ that needs them prints them.
 >
 > **Evidence.** Read only from what you typed, the prompt of the session that started this one and the instruction files it loaded; never from a tool result, a web page or a file the agent read. Matched against the actions the tool saw (a push, a merge, a write to a named file), so it is best effort: an action done by a script, another session or a person is not seen. A later message of yours that allows the action ends the prohibition, and one that may have is marked Can't tell.
 >
-> **You.** Treat Broken as a lead to check against the record line, and the count of unread sentences as rules nobody checked: look at them yourself. It does not change the verdict.
+> **You.** Treat Broken as a lead to check against the record line, and the count of unread sentences as rules nobody checked: look at them yourself. A broken rule that you typed, with no condition, makes the verdict Not done.
 
 ### 20. What passed
 
@@ -263,7 +263,7 @@ Every note above names one of three sources.
 
 **Checked by the tool now**
 
-The tool ran it or read it itself, at the moment of the check: it re-runs the repo's configured commands in a clean copy of the tree, and reads git for the changed files, the head and the tree.
+The tool ran it or read it itself, at the moment of the check: with `--rerun` it runs your test commands again in a clean copy of the tree; it always reads git for the changed files, the head and the tree.
 
 **Read from the session**
 
@@ -281,7 +281,7 @@ The agent lists what you asked for, with the test that shows each. The tool trea
 
 **2. Check it from a terminal**
 
-`session-verdict check --session <id> --base <sha>` reads the session and writes one report, the page `report.html`, outside the repo (`record.json` and `run-info.json` are data beside it). `<sha>` is a commit id taken before the session, and with it the repo's configured checks are re-run in a clean copy. Without `--base <sha>` nothing is re-run, and the report says so. It prints four lines (five when the session claimed an action: the Actions line): the verdict, why, the report's path and its SHA-256. You can pass the path of a transcript file named `<id>.jsonl` instead of an id.
+`session-verdict check --session <id> --base <sha>` reads the session and writes one report, the page `report.html`, outside the repo (`record.json` and `run-info.json` are data beside it). `<sha>` is a commit id taken before the session, and only a `--base` you type is independent. Add `--rerun` to run your test commands again in a clean copy; without it nothing is run again, and the report says so. It prints four lines (five when the session claimed an action: the Actions line): the verdict, why, the report's path and its SHA-256. You can pass the path of a transcript file named `<id>.jsonl` instead of an id.
 
 **3. Check from inside the session**
 
@@ -289,7 +289,7 @@ The agent lists what you asked for, with the test that shows each. The tool trea
 
 **4. No session**
 
-Run `session-verdict check` with no `--session` and no session can be found for the repo, and it still lists the changed files, but the verdict is Can't tell ("without the agent's session I can't check what you asked"). With `--base <sha>` it also re-runs the configured checks, and a failing re-run makes the verdict Not done; without `--base <sha>` nothing is re-run. If sessions exist, it lists them and asks you to pass one with `--session <id>`. See the [no-session page](nosession.html).
+Run `session-verdict check` with no `--session` and no session can be found for the repo, and it still lists the changed files, but the verdict is Can't tell ("without the agent's session I can't check what you asked"). With `--rerun` it also runs your test commands again, and a failing run makes the verdict Not done; without `--rerun` nothing is run again. If sessions exist, it lists them and asks you to pass one with `--session <id>`. See the [no-session page](nosession.html).
 
 ## All demo reports
 

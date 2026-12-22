@@ -304,7 +304,10 @@ def _summary(code: str, files: list[_File]) -> Gap:
         totals.update(f.read.unknown_types)
     listed = ", ".join(f"{untrusted(name)} ({count})" for name, count in sorted(totals.items()))
     files = _counted(len(held), "file")
-    return _listed(code, f"Some entries in the session log were new to this check ({files}):", listed)
+    gap = _listed(code, f"Some entries in the session log were new to this check ({files}):", listed)
+    # the subject holds the tools some readers only count (a Codex call with no event), so no one is blamed for a change
+    tools = "\n".join(sorted(name.removeprefix("tool:") for name in totals if name.startswith("tool:")))
+    return dataclasses.replace(gap, subject=tools or None)
 
 
 def _counted(n: int, noun: str) -> str:

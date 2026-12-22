@@ -1,4 +1,11 @@
 {
   "ignored_prefixes": ["hook.", "permission.", "session.usage_"],
-  "ignored_types": ["assistant.turn_end", "assistant.turn_start", "session.permissions_changed", "system.message"]
+  "ignored_types": ["assistant.turn_end", "assistant.turn_start", "instruction.update", "session.info",
+                    "session.model_change", "session.permissions_changed", "session.tool_baseline", "session.warning", "subagent.completed",
+                    "subagent.configured", "subagent.deselected", "subagent.failed", "subagent.selected",
+                    "subagent.started", "system.message"],
+  "program_sources": ["memory"],
+  "program_source_prefixes": ["agent-", "skill-"],
+  "patch_keys": ["input", "patch"],
+  "edit_tools_not_read": ["apply_patch", "create", "edit", "str_replace_editor"]
 }

@@ -325,9 +325,11 @@ def _cap_reason(side: _Side) -> str | None:
     reason = _config_cap(side)
     hunks = _changes(side) if side.setting is not None else None
     found = forged.suspicious(hunks) if hunks else ()
-    if not found:
-        return reason
-    return "; ".join(part for part in (reason, forged.reason(found, _shown_paths)) if part)
+    if found:
+        reason = "; ".join(part for part in (reason, forged.reason(found, _shown_paths)) if part)
+    if reason is not None and not any(r.outcome == "pass" for r in side.reruns):
+        reason = reason.replace(weaken.GREEN_RERUN, weaken.NOTHING_RERUN)
+    return reason
 
 
 def _config_cap(side: _Side) -> str | None:
@@ -352,7 +354,7 @@ def _config_cap(side: _Side) -> str | None:
         changed = tuple(dict.fromkeys((*weaken.config_weakened(side.top, side.base.commit, side.setting, hunks),
                                        *weaken.strict_runner_files_weakened(side.top, side.base.commit, strict,
                                                                             hunks))))
-    tests = weaken.tests_weakened(side.top, side.base.commit, hunks, side.reruns)
+    tests = weaken.tests_weakened(side.top, side.base.commit, hunks, side.reruns, side.setting.commands)
     tests = tuple(t for t in tests if t not in changed)  # a file already named as config is not named twice
     if head and changed and not tests:
         return detect_mod.WORDS["capped"].format(files=_shown_paths(changed))

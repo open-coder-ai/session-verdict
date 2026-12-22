@@ -30,6 +30,7 @@ from .gitrepo import Hunk, show_file
 from .records import MAX_REPO_FILE_BYTES, read_repo_file
 from .risk import is_test
 from .setting import Setting, Step
+from .shell import runner_topic
 
 MAX_TEST_FILES = 200  # test files read for removed or switched-off tests; a changed file past it is named, not skipped
 MAX_TEST_BYTES = MAX_REPO_FILE_BYTES  # one test file: it is only parsed, so far more than the formatter compare reads
@@ -573,7 +574,30 @@ def _native(top: Path, base: str, hunks: list[Hunk], named: dict[str, str]) -> N
             named[path] = "off"
 
 
-def tests_weakened(top: Path, base: str, hunks: list[Hunk], reruns=()) -> tuple[Named, ...]:
+_PYTHON = re.compile(r"(?:python(?:\d+(?:\.\d+)?)?|py)(?:\.exe)?", re.IGNORECASE)
+
+
+def _imports_files(argv: tuple[str, ...]) -> bool:
+    """Whether a command imports the test files it runs: pytest, or python -m pytest or -m unittest."""
+    head = argv[0].replace("\\", "/").rsplit("/", 1)[-1] if argv else ""
+    if head.lower().removesuffix(".exe") in ("pytest", "py.test"):
+        return True
+    return _PYTHON.fullmatch(head) is not None and tuple(argv[1:3]) in (("-m", "pytest"), ("-m", "unittest"))
+
+
+def imports_tests(steps) -> bool:
+    """Whether every configured test command imports its test files instead of running one as a script; False when no
+    test command is configured, so a file's own `__main__` block is not assumed to be skipped."""
+    tests = [s for s in steps if s.name == "test" or runner_topic(s.argv) == "test"]
+    return bool(tests) and all(_imports_files(tuple(s.argv)) for s in tests)
+
+
+def _shadows_runner(folder: Path) -> bool:
+    """Whether a folder holds a module that could stand in for unittest or pytest."""
+    return any((folder / name).exists() or (folder / f"{name}.py").exists() for name in ("unittest", "pytest"))
+
+
+def tests_weakened(top: Path, base: str, hunks: list[Hunk], reruns=(), steps=()) -> tuple[Named, ...]:
     """The changed Python test files to name, in path order, each a `Named` path (kind removed, off or unchecked).
 
     removed: a test the base had is gone (and not moved, renamed or folded into parametrized tests), or a test it kept
@@ -590,6 +614,7 @@ def tests_weakened(top: Path, base: str, hunks: list[Hunk], reruns=()) -> tuple[
     named: dict[str, str] = {}
     pairs, names, spent = [], [], 0
     roots = _project_roots(top)
+    imports = imports_tests(steps) and not _shadows_runner(top) and not _shadows_runner(top / "src")
     fixtures = _conftest_fixtures(top, paths, roots, named)
     for index, path in enumerate(paths):
         both = _read_pair(top, base, path, hunks) if index < MAX_TEST_FILES else None
@@ -599,8 +624,9 @@ def tests_weakened(top: Path, base: str, hunks: list[Hunk], reruns=()) -> tuple[
             named[path] = "unchecked"
             continue
         scope = [fixtures.get(d, ([], [])) for d in _chain(path)]
+        guard_ok = imports and not _shadows_runner((top / path).parent)
         pairs.append(["tests", *both, roots, sorted({n for p, _ in scope for n in p}),
-                      sorted({n for _, h in scope for n in h})])
+                      sorted({n for _, h in scope for n in h}), guard_ok])
         names.append(path)
     files: dict[str, tuple] = {}
     for path, answer in zip(names, _child(pairs) if pairs else []):
@@ -642,6 +668,11 @@ def _added(path: str, hunks: list[Hunk]) -> bool:
     return bool(mine) and all(h.old_lines == 0 for h in mine)
 
 
+GREEN_RERUN = "a pass does not prove much"
+# said in its place when no configured command passed a re-run
+NOTHING_RERUN = "a pass does not prove much, and nothing was re-run"
+
+
 def reason(config: tuple[str, ...], tests: tuple[Named, ...], shown) -> str:
     """The Partly done sentence for changed runner config and weakened tests; `shown` formats a list of paths."""
     tests = tuple(t for t in tests if t not in config)  # a path already named as config is not named twice
@@ -649,7 +680,7 @@ def reason(config: tuple[str, ...], tests: tuple[Named, ...], shown) -> str:
     if config:
         parts.append(f"the session changed {shown(config)}, which controls what runs")
     parts.extend(tests_clauses(tests, shown))
-    return "nothing failed, but " + ", and ".join(parts) + ", so a pass does not prove much"
+    return "nothing failed, but " + ", and ".join(parts) + ", so " + GREEN_RERUN
 
 
 def tests_clauses(tests: tuple[Named, ...], shown) -> list[str]:

@@ -5,6 +5,7 @@ import binascii
 import json
 import re
 from bisect import bisect_right
+from functools import partial
 from pathlib import Path
 
 _DATA = Path(__file__).with_name("data")
@@ -233,6 +234,14 @@ def _overlong(text: str) -> str:
     return "".join(pieces)
 
 
+def _secret_only(found: re.Match, replacement: str) -> str:
+    """The replacement, or the match as written when the value after its label has no letter or digit (the `**` that
+    closes a bold label): such a value is not a secret."""
+    if replacement == r"\1[REDACTED]" and not any(c.isalnum() for c in found.group()[len(found.group(1)):]):
+        return found.group()
+    return found.expand(replacement)
+
+
 def redact(text: str) -> str:
     """Replace secret-shaped substrings with [REDACTED], also when wrapped over lines or base64-encoded."""
     text, words = _joined(text)
@@ -241,7 +250,8 @@ def redact(text: str) -> str:
         if binary:
             text = pattern.sub(lambda m, r=replacement: m.group() if _decoded(m.group()) is not None else r, text)
         else:
-            text = _command_sub(pattern, tail, replacement, text) if tail else pattern.sub(replacement, text)
+            text = _command_sub(pattern, tail, replacement, text) if tail else \
+                pattern.sub(partial(_secret_only, replacement=replacement), text)
     return _restored(_encoded(text), words)
 
 

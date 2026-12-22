@@ -73,13 +73,17 @@ GUARD = 'SV_HOOK_NEEDS_GIT_BASH_OR_WSL_NOT_CMD=1 true && set -f && sv() { n=$1; 
 NO_PYTHON = ' || { echo "session-verdict: no safe Python found outside the repo, so no base was recorded" >&2; exit 1; }'
 
 
+CURSOR_FOLDER = 'at_project() { case ${CURSOR_PLUGIN_ROOT-} in /*) case ${CURSOR_PROJECT_DIR-} in /*) if cd -P -- "$CURSOR_PROJECT_DIR"; then return 0; fi ;; esac ;; esac; echo "session-verdict: no project folder and plugin folder from Cursor as absolute paths, so no base was recorded" >&2; exit 1; } && at_project && '
+
+
 def expected_command(root, agent=None):
     """The POSIX-shell command: first drop every empty, relative and current-folder entry from PATH, then the
     interpreters in order: python3, the newer python3.N names (a Mac whose python3 is Apple's 3.9 finds one), the
     Windows launcher, python. Every interpreter is in the last `&&` operand, so a shell that stops the chain (cmd.exe)
     runs none of them."""
     one = f'-I "{root}/scripts/session-verdict" record-base' + (f" --agent {agent}" if agent else "")
-    return GUARD + "(" + " || ".join(f"sv {name} {one}" for name in NAMES) + NO_PYTHON + ")"
+    guard = GUARD.replace("set -f && ", "set -f && " + CURSOR_FOLDER) if agent == "cursor" else GUARD
+    return guard + "(" + " || ".join(f"sv {name} {one}" for name in NAMES) + NO_PYTHON + ")"
 
 
 def hook_command(agent):
@@ -171,6 +175,8 @@ posix_only = pytest.mark.skipif(os.name == "nt", reason="the hook command is run
 def run_hook(tmp_path, repo, command, path, root_var="CLAUDE_PLUGIN_ROOT", payload=None, root=PLUGIN, cwd=None):
     env = {"PATH": path, "HOME": str(tmp_path / "home"), "XDG_STATE_HOME": str(tmp_path / "state"),
            root_var: str(root)}
+    if root_var == "CURSOR_PLUGIN_ROOT":
+        env["CURSOR_PROJECT_DIR"] = str(repo)
     if cwd is not None:
         env["PWD"] = str(cwd)  # a client's logical working folder, as a shell inherits it
     payload = payload or {"session_id": SID, "cwd": str(repo), "hook_event_name": "SessionStart", "source": "startup"}
@@ -508,13 +514,14 @@ def test_a_python3_too_old_for_the_launcher_falls_through_to_a_newer_named_pytho
 # the manifests that name a hook file
 
 @pytest.mark.parametrize(("manifest", "file"), [(".codex-plugin", "codex-hooks.json"),
-                                                (".factory-plugin", "droid-hooks.json")])
+                                                (".factory-plugin", "droid-hooks.json"),
+                                                (".cursor-plugin", "cursor-hooks.json")])
 def test_the_manifest_names_its_agents_hook_file(manifest, file):
     data = json.loads((PLUGIN / manifest / "plugin.json").read_text(encoding="utf-8"))
     assert data["hooks"] == f"./hooks/{file}"
 
 
-@pytest.mark.parametrize("manifest", [".cursor-plugin", ".devin-plugin"])
+@pytest.mark.parametrize("manifest", [".devin-plugin"])
 def test_the_manifests_without_a_documented_hooks_field_do_not_name_one(manifest):
     assert "hooks" not in json.loads((PLUGIN / manifest / "plugin.json").read_text(encoding="utf-8"))
 

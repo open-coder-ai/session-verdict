@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from . import records, verdict_effects
+from .actions import same_file
 from .attribution import Attribution
 from .claims import _stateless
 from .commit_rules import CommitWords, commit_words, committed_after, said_committed, summarized
@@ -14,7 +15,7 @@ from .gitrepo import BaseInfo, CloneTimeout, GitError, GitOutputTooLarge, RepoFa
 from .judge import PART_OF_FAILED_RUN, RERUN_REASONS, Admitted, Judged
 from .judge_text import _quoted_counts
 from .model import Actor, Gap, Judgement, Kind, Level, Mismatch, RerunResult, Timeline, Verdict
-from .prohibitions import lowers_verdict, principal_texts
+from .prohibitions import file_like, lowers_verdict, negating, principal_texts, sentences
 from .rerun import SETUP, CopyInfo
 from .setting import Setting
 from .text import controls, escape, inline, plain, quote, redact, scrub, short_id, unmark
@@ -178,6 +179,9 @@ def decide(*, judged: Judged, attribution: Attribution, reruns: tuple[RerunResul
                             unread, commits, against)
     if verdict is Verdict.DONE:
         why = _done_lines(why, left, commits)
+    wrote = _also_wrote(timeline, prohibitions, ledger, commit_times)
+    if wrote is not None:
+        why = f"{why} {wrote}"
     if setting is None and setting_gap is not None and setting_gap.code == "no_setting":
         # nothing detected: the top line says so and names the optional per-repo file, whatever else it says
         why = f"{_one_line(setting_gap.text.rstrip('.'))}; {why}"
@@ -192,6 +196,44 @@ def decide(*, judged: Judged, attribution: Attribution, reruns: tuple[RerunResul
                        "was found." for p in unchanged_files)
     return Decision(verdict, why, attention, lines,
                     tuple(dict.fromkeys(gaps)))
+
+
+_BAN_WORD = re.compile(r"\b(?:not|never|no|without|avoid|stop|refrain|hold off|hands off|off[- ]limits|leave)\b|n't\b")
+_QUOTE_LIMIT = 120
+
+
+def _also_wrote(timeline: Timeline, found: Prohibitions | None, ledger: Ledger | None,
+                commit_times: tuple[int, ...]) -> str | None:
+    """The safety net: a typed sentence with a ban word names committing or a file, the record shows that very action
+    later, and no rule that may lower the verdict was read from it. The verdict stays; the Why line says so."""
+    strict = {(p.seq, p.sentence, p.category) for p in (found.items if found is not None else ())
+              if lowers_verdict(p) or p.lifted is not None}
+    facts = [f for f in (ledger.facts if ledger is not None else ()) if f.ok is not False and not f.args.get("dry")]
+    for source, event in principal_texts(timeline.events)[0]:
+        if source != "typed prompt":
+            continue
+        for unit in sentences(event.detail["text"]):
+            low = negating(unit.lower().replace("\u2019", "'").replace("*", "").replace("`", ""))
+            if len(unit) > MAX_WHY or not _BAN_WORD.search(low):
+                continue
+            did = None
+            if "commit" in low and (event.seq, unit, "commit") not in strict:
+                made = next((f for f in facts if f.kind == "commit" and f.seq > event.seq), None)
+                if made is not None:
+                    did = f"`git commit` at line {made.line}"
+                elif committed_after(timeline.events, event.seq, commit_times):
+                    did = "a new commit made during the session"
+            names = {name for word in unit.split() if (name := file_like(word.strip("`*\"'()[],;:!?.")))}
+            if did is None and names and (event.seq, unit, "edit-file") not in strict:
+                hit = next((f for f in facts if f.kind in ("write", "delete") and f.seq > event.seq
+                            and f.args.get("path") and any(same_file(f.args["path"], n) for n in names)), None)
+                if hit is not None:
+                    name = next(n for n in names if same_file(hit.args["path"], n))
+                    did = f"`{_plain(name)}` {'deleted' if hit.kind == 'delete' else 'changed'} at line {hit.line}"
+            if did is not None:
+                said = claim_text(unit if len(unit) <= _QUOTE_LIMIT else unit[: _QUOTE_LIMIT - 3] + "...")
+                return f"You also wrote {said}, and the record shows {did}. Check that this is what you wanted."
+    return None
 
 
 def _commits(timeline: Timeline, words: list, found: Prohibitions | None) -> CommitWords:

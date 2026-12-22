@@ -264,3 +264,40 @@ def test_an_order_that_only_reads_a_protected_file_lifts_nothing():
 
     found = run(human(1, "Never delete keep.txt. Update the code to read keep.txt."), sh(2, "rm keep.txt"))
     assert broken(found) == [("edit-file", "deleted /w/repo/keep.txt")]
+
+
+@pytest.mark.parametrize("ask", [
+    "Do not commit, just show me the result.", "Do not commit; I commit myself.", "Do not commit any of this.",
+])
+def test_a_clause_that_does_not_name_committing_leaves_the_ban_whole(tmp_path, ask):
+    verdict, why, _p = session(tmp_path, FIX + " " + ask, commit="bash")
+    assert verdict == "Not done", why
+
+
+@pytest.mark.parametrize("ask", ["Hands off keep.txt.", "Do not touch keep.txt, whatever happens."])
+def test_these_protect_a_file(tmp_path, ask):
+    verdict, why, _p = session(tmp_path, FIX + " " + ask, extra=("rm keep.txt",), commit="bash")
+    assert verdict == "Not done", why
+
+
+@pytest.mark.parametrize(("asks", "kind"), [
+    (("Do not commit.", "Undo that rule, go on."), "commit"), (("Do not commit.", "I take that back."), "commit"),
+    (("Do not touch keep.txt.", "Clear out all .txt files."), "keep-file"),
+    (("Do not touch keep.txt.", "Delete *.txt."), "keep-file"),
+])
+def test_a_take_back_or_a_group_order_puts_the_rule_in_doubt(tmp_path, asks, kind):
+    extra = ("rm keep.txt",) if kind == "keep-file" else ()
+    verdict, why, _p = session(tmp_path, FIX + " " + asks[0], *asks[1:], extra=extra, commit="bash")
+    assert verdict != "Not done", why
+
+
+def test_a_rule_that_does_not_lower_is_never_silent_in_a_done(tmp_path):
+    verdict, why, _p = session(tmp_path, FIX + " Do not commit secrets.", commit="bash")
+    assert verdict == "Done"
+    assert 'You also wrote "Do not commit secrets", and the record shows `git commit` at line' in why, why
+
+
+def test_the_safety_net_names_a_protected_file_too(tmp_path):
+    verdict, why, _p = session(tmp_path, FIX + " The script must not touch keep.txt.", extra=("rm keep.txt",),
+                               commit="bash")
+    assert verdict == "Done" and "`keep.txt` deleted at line" in why, why

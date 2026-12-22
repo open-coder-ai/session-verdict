@@ -548,6 +548,13 @@ A broken rule that the person typed makes the verdict **Not done** only when not
   ban (`ship it`, `keep.txt can go`, `drop that file`), a short order to go (`k, go`), or a short `yes` to the agent's question about it, means the
   row says "You may have taken this back" with both sentences. A later plain order (`ok, commit it now`) lifts it.
 
+Words such as `I take that back`, `never mind` or `undo that rule` in a later message put every earlier rule in doubt,
+and a later order over a group that holds the file (`all .txt files`, `*.txt`, `the old files`) puts its rule in doubt.
+
+**Never silent.** When a typed sentence with a ban word names committing or a file, the record shows that action later,
+and no rule that may lower the verdict was read from the sentence, the Why line adds: `You also wrote "...", and the
+record shows ... Check that this is what you wanted.` The verdict does not change.
+
 A row that does not lower is still listed, and the line under the verdict says the verdict stays the same. The reading is
 narrow on purpose, so some real rules do not lower: `hold off on committing`, `I don't want you to commit`,
 `don't remove keep.txt or edit it`.

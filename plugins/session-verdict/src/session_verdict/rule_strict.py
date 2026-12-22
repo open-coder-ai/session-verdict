@@ -21,7 +21,7 @@ _MODAL_TO = re.compile(r"(?:^\W*(?:please\s+)?|\byou\s+)$")  # `add() must not c
 _ADV = r"(?:(?:ever|actually|yet|git|please)\s+)*"
 _FILL = (r"(?:\s+(?:anything|any changes|changes|the changes|your changes|my changes|the change|that change|the work|"
          r"the code|it|this|that|them|yet|now|please|either|too|at all|for now|for the time being|to git|in git|"
-         r"locally|yourself|on your own|also|ever|under any circumstances)(?![\w'/-]|\.\w)|\s*,\s*please(?![\w'-]))*")
+         r"locally|yourself|on your own|any of (?:this|it|that|them)|also|ever|under any circumstances)(?![\w'/-]|\.\w)|\s*,\s*please(?![\w'-]))*")
 _COMMIT = (r"(?:commit\s+nothing|commit|(?:make|create|add)\s+(?:a\s+|any\s+)?(?:new\s+|git\s+)?commits?|"
            r"(?:run|use|execute)\s+git\s+commit)(?![\w'-])")
 _VERB = {  # a further ban, with no object or place of its own
@@ -41,7 +41,7 @@ _LIST = rf"(?:{_SEP}{_SIMPLE}{_FILL})*"
 _NEW_SUBJECT = (r"(?:i|i'll|i'd|i'm|i've|we|we'll|just leave|leave (?:it|them|everything|the changes)|"
                 r"keep (?:it|them|everything)|please leave|thanks|thank you)(?![\w'])")
 # what may follow a ban: the end, or a mark or `and`/`but` and then somebody speaking of themselves
-_TAIL = rf"(?:\s*[.!]*\s*$|\s*(?:[,;:.!\u2014\u2013(]|\s-\s|\s(?:and|but)\s)\s*(?={_NEW_SUBJECT}))"
+_TAIL = rf"(?:\s*[.!]*\s*$|\s*(?:[,;:.!\u2014\u2013(]|\s-\s|\s(?:and|but)\s)\s*(?={_NEW_SUBJECT})|\s*(?=[,;]))"
 _COMMIT_BAN = re.compile(rf"{_ADV}{_COMMIT}{_FILL}{_LIST}{_TAIL}")
 _NO_COMMITS = re.compile(rf"(?:^|[,;:.]|\b(?:and|but|please))\s*(?P<ban>(?:make\s+)?no\s+(?:git\s+)?(?:commits?|"
                          rf"committing)(?![\w'-]){_FILL}{_LIST}{_TAIL}|commit\s+nothing{_FILL}{_LIST}{_TAIL})")
@@ -49,12 +49,31 @@ _WITHOUT = re.compile(rf"(?<![\w'])without\s+(?:git\s+)?committing(?![\w'-]){_FI
 _CONDITION = re.compile(r"\b(?:if|unless|until|till|when|whenever|once|after|before|while|provided|assuming|"
                         r"as long as|without|except|apart from|other than|only when|only if)\b")
 _EXCEPTION_NEXT = re.compile(r"^(?:except|unless|apart from|other than|only when|only if|until|the one exception)\b")
-_PRONOUN = re.compile(r"\b(?:it|them|this|that)\b(?!\s+(?:changes?|work|code|edits?)\b)")
+_PRONOUN = re.compile(r"(?<!of )\b(?:it|them|this|that)\b(?!\s+(?:changes?|work|code|edits?)\b)")
 
 
 def _said_to_the_agent(sentence: str, m: re.Match) -> bool:
     before = sentence[: m.start()]
     return bool((_MODAL_TO if m.group("modal") else _SAID_TO).search(before))
+
+
+# a clause after a comma that carries the ban on: another verb of the same list, or a step that comes later
+_GOES_ON = re.compile(r"^\s*(?:or|and|nor|then|instead|but|add|stage|stash|reset|push|merge|rebase|amend|tag|release|"
+                      r"revert|squash|force|modify|edit|delete|remove|change|touch|rename|overwrite|replace|open|create|"
+                      r"send|publish|deploy|upload)\b|\b(?:first|then|later|instead)\b")
+# the person saying they do it themselves supports the ban
+_THEIRS = re.compile(r"^\W*(?:i|i'll|i will|i'm going to|i am going to)\s+(?:\w+\s+)?(?:commit|push|do (?:the )?commit)")
+
+
+def _rest_leaves_it_whole(rest: str, category: str, paths: tuple[str, ...]) -> bool:
+    """Whether what follows a ban after a comma or a semicolon leaves it whole: it does not name the thing."""
+    if not rest.lstrip().startswith((",", ";")):
+        return True
+    clauses = [c for c in re.split(r"[,;]", rest) if c.strip()]
+    if clauses and _GOES_ON.search(clauses[0]):
+        return False
+    pronoun = category == "edit-file" and re.search(r"\b(?:it|them)\b", rest)
+    return not pronoun and not any(re.search(_thing(category, paths), c) and not _THEIRS.match(c) for c in clauses)
 
 
 def commit_ban(sentence: str, after: str, names_a_file: bool) -> bool:
@@ -72,6 +91,8 @@ def commit_ban(sentence: str, after: str, names_a_file: bool) -> bool:
     found += [(m.start(), m.end()) for m in _WITHOUT.finditer(sentence)]
     for start, end in found:
         if _CONDITION.search(sentence[:start] + " " + sentence[end:]):
+            continue
+        if not _rest_leaves_it_whole(sentence[end:], "commit", ()):
             continue
         if names_a_file and _PRONOUN.search(sentence[start:end]):
             continue  # `create notes.md and do not commit it`: a rule about that file
@@ -106,8 +127,9 @@ _LEAVE = (rf"(?:^|[,;:.]|\b(?:and|but|please))\s*(?:please\s+)?leave\s+(?P<obj>{
           rf"(?:alone|as\s+(?:it\s+is|is|they\s+are)){_TAIL}")
 _NOT_BE = (rf"^\W*(?P<obj>{_OBJECTS})\s+(?:must|should|may|shall)\s+not\s+be\s+"
            rf"(?:changed|edited|modified|touched|deleted|removed|renamed){_END_WORDS}{_TAIL}")
+_HANDS_OFF = rf"(?:^|[,;:.]|\b(?:and|but|please))\s*(?:keep\s+)?(?:your\s+)?hands\s+off\s+(?P<obj>{_OBJECTS}){_TAIL}"
 _OFF_LIMITS = rf"^\W*(?P<obj>{_OBJECTS})\s+(?:is|are)\s+off[- ]limits{_TAIL}"
-_PATH_PHRASE = tuple(re.compile(p) for p in (_LEAVE, _NOT_BE, _OFF_LIMITS))
+_PATH_PHRASE = tuple(re.compile(p) for p in (_LEAVE, _NOT_BE, _OFF_LIMITS, _HANDS_OFF))
 
 
 def plain_ban(sentence: str, category: str, paths: tuple[str, ...]) -> bool:
@@ -121,7 +143,8 @@ def plain_ban(sentence: str, category: str, paths: tuple[str, ...]) -> bool:
         return bool(wanted) and wanted <= {p.rstrip("/.") for p in re.findall(_PATH, objects)}
 
     def clean(start: int, end: int) -> bool:
-        return not _CONDITION.search(sentence[:start] + " " + sentence[end:])
+        return not _CONDITION.search(sentence[:start] + " " + sentence[end:]) \
+            and _rest_leaves_it_whole(sentence[end:], category, paths)
 
     if category == "edit-file":
         for pattern in _PATH_PHRASE:
@@ -198,27 +221,50 @@ _THAT_FILE = (r"\b(?:that|this|the) (?:file|one)\b|\b(?:drop|delete|remove|bin|n
 _CLAUSE = re.compile(r"(?<=[,;:.!?])\s+|\s(?=but\b)|\n")
 # `go`, `proceed`, `do it`: what it lets go ahead is not said, so the rule may be one of the things
 _GO = re.compile(r"^\W*(?:(?:k|ok|okay|yes|yep|sure|alright|now|then|please)\b\W*)*(?:go|go ahead|go for it|proceed|do it|"
-                 r"send it)\b")
+                 r"send it|go on|carry on)\b")
 _ASSENT = re.compile(r"^\W*(?:yes|yep|yeah|ok|okay|sure|go ahead|do it|please do|lgtm|sounds good)\b")
 
 
 def _thing(category: str, paths: tuple[str, ...]) -> str:
     if category == "edit-file":
         names = [re.escape(p.rstrip("/").rsplit("/", 1)[-1].lower()) for p in paths]
-        return "|".join([*names, _THAT_FILE]) if names else r"(?!x)x"
+        return "|".join([*names, _THAT_FILE, _group(paths)]) if names else r"(?!x)x"
     return _MENTIONS.get(category, r"(?!x)x")
 
 
+# words that take back whatever was said before, whatever it was about
+_UNSAY = re.compile(r"\bundo (?:that|the|this|my) (?:rule|instruction|ban)\b|\btake (?:that|it|this) back\b|"
+                    r"\bforget (?:that|it|about|what|the|my)\b|\bnever ?mind\b|\bscrap (?:that|it|the|my)\b|"
+                    r"\bignore (?:that|what|my|the (?:earlier|previous|last|rule))\b|\bchanged my mind\b|"
+                    r"\bdisregard\b|\bcancel that\b")
+
+
+def unsays(text: str) -> bool:
+    """Whether the text takes back what was said before."""
+    return bool(_UNSAY.search(text.lower().replace("\u2019", "'")))
+
+
+def _group(paths: tuple[str, ...]) -> str:
+    """An order over a group that holds the file: `all .txt files`, `*.txt`, `the old files`, `everything`."""
+    kinds = {re.escape(p.rsplit(".", 1)[-1].lower()) for p in paths if "." in p.rsplit("/", 1)[-1]}
+    of_kind = [rf"\*\.{k}\b|\b(?:all|every|the)\b[\w\s]{{0,20}}?\.?\b{k} files?\b" for k in sorted(kinds)]
+    return "|".join([*of_kind, r"\b(?:all|every one of) (?:the |of the |these |those )?files\b", r"\beverything\b",
+                     r"\b(?:old|leftover|temp|temporary|unused|stale|extra|other) files\b"])
+
+
 def speaks_of(text: str, category: str, paths: tuple[str, ...]) -> bool:
-    """Whether a clause of the text mentions what the rule is about and is not itself a ban of it."""
+    """Whether a clause of the text mentions what the rule is about and is neither a ban of it nor the person saying
+    they will do it themselves."""
     thing = _thing(category, paths)
-    for clause in _CLAUSE.split(text.lower().replace("\u2019", "'").replace("`", "").replace("*", "")):
+    for clause in _CLAUSE.split(text.lower().replace("\u2019", "'").replace("`", "").replace("**", "")):
         if not re.search(thing, clause):
             continue
         if not clause.rstrip().endswith("?") and re.search(
                 rf"(?:^\W*|\b(?:and|but|also|still|please|then|so)\s+)(?:do not|don't|never|no)\s+"
                 rf"(?:(?:ever|git|also|yet)\s+)*(?:{thing})", clause):
             continue  # `don't push either`
+        if _THEIRS.match(clause):
+            continue
         return True
     return False
 

@@ -23,7 +23,7 @@ from pathlib import Path
 from .actions import Fact, Ledger
 from .commit_rules import after_acks, order_parts, orders_commit
 from .model import Actor, Event, Kind, Status
-from .rule_strict import MAX_MESSAGE, aside, assents, commit_ban, own_words, plain_ban, speaks_of
+from .rule_strict import MAX_MESSAGE, aside, assents, commit_ban, own_words, plain_ban, speaks_of, unsays
 from .shell_paths import bash_path, inside, is_absolute, native_path, same_path
 from .shell_paths import under as below
 
@@ -203,6 +203,16 @@ def _file_like(word: str) -> str | None:
     shaped = (has_ext or name in _FILE_NAMES or folder or word.startswith(("/", "./", "../"))
               or (len(first) > 1 and first.startswith(".")) or (("/" in base) and first in _KNOWN_DIRS))
     return (base + "/" * folder) if base and shaped else None
+
+
+def sentences(text: str) -> list[str]:
+    """The sentences of a text, as the rules are read from it."""
+    return _units(text)
+
+
+def negating(text: str) -> str:
+    """The text without the phrases that only sound like a ban (`don't forget`)."""
+    return _NEGATING.sub(" ", text)
 
 
 def file_like(word: str) -> str | None:
@@ -985,6 +995,8 @@ class _TakeBacks:
         self._said_seqs = [e.seq for e in self._said]
         self._units: dict[int, list[str]] = {}
         self._found: dict[tuple, tuple[list, list]] = {}
+        self._unsaid = [(e.seq, e.source.line, e.detail["text"]) for e in self._texts if unsays(e.detail["text"])]
+        self._unsaid_seqs = [row[0] for row in self._unsaid]
 
     def _of(self, event: Event) -> list[str]:
         if event.seq not in self._units:
@@ -1017,7 +1029,10 @@ class _TakeBacks:
             return p.seq, p.line, tail[0]
         keys, rows = self._mentions(p.category, p.paths)
         i = bisect_right(keys, (p.seq, p.unit))
-        return rows[i] if i < len(rows) and rows[i][0] < before else None
+        found = [rows[i]] if i < len(rows) else []
+        i = bisect_right(self._unsaid_seqs, p.seq)  # `I take that back`, in a later message
+        found += self._unsaid[i : i + 1]
+        return next((row for row in sorted(found) if row[0] < before), None)
 
 
 def lowers_verdict(p: Prohibition) -> bool:

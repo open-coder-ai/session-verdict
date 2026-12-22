@@ -639,5 +639,6 @@ def test_a_git_init_is_placed_when_the_parser_spells_folders_as_git_bash_does(tm
     s.w.bash("git init repo", "Initialized empty Git repository")
     real = session_start.parse
     monkeypatch.setattr(session_start, "parse", lambda c, cwd: [replace(x, cwd="/bash" + x.cwd) for x in real(c, cwd)])
-    monkeypatch.setattr(session_start, "native_path", lambda path: path.removeprefix("/bash"))
+    named = session_start.native_path  # the real one still has to run: on Windows it names `/c/...`
+    monkeypatch.setattr(session_start, "native_path", lambda path: named(path.removeprefix("/bash")))
     assert session_start._ran_init(s.repo, build_timeline(s.w.finish(), {}))

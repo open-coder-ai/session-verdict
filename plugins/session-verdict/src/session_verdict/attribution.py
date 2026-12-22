@@ -139,6 +139,7 @@ class Attribution:
     mixed: tuple[str, ...] = ()
     predating: tuple[str, ...] = ()  # uncommitted paths whose change predates the session's first event
     scripted: bool = False  # the session ran a command that can write files and was not read
+    maybe_predating: tuple[str, ...] = ()  # ones that may: whether work was there at the start is not known
 
 
 @dataclass(frozen=True)
@@ -154,7 +155,8 @@ class _Writer:
 
 
 def attribute(repo: Path, timeline: Timeline, last_check_time: str | None, *, base: str | None = None,
-              runners: tuple[str, ...] | None = None, dirty_at_start: bool = False) -> Attribution:
+              runners: tuple[str, ...] | None = None, dirty_at_start: bool = False,
+              dirty_unknown: bool = False) -> Attribution:
     """Find the hunks since the session start that no linked agent's edit or command explains."""
     try:
         top = Path(git(repo, "rev-parse", "--show-toplevel").rstrip("\n"))
@@ -206,7 +208,8 @@ def attribute(repo: Path, timeline: Timeline, last_check_time: str | None, *, ba
             *_unlinked_edits(timeline, root, {h.path for h in unattributed})]
     return Attribution(unattributed, tuple(sorted(late)), start, tuple(gaps), tuple(sorted(uncompared)),
                        tuple(sorted({h.path for h in later})), tuple(sorted(touched)),
-                       tuple(sorted(_predating(root, unattributed, timeline, dirty_at_start))), bool(opaque))
+                       tuple(sorted(_predating(root, unattributed, timeline, dirty_at_start))), bool(opaque),
+                       maybe_predating=tuple(sorted(_maybe_predating(root, unattributed, timeline, dirty_unknown))))
 
 
 def _predating(root: str, unattributed: tuple[Hunk, ...], timeline: Timeline, dirty_at_start: bool) -> set[str]:
@@ -226,6 +229,16 @@ def _predating(root: str, unattributed: tuple[Hunk, ...], timeline: Timeline, di
         except OSError:
             continue
     return found
+
+
+def _maybe_predating(root: str, unattributed: tuple[Hunk, ...], timeline: Timeline, unknown: bool) -> set[str]:
+    """When the hook did not ask whether work was uncommitted at the start: the unattributed paths that could have
+    been, those with a file time before the session and those now gone, which have none."""
+    if not unknown:
+        return set()
+    paths = {h.path for h in unattributed}
+    gone = {p for p in paths if not os.path.lexists(os.path.join(root, p))}
+    return gone | _predating(root, unattributed, timeline, True)
 
 
 def is_writer(argv: tuple[str, ...]) -> bool:

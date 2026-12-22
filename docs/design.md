@@ -338,6 +338,19 @@ checker's own tool calls and everything after the call are left out of the judge
     holds earlier work) is late: it re-runs, and the footer and a gap (`base_recorded_late`) say what it does not
     cover. Hints (the commit dated after the record, the file's time, a shorter reflog) print as `base_hint` gaps and
     never change a verdict. The transcript cross-check (D6) stays unbuilt.
+  - Changed 2026-12-22 (SV-START): a session that starts in a folder in no git project records the projects lying
+    directly in it, so that a check of one of them finds a recorded base (before, `repos` was empty). One level only, in
+    the order of names, at most 40 folders that hold a `.git`, inside the hook's deadline; what is left out is counted
+    in `note` (`git projects in the folder left out: N`). The safety rules of a start inside a project hold: git is
+    found outside the folder and those projects, a config that can run a program leaves that project out, a link is not
+    followed, and only the user's own folders and files count. Two passes: the commit, branch and reflog length are
+    read from git's own files with no git started (`HEAD`, the loose ref or `packed-refs`, `logs/HEAD`; anything
+    unusual, reftable included, leaves the project out), within 1.5 s; then `git status` is asked for `dirty` only in
+    what is left of 0.45 s for all projects, smallest index first. A project not asked records `dirty: null`, "not
+    known": a change that could have been there at the start is then reported as one no record names, never as made by
+    someone else or as already there. A later firing
+    looks at no project. A record naming a project twice is refused. A check older than this reads up to 8 entries as
+    before and refuses a file with more (`the file's list of projects is in the wrong form`), so it re-runs nothing.
 - **Suggestion only.** When no setting exists, recognised test runners in the record (pytest, unittest, npm test and
   the like) produce a suggested setting, printed for the developer to copy. The skill never writes or runs it.
 - **Which repo.** In-session, the session's working directory. In independent mode, the developer's current

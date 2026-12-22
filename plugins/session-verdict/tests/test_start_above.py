@@ -392,3 +392,27 @@ def session_above(tmp_path, monkeypatch, capsys, asked, before):
     main(["check", "--session", SID, "--repo", str(repo)])
     text = capsys.readouterr().out
     return json.loads((state_dir(tmp_path) / "record.json").read_text(encoding="utf-8")), text
+
+
+def _gits() -> int:
+    """How many git processes are running now."""
+    if os.name == "nt":
+        out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, check=True).stdout
+        return sum(line.lower().startswith('"git.exe"') for line in out.splitlines())
+    out = subprocess.run(["ps", "-eo", "stat=,comm="], capture_output=True, text=True, check=True).stdout
+    rows = (line.split(None, 1) for line in out.splitlines())
+    return sum(len(row) == 2 and row[1].strip() == "git" and not row[0].startswith("Z") for row in rows)
+
+
+def test_a_git_that_runs_out_of_time_is_ended_with_everything_it_started(tmp_path):
+    """The `dirty` budget rests on this. The alias keeps git, and what git starts, busy far past the timeout; on
+    Windows the git on PATH may be a wrapper around the real one."""
+    exe = gitrepo.git_exe(tmp_path)
+    before = _gits()
+    began = time.monotonic()
+    with pytest.raises(subprocess.TimeoutExpired):
+        gitrepo._run([exe, "-c", "alias.slow=!sleep 40", "slow"], tmp_path, gitrepo._env(), 0.5)
+    took = time.monotonic() - began
+    left = _gits() - before
+    warnings.warn(f"timed-out git on {sys.platform}: {exe}; back after {took:.2f} s, {left} git left", stacklevel=1)
+    assert left <= 0 and took < 5

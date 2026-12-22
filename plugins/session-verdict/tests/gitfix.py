@@ -1,8 +1,12 @@
 """Build small git repos for tests with a fixed author and clock, isolated from any user or system git config."""
 from __future__ import annotations
 
+import atexit
+import json
 import os
+import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 AUTHOR = ("Fixture Author", "fixture@example.invalid")
@@ -64,6 +68,22 @@ def make_repo(path: Path, files: dict[str, str], *, when: str) -> str:
     run(path, "init", "-q", "-b", "main")
     write(path, files)
     return commit_all(path, "initial", when)
+
+
+_TEMPLATES: dict[str, tuple[Path, str]] = {}  # (files, when) -> a repo make_repo built, and its commit
+
+
+def copy_repo(path: Path, files: dict[str, str], *, when: str) -> str:
+    """As make_repo, but each distinct (files, when) is built once per process and copied to path: the same commit and
+    reflog, with no git process for the copy. The copied files are stamped now, as freshly written ones are."""
+    key = json.dumps([files, when], sort_keys=True)
+    if key not in _TEMPLATES:
+        folder = Path(tempfile.mkdtemp(prefix="session-verdict-template-"))
+        atexit.register(shutil.rmtree, folder, ignore_errors=True)
+        _TEMPLATES[key] = (folder / "repo", make_repo(folder / "repo", files, when=when))
+    template, commit = _TEMPLATES[key]
+    shutil.copytree(template, path, copy_function=shutil.copyfile, symlinks=True)
+    return commit
 
 
 def sha(path: Path, ref: str = "main") -> str:

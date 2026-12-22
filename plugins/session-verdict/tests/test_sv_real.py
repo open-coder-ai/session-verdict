@@ -5,6 +5,7 @@ The transcripts are reduced, made-up copies of the shapes real short sessions le
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -14,8 +15,10 @@ from e2e import LATER, SID, WHEN
 from gitfix import commit_all, make_repo, sha, write
 from htmltext import report_text
 
+from session_verdict import session_start
 from session_verdict.cli import main
 from session_verdict.judge_scope import _scope_words
+from session_verdict.lineage import build_timeline
 from session_verdict.script_writes import script_writes
 from session_verdict.shell import bash_path
 
@@ -602,3 +605,40 @@ def test_a_prediction_is_no_claim_and_gives_no_done(tmp_path, said):
     record = run_check(s)
     assert record["claims"]["final"] == []
     assert record["verdict"] != "Done", record["why"]
+
+
+@pytest.mark.parametrize("code", ["open(*a)", "open('a', **k)", "from pathlib import Path\nPath(*p).write_text('')",
+                                  "from pathlib import Path\nPath('a').write_text(*t)",
+                                  "from pathlib import Path\nPath('a').open(**k)"])
+def test_a_starred_argument_to_a_write_is_not_read_in_full(code):
+    assert script_writes(("python3", "-c", code), None)[1] is False
+
+
+@pytest.mark.parametrize("tool", ["edit", "write"])
+def test_an_edit_inside_the_git_folder_refuses_the_clones_start(tmp_path, tool):
+    s = Session(tmp_path, folder=".")
+    s.w.human("clone the project and add double with a test")
+    s.w.bash("git clone https://example.invalid/project.git repo", "Cloning into 'repo'...")
+    reflog(s.repo, CLONE)
+    log = str(s.repo / ".git" / "logs" / "HEAD")
+    if tool == "edit":
+        s.w.edit(log, "clone", "clone: from", "clone")
+    else:
+        s.w.write(log, "x\n")
+    s.w.bash(f"cd {s.repo.as_posix()} && {CAT_EDIT}{PY_EDIT}{TEST_CMD}", PASS_2)
+    s.disk()
+    s.w.say(CLAIM)
+    record = s.check()
+    assert "base_cloned" not in gap_codes(record)
+    assert record["verdict"] != "Done"
+
+
+def test_a_git_init_is_placed_when_the_parser_spells_folders_as_git_bash_does(tmp_path, monkeypatch):
+    """What Windows does, on any system: the parsed folder is `/c/...` and only `native_path` names it."""
+    s = Session(tmp_path, folder=".")
+    s.w.bash("git init repo", "Initialized empty Git repository")
+    real = session_start.parse
+    monkeypatch.setattr(session_start, "parse", lambda c, cwd: [replace(x, cwd="/bash" + x.cwd) for x in real(c, cwd)])
+    named = session_start.native_path  # the real one still has to run: on Windows it names `/c/...`
+    monkeypatch.setattr(session_start, "native_path", lambda path: named(path.removeprefix("/bash")))
+    assert session_start._ran_init(s.repo, build_timeline(s.w.finish(), {}))

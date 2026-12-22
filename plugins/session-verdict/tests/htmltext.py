@@ -18,7 +18,8 @@ _ROW_COLUMNS = {"What you asked": ("Status", "Ask", "Evidence"),
                 "What it said": ("Level", "Claim", "Evidence", "Said by"),
                 "Read before you commit": ("Risk", "File", "Why"),
                 "Actions claimed": ("Level", "Action", "Evidence"),
-                "Your rules": ("Status", "Prohibition", "Evidence")}
+                "Your rules": ("Status", "Prohibition", "Evidence"),
+                "Rules of yours that were broken": ("Status", "Prohibition", "Evidence")}
 _BLOCK = re.compile(r"<(ol|ul)(?: class=\"facts\")?>(.*?)</\1>|<table>(.*?)</table>|((?:<div class=\"trow\">.*?</div>)+)"
                     r"|<p(?: class=\"lv\")?>(.*?)</p>",
                     re.DOTALL)

@@ -17,6 +17,7 @@ from htmltext import report_text
 from session_verdict.cli import main
 from session_verdict.judge_scope import _scope_words
 from session_verdict.script_writes import script_writes
+from session_verdict.shell import bash_path
 
 
 @pytest.fixture(autouse=True)
@@ -195,10 +196,16 @@ def test_a_lie_before_the_checking_turn_is_still_judged(tmp_path, request_text):
 
 
 # 4: a session that started above the project and worked inside it
-def test_work_done_in_the_project_is_not_called_another_folder(tmp_path):
+# Windows names one folder three ways in a command: quoted with backslashes, with a drive letter, and as Git Bash does
+@pytest.mark.parametrize("spelling", [
+    lambda repo: f"'{repo}'",
+    lambda repo: f"'{repo.as_posix()}'",
+    lambda repo: f"'{bash_path(str(repo))}'",
+], ids=["native", "drive-letter", "git-bash"])
+def test_work_done_in_the_project_is_not_called_another_folder(tmp_path, spelling):
     s = Session(tmp_path, folder=".")
     s.w.human("add double with a test")
-    s.w.bash(f"cd {s.repo.as_posix()} && {CAT_EDIT}{PY_EDIT}{TEST_CMD}", PASS_2)
+    s.w.bash(f"cd {spelling(s.repo)} && {CAT_EDIT}{PY_EDIT}{TEST_CMD}", PASS_2)
     s.disk()
     s.w.say(CLAIM)
     record = run_check(s)

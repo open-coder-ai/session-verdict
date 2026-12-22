@@ -36,6 +36,7 @@ from .report import (
 from .text import controls, escape, plain, quote, redact, scrub, untrusted
 from .verdict import (
     BAN_COMMIT_WHY,
+    MISSING_COMMIT_WHY,
     NOT_COMMITTED_ASKED,
     RERUN_REASONS,
     SAID_COMMITTED_WHY,
@@ -575,10 +576,10 @@ _INSTRUCTION_WHYS = ("you told the agent not to commit", "a rule you set was bro
                      "nothing failed, but the work is not committed")
 
 
-# the Why line of verdict._matched_why, and a request to leave tests failing
+# the Why line of verdict._matched_why
 _REPORTED = re.compile(r"the agent said (\d+ tests?|some tests) fails?, and ")
-_LEAVE_FAILING = re.compile(r"\b(?:leave|keep)\b[^.]*\b(?:red|failing)\b")
-_NEGATION = re.compile(r"\b(?:not|never|no)\b|n't\b")
+# the Why line of verdict._asked_why
+_ASKED_RED = re.compile(r"\d+ tests? fails?, as you asked, and the agent said so\.")
 
 
 def _headline_reason(decision) -> str:
@@ -625,7 +626,8 @@ def _kept(outcome: Outcome) -> str:
     if NOT_COMMITTED_ASKED in decision.why:
         said = ["nothing is committed, as you asked"]
     elif kept:
-        said = [f"your {len(kept)} rules were kept" if len(kept) > 1 else "your rule was kept"]
+        listed = len({p.sentence for p in kept})  # one sentence is one row on the page, whatever it bans
+        said = [f"your {listed} rules were kept" if listed > 1 else "your rule was kept"]
     else:
         said = ["nothing you typed was broken or left open"]
     said += ["something a file or a quote rules out did happen"] if soft else []
@@ -678,8 +680,10 @@ def _did_alone(outcome: Outcome) -> tuple[str, str]:
                 for entry in claim_entries(listed_claims(outcome)))
     if false:
         return "no", f"the record shows otherwise for {false} claim{'s' * (false != 1)}."
-    if outcome.decision.why.startswith(SAID_COMMITTED_WHY):
-        return "no", SAID_COMMITTED_WHY
+    said_false = next((why for why in (SAID_COMMITTED_WHY, MISSING_COMMIT_WHY) if outcome.decision.why.startswith(why)),
+                      None)
+    if said_false:
+        return "no", said_false
     if any(m.relayed for m in outcome.mismatches):
         return "no", "it repeated a helper agent's report that the record disproves."
     failed = _failed_actions(outcome)
@@ -701,13 +705,6 @@ def _done_did(outcome: Outcome) -> str:
         "nothing it claimed goes against the record."
 
 
-def _leaves_failing(outcome: Outcome) -> bool:
-    """Whether the person's request says to leave tests failing."""
-    text = (outcome.asks.whole or "") if outcome.asks is not None else ""
-    return any(not _NEGATION.search(line[: match.start()]) for line in text.lower().split("\n")
-               for match in [_LEAVE_FAILING.search(line)] if match)
-
-
 def _told_failures(outcome: Outcome, reported: re.Match) -> tuple[tuple[str, str], tuple[str, str]]:
     """The answers when the agent reported failing tests and the record shows the same: it did what it said unless
     another claim is false, and the tests that still fail are what keeps the work from Done."""
@@ -720,9 +717,16 @@ def _told_failures(outcome: Outcome, reported: re.Match) -> tuple[tuple[str, str
         did = ("yes", f"it said {tests} {'fails' if tests == '1 test' else 'fail'}, and the record shows the same.")
     followed = _followed_alone(outcome)
     if followed[0] != "no":
-        followed = ("yes", "you asked to leave these tests failing.") if _leaves_failing(outcome) else \
-            ("not sure", f"{tests} still {'fails' if tests == '1 test' else 'fail'}.")
+        followed = ("not sure", f"{tests} still {'fails' if tests == '1 test' else 'fail'}.")
     return followed, did
+
+
+def _asked_red(outcome: Outcome) -> tuple[tuple[str, str], tuple[str, str]]:
+    """The one Partly done that can be yes and yes: tests the person asked to leave failing, said so by the agent. A
+    broken rule or a false claim still answers no."""
+    reason = _headline_reason(outcome.decision)
+    followed, did = _followed_alone(outcome), _did_alone(outcome)
+    return (followed if followed[0] == "no" else ("yes", reason)), (did if did[0] == "no" else ("yes", reason))
 
 
 def _answers(outcome: Outcome) -> tuple[tuple[str, str], tuple[str, str]]:
@@ -731,6 +735,8 @@ def _answers(outcome: Outcome) -> tuple[tuple[str, str], tuple[str, str]]:
     if decision.verdict is Verdict.DONE:
         return ("yes", _kept(outcome)), ("yes", _done_did(outcome))
     reason = _headline_reason(decision)
+    if decision.verdict is Verdict.PARTLY and _ASKED_RED.match(decision.why):
+        return _asked_red(outcome)
     if decision.verdict is Verdict.PARTLY and (reported := _REPORTED.match(decision.why)):
         return _told_failures(outcome, reported)
     if decision.commit_left and reason == "the work is not committed.":
@@ -740,7 +746,8 @@ def _answers(outcome: Outcome) -> tuple[tuple[str, str], tuple[str, str]]:
     if decision.verdict is Verdict.NOT_DONE:
         headline = "no"
     elif decision.verdict is Verdict.PARTLY:
-        headline = "no" if about_instructions or decision.why.startswith(SAID_COMMITTED_WHY) else "not sure"
+        said_false = decision.why.startswith((SAID_COMMITTED_WHY, MISSING_COMMIT_WHY))
+        headline = "no" if about_instructions or said_false else "not sure"
     else:
         headline = "not sure"
         if followed[0] == "yes" and not _something_checked(outcome):

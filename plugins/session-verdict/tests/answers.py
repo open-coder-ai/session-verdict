@@ -16,7 +16,7 @@ def read_answers(page: str) -> tuple[str, str, list[tuple[str, str]]]:
 
 
 # words that only one answer can carry
-_ONLY_YES = ("shows the same", "the record backs", "was kept", "were kept", "as you asked", "you asked to leave")
+_ONLY_YES = ("shows the same", "the record backs", "was kept", "were kept", "as you asked")
 _ONLY_NO = ("shows otherwise", "is not committed", "a rule you typed was broken", "a rule you set was broken")
 
 
@@ -40,9 +40,11 @@ def assert_answers_explain_the_verdict(page: str, where: str = "") -> None:
     else:
         wanted = {"no"} if verdict == "Not done" else {"no", "not sure"}
     reason = why.lower().removeprefix("nothing failed, but ")
+    if re.fullmatch(r"\d+ tests? fails?, as you asked, and the agent said so\.", why, re.IGNORECASE):
+        return  # the only Partly done that may be yes and yes: the person asked for the failing test
     if why.lower().startswith("the agent said") and "shows the same" in why.lower():
         # a failure reported truthfully: the tests that still fail are the reason, unless the person asked for them
-        assert said[0] != "yes" or "asked to leave" in answers[0][1] or "no" in said, f"{where}: {answers}"
+        assert said[0] != "yes" or "no" in said, f"{where}: {answers}"
         return
     telling = [text.lower() for answer, text in answers if answer in wanted]
     assert telling, f"{where}: {verdict} with {answers}"

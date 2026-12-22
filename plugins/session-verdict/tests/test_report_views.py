@@ -241,8 +241,6 @@ REPORTED = "the agent said 10 tests fail, and the record shows the same."
     ((said("c1", "404 passed and 0 failed.", Level.FAILED),), "fix it",
      [("not sure", "10 tests still fail."),
       ("no", 'it also said "404 passed and 0 failed", and the record shows otherwise.')]),
-    ((), "Add the export. Leave the old tests failing.", [("yes", "you asked to leave these tests failing."),
-                                                        ("yes", "it said 10 tests fail, and the record shows the same.")]),
     ((), "Do not leave any test failing.", [("not sure", "10 tests still fail."),
                                            ("yes", "it said 10 tests fail, and the record shows the same.")]),
 ])
@@ -251,6 +249,18 @@ def test_failures_reported_truthfully_are_what_it_said(claims_said, request_text
                 decision=replace(EXAMPLES[1].decision, verdict=Verdict.PARTLY, why=REPORTED))
     page = render_html(o)
     assert read_answers(page)[2] == answers
+    assert_answers_explain_the_verdict(page)
+
+
+@pytest.mark.parametrize("claims_said", [(), (said("c1", "404 passed and 0 failed.", Level.FAILED),)])
+def test_a_test_asked_to_stay_red_is_the_one_partly_done_with_two_yes(claims_said):
+    why = "1 test fails, as you asked, and the agent said so."
+    o = replace(EXAMPLES[1], judgements=claims_said,
+                decision=replace(EXAMPLES[1].decision, verdict=Verdict.PARTLY, why=why))
+    page = render_html(o)
+    followed, did = read_answers(page)[2]
+    assert followed == ("yes", why)
+    assert did == (("yes", why) if not claims_said else ("no", "the record shows otherwise for 1 claim."))
     assert_answers_explain_the_verdict(page)
 
 

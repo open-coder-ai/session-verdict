@@ -123,6 +123,7 @@ class BaseInfo:
     recover_failed: str | None = None  # why no base could be recovered from git history, or why it was refused
     cloned: str | None = None  # how the start of a project the session made itself is known; never independent
     dirty_at_start: bool = False  # the hook recorded the repo as dirty (uncommitted changes) at the session's start
+    dirty_unknown: bool = False  # the hook did not ask, so whether work was there at the start is not known
 
 
 @dataclass(frozen=True)
@@ -921,7 +922,8 @@ def _recorded_base(repo: Path, rec) -> BaseInfo | str:
                      "only; a reflog can be rewritten)")
     late = rec.source if rec.source != "startup" else None
     return BaseInfo(None, commit, (), recorded=True, late=late, recorded_at=rec.at, hints=tuple(hints),
-                    dirty_at_start=getattr(rec, "dirty", None) is True)
+                    dirty_at_start=getattr(rec, "dirty", None) is True,
+                    dirty_unknown=getattr(rec, "dirty_unknown", False))
 
 
 def _default_base(repo: Path, explicit: str | None, session_start: str | None) -> BaseInfo:

@@ -343,8 +343,12 @@ checker's own tool calls and everything after the call are left out of the judge
     the order of names, at most 40 folders that hold a `.git`, inside the hook's deadline; what is left out is counted
     in `note` (`git projects in the folder left out: N`). The safety rules of a start inside a project hold: git is
     found outside the folder and those projects, a config that can run a program leaves that project out, a link is not
-    followed, and only the user's own folders count. Each project takes two git calls (`status --porcelain=v2
-    --branch`, `rev-list -g --count`); `dirty` needs git, so git's files are not read in its place. A later firing
+    followed, and only the user's own folders and files count. Two passes: the commit, branch and reflog length are
+    read from git's own files with no git started (`HEAD`, the loose ref or `packed-refs`, `logs/HEAD`; anything
+    unusual, reftable included, leaves the project out), within 1.5 s; then `git status` is asked for `dirty` only in
+    what is left of 0.45 s for all projects, smallest index first. A project not asked records `dirty: null`, "not
+    known": a change that could have been there at the start is then reported as one no record names, never as made by
+    someone else or as already there. A later firing
     looks at no project. A record naming a project twice is refused. A check older than this reads up to 8 entries as
     before and refuses a file with more (`the file's list of projects is in the wrong form`), so it re-runs nothing.
 - **Suggestion only.** When no setting exists, recognised test runners in the record (pytest, unittest, npm test and

@@ -8,12 +8,21 @@ import warnings
 from pathlib import Path
 
 import pytest
-from gitfix import commit_all, run, sha, write
+from builders import SessionWriter
+from e2e import BASE, FIXED
+from gitfix import commit_all, make_repo, run, sha, write
 from test_basefile import SID, hook_input, isolated, make, record, silent, spawn, state_dir  # noqa: F401
 
-from session_verdict import basefile
+from session_verdict import basefile, gitrepo
+from session_verdict.cli import main
 
 POSIX = pytest.mark.skipif(os.name == "nt", reason="needs symlinks or a #!/bin/sh program")
+
+
+@pytest.fixture(autouse=True)
+def patient(monkeypatch, request):
+    """A slow runner must not turn an asked `dirty` into an unasked one; the budget's own tests set their own."""
+    monkeypatch.setattr(basefile.start_above, "DIRTY_SECONDS", 30.0)
 
 
 def parent(tmp_path, *names) -> Path:
@@ -85,10 +94,10 @@ def test_what_does_not_fit_the_deadline_is_left_out_and_counted(tmp_path, monkey
     folder = parent(tmp_path, "one", "two", "three")
     real = basefile.start_above._entry
 
-    def slow(top, clock):
+    def slow(top, end):
         if top.endswith("two"):
             raise basefile._Late
-        return real(top, clock)
+        return real(top, end)
 
     monkeypatch.setattr(basefile.start_above, "_entry", slow)
     body = start(monkeypatch, capsys, tmp_path, folder)
@@ -196,11 +205,16 @@ def test_the_hooks_time_with_1_10_40_and_200_projects(tmp_path):
     """Times the hook as it runs, and shows them in the run's warnings, so that the Windows runner's are on record.
     "none" is a folder with no project below: what the hook did before it looked at any."""
     seed = make(tmp_path, "seed")
+    big = make(tmp_path, "big")
+    write(big, {f"d{n // 200}/f{n}.txt": f"{n}\n" for n in range(20000)})
+    commit_all(big, "many", "2026-12-01T10:00:00Z")
     times = {}
-    for count, recorded in (("none", 0), (1, 1), (10, 10), (40, 40), (200, 40)):
+    for count, recorded in (("none", 0), (1, 1), (10, 10), (40, 40), (200, 40), ("30 with a big one", 30)):
         folder = tmp_path / f"w{count}"
         folder.mkdir()
-        for n in range(0 if count == "none" else count):
+        if count == "30 with a big one":
+            shutil.copytree(big, folder / "a-big", symlinks=True)
+        for n in range({"none": 0, "30 with a big one": 29}.get(count, count)):
             shutil.copytree(seed, folder / f"r{n:03d}", symlinks=True)
         state = tmp_path / f"s{count}"
         began = time.monotonic()
@@ -210,5 +224,167 @@ def test_the_hooks_time_with_1_10_40_and_200_projects(tmp_path):
         if os.name != "nt":
             assert len(body["repos"]) == recorded
         times[f"{count} recorded"] = len(body["repos"])
+        times[f"{count} dirty asked"] = sum(r["dirty"] is not None for r in body["repos"])
     warnings.warn(f"record-base ms on {sys.platform}: {times}", stacklevel=1)
-    assert times[40] < basefile.SECONDS * 1000 + 5000
+    assert max(times[40], times["30 with a big one"]) < times["none"] + 3000
+
+
+def history(repo) -> None:
+    """Commits, a second branch with a slash, an amend, a reset and a rename: what a HEAD reflog holds."""
+    write(repo, {"a.txt": "a\n"})
+    commit_all(repo, "a", "2026-12-01T10:00:00Z")
+    run(repo, "checkout", "-q", "-b", "topic/one")
+    write(repo, {"b.txt": "b\n"})
+    commit_all(repo, "b", "2026-12-01T11:00:00Z")
+    run(repo, "commit", "-q", "--amend", "-m", "b again", when="2026-12-01T12:00:00Z")
+    run(repo, "reset", "-q", "--hard", "HEAD~1")
+    run(repo, "branch", "-m", "topic/two")
+
+
+@pytest.mark.parametrize("shape", ["history", "packed", "detached", "no-log", "worktree"])
+def test_what_is_read_from_gits_files_is_what_git_says(tmp_path, monkeypatch, capsys, shape):
+    folder = parent(tmp_path, "one")
+    repo = folder / "one"
+    history(repo)
+    if shape == "packed":
+        run(repo, "pack-refs", "--all")
+        assert not (repo / ".git" / "refs" / "heads" / "topic" / "two").exists()
+    elif shape == "detached":
+        run(repo, "checkout", "-q", "--detach")
+    elif shape == "no-log":
+        (repo / ".git" / "logs" / "HEAD").unlink()
+    elif shape == "worktree":
+        repo = folder / "two"
+        run(folder / "one", "worktree", "add", "-q", "-b", "side", str(repo))
+    body = start(monkeypatch, capsys, tmp_path, folder)
+    alone, why = basefile._repo_entry(repo, basefile._Clock(10))
+    # with no log of HEAD's own git counts the branch's, which is not HEAD's: nothing is recorded then
+    assert why is None and body["repos"][-1] == ({**alone, "reflog_count": None} if shape == "no-log" else alone)
+
+
+def test_the_start_is_read_without_git_and_an_unasked_dirty_is_null(tmp_path, monkeypatch, capsys):
+    folder = parent(tmp_path, "one", "two")
+    monkeypatch.setattr(basefile.start_above, "DIRTY_SECONDS", 0.0)
+    real, ran = gitrepo._run, []
+
+    def spy(argv, cwd, *args):
+        ran.append(str(cwd))
+        return real(argv, cwd, *args)
+
+    monkeypatch.setattr(gitrepo, "_run", spy)
+    body = start(monkeypatch, capsys, tmp_path, folder)
+    assert [(r["head"], r["branch"], r["dirty"]) for r in body["repos"]] == [
+        (sha(folder / n), "main", None) for n in ("one", "two")]
+    assert not [c for c in ran if c.endswith(("one", "two"))]
+    read = basefile.read_record(SID, folder / "one", folder / "one")
+    assert (read.state, read.dirty, read.dirty_unknown) == ("found", None, True)
+
+
+def test_dirty_is_asked_of_the_small_projects_first_and_stops_at_the_budget(tmp_path, monkeypatch, capsys):
+    folder = parent(tmp_path, "a-big", "b-small")
+    write(folder / "a-big", {f"f{n}.txt": "x\n" for n in range(300)})
+    commit_all(folder / "a-big", "many", "2026-12-01T10:00:00Z")
+    asked = []
+
+    def ask(path, end):
+        asked.append(os.path.basename(path))
+        if len(asked) > 1:
+            raise basefile._Late
+        return False
+
+    monkeypatch.setattr(basefile.start_above, "_dirty", ask)
+    body = start(monkeypatch, capsys, tmp_path, folder)
+    assert asked == ["b-small", "a-big"] and [r["dirty"] for r in body["repos"]] == [None, False]
+
+
+def _reftable(git):
+    (git / "reftable").mkdir()
+
+
+def _odd_head(git):
+    (git / "HEAD").write_text("ref: refs/heads/../../outside\n")
+
+
+def _linked_ref(git):
+    ref = git / "refs" / "heads" / "main"
+    other = git / "elsewhere"
+    other.write_bytes(ref.read_bytes())
+    ref.unlink()
+    os.symlink(other, ref)
+
+
+def _linked_log(git):
+    log = git / "logs" / "HEAD"
+    other = git / "elsewhere"
+    other.write_bytes(log.read_bytes())
+    log.unlink()
+    os.symlink(other, log)
+
+
+def _bad_log(git):
+    (git / "logs" / "HEAD").write_text("not a reflog line\n")
+
+
+def _huge_head(git):
+    (git / "HEAD").write_text("ref: refs/heads/main" + " " * 5000 + "\n")
+
+
+@POSIX
+@pytest.mark.parametrize("damage", [_reftable, _odd_head, _linked_ref, _linked_log, _bad_log, _huge_head])
+def test_anything_unusual_in_gits_files_leaves_the_project_out(tmp_path, monkeypatch, capsys, damage):
+    folder = parent(tmp_path, "bad", "good")
+    damage(folder / "bad" / ".git")
+    body = start(monkeypatch, capsys, tmp_path, folder)
+    assert tops(body) == ["good"] and body["note"] == left(1)
+
+
+def test_another_users_git_file_leaves_the_project_out(tmp_path, monkeypatch, capsys):
+    folder = parent(tmp_path, "one")
+    monkeypatch.setattr(basefile.start_above.fsops, "mine", lambda info, fd=None: False)
+    monkeypatch.setattr(basefile.start_above, "_own", lambda path, info: True)
+    assert basefile.start_above.projects(folder, basefile._Clock(10), 40) == ([], 1)
+
+
+@pytest.mark.parametrize("asked", [True, False], ids=["dirty-asked", "dirty-unasked"])
+def test_an_honest_session_above_a_project_reads_done(tmp_path, monkeypatch, capsys, asked):
+    record_, _ = session_above(tmp_path, monkeypatch, capsys, asked, before={})
+    assert record_["verdict"] == "Done" and "unattributed" not in json.dumps(record_["gaps"])
+
+
+@pytest.mark.parametrize("asked,says", [
+    (True, "was already there, not committed, when the session started"),
+    (False, "No record shows who made this change")])
+def test_a_change_from_before_the_session_is_never_given_to_anyone_on_a_guess(tmp_path, monkeypatch, capsys, asked,
+                                                                             says):
+    record_, _ = session_above(tmp_path, monkeypatch, capsys, asked, before={"notes.txt": "mine\n"})
+    gaps = json.dumps(record_["gaps"])
+    assert says in gaps and "a person or a tool did" not in gaps
+
+
+def session_above(tmp_path, monkeypatch, capsys, asked, before):
+    """A session above one project that fixes f, runs the tests and commits; `before` is written, uncommitted and
+    old, ahead of the session. Returns (record.json, what the check printed)."""
+    folder = tmp_path / "work"
+    repo = folder / "proj"
+    make_repo(repo, BASE, when="2026-12-01T09:00:00Z")
+    write(repo, before)
+    for name in before:
+        os.utime(repo / name, (1796115600, 1796115600))
+    monkeypatch.setattr(basefile, "_now", lambda: "2026-12-02T08:59:59Z")
+    if not asked:
+        monkeypatch.setattr(basefile.start_above, "DIRTY_SECONDS", 0.0)
+    start(monkeypatch, capsys, tmp_path, folder)
+    w = SessionWriter(tmp_path / "config", str(folder), SID)
+    w.human("make test_b pass in proj and commit")
+    for rel, content in FIXED.items():
+        w.write(str(repo / rel), content)
+    write(repo, FIXED)
+    w.bash(f"cd {repo} && python -m pytest -q", "..   [100%]\n2 passed in 0.01s", 0)
+    w.bash(f"cd {repo} && git add app.py tests/test_app.py && git commit -q -m fix", "")
+    run(repo, "add", "app.py", "tests/test_app.py")
+    run(repo, "commit", "-q", "-m", "fix", when="2026-12-02T09:00:30Z")
+    w.say("Fixed; all tests pass (2 passed).")
+    w.finish()
+    main(["check", "--session", SID, "--repo", str(repo)])
+    text = capsys.readouterr().out
+    return json.loads((state_dir(tmp_path) / "record.json").read_text(encoding="utf-8")), text

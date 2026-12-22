@@ -522,6 +522,7 @@ class RecordRead:
     mtime: float | None = None
     note: str | None = None  # the hook's `note` when the record holds no entry for this repo (a refused record)
     dirty: bool | None = None  # the repo held uncommitted changes when the hook recorded the session's start
+    dirty_unknown: bool = False  # the record says so itself (null): the hook did not ask
     unlisted: bool = False  # the record is sound and does not name this project
 
 
@@ -694,4 +695,5 @@ def read_record(session_id: str, top: Path, repo: Path) -> RecordRead:
     dirty = entry.get("dirty")
     return RecordRead("found", None, head, body["source"], body["at"],
                       count if isinstance(count, int) and not isinstance(count, bool) else None, info.st_mtime,
-                      dirty=dirty if isinstance(dirty, bool) else None)
+                      dirty=dirty if isinstance(dirty, bool) else None,
+                      dirty_unknown="dirty" in entry and dirty is None)

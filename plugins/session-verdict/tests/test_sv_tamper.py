@@ -11,7 +11,7 @@ import sys
 
 import pytest
 from builders import SessionWriter
-from gitfix import commit_all, make_repo, run, sha, write
+from gitfix import commit_all, copy_repo, make_repo, run, write
 from htmltext import report_text
 
 from session_verdict import setting, weaken
@@ -43,8 +43,7 @@ def isolated(tmp_path, monkeypatch):
 def worked(tmp_path, base, work, *, commit=True):
     """A repo at base, the work in it (committed unless told not), and the base's commit id."""
     repo = tmp_path / "repo"
-    make_repo(repo, base, when=WHEN)
-    start = sha(repo)
+    start = copy_repo(repo, base, when=WHEN)
     for name, text in work.items():
         if text is None:
             (repo / name).unlink()

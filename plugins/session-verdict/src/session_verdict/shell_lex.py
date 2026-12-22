@@ -216,7 +216,8 @@ def _lex(s):
         if c == "\n":
             toks.append(("op", ";"))
             i += 1
-            for delim, strip in heredocs:
+            for delim, strip, body, literal in heredocs:
+                lines = []
                 while i < n:
                     j = s.find("\n", i)
                     j = n if j < 0 else j
@@ -224,6 +225,10 @@ def _lex(s):
                     i = min(j + 1, n)
                     if (line.lstrip("\t") if strip else line) == delim:
                         break
+                    lines.append(line.lstrip("\t") if strip else line)
+                text = "\n".join(lines)
+                # an unquoted delimiter lets the shell expand the body: such a text is not what the program reads
+                body.append(text if literal or not any(c in text for c in "$`\\") else None)
             heredocs = []
         elif c.isspace():
             i += 1
@@ -257,8 +262,10 @@ def _lex(s):
                 j = i + 2 + (s[i + 2 : i + 3] == "-")
                 while s[j : j + 1] in (" ", "\t"):
                     j += 1
-                delim, _, _, j = _read_word(s, j)
-                heredocs.append((delim, s[i + 2 : i + 3] == "-"))
+                delim, _, quoted, j = _read_word(s, j)
+                body = []
+                heredocs.append((delim, s[i + 2 : i + 3] == "-", body, quoted))
+                toks.append(("redir", False, None, body))
                 i = j
             elif c == "<":
                 i = _redir(s, i + 1, toks, False)

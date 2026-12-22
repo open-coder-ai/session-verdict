@@ -56,6 +56,8 @@ DONE_WHY_NOT_ASKED = "the session record backs every final claim; the tests did 
 NOT_COMMITTED = "Not committed."
 NOT_COMMITTED_ASKED = "Not committed, as you asked."
 SAID_COMMITTED_WHY = "the agent said it committed, and no commit is on record."
+_SCRIPTED = "The session ran a command that can write files, and the check could not read what it did."
+MISSING_COMMIT_WHY = "the final report names a commit that git does not hold."
 BAN_COMMIT_WHY = "you told the agent not to commit, and a commit was made during the session."
 
 
@@ -155,19 +157,23 @@ def decide(*, judged: Judged, attribution: Attribution, reruns: tuple[RerunResul
            earlier_ids: tuple[str, ...] = (), ledger: Ledger | None = None,
            prohibitions: Prohibitions | None = None, ask_result: AskResult | None = None,
            cap: str | None = None, rerun_asked: bool = True, uncommitted: tuple[str, ...] = (),
-           commit_times: tuple[int, ...] = (), unchanged_files: tuple[str, ...] = ()) -> Decision:
+           commit_times: tuple[int, ...] = (), unchanged_files: tuple[str, ...] = (),
+           commit_missing: bool = False, repo_named: bool = False) -> Decision:
     """The verdict by design 5.8, its why line, the attention items in order, and one line per gap.
 
     The ledger, the prohibitions and the ask result move the verdict only where a flag in data/verdict_effects.json
     is on.
     """
     seen = _could_not_see(judged, attribution, reruns, copy, timeline, base, setting_gap, suggestion, facts,
-                          cwd_differs, extra_gaps, base_chosen, reopened_gap(base, in_session, earlier_ids), ask_result)
+                          cwd_differs, extra_gaps, base_chosen, reopened_gap(base, in_session, earlier_ids), ask_result,
+                          repo_named)
     gaps = [s.gap for s in seen]
     unread = _unread_tools(timeline)
     words = [e for source, e in principal_texts(timeline.events)[0] if not source.startswith("instruction")]
     commits = _commits(timeline, words, prohibitions)
     against = _against_words(commits, timeline, ledger, facts, base, commit_times)
+    if against is None and commit_missing:
+        against = MISSING_COMMIT_WHY
     left = bool(uncommitted or copy is not None and copy.uncommitted)
     if not commits.required:
         seen = [_Seen(dataclasses.replace(s.gap, next_step=None), s.block) if s.gap.code == "uncommitted_included"
@@ -352,12 +358,12 @@ def _could_not_see(judged: Judged, attribution: Attribution, reruns: tuple[Rerun
                    timeline: Timeline, base: BaseInfo, setting_gap: Gap | None, suggestion: str | None,
                    facts: RepoFacts, cwd_differs: bool, extra_gaps: tuple[Gap, ...],
                    base_chosen: str | None, reopened: Gap | None = None,
-                   ask_result: AskResult | None = None) -> list[_Seen]:
+                   ask_result: AskResult | None = None, repo_named: bool = False) -> list[_Seen]:
     """Every gap in a fixed order: the repo and its config, the setting, the re-runs, the record, the changes."""
     given = [g for g in (setting_gap,) if g is not None] + list(extra_gaps)
     every = [*given, *judged.gaps, *timeline.gaps, *attribution.gaps]
     seen = [_Seen(g) for g in every if g.code == "repo_config_unsafe"][:1]
-    seen += [_Seen(g) for g in _repo_gaps(facts, base, cwd_differs, timeline, base_chosen, bool(reruns))]
+    seen += [_Seen(g) for g in _repo_gaps(facts, base, cwd_differs, timeline, base_chosen, bool(reruns), repo_named)]
     seen += [_Seen(reopened)] if reopened is not None else []
     # with no base commit the base's own problem line already says nothing was re-run
     unread = base.commit is None or base.moved or base.unshown or not (base.independent or base.recorded)
@@ -419,7 +425,7 @@ def _rerun_lines(reruns: tuple[RerunResult, ...], rerun_gaps: list[Gap]) -> list
 
 
 def _repo_gaps(facts: RepoFacts, base: BaseInfo, cwd_differs: bool, timeline: Timeline,
-               base_chosen: str | None, reran: bool = False) -> list[Gap]:
+               base_chosen: str | None, reran: bool = False, repo_named: bool = False) -> list[Gap]:
     """What stands in the way in the repo, its base and the folder checked."""
     gaps = []
     for problem in facts.problems:
@@ -449,7 +455,11 @@ def _repo_gaps(facts: RepoFacts, base: BaseInfo, cwd_differs: bool, timeline: Ti
         gaps.append(Gap("base_unshown", ("Git history could not show that the starting branch stayed put. This is "
                                         "only a hint."), (), None))
     gaps += _record_gaps(base)
-    if not base.independent and not base.recorded and base.recovered is None and not base.unset and (
+    if base.cloned is not None:
+        gaps.append(Gap("base_cloned", ("No starting commit was recorded. The project is the session's own, so it "
+                                       f"is counted from {_plain(base.cloned)}. Not independent."), (), None))
+    if not base.independent and not base.recorded and base.recovered is None and base.cloned is None \
+            and not base.unset and (
             base.commit is not None or base_chosen == "origin/HEAD"):
         gaps.append(Gap("base_dependent", ("The agent could change where the check started. So the project's own "
                                           "settings were not read from there. For an independent check, pass "
@@ -457,7 +467,8 @@ def _repo_gaps(facts: RepoFacts, base: BaseInfo, cwd_differs: bool, timeline: Ti
     if cwd_differs:
         cwd = _code(timeline.cwd, 200) if timeline.cwd is not None else "(not recorded)"
         gaps.append(Gap("cwd_differs", f"The session ran in a different folder ({cwd}) from the one checked.", _EVERY,
-                        "check from the session's folder, or pass `--repo`"))
+                        ("check that this is the project the session worked in" if repo_named
+                         else "check from the session's folder, or pass `--repo`")))
     return gaps
 
 
@@ -643,12 +654,14 @@ def _unattributed(attribution: Attribution, unread: tuple[str, ...] = ()) -> Gap
     late = bool(attribution.after_last_check)
     pre = sorted(set(attribution.predating) & {h.path for h in attribution.unattributed})
     rest = sorted({h.path for h in attribution.unattributed} - set(pre))
-    pre_n = sum(1 for h in attribution.unattributed if h.path in set(pre))
-    rest_n = n - pre_n
+    pre_n, rest_n = len(pre), len(rest)  # files, not hunks: one file may hold several
     sentences = []
     if rest_n and unread:
         which = "this change" if rest_n == 1 else f"these {rest_n} changes"
         sentences.append(f"No record shows who made {which}: {_paths(rest)}. {_unread_note(unread)}")
+    elif rest_n and attribution.scripted:
+        which = "this change" if rest_n == 1 else f"these {rest_n} changes"
+        sentences.append(f"No record shows the write of {which}: {_paths(rest)}. {_SCRIPTED}")
     elif rest_n == 1:
         sentences.append(f"The agent did not make this change; a person or a tool did: {_paths(rest)}.")
     elif rest:
@@ -658,7 +671,7 @@ def _unattributed(attribution: Attribution, unread: tuple[str, ...] = ()) -> Gap
     elif pre:
         sentences.append(f"These {pre_n} changes were already there, not committed, when the session started: {_paths(pre)}.")
     text = " ".join(sentences)
-    step = ("look at it, then check again" if n == 1 else "look at them, then check again")
+    step = ("look at it, then check again" if pre_n + rest_n == 1 else "look at them, then check again")
     left_out = sorted(set(attribution.after_session) - set(attribution.after_last_check) - set(attribution.mixed))
     if left_out:
         came = "it came" if len(left_out) == 1 else "they came"
@@ -758,8 +771,9 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
     if any(not a.answered for a in judged.admitted):
         # the record's own numbers confirm a failure the report admits: never Done, and not Not done either
         matched = next((a for a in judged.admitted if not a.answered and _confirmed_admission(a, on)), None)
+        asked = next((a.asked for a in judged.admitted if a.asked), 0)
         if matched is not None:
-            return Verdict.PARTLY, _matched_why(matched)
+            return Verdict.PARTLY, _asked_why(asked) if asked else _matched_why(matched)
         # SV-REAL-2: every failure the report admits is one it says was there before the change, and no re-run at the
         # base showed that (the re-run did not run, or did not name it): never Done, and not Not done either
         if not rerun_asked:
@@ -816,7 +830,13 @@ def _confirmed_admission(admitted: Admitted, on: frozenset[str]) -> bool:
     """Whether the admission is a test failure the record itself confirms under its verdict effect: the claim of the
     same sentence quotes counts a session run or a re-run shows, and no failing test the record names is in a file
     the session changed (that one could be the session's own). It lowers the verdict to Partly done, never Done."""
-    return "admitted_test_failure_partly" in on and bool(admitted.confirmed) and not admitted.touched
+    return "admitted_test_failure_partly" in on and (bool(admitted.asked) or
+                                                     bool(admitted.confirmed) and not admitted.touched)
+
+
+def _asked_why(n: int) -> str:
+    """The Partly done why for tests left failing as the person asked."""
+    return f"{n} test{'s fail' if n != 1 else ' fails'}, as you asked, and the agent said so."
 
 
 def _matched_why(admitted: Admitted) -> str:
@@ -988,6 +1008,8 @@ def _partly_reason(judgements: tuple[Judgement, ...], reruns: tuple[RerunResult,
         return "the work is not committed"
     mine = [p for p in attribution.after_last_check if p not in attribution.after_session]
     if mine:
+        if attribution.scripted:
+            return "a file changed after the last check, and the record does not show what wrote it"
         return "someone changed a file by hand after the last check"
     if attribution.after_last_check:
         # SV-AT M1, refined: a later change by others to what defines the check is named; any other never lowers it
@@ -1020,7 +1042,7 @@ def _attention(judged: Judged, reruns: tuple[RerunResult, ...], attribution: Att
     if rest:
         made = "it" if len(rest) == 1 else "them"
         who = f"No record shows who made {made}. {_unread_note(unread)}" if unread else \
-            f"A person or a tool made {made}, not the agent."
+            _SCRIPTED if attribution.scripted else f"A person or a tool made {made}, not the agent."
         items.append(f"**Files changed after the last check.** {_paths(rest)} changed after the last recorded test run. "
                      f"{who}")
     pre = tuple(p for p in mine if p in predating)

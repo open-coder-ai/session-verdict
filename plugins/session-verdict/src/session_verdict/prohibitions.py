@@ -499,11 +499,12 @@ def _lifts(texts: list[tuple[str, Event]]) -> list[_Lift]:
                     continue
                 hits = [h for h in _hits(clause, orig, m.end()) if not isinstance(h[1], _Part)]
                 lease = any(c.get("lease_matters") for c, _, _ in hits) and bool(_LEASE.search(clause))
-                bare = not hits and m.re is _PERMIT and bool(_BARE_PUSH.search(clause[m.end():]))
+                bare = all(c["id"] == "push" for c, _, _ in hits) and m.re is _PERMIT \
+                    and bool(_BARE_PUSH.search(clause[m.end():]))
                 if bare:  # `go ahead and push`: which branch is not said, so a ban on one may or may not be lifted
                     out.append(_Lift(event.seq, index, event.source.line, unit, (("push-branch", (), ()),),
                                      conditional=True))
-                elif hits and not lease:
+                if hits and not lease:
                     out.append(_Lift(event.seq, index, event.source.line, unit, tuple(
                         (c["id"], paths, branches) for c, paths, branches in hits), False,
                         bool(_CONDITION.search(low))))
@@ -536,7 +537,8 @@ def _ordered(low: str, stripped: str) -> tuple[tuple[str, tuple[str, ...], tuple
 def _lifts_it(lift: _Lift, p: Prohibition) -> bool:
     """Whether a later lift names this prohibition's category, and its branch or file when it has one."""
     for category, paths, branches in lift.hits:
-        if category != p.category:
+        # an order to push to a branch gives back a ban on pushing at all
+        if category != p.category and not (p.category == "push" and category == "push-branch"):
             continue
         if p.branches:
             if not branches or set(branches) & set(p.branches):  # no name: the lift does not say which branch

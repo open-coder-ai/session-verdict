@@ -45,6 +45,8 @@ _CUT_MARK = "\n...\n"
 _SEED = "claude_code_mcp_seed"
 _KEY_CHARS = 200
 
+# the check asked for as a slash command: a turn of its own, though the record writes it as a wrapper
+_CHECK_COMMAND = re.compile(r"<command-name>\s*/(?:[\w.-]+:)?session-verdict(?![\w-])")
 # an exit code is at most nine digits: a longer number is no code (int() of a huge digit string raises ValueError)
 _EXIT_PREFIX = re.compile(r"Exit code (-?[0-9]{1,9})(?![0-9])")
 _EXIT_ANYWHERE = re.compile(r"exit code (-?[0-9]{1,9})(?![0-9])", re.IGNORECASE)
@@ -106,6 +108,7 @@ class _Reader:
         self.slots: list[list[Event]] = []
         self.pending: dict[str, tuple[int, RawRecord, dict]] = {}
         self.spawn_ids: set[str] = set()
+        self.parents: set[str] = set()  # the sessions this one was started from
         self.reports: list[tuple[int, Event]] = []
         self.gaps: list[Gap] = []
         self.removed = 0
@@ -261,6 +264,8 @@ class _Reader:
         text = _text(content)
         origin = data.get("origin") if isinstance(data.get("origin"), dict) else {}
         kind, turn = origin.get("kind"), data.get("turnOrigin")
+        if turn == "sdk" and kind is None and (data.get("promptSource") == "sdk" or _CHECK_COMMAND.search(text)):
+            turn = None  # `claude -p` marks the prompt its caller gave this way: read it as a record with no origin
         if data.get("isCompactSummary") is True:
             self._add(self._event(record, Kind.MARKER, {"subtype": "compact_summary"}))
         elif kind == "human" or turn == "human" or self._plain_prompt(data, kind, turn, text):
@@ -278,7 +283,7 @@ class _Reader:
         a meta record, a sidechain, another origin or a system wrapper. Records that name an origin never come here."""
         return (self.actor is Actor.MAIN and kind is None and turn is None and bool(text.strip())
                 and data.get("isMeta") is not True and data.get("isSidechain") is not True
-                and not text.lstrip().startswith(_SYSTEM_WRAPPERS))
+                and (not text.lstrip().startswith(_SYSTEM_WRAPPERS) or _CHECK_COMMAND.search(text) is not None))
 
     def _attachment(self, record: RawRecord) -> None:
         """A queued_command attachment: a notification, a hand-back, or a queued human prompt."""
@@ -312,6 +317,7 @@ class _Reader:
             return
         sessions = [{k: item[k] for k in ("type", "id", "via") if k in item and (item[k] is None or isinstance(item[k], str))}
                     for item in listed[:_DERIVED_SESSIONS] if isinstance(item, dict)]
+        self.parents.update(item["id"] for item in sessions if item.get("type") == "session" and item.get("id"))
         self._add(self._event(record, Kind.DERIVED, {"sessions": sessions, "cut": len(listed) > _DERIVED_SESSIONS}))
 
     def _instructions(self, record: RawRecord, attachment: dict) -> None:
@@ -623,7 +629,7 @@ class _Reader:
             contents = [outcome.text]
         return [self._event(result, Kind.CHILD_REPORT, {"child_id": child, "text": body.strip()},
                             status=outcome.status, tool_use_id=tool_use_id)
-                for content in contents for child, body in _CROSS_SESSION.findall(content)]
+                for content in contents for child, body in _CROSS_SESSION.findall(content) if child not in self.parents]
 
 
 class _Outcome:

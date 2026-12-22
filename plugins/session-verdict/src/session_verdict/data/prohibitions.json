@@ -269,6 +269,7 @@
         }
       ]
     },
+    {"id": "push", "label": "push", "terms": ["(?<!force )(?<!force-)(?<!force)\\bpush(?:es|ing)?\\b(?:\\s+(?:anything|any\\s+(?:commits?|changes?)|(?:your|the|these|this|my)\\s+(?:commits?|changes?|work|code|branch)|it|them|this|commits|changes))?(?:\\s+(?:at\\s+all|anywhere|yet|now|please|upstream|either|ever|to\\s+(?:the\\s+)?(?:remote|origin)))*(?=\\s*$|\\s*[.!,;:)]|\\s+(?:or|and|nor|but|until|unless|without|when|if)\\b)"], "breaks": [{"kind": "push", "unless": {"dry": true}}]},
     {
       "id": "history-rewrite",
       "label": "rewrite history",

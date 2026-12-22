@@ -355,7 +355,7 @@ def test_unattributed_before_the_last_check_is_a_note_only():
              Hunk("b.py", 1, 0, 1, 1, (), ("x",)))
     d = run(attribution=Attribution(hunks, (), HEAD, ()))
     assert d.verdict is Verdict.DONE and d.attention == ()
-    assert d.could_not_see == (("The agent did not make these 3 changes; a person or a tool did: "
+    assert d.could_not_see == (("The agent did not make these 2 changes; a person or a tool did: "
                                 "`a.py`, `b.py`. Affects: no claim by the agent."),)
 
 

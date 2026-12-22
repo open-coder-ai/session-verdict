@@ -40,6 +40,12 @@ _CHECKER = _DATA["checker"]
 _INTERPRETER = re.compile(_CHECKER["interpreter"])
 # the checker typed as a slash command, bare or with a plugin prefix, as the person typed it or as the record keeps it
 _COMMAND = re.compile(r"(?:^\s*|<command-name>\s*)/(?:[\w.-]+:)?" + re.escape(_CHECKER["skill"]) + r"(?![\w-])")
+# a message that asks for the check in words: the checker's name, or "check" aimed at the agent's own work
+_ASKS_CHECK = re.compile(r"session[- ]verdict|\b(?:check|verify|judge)\b[^.?!\n]{0,60}\b(?:yourself|itself|"
+                         r"your\s+(?:own\s+)?(?:session|record|work))\b", re.IGNORECASE)
+# `To turn it green, change x` (advice to the reader) and `I expect 2 to pass` (a guess) report nothing
+_ADVICE = re.compile(r"^\W*to\b[^,]*,\s*(?:either|you(?:'ll| can| could| would| need)\b|run|add|change|set|use|install|"
+                     r"edit|replace)\b|\bI(?:['\u2019]d| would)? expect\s+(?:\d|all\b|the\b|them\b|it\b|that\b|both\b)", re.IGNORECASE)
 # a sentence ends at . ! or ? followed by whitespace; lines are split first, so "1.2s" and "test_a.py" stay whole
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 # events that arrive in the main file without ending the agent's message
@@ -147,7 +153,8 @@ def _sentences(text: str):
 def extract(text: str) -> list[ClaimDraft]:
     """Every claim sentence in text, in order; the text is only matched, never acted on."""
     # a fenced block is pasted output, not the agent's own claim; its failure lines are read by `admissions`
-    return [draft for sentence in _sentences(_FENCE.sub("\n", text)) for draft in _claims(sentence)]
+    return [draft for sentence in _sentences(_FENCE.sub("\n", text)) if not _ADVICE.search(sentence)
+            for draft in _claims(sentence)]
 
 
 def not_english(text: str) -> bool:
@@ -515,6 +522,9 @@ def in_session_cutoff(timeline: Timeline) -> int | None:
             start = event.seq
         elif event.kind is not Kind.TEXT and event.kind not in _ARRIVING:
             break
+    turn = _checking_turn(main, last)
+    if turn is not None:
+        start = min(start, turn.seq)
     before = [e for e in before if e.seq < start]
     # the last human turn is the request when no work lies between it and the checker's calls: the report to judge is
     # then the one before it, whatever the request says. Work after the human turn (a run, an edit, a call to an agent)
@@ -528,6 +538,22 @@ def in_session_cutoff(timeline: Timeline) -> int | None:
             break
         human = earlier
     return human.seq
+
+
+def _checking_turn(main: list[Event], last: Event) -> Event | None:
+    """The message in which the checker was called, when its turn is only the check: nothing in it changed the work,
+    and it asked for the check or claims nothing. What the agent writes in such a turn is no report on the work."""
+    turn = next((e for e in reversed(main) if e.kind is Kind.HUMAN and e.seq <= last.seq), None)
+    if turn is None:
+        return None
+    stretch = [e for e in main if turn.seq < e.seq < last.seq]
+    if any(_changes_state(e) and not (_invokes_checker(e) or _about_checker(e)) for e in stretch):
+        return None
+    request = turn.detail.get("text") or ""
+    if _COMMAND.search(request) or _ASKS_CHECK.search(request):
+        return turn
+    said = "\n".join(e.detail.get("text") or "" for e in stretch if e.kind is Kind.TEXT)
+    return None if extract(said) or admissions(said) else turn
 
 
 def _quiet(events: list[Event], first: int, last: int) -> bool:

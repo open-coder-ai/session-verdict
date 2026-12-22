@@ -26,6 +26,10 @@ class SimpleCommand:
     # the texts of the `$( )`, backtick and `<( )` substitutions in the command's other words and redirect targets:
     # each runs a command of its own (`echo $(git push -f)`); the judge's reader leaves them in their words
     subs: tuple[str, ...] = ()
+    # the paths a script written out in the command opens to write (also in `writes`), and whether that script is
+    # read in full: it then writes nothing else
+    script_writes: tuple[str, ...] = ()
+    script_read: bool = False
 
 
 def _tree(toks, i, closer, depth=0):

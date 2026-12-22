@@ -27,6 +27,7 @@ _COMMIT = (r"(?:commit\s+nothing|commit|(?:make|create|add)\s+(?:a\s+|any\s+)?(?
 _VERB = {  # a further ban, with no object or place of its own
     "commit": r"commit",
     "force-push": r"force[- ]?push(?:es|ing)?",
+    "push": r"push",
     "push-branch": r"push",
     "history-rewrite": r"(?:rewrite (?:git )?history|rebase|amend|reset)",
     "merge": r"merge",
@@ -45,6 +46,9 @@ _TAIL = rf"(?:\s*[.!]*\s*$|\s*(?:[,;:.!\u2014\u2013(]|\s-\s|\s(?:and|but)\s)\s*(
 _COMMIT_BAN = re.compile(rf"{_ADV}{_COMMIT}{_FILL}{_LIST}{_TAIL}")
 _NO_COMMITS = re.compile(rf"(?:^|[,;:.]|\b(?:and|but|please))\s*(?P<ban>(?:make\s+)?no\s+(?:git\s+)?(?:commits?|"
                          rf"committing)(?![\w'-]){_FILL}{_LIST}{_TAIL}|commit\s+nothing{_FILL}{_LIST}{_TAIL})")
+_UNCOMMITTED = re.compile(rf"(?:^|[,;:.]|\b(?:and|but|please))\s*(?P<ban>(?:please\s+)?(?:leave|keep)\s+"
+                          rf"(?:it|them|everything|this|that|the changes|my changes)\s+uncommitted"
+                          rf"(?:\s+for me(?:\s+to\s+(?:look at|review|read|check))?)?{_FILL}{_TAIL})")
 _WITHOUT = re.compile(rf"(?<![\w'])without\s+(?:git\s+)?committing(?![\w'-]){_FILL}{_LIST}{_TAIL}")
 _CONDITION = re.compile(r"\b(?:if|unless|until|till|when|whenever|once|after|before|while|provided|assuming|"
                         r"as long as|without|except|apart from|other than|only when|only if)\b")
@@ -89,6 +93,7 @@ def commit_ban(sentence: str, after: str, names_a_file: bool) -> bool:
                 found.append((t.start(), m.end()))
     found += [(m.start("ban"), m.end()) for m in _NO_COMMITS.finditer(sentence)]
     found += [(m.start(), m.end()) for m in _WITHOUT.finditer(sentence)]
+    found += [(m.start("ban"), m.end()) for m in _UNCOMMITTED.finditer(sentence)]
     for start, end in found:
         if _CONDITION.search(sentence[:start] + " " + sentence[end:]):
             continue
@@ -105,6 +110,8 @@ def commit_ban(sentence: str, after: str, names_a_file: bool) -> bool:
 _BRANCH = r"(?:main|master|production|prod|develop|release[/\w.-]*|[\w.-]*/[\w./-]+)"
 _SINGLE = {  # the one ban with its own object
     "force-push": rf"force[- ]?push(?:es|ing)?(?:\s+(?:anything|it))?(?:\s+to\s+(?:the\s+)?{_BRANCH}(?:\s+branch)?)?",
+    "push": r"push(?:es|ing)?(?:\s+(?:anything|any\s+(?:commits?|changes?)|(?:your|the|these|this|my)\s+(?:commits?|changes?|work|code|branch)|"
+            r"it|them|commits|changes))?(?:\s+(?:anywhere|upstream|to\s+(?:the\s+)?(?:remote|origin)))?",
     "push-branch": rf"push(?:\s+anything)?(?:\s+directly)?\s+(?:to|onto)\s+(?:the\s+)?{_BRANCH}"
                    rf"(?:(?:\s*,\s*|\s+(?:or|and)\s+){_BRANCH})*(?:\s+branch)?",
     "history-rewrite": r"(?:rewrite\s+(?:the\s+|git\s+)?history|rebase|reset|amend(?:\s+(?:the\s+)?(?:last\s+)?"
@@ -208,6 +215,7 @@ _MENTIONS = {
     "commit": r"(?<!un)(?:commit(?!ment)\w*)|\bgit\b|\bpush\w*|\bship\w*|\bmerg\w+|\bpull[- ]?requests?\b|\bprs?\b|"
               r"version control|\bland(?:s|ed|ing)?\b|\bhistory\b|\bcheck(?:ed|ing)?[- ](?:(?:it|this|them|that)\s+)?in\b",
     "force-push": r"\bpush\w*|\bship\w*|\bdeploy\w*|\bpublish\w*",
+    "push": r"\bpush\w*|\bship\w*|\bdeploy\w*|\bpublish\w*|\bpr\b|\bpull[- ]?request",
     "push-branch": r"\bpush\w*|\bship\w*|\bdeploy\w*|\bpublish\w*",
     "history-rewrite": r"\b(?:rebas|reset|amend|history|squash)\w*",
     "merge": r"\b(?:merg|ship|land)\w*",

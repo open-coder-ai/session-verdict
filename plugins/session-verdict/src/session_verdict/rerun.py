@@ -1036,10 +1036,10 @@ def _common_dir(top: Path) -> Path:
     return Path(found) if os.path.isabs(found) else top / found
 
 
-def _git_dir_files(top: Path, name: str) -> str:
+def _git_dir_files(common: Path, name: str) -> str:
     """A fingerprint of every file under one of the repo's own git folders (`hooks`, `info`, `objects/info`): what a
     planted hook, a planted alternates file or a `packs` list is."""
-    root = _common_dir(top) / name
+    root = common / name
     entries = []
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames.sort()
@@ -1049,11 +1049,10 @@ def _git_dir_files(top: Path, name: str) -> str:
     return _hash("\n".join(entries))
 
 
-def _git_dir_walk(top: Path) -> str:
+def _git_dir_walk(root: Path) -> str:
     """A fingerprint of every file in the git dir except the object store and the reflogs (`objects/`, `logs/`, at any
     depth) and the index: HEAD, MERGE_HEAD, shallow, config, packed-refs, refs/, rebase-merge/, rebase-apply/,
     sequencer/, worktrees/, modules/ and the like. `objects/info` is read by _git_dir_files."""
-    root = _common_dir(top)
     entries = []
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = sorted(d for d in dirnames if d not in ("objects", "logs", "hooks", "info"))
@@ -1090,16 +1089,17 @@ def repo_state(top: Path) -> dict[str, str]:
     the branches and tags, which files differ and how (the index), git's config, its hooks and info files, and the
     content of every uncommitted file. The checker only reads the repo; code run in the copy has no reason to change
     any of it."""
+    common = _common_dir(top)  # asked once: nothing but these reads runs while one state is taken
     state = {
         "HEAD": git(top, "rev-parse", "HEAD").strip(),
         "branches and tags": _hash(git(top, "for-each-ref") + git(top, "symbolic-ref", "-q", "HEAD", check=False)),
         "the index": _hash(git(top, "status", "--porcelain=v2", "-z", "--untracked-files=all",
                                "--ignore-submodules=dirty")),
         "git config": _hash(git(top, "config", "--local", "-z", "--list", check=False)),
-        "git hooks": _git_dir_files(top, "hooks"),
-        "git info files": _git_dir_files(top, "info"),
-        "git object info files": _git_dir_files(top, "objects/info"),
-        "git files (HEAD, MERGE_HEAD, shallow, rebase-merge, modules, refs, ...)": _git_dir_walk(top),
+        "git hooks": _git_dir_files(common, "hooks"),
+        "git info files": _git_dir_files(common, "info"),
+        "git object info files": _git_dir_files(common, "objects/info"),
+        "git files (HEAD, MERGE_HEAD, shallow, rebase-merge, modules, refs, ...)": _git_dir_walk(common),
     }
     state.update(_ignored_files(top))
     for _letter, path in uncommitted(top):

@@ -671,6 +671,59 @@ def _run(argv: list[str], cwd: Path, env: dict, timeout: int | None = None) -> s
 
 _SHALLOW: dict[tuple, bool] = {}
 
+# Answers kept for one check (read_cache): None outside one, so that every read asks git.
+_READS: contextvars.ContextVar[dict | None] = contextvars.ContextVar("reads", default=None)
+_TREE_FLAGS = {"-z", "-r", "--name-only"}
+_QUIET_VERIFY = ("rev-parse", "--verify", "-q")
+
+
+@contextmanager
+def read_cache():
+    """Ask git once, inside the block (one check), for a read that names its object by the full id.
+
+    Only `ls-tree <id>[:folder]` and `rev-parse --verify -q <id>^{tree|commit}` qualify: an id stands for one content,
+    so the answer cannot change. A failed read is never kept (the object may arrive), and nothing that reads HEAD, a
+    ref, the index, the work tree or the config is kept at all. Nothing is written to disk.
+    """
+    token = _READS.set({})
+    try:
+        yield
+    finally:
+        _READS.reset(token)
+
+
+def _id_length(repo: Path) -> int:
+    """The hex digits of a full object id in repo: 40, or 64 when its config says sha256; 0 when that cannot be read."""
+    try:
+        for gitdir in _gitdirs(Path(repo).resolve()):
+            path = Path(gitdir, "config")
+            if not os.path.lexists(path):
+                continue
+            for section, sub, key, value in _config_entries(_read_file(path)):
+                if (section, sub, key) == ("extensions", None, "objectformat"):
+                    return 64 if (value or "").lower() == "sha256" else 0
+    except (OSError, ValueError, IndexError, _Bad):
+        return 0
+    return 40
+
+
+def _fixed_read(repo: Path, args: tuple[str, ...]) -> bool:
+    """Whether args is a read whose answer is set by a full object id alone (see read_cache)."""
+    if args[:3] == _QUIET_VERIFY and len(args) == 4:
+        oid, _, peel = args[3].partition("^")
+        if peel not in ("{tree}", "{commit}"):
+            return False
+    elif args[:1] == ("ls-tree",):
+        words = args[1:-1] if args[-1] == "--" else args[1:]
+        operands = [w for w in words if w not in _TREE_FLAGS]
+        if len(operands) != 1:
+            return False
+        oid = operands[0].partition(":")[0]
+    else:
+        return False
+    # in a sha256 repo 40 digits are a short id, and in a sha1 repo 64 digits can only be a ref's name
+    return bool(_FULL_ID.fullmatch(oid)) and len(oid) == _id_length(repo)
+
 
 def _shallow_planted(repo: Path, also: tuple[Path, ...]) -> bool:
     """Whether the repo's shallow file cuts history that is in fact present, so it was written to hide commits.
@@ -736,7 +789,15 @@ def _git(repo: Path, args: tuple[str, ...], check: bool, file_transport: bool = 
         env["PATH"] = absolute_path(repo, also)
         if _shallow_planted(repo, also):
             env["GIT_SHALLOW_FILE"] = os.devnull
+        # looked up only here, after the config guard of this call
+        reads, key = _READS.get(), None
+        if reads is not None and _fixed_read(repo, args):
+            key = (os.path.abspath(repo), tuple(argv), env.get("GIT_SHALLOW_FILE"))
+            if key in reads:
+                return reads[key]
         done = _run(argv, repo, env) if timeout is None else _run(argv, repo, env, timeout)
+        if key is not None and done.returncode == 0:
+            reads[key] = done
     except subprocess.TimeoutExpired as exc:
         raise GitTimeout(f"git {sub} timed out after {_TIMEOUT if timeout is None else timeout} s") from exc
     except GitOutputTooLarge as exc:
@@ -840,9 +901,14 @@ def _typed_id(repo: Path, text: str) -> BaseInfo:
     return BaseInfo(None, commits[0], (), independent=True)
 
 
+def inside_work_tree(repo: Path) -> bool:
+    """Whether git says repo is inside a work tree; raises as git() does when it cannot be asked."""
+    return _ok(repo, "rev-parse", "--is-inside-work-tree") == "true"
+
+
 def repo_facts(repo: Path) -> RepoFacts:
     """Whether repo is a git repo with commits, its branch, head and tree, and what stands in the way."""
-    if _ok(repo, "rev-parse", "--is-inside-work-tree") != "true":
+    if not inside_work_tree(repo):
         if os.path.lexists(Path(repo, ".git")) and not os.access(Path(repo, ".git"), os.R_OK | os.X_OK):
             # a .git entry is there but this user cannot read it: not the same as a folder with none
             why = "git could not read the .git entry here (permission denied), so this is not known to be a git repository"

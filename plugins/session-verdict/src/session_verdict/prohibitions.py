@@ -998,7 +998,8 @@ class _TakeBacks:
             for event in self._texts:
                 text = event.detail["text"]
                 i = bisect_left(self._said_seqs, event.seq)
-                if i and assents(text, str(self._said[i - 1].detail.get("text", "")), category, paths):
+                asked = str(self._said[i - 1].detail.get("text", "")) if i else ""
+                if assents(text, asked, category, paths):
                     keys.append((event.seq, 0))
                     rows.append((event.seq, event.source.line, text))
                 for n, unit in enumerate(self._of(event)):

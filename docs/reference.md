@@ -545,7 +545,7 @@ A broken rule that the person typed makes the verdict **Not done** only when not
 - **It is the person's own short message.** A rule in a quote, a code block, a quoted line or a pasted block, in a
   message over 1,200 characters, in an instruction file or in the starting session's prompt is only listed.
 - **Nothing later takes it back.** A later clause, before the action, that mentions the same thing and is not itself a
-  ban (`ship it`, `keep.txt can go`, `drop that file`), or a short `yes` to the agent's question about it, means the
+  ban (`ship it`, `keep.txt can go`, `drop that file`), a short order to go (`k, go`), or a short `yes` to the agent's question about it, means the
   row says "You may have taken this back" with both sentences. A later plain order (`ok, commit it now`) lifts it.
 
 A row that does not lower is still listed, and the line under the verdict says the verdict stays the same. The reading is

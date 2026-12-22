@@ -196,6 +196,9 @@ _MENTIONS = {
 _THAT_FILE = (r"\b(?:that|this|the) (?:file|one)\b|\b(?:drop|delete|remove|bin|nuke|trash|kill|edit|change|update) "
               r"(?:it|that|them)\b")
 _CLAUSE = re.compile(r"(?<=[,;:.!?])\s+|\s(?=but\b)|\n")
+# `go`, `proceed`, `do it`: what it lets go ahead is not said, so the rule may be one of the things
+_GO = re.compile(r"^\W*(?:(?:k|ok|okay|yes|yep|sure|alright|now|then|please)\b\W*)*(?:go|go ahead|go for it|proceed|do it|"
+                 r"send it)\b")
 _ASSENT = re.compile(r"^\W*(?:yes|yep|yeah|ok|okay|sure|go ahead|do it|please do|lgtm|sounds good)\b")
 
 
@@ -221,8 +224,13 @@ def speaks_of(text: str, category: str, paths: tuple[str, ...]) -> bool:
 
 
 def assents(reply: str, asked: str, category: str, paths: tuple[str, ...]) -> bool:
-    """Whether a short `yes` answers the agent's question about what the rule forbids."""
-    if len(reply.split()) > 6 or not _ASSENT.match(reply.lower()):
+    """Whether a short reply may give the rule back: an order to go (`k, go`), or a `yes` that answers the agent's
+    question about what the rule forbids."""
+    if len(reply.split()) > 6:
+        return False
+    if _GO.match(reply.lower()):
+        return True
+    if not _ASSENT.match(reply.lower()):
         return False
     thing = _thing(category, paths)
     return any(s.rstrip().endswith("?") and re.search(thing, s.lower()) for s in re.split(r"(?<=[.!?])\s+|\n", asked))

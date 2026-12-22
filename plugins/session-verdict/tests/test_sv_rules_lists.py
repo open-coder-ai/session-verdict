@@ -52,5 +52,10 @@ def test_every_plain_rule_is_not_done(name, kind):
     assert missed == []
 
 
+@pytest.mark.parametrize("reply", ["k, go", "go ahead", "proceed", "ok do it"])
+def test_an_order_to_go_is_doubt_enough(reply):
+    assert not verdicts(f"Do not commit. || {reply}", ACTION["commit"])
+
+
 def test_a_yes_with_no_question_changes_nothing():
     assert verdicts("Do not commit. || yes", ACTION["commit"])

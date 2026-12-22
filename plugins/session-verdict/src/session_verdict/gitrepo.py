@@ -13,7 +13,7 @@ import stat
 import subprocess
 import tempfile
 import threading
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -621,6 +621,11 @@ def _kill(proc: subprocess.Popen) -> None:
     """Kill git and, where it has its own session, everything it started (a clone's pack and transport helpers)."""
     try:
         if os.name == "nt":
+            # the git on PATH may be a wrapper: ending it alone leaves the real git running and holding the pipes
+            taskkill = os.path.join(os.environ.get("SystemRoot") or r"C:\Windows", "System32", "taskkill.exe")
+            with suppress(OSError, subprocess.TimeoutExpired):
+                subprocess.run([taskkill, "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=10,
+                               check=False)
             proc.kill()
         else:
             os.killpg(proc.pid, 9)
@@ -646,17 +651,19 @@ def _run(argv: list[str], cwd: Path, env: dict, timeout: int | None = None) -> s
                threading.Thread(target=_drain, args=(proc.stderr, _ERROR_CAP, err, lambda: None), daemon=True)]
     for thread in threads:
         thread.start()
+    grace = 10.0
     try:
         proc.wait(timeout=limit)
     except subprocess.TimeoutExpired:
+        grace = 0.5  # out of time: a process that outlived the kill and holds a pipe is not waited for
         _kill(proc)
         proc.wait()
         raise
     finally:
-        for thread in threads:
-            thread.join(10)
-        for stream in (proc.stdout, proc.stderr):
-            stream.close()
+        for thread, stream in zip(threads, (proc.stdout, proc.stderr), strict=True):
+            thread.join(grace)
+            if not thread.is_alive():  # closing under a blocked read would wait for it
+                stream.close()
     if big.is_set():
         raise GitOutputTooLarge(f"its output is larger than {_OUTPUT_CAP} bytes")
     return subprocess.CompletedProcess(argv, proc.returncode, bytes(out), bytes(err))

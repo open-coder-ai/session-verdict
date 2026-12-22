@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 from builders import SessionWriter
-from gitfix import commit_all, make_repo, run, sha
+from gitfix import commit_all, copy_repo, run, sha
 from htmltext import report_text
 
 from session_verdict.cli import check
@@ -118,7 +118,7 @@ class Case:
         base = {"shop/__init__.py": "", "shop/pricing.py": PRICING, "tests/test_pricing.py": TESTS}
         if setting is not None:
             base[".session-verdict.json"] = json.dumps(setting)
-        make_repo(self.repo, {**base, **(files or {})}, when=WHEN)
+        copy_repo(self.repo, {**base, **(files or {})}, when=WHEN)
         self.w = SessionWriter(tmp_path / "config", str(self.repo), SID)
         self.written = False
 

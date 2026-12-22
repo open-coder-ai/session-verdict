@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 
 import pytest
-from childrun import finishes
+from childrun import finishes, finishes_each
 from growth import assert_linear
 from test_review_b_redaction import _MB
 
@@ -52,15 +52,17 @@ def test_no_pattern_is_slow_on_a_megabyte_of_a_bundled_flag_shape(entry):
     shapes = _runs(_MB)
     # the command patterns get every shape; the others a sample of them, as no flag letter reaches them
     names = list(shapes) if "tail" in entry or entry["name"] in COMMAND_NAMES else list(shapes)[:14]
-    slow = [name for name in names if not _finishes(entry["pattern"], shapes[name], 10.0)]
+    done = finishes_each(_sub, ((entry["pattern"], shapes[name]) for name in names), 10.0)
+    slow = [name for name, ok in zip(names, done, strict=True) if not ok]
     assert slow == []
 
 
 @pytest.mark.parametrize("name", ["user_option", "curl_cookie_option", "httpie_auth", "sshpass_password", "mysql_password_attached"])
 def test_a_flag_run_of_four_megabytes_is_linear(name):
     pattern = next(p["pattern"] for p in PATTERNS if p["name"] == name)
-    slow = [f"{c}{letter}" for c in ("curl", "http", "wget", "mysql", "sshpass") for letter in "abpu"
-            if not _finishes(pattern, f"{c} -" + letter * (4 * _MB), 10.0)]
+    runs = [(c, letter) for c in ("curl", "http", "wget", "mysql", "sshpass") for letter in "abpu"]
+    done = finishes_each(_sub, ((pattern, f"{c} -" + letter * (4 * _MB)) for c, letter in runs), 10.0)
+    slow = [f"{c}{letter}" for (c, letter), ok in zip(runs, done, strict=True) if not ok]
     assert slow == []
 
 

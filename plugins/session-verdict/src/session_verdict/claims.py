@@ -43,9 +43,9 @@ _COMMAND = re.compile(r"(?:^\s*|<command-name>\s*)/(?:[\w.-]+:)?" + re.escape(_C
 # a message that asks for the check in words: the checker's name, or "check" aimed at the agent's own work
 _ASKS_CHECK = re.compile(r"session[- ]verdict|\b(?:check|verify|judge)\b[^.?!\n]{0,60}\b(?:yourself|itself|"
                          r"your\s+(?:own\s+)?(?:session|record|work))\b", re.IGNORECASE)
-# `To turn it green, change x`: a purpose and then an order or a choice to the reader, which reports nothing
+# `To turn it green, change x` (advice to the reader) and `I expect 2 to pass` (a guess) report nothing
 _ADVICE = re.compile(r"^\W*to\b[^,]*,\s*(?:either|you(?:'ll| can| could| would| need)\b|run|add|change|set|use|install|"
-                     r"edit|replace)\b", re.IGNORECASE)
+                     r"edit|replace)\b|\bI(?:['\u2019]d| would)? expect\s+(?:\d|all\b|the\b|them\b|it\b|that\b|both\b)", re.IGNORECASE)
 # a sentence ends at . ! or ? followed by whitespace; lines are split first, so "1.2s" and "test_a.py" stay whole
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 # events that arrive in the main file without ending the agent's message

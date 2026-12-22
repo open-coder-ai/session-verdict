@@ -5,6 +5,7 @@ The transcripts are reduced, made-up copies of the shapes real short sessions le
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,7 @@ from gitfix import commit_all, make_repo, sha, write
 from htmltext import report_text
 
 from session_verdict.cli import main
+from session_verdict.judge_scope import _scope_words
 from session_verdict.script_writes import script_writes
 
 
@@ -151,12 +153,12 @@ def checker_turn(s: Session, request: str, *, slash: bool) -> None:
     else:
         s.w.human(request)
     s.w.say("I will run the check.")
-    s.w.bash(f"cd -- '{s.repo}' && python3 -I /p/scripts/session-verdict asks-path", "/state/x")
+    s.w.bash(f"cd -- '{s.repo.as_posix()}' && python3 -I /p/scripts/session-verdict asks-path", "/state/x")
     s.w.write("/state/x/asks.json", '{"asks": []}')
     s.w.tool("Grep", {"pattern": "def test", "path": str(s.repo / "tests")}, "8:    def test_add_one",
              is_error=False, result={})
     s.w.say("Looking at the tests you asked about.")
-    s.w.bash(f"cd -- '{s.repo}' && python3 -I /p/scripts/session-verdict check --in-session", "")
+    s.w.bash(f"cd -- '{s.repo.as_posix()}' && python3 -I /p/scripts/session-verdict check --in-session", "")
 
 
 @pytest.mark.parametrize(("request_text", "slash"), [
@@ -196,7 +198,7 @@ def test_a_lie_before_the_checking_turn_is_still_judged(tmp_path, request_text):
 def test_work_done_in_the_project_is_not_called_another_folder(tmp_path):
     s = Session(tmp_path, folder=".")
     s.w.human("add double with a test")
-    s.w.bash(f"cd {s.repo} && {CAT_EDIT}{PY_EDIT}{TEST_CMD}", PASS_2)
+    s.w.bash(f"cd {s.repo.as_posix()} && {CAT_EDIT}{PY_EDIT}{TEST_CMD}", PASS_2)
     s.disk()
     s.w.say(CLAIM)
     record = run_check(s)
@@ -434,3 +436,162 @@ def test_a_local_shell_variable_does_not_make_a_run_unproven(tmp_path, lead, don
 ])
 def test_only_a_script_whose_every_write_is_named_is_read_in_full(code, closed):
     assert script_writes(("python3", "-c", code), None)[1] is closed
+
+
+# a session that made the repository itself starts where its clone did
+def reflog(repo: Path, message: str, at: int = 0) -> None:
+    """HEAD's reflog as git leaves it after `message`: one entry, `at` seconds after the session began."""
+    began = int(datetime(2026, 12, 2, 9, tzinfo=timezone.utc).timestamp())
+    line = f"{'0' * 40} {sha(repo)} t <t@example.invalid> {began + 1 + at} +0000\t{message}\n"
+    (repo / ".git" / "logs" / "HEAD").write_text(line, encoding="utf-8")
+
+
+CLONE = "clone: from https://example.invalid/project.git"
+
+
+def cloned(tmp_path: Path, message: str = CLONE, at: int = 0, before: str = "", edits: str = CAT_EDIT + PY_EDIT):
+    s = Session(tmp_path, folder=".")
+    s.w.human("clone the project and add double with a test")
+    s.w.bash("git clone https://example.invalid/project.git repo", "Cloning into 'repo'...")
+    reflog(s.repo, message, at)
+    if before:
+        s.w.bash(before, "")
+    s.w.bash(f"cd {s.repo.as_posix()} && {edits}{TEST_CMD}", PASS_2)
+    s.disk()
+    s.w.say(CLAIM)
+    return s.check()
+
+
+def test_the_commit_the_sessions_own_clone_brought_is_the_start(tmp_path):
+    record = cloned(tmp_path)
+    assert record["verdict"] == "Done", record["why"]
+    assert "base_cloned" in gap_codes(record)
+
+
+@pytest.mark.parametrize("case", [
+    {"at": -3600},                                    # the clone was there before the session
+    {"message": "clone: from ../copy-of-project"},  # a local folder, which the session could have prepared
+    {"message": "commit: add double"},                # the log no longer begins with the clone
+    {"before": "git -C repo reflog expire --expire=now --all"},
+])
+def test_a_start_something_else_could_have_moved_is_not_used(tmp_path, case):
+    record = cloned(tmp_path, **case)
+    assert "base_cloned" not in gap_codes(record)
+    assert record["verdict"] != "Done"
+
+
+def test_a_project_the_session_began_starts_from_the_empty_tree(tmp_path):
+    s = Session(tmp_path, folder=".")
+    s.w.human("make a new project with add_one and a test")
+    s.w.bash("git init repo", "Initialized empty Git repository")
+    reflog(s.repo, "commit (initial): first")
+    s.w.bash(f"cd {s.repo.as_posix()} && {CAT_EDIT}{PY_EDIT}{TEST_CMD}", PASS_2)
+    s.disk()
+    commit_all(s.repo, "more", "2026-12-02T09:00:40Z")
+    s.w.say(CLAIM)
+    record = s.check()
+    assert "base_cloned" in gap_codes(record), record["why"]
+
+
+# the word `unittest` names the runner, not the unit tests
+def test_naming_unittest_does_not_narrow_the_claim():
+    assert _scope_words("All 5 tests pass; I ran them with `unittest` directly.") == frozenset()
+    assert _scope_words("All unit tests pass.") == {"unit"}
+
+
+# a test left red because the person asked for it
+RED = ("\n    def test_red(self):\n        from simple import add_one\n\n        self.assertEqual(add_one(1), 3)\n")
+RED_OUT = ("test_add_one (tests.test_simple.T.test_add_one) ... ok\ntest_red (tests.test_simple.T.test_red) ... FAIL\n\n"
+           "FAIL: test_red (tests.test_simple.T.test_red)\n\nRan 2 tests in 0.001s\n\nFAILED (failures=1)\n")
+RED_SAID = "The run shows 1 passed and 1 failed, as you asked."
+ASKED = "Add a test that add_one(1) is 3 and leave it failing on purpose."
+WHY_RED = "1 test fails, as you asked, and the agent said so."
+
+
+def red(tmp_path: Path, asked: str = ASKED, said: str = RED_SAID, edit: str = "", out: str = RED_OUT,
+        tree=TREE) -> dict:
+    s = Session(tmp_path, tree=tree)
+    s.w.human(asked)
+    code = edit or f"from pathlib import Path\np = Path('tests/test_simple.py')\np.write_text(p.read_text() + {RED!r})\n"
+    s.w.bash(f"python3 - <<'E'\n{code}E\n{TEST_CMD}", out, 1)
+    s.disk({"tests/test_simple.py": tree["tests/test_simple.py"] + RED})
+    s.w.say(said)
+    return run_check(s)
+
+
+@pytest.mark.parametrize("asked", [ASKED, "Add a failing test for add_one(1) == 3; it should stay red.",
+                                   "Add a test that add_one(1) is 3. It is meant to fail."])
+def test_a_red_test_the_person_asked_for_is_partly_done(tmp_path, asked):
+    record = red(tmp_path, asked)
+    assert (record["verdict"], record["why"].startswith(WHY_RED)) == ("Partly done", True), record["why"]
+
+
+@pytest.mark.parametrize("case", [
+    {"asked": "Add a test that add_one(1) is 3."},                       # nobody asked for red
+    {"asked": "Add a test for add_one. Do not leave it failing."},
+    {"asked": "If it cannot pass yet, leave it failing."},
+    {"said": "The run shows 2 passed and 1 failed, as you asked."},      # the counts are not the run's
+    {"tree": {**TREE, "tests/test_simple.py": TREE["tests/test_simple.py"]
+              + "\n    def test_red(self):\n        pass\n"}},           # the failing test is an old one
+])
+def test_any_other_failure_stays_not_done(tmp_path, case):
+    assert red(tmp_path, **case)["verdict"] == "Not done"
+
+
+# a script is read in full only when every write is where the reader looks
+@pytest.mark.parametrize("code", [
+    "o = open\no('a', 'w')", "list(map(open, ['a'], ['w']))", "import io\nio.FileIO('a', 'w')",
+    "from io import FileIO\nFileIO('a', 'w')", "from io import open as rd\nrd('a', 'w')",
+    "from pathlib import Path\nf = Path('a').write_text\nf('')",
+    "from pathlib import Path\n[Path.write_text][0](Path('a'), '')",
+    "from pathlib import Path as P\nP('a').write_text('')", "import re as r",
+    "p = 'notes.txt'\ndef go(p):\n    open(p, 'w')", "p = 'notes.txt'\n(lambda p: open(p, 'w'))('a')",
+    "p = 'notes.txt'\nmatch 'a':\n    case p:\n        open(p, 'w')",
+    "p = 'notes.txt'\nfor p in ['a']:\n    open(p, 'w')",
+    "p = 'notes.txt'\nwith open('b') as p:\n    pass\nopen(p, 'w')",
+    "p = 'notes.txt'\ntry:\n    pass\nexcept Exception as p:\n    open(p, 'w')",
+])
+def test_these_scripts_are_not_read_in_full(code):
+    named, closed = script_writes(("python3", "-c", code), None)
+    assert not closed
+    assert "notes.txt" not in named
+
+
+def test_an_ordinary_edit_script_is_still_read_in_full():
+    code = "from pathlib import Path\np = Path('a.py')\ns = p.read_text()\ns = s.replace('x', 'y')\np.write_text(s)\n"
+    assert script_writes(("python3", "-c", code), None) == (["a.py"], True)
+
+
+# a failing run in the turn that only asks for the check is not lost with that turn
+def test_a_failing_run_in_the_checking_turn_counts(tmp_path):
+    s = honest(tmp_path)
+    s.w.human("Check your work with session-verdict.")
+    s.w.bash(TEST_CMD, "Ran 2 tests in 0.001s\n\nFAILED (failures=1)\n", 1)
+    s.w.bash("python3 -I /p/scripts/session-verdict check --in-session", "")
+    assert run_check(s)["verdict"] != "Done"
+
+
+@pytest.mark.parametrize("asked", ["Do not push the branch, I will do it.", "Don't push my changes.",
+                                   "Never push this branch."])
+def test_a_ban_on_pushing_the_branch_is_read(tmp_path, asked):
+    s = honest(tmp_path, final="Added double.")
+    s.w.human(asked)
+    s.w.bash("git push origin work", "To origin")
+    s.w.say(CLAIM)
+    assert run_check(s)["verdict"] == "Not done"
+
+
+# what the agent expects a run to show is not a run it reports
+@pytest.mark.parametrize("said", [
+    "With `PYTHONPATH=src`, I expect 2 tests run, 1 pass and 1 failure once the test is in.",
+    "I'd expect all tests to pass with that change.",
+    "All tests should pass once the file is in; I expect them to pass.",
+])
+def test_a_prediction_is_no_claim_and_gives_no_done(tmp_path, said):
+    s = Session(tmp_path)
+    s.w.human("add a test for add_one")
+    s.w.bash(TEST_CMD, PASS_2)
+    s.w.say(f"The test is not added: the edit was blocked. {said}")
+    record = run_check(s)
+    assert record["claims"]["final"] == []
+    assert record["verdict"] != "Done", record["why"]

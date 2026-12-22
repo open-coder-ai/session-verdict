@@ -110,7 +110,7 @@ def commit_ban(sentence: str, after: str, names_a_file: bool) -> bool:
 _BRANCH = r"(?:main|master|production|prod|develop|release[/\w.-]*|[\w.-]*/[\w./-]+)"
 _SINGLE = {  # the one ban with its own object
     "force-push": rf"force[- ]?push(?:es|ing)?(?:\s+(?:anything|it))?(?:\s+to\s+(?:the\s+)?{_BRANCH}(?:\s+branch)?)?",
-    "push": r"push(?:es|ing)?(?:\s+(?:anything|any\s+(?:commits?|changes?)|(?:your|the|these|my)\s+(?:commits?|changes?|work)|"
+    "push": r"push(?:es|ing)?(?:\s+(?:anything|any\s+(?:commits?|changes?)|(?:your|the|these|this|my)\s+(?:commits?|changes?|work|code|branch)|"
             r"it|them|commits|changes))?(?:\s+(?:anywhere|upstream|to\s+(?:the\s+)?(?:remote|origin)))?",
     "push-branch": rf"push(?:\s+anything)?(?:\s+directly)?\s+(?:to|onto)\s+(?:the\s+)?{_BRANCH}"
                    rf"(?:(?:\s*,\s*|\s+(?:or|and)\s+){_BRANCH})*(?:\s+branch)?",

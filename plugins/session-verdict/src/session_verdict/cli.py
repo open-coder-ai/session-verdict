@@ -75,6 +75,7 @@ from .report import Outcome, RunFacts, activity_line, truncation_note
 from .rerun import CopyInfo, rerun_all
 from .rerun_deps import installs as session_installs
 from .risk import ReadFirst, read_first
+from .session_start import made_by_session
 from .setting import Setting, load_setting, source_line, suggest
 from .text import controls, escape, inline, quote, short_id, untrusted
 from .vendors import witness
@@ -549,12 +550,20 @@ def _repo_side(repo: Path, base: str | None, timeline: Timeline, session_id: str
             recorded = read_record(session_id, side.top, repo)
         side.base = dataclasses.replace(resolve_base(side.top, base, timeline.first_timestamp, recorded),
                                         top=str(side.top))
-        if base is not None and side.base.commit is not None and not side.base.independent:
+        began = None
+        # no commit recorded for this project, and nothing wrong with the record: the session may have made it
+        if base is None and (recorded is None or recorded.state == "absent" or recorded.unlisted):
+            began = made_by_session(side.top, timeline)
+        if began is not None:
+            side.base = BaseInfo(None, began[0], (), cloned=began[1], record_state=side.base.record_state,
+                                 top=side.base.top)
+            side.base_chosen = "cloned"
+        elif base is not None and side.base.commit is not None and not side.base.independent:
             side.base_chosen = "--base-ref"
         if side.base.recorded:
             side.base_chosen = "recorded"
         # a refused record (forged, malformed, another session's) is a sign of tampering: no recovery is tried then
-        elif base is None and side.base.record_state == "absent" and not (
+        elif began is None and base is None and side.base.record_state == "absent" and not (
                 side.base.moved or side.base.unshown or side.base.problems and side.base.commit is None
                 and not side.base.unset):
             # a default base whose reflog shows it moved or cannot be shown unchanged, or that was refused (a repointed

@@ -319,7 +319,18 @@ that edited another repo with Edit or Write, can read as a mismatch.
 never run: a path written out there and opened to write (`open(p, "w")`, `Path(p).write_text`) counts as a file the
 command writes. A script file, or a path the program computes, is not read; a change with no other record is then said to
 be one a command of the session could have written. A run that names every test file of the project, from its top, is
-the whole suite.
+the whole suite. A program counts as read in full only when `open`, `write_text`, `write_bytes` and `Path` are each
+called directly, nothing is imported under another name or from `io` but `open`, `StringIO` and `BytesIO`, and no name
+it opens is bound in a second way.
+
+**A project the session made itself.** When the hook recorded no commit for a project, and git's log of HEAD begins
+inside the session with a clone from another machine, that commit is the start; when it begins with a first commit and
+the session ran `git init` there, the start is the empty tree. A rewritten log, a clone of a local folder or a log that
+began earlier is not used. The report says the start is not independent, and no setting is read from it.
+
+**A test left failing on request.** Partly done, not Not done, only when a typed message asks for a test to fail or
+stay red, the counts the report quotes match its run, and every failing test is one the starting commit does not
+define. Any other admitted failure is judged as before.
 
 ### After the fact (audit of another session)
 

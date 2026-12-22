@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import re
 
+from .asked_red import asks_red, test_file, test_function
 from .claims import Admission, Claims, admissions, not_english
 from .judge_after import _After
 from .judge_between import _Between
@@ -16,7 +18,7 @@ from .judge_scope import _covers_admission
 from .judge_target import _Claimed
 from .judge_text import PRE_EXISTING, _quoted_counts, _run_matches
 from .judge_types import Admitted, Judged, RepoView, _Target
-from .model import Actor, Gap, Level, RerunResult, Timeline
+from .model import Actor, Gap, Kind, Level, RerunResult, Timeline
 from .setting import Setting
 from .shell import TOPICS, SimpleCommand
 from .testout import summarize
@@ -74,7 +76,8 @@ class _Judge(_Between, _Exec, _Clear, _After, _Claimed, _Change):
             gaps += (Gap("report_not_english", ("The final report is not in English, and this check reads only "
                                                "English."), ("every",), None),)
         return Judged(tuple(judgements), self._mismatches(claims.reports, relayed), gaps, self._last_check(),
-                      tuple(self._admitted(a, claims.final_text, judgements) for a in admissions(claims.final_text)),
+                      self._as_asked(tuple(self._admitted(a, claims.final_text, judgements)
+                                           for a in admissions(claims.final_text)), judgements),
                       ci_unchecked=tuple(unchecked), touched=frozenset(r.name for r in self.reruns.values()
                                                           if r.fails_at_base and self._touched(r)))
 
@@ -94,6 +97,41 @@ class _Judge(_Between, _Exec, _Clear, _After, _Claimed, _Change):
         return Admitted(admission, tuple(steps) if passing else (), retried,
                         "" if passing or retried else self._old_failure(admission, report), said_old,
                         confirmed, touched)
+
+    def _as_asked(self, admitted: tuple[Admitted, ...], judgements: list) -> tuple[Admitted, ...]:
+        """The admissions with those marked that are only about tests the person asked to be left failing: a typed
+        message asks for a failure, one admission quotes the counts its own run shows, and every test that run shows
+        failing is one the starting commit does not define. Another admission counts only when it names those tests."""
+        typed = (e.detail.get("text") or "" for e in self.events
+                 if e.actor is Actor.MAIN and e.kind is Kind.HUMAN and e.detail.get("typed") is True)
+        if not any(asks_red(text) for text in typed):
+            return admitted
+        for found in admitted:
+            if found.confirmed != "record" or (failing := self._new_failures(found, judgements)) is None:
+                continue
+
+            def about(a: Admitted, found=found, failing=failing) -> bool:
+                named = set(re.findall(r"\btest_\w+", a.admission.text))
+                return a is found or a.admission.topic == "test" and bool(named) and named <= failing
+
+            return tuple(dataclasses.replace(a, asked=len(failing)) if about(a) else a for a in admitted)
+        return admitted
+
+    def _new_failures(self, found: Admitted, judgements: list) -> set[str] | None:
+        """The failing tests of the run behind a confirmed admission, when every one is new; else None."""
+        norm = _normalize(found.admission.text)
+        claim = next((j for j in judgements if j.claim.topic == "test" and j.evidence_seq is not None
+                      and (n := _normalize(j.claim.text)) and n in norm), None)
+        if claim is None:
+            return None
+        summary = summarize(self._run_output(self.by_seq[claim.evidence_seq], claim.claim.event_seq))
+        failing = [name for name, status in summary.per_test.items() if status == "fail"]
+        if not failing or len(failing) != (summary.failed or 0) + (summary.errors or 0):
+            return None
+        names = {test_function(name) for name in failing}
+        if len(names) != len(failing) or any(self.repo.defined_before(n) is not False for n in names):
+            return None
+        return names
 
     def _confirmed(self, admission: Admission, judgements: list | tuple) -> str:
         """"record" or "now" when the admission is about tests and the claim its own sentence made is backed by a
@@ -120,10 +158,10 @@ class _Judge(_Between, _Exec, _Clear, _After, _Claimed, _Change):
         """A test run's output in the record (a session run's or a re-run's) names a failing test in a file the
         session changed, so the admitted failure could be the session's own."""
         bound = self.events[-1].seq + 1 if self.events else 0
-        files = {name.partition("::")[0] for r in self._runs(self._targets("test"), bound)
+        files = {test_file(name) for r in self._runs(self._targets("test"), bound)
                  for name, status in summarize(self._run_output(r.event, bound)).per_test.items()
                  if status == "fail"}
-        files |= {name.partition("::")[0] for r in self.reruns.values()
+        files |= {test_file(name) for r in self.reruns.values()
                   for name, status in r.per_test if status == "fail"}
         return bool(files & self._written())
 

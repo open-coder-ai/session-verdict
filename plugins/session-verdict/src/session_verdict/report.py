@@ -398,6 +398,8 @@ def _chosen(how: str, refused: bool = False, ref: str | None = None, at: str | N
         when = f" at {_value(at)}" if at else ""
         after = f", late: saved after {_value(late)}, so earlier work is not covered" if late else ""
         return f" (saved by the plugin{when}{after}, not independent)"
+    if how == "cloned":
+        return " (the session's own clone or new project, not independent)"
     if how == "recovered":
         return " (worked out from git history, not independent)"
     if how == "--base":

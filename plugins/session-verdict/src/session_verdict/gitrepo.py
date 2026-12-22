@@ -121,6 +121,7 @@ class BaseInfo:
     top: str | None = None  # the repo's top folder, as git named it, for the lines that say where no base was recorded
     recovered: str | None = None  # the rule that found the commit in git history (SV-ANY-SESSION); never independent
     recover_failed: str | None = None  # why no base could be recovered from git history, or why it was refused
+    cloned: str | None = None  # how the start of a project the session made itself is known; never independent
     dirty_at_start: bool = False  # the hook recorded the repo as dirty (uncommitted changes) at the session's start
 
 

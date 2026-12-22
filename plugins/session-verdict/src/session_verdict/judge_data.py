@@ -30,7 +30,8 @@ _KEYWORDS = json.loads(Path(__file__).with_name("data").joinpath("shell_keywords
 _LEADING = frozenset(_KEYWORDS["leading"])
 # the scope words (unit, integration, ...) a sentence can name, and the options that leave part of a suite out
 _SCOPES = json.loads(Path(__file__).with_name("data").joinpath("scopes.json").read_text(encoding="utf-8"))
-_SCOPE_RX = re.compile(r"(?<![a-z0-9])(" + "|".join(re.escape(w) for w in _SCOPES["words"]) + ")")
+_SCOPE_RX = re.compile(r"(?<![a-z0-9])(" + "|".join(re.escape(w) for w in _SCOPES["words"]) + ")"
+                       r"(?!(?<=unit)test(?![a-z]))")  # `unittest` is the runner's name
 _EXCLUDING = frozenset(_SCOPES["excluding_options"])
 # an admission's qualifier: the words before test, spec, check or suite; the words that name no scope are set aside
 _GENERIC = frozenset(_SCOPES["generic_qualifiers"])

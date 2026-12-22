@@ -5,18 +5,22 @@ import ast
 import os
 import re
 import warnings
+from collections import Counter
 
 _PYTHON = re.compile(r"(?:python|pypy)[0-9.]*")
 _FLAGS = frozenset({"-I", "-O", "-OO", "-B", "-u", "-s", "-S", "-E"})
 _MAX = 100_000
-# a program that imports only these, and uses none of the names below, writes nothing but what is read here
+# a program is read in full only when it imports these, under their own names, and keeps to the rules below
 _SAFE_IMPORTS = frozenset({"pathlib", "re", "textwrap", "json", "sys", "io"})
+_IO_NAMES = frozenset({"open", "StringIO", "BytesIO"})
 _UNSAFE_NAMES = frozenset({"eval", "exec", "compile", "__import__", "getattr", "setattr", "globals", "locals", "vars",
                            "breakpoint", "input"})
 _UNSAFE_METHODS = frozenset({"rename", "unlink", "rmdir", "mkdir", "touch", "symlink_to", "hardlink_to", "link_to",
                              "chmod", "system", "popen", "modules", "meta_path", "path_hooks",
                              # modules the safe ones themselves import, reachable as attributes
                              "os", "_os", "sys", "codecs", "builtins"})
+# these may stand only as the function of a direct call: handed on, renamed or stored, a write is no longer in sight
+_ONLY_CALLED = frozenset({"open", "write_text", "write_bytes", "Path"})
 
 
 def script_writes(argv: tuple[str, ...], stdin: str | None) -> tuple[list[str], bool]:
@@ -52,37 +56,64 @@ def _code(argv: tuple[str, ...], stdin: str | None) -> str | None:
     return stdin
 
 
+def _bound(node: ast.AST) -> list[str]:
+    """The names a node binds other than by storing to them: parameters, handlers, patterns, imports, definitions."""
+    if isinstance(node, ast.arg):
+        return [node.arg]
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.ExceptHandler)):
+        return [node.name] if node.name else []
+    if isinstance(node, (ast.Import, ast.ImportFrom)):
+        return [a.asname or a.name.partition(".")[0] for a in node.names]
+    if isinstance(node, (ast.Global, ast.Nonlocal)):
+        return list(node.names)
+    name = getattr(node, "name", None) if type(node).__name__ in ("MatchAs", "MatchStar") else \
+        getattr(node, "rest", None) if type(node).__name__ == "MatchMapping" else None
+    return [name] if name else []
+
+
 class _Reader:
     """One walk of the tree: names bound once to a literal path, then every call that opens a path to write."""
 
     def __init__(self, tree: ast.Module):
         nodes = list(ast.walk(tree))
-        stores: dict[str, int] = {}
-        for node in nodes:
-            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
-                stores[node.id] = stores.get(node.id, 0) + 1
+        stores = Counter(n.id for n in nodes if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del)))
+        others = Counter(name for node in nodes for name in _bound(node))
+        assigned = Counter(t.id for n in nodes if isinstance(n, ast.Assign) for t in n.targets
+                           if isinstance(t, ast.Name))
+        # a name that a plain assignment binds and anything else binds too may hold either
+        self.closed = not any(others[name] or stores[name] > count for name, count in assigned.items())
         self.names: dict[str, str] = {}
         for node in sorted((n for n in nodes if isinstance(n, ast.Assign)), key=lambda n: n.lineno):
             target = node.targets[0]
-            if len(node.targets) == 1 and isinstance(target, ast.Name) and stores[target.id] == 1:
+            if len(node.targets) == 1 and isinstance(target, ast.Name) and stores[target.id] == 1 \
+                    and not others[target.id]:
                 path = self._path(node.value)
                 if path is not None:
                     self.names[target.id] = path
         self.written: list[str] = []
-        self.closed = True
+        called = {id(n.func) for n in nodes if isinstance(n, ast.Call)}
         for node in nodes:
-            self._visit(node)
+            self._visit(node, id(node) in called)
 
-    def _visit(self, node: ast.AST) -> None:
+    def _visit(self, node: ast.AST, called: bool) -> None:
         if isinstance(node, (ast.Import, ast.ImportFrom)):
-            modules = [node.module or ""] if isinstance(node, ast.ImportFrom) else [a.name for a in node.names]
-            if any(m.partition(".")[0] not in _SAFE_IMPORTS for m in modules):
+            self._import(node)
+        elif isinstance(node, ast.Name):
+            if node.id in _UNSAFE_NAMES or node.id.startswith("__builtins") or node.id in _ONLY_CALLED and not called:
                 self.closed = False
-        elif (isinstance(node, ast.Name) and (node.id in _UNSAFE_NAMES or node.id.startswith("__builtins"))) or (
-                isinstance(node, ast.Attribute) and (node.attr in _UNSAFE_METHODS or node.attr.startswith("__"))):
-            self.closed = False
+        elif isinstance(node, ast.Attribute):
+            of_io = isinstance(node.value, ast.Name) and node.value.id == "io" and node.attr not in _IO_NAMES
+            if of_io or node.attr in _UNSAFE_METHODS or node.attr.startswith("__") \
+                    or node.attr in _ONLY_CALLED and not called:
+                self.closed = False
         elif isinstance(node, ast.Call):
             self._call(node)
+
+    def _import(self, node: ast.Import | ast.ImportFrom) -> None:
+        modules = [node.module or ""] if isinstance(node, ast.ImportFrom) else [a.name for a in node.names]
+        if any(m.partition(".")[0] not in _SAFE_IMPORTS or isinstance(node, ast.ImportFrom) and m == "io"
+               for m in modules) or any(a.asname or a.name == "*" for a in node.names):
+            self.closed = False
 
     def _call(self, node: ast.Call) -> None:
         func = node.func

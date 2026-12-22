@@ -64,6 +64,16 @@ def _test_files(top: Path, base: str | None) -> frozenset[str] | None:
     return frozenset(n for n in names if _TEST_FILE.fullmatch(n.rsplit("/", 1)[-1]))
 
 
+def _defined_before(top: Path, base: str | None, name: str) -> bool | None:
+    """Whether the base commit holds `def <name>` in a Python file; None when git cannot say."""
+    if base is None or not name.isidentifier():
+        return None
+    try:
+        return bool(git(top, "grep", "-l", "-w", "-F", f"def {name}", base, "--", "*.py", check=False).strip())
+    except (GitError, OSError):
+        return None
+
+
 def repo_view(top: Path, unsafe: GitError | None, has_commits: bool = True, base: str | None = None) -> RepoView:
     """The repo as the judge sees it; unsafe or failed git: no git, every answer None; no commits: no tree. `base` is
     the commit the changed paths are counted from."""
@@ -72,7 +82,8 @@ def repo_view(top: Path, unsafe: GitError | None, has_commits: bool = True, base
     if not has_commits:
         return RepoView(str(top), lambda rel: is_ignored(top, rel), lambda _when: None, readable=False)
     return RepoView(str(top), lambda rel: is_ignored(top, rel), lambda when: head_tree_at(top, when),
-                    changed=_changed_since(top, base), test_files=lambda: _test_files(top, base))
+                    changed=_changed_since(top, base), test_files=lambda: _test_files(top, base),
+                    defined_before=lambda name: _defined_before(top, base, name))
 
 
 def _inside(path: str, root: str) -> bool:

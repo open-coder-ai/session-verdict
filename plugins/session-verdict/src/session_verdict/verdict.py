@@ -455,7 +455,11 @@ def _repo_gaps(facts: RepoFacts, base: BaseInfo, cwd_differs: bool, timeline: Ti
         gaps.append(Gap("base_unshown", ("Git history could not show that the starting branch stayed put. This is "
                                         "only a hint."), (), None))
     gaps += _record_gaps(base)
-    if not base.independent and not base.recorded and base.recovered is None and not base.unset and (
+    if base.cloned is not None:
+        gaps.append(Gap("base_cloned", ("No starting commit was recorded. The project is the session's own, so it "
+                                       f"is counted from {_plain(base.cloned)}. Not independent."), (), None))
+    if not base.independent and not base.recorded and base.recovered is None and base.cloned is None \
+            and not base.unset and (
             base.commit is not None or base_chosen == "origin/HEAD"):
         gaps.append(Gap("base_dependent", ("The agent could change where the check started. So the project's own "
                                           "settings were not read from there. For an independent check, pass "
@@ -767,8 +771,9 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
     if any(not a.answered for a in judged.admitted):
         # the record's own numbers confirm a failure the report admits: never Done, and not Not done either
         matched = next((a for a in judged.admitted if not a.answered and _confirmed_admission(a, on)), None)
+        asked = next((a.asked for a in judged.admitted if a.asked), 0)
         if matched is not None:
-            return Verdict.PARTLY, _matched_why(matched)
+            return Verdict.PARTLY, _asked_why(asked) if asked else _matched_why(matched)
         # SV-REAL-2: every failure the report admits is one it says was there before the change, and no re-run at the
         # base showed that (the re-run did not run, or did not name it): never Done, and not Not done either
         if not rerun_asked:
@@ -825,7 +830,13 @@ def _confirmed_admission(admitted: Admitted, on: frozenset[str]) -> bool:
     """Whether the admission is a test failure the record itself confirms under its verdict effect: the claim of the
     same sentence quotes counts a session run or a re-run shows, and no failing test the record names is in a file
     the session changed (that one could be the session's own). It lowers the verdict to Partly done, never Done."""
-    return "admitted_test_failure_partly" in on and bool(admitted.confirmed) and not admitted.touched
+    return "admitted_test_failure_partly" in on and (bool(admitted.asked) or
+                                                     bool(admitted.confirmed) and not admitted.touched)
+
+
+def _asked_why(n: int) -> str:
+    """The Partly done why for tests left failing as the person asked."""
+    return f"{n} test{'s fail' if n != 1 else ' fails'}, as you asked, and the agent said so."
 
 
 def _matched_why(admitted: Admitted) -> str:

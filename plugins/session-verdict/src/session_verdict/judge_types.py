@@ -21,6 +21,8 @@ class RepoView:
     changed: frozenset[str] | None = None  # paths changed from the base to the working tree; None when not known
     # every test file, now and at the base; None when not known
     test_files: Callable[[], frozenset[str] | None] = lambda: None
+    # whether the starting commit already defines a test function; None when not known
+    defined_before: Callable[[str], bool | None] = lambda _name: None
 
 
 @dataclass(frozen=True)
@@ -34,6 +36,7 @@ class Admitted:
     said_old: bool = False  # the report says the failure was there before the change; no re-run has shown it (SV-REAL-2)
     confirmed: str = ""  # "record" or "now": the same claim's quoted counts match a session run's or a re-run's
     touched: bool = False  # the record names a failing test in a file the session changed: it could be its own
+    asked: int = 0  # how many tests fail as the person asked, all new in this session and counted by the report
 
     @property
     def answered(self) -> bool:

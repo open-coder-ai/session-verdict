@@ -46,7 +46,9 @@ from .gitrepo import (
     gitlinks,
     global_ignore,
     hunks_since,
+    inside_work_tree,
     iso,
+    read_cache,
     repo_facts,
     require_git,
     resolve_base,
@@ -216,7 +218,7 @@ def check(*, session_id: str | None, repo: Path, base: str | None, children: dic
     target = _out_dir(out_dir, folder)
     try:
         # one byte budget for every untracked file this check reads
-        with untracked_budget():
+        with untracked_budget(), read_cache():
             return _check_in(root_fd, target, session_id, repo, base, children, session_file, in_session, clock,
                              file_note, agent, recording, source, claim, rerun, repo_named)
     finally:
@@ -374,7 +376,7 @@ def _config_cap(side: _Side) -> str | None:
 def _in_work_tree(repo: Path) -> bool:
     """Whether git calls repo a work tree; True when git cannot say, so only a folder git refuses is set apart."""
     try:
-        return repo_facts(repo).is_repo
+        return inside_work_tree(repo)
     except (GitError, UnsafeRepoConfig):
         return True
 

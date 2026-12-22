@@ -58,8 +58,8 @@ def session_name(path: Path) -> tuple[str, str]:
 
 
 def build(agent: str, path: Path, session_id: str) -> Timeline:
-    """The Timeline of one session source: its events numbered in order, one main agent, and the gaps the reader and
-    the source give. Nothing here is linked to a spawn."""
+    """The Timeline of one session source: its events numbered in order, its main agent, each sub-agent a reader marked
+    on its events, and the gaps the reader and the source give. A sub-agent in the same file is read, so it is linked."""
     name = path.name
     read = load_reader(agent)(os.fspath(path), session_id=session_id, agent_id=_MAIN, parent_agent_id=None,
                               actor=Actor.MAIN, source_name=name, session_dir=None, root=None)
@@ -67,5 +67,8 @@ def build(agent: str, path: Path, session_id: str) -> Timeline:
     gaps = _file_gaps(read, name)
     cwd = next((e.detail["cwd"] for e in events if e.kind is Kind.SHELL and e.detail.get("cwd")), None)
     agents_seen = {_MAIN: AgentInfo(_MAIN, None, Actor.MAIN, True, True, None, "", name)}
+    for e in events:
+        if e.actor is Actor.SUBAGENT and e.agent_id not in agents_seen:
+            agents_seen[e.agent_id] = AgentInfo(e.agent_id, e.parent_agent_id, e.actor, True, True, None, "", name)
     return Timeline(session_id, cwd, read.version, events, agents_seen, gaps, {name: read.read.sha256},
                     next((e.timestamp for e in events if e.timestamp), None), read.invisible_removed)

@@ -31,7 +31,9 @@ _IGNORED_TYPES = frozenset(_DATA["ignored_types"])
 _IGNORED_PREFIXES = tuple(_DATA["ignored_prefixes"])
 _PATCH_KEYS = tuple(_DATA["patch_keys"])
 _EDIT_TOOLS = frozenset(_DATA["edit_tools_not_read"])
-_NOT_THE_PERSON = frozenset(_DATA["not_the_person"])  # `source` of a user.message the program wrote
+# the `source` of a user.message the program or an agent wrote; the person's own message has no source and no agentId
+_PROGRAM_SOURCES = frozenset(_DATA["program_sources"])
+_PROGRAM_PREFIXES = tuple(_DATA["program_source_prefixes"])
 _DRIVE = re.compile(r"[A-Za-z]:")
 _SHELL_TOOL = "powershell"  # file writes are made inside PowerShell, so they arrive as shell commands
 _VIEW_TOOL = "view"
@@ -48,6 +50,7 @@ NOTE_NO_EXIT = "unknown — no exit code"
 NOTE_NO_RESULT = "unknown — no result"
 POWERSHELL = "copilot_powershell_not_read"
 EDIT_NOT_READ = "copilot_edit_tool_not_read"
+UNKNOWN_SOURCE = "copilot_message_source_unknown"
 
 
 @dataclass
@@ -91,6 +94,16 @@ def _same_files(files: list[PatchFile], edits, cwd: str | None) -> bool:
         return False
     named = {_placed(path, cwd) for file in files for path in (file.path, file.moved_to) if path}
     return None not in named and named == {_placed(e["path"], cwd) for e in edits}
+
+
+def _sub_agent(record: RawRecord) -> str | None:
+    """The sub-agent an event belongs to: its top-level `agentId`, or the older `data.parentToolCallId`; None for the
+    main agent."""
+    body = record.data.get("data")
+    for value in (record.data.get("agentId"), body.get("parentToolCallId") if isinstance(body, dict) else None):
+        if isinstance(value, str) and value:
+            return value
+    return None
 
 
 def _ignored(kind: str) -> bool:
@@ -140,11 +153,15 @@ class _Reader:
         self.powershell: list[int] = []
         self.unread_edits: list[tuple[str, int]] = []  # (tool, line) of the edit calls that are not read
         self.disagreed: list[int] = []  # lines of the patches whose completed call names other files
+        self.unknown_sources: list[int] = []  # lines of the messages whose source is not one this reader knows
+        self.spawns: dict[str, str] = {}  # the toolCallId of a `task` call to the sub-agent it started
+        self.parents: dict[str, str] = {}  # a sub-agent to the agent that started it
 
     def run(self, result: ReadResult) -> FileEvents:
         """Walk the records once, then build the calls and the gaps."""
         self.bad.extend(result.unreadable_lines)
         self.bad.extend(result.oversize_lines)
+        self._tree(result)
         for record in result.records:
             kind, body = record.data.get("type"), record.data.get("data")
             if not isinstance(kind, str) or not isinstance(body, dict):
@@ -172,12 +189,32 @@ class _Reader:
             gaps.append(Gap(EDIT_NOT_READ, _listed(
                 f"Copilot edit calls ({names}) are not read, so what they changed is not in the events",
                 [line for _, line in self.unread_edits]), (), None, None))
+        if self.unknown_sources:
+            gaps.append(Gap(UNKNOWN_SOURCE, _listed(
+                "messages have a source this reader does not know, so they are not read as your words",
+                self.unknown_sources), (), None, None))
         if self.disagreed:
             gaps.append(Gap(EDIT_NOT_READ, _listed(
                 "`apply_patch` calls list different files in the patch and in `fileEdits`, so neither is used",
                 self.disagreed), (), None, None))
         return FileEvents(events=events, version=None, gaps=gaps, unknown_types=dict(self.unknown),
                           invisible_removed=self.removed, read=result)
+
+    def _tree(self, result: ReadResult) -> None:
+        """Who started each sub-agent: its `subagent.started` names the parent's `task` call."""
+        callers = {}
+        for record in result.records:
+            kind, body = record.data.get("type"), record.data.get("data")
+            tool_id = body.get("toolCallId") if isinstance(body, dict) else None
+            if not isinstance(tool_id, str):
+                continue
+            if kind == "tool.execution_start":
+                callers[tool_id] = _sub_agent(record)
+            elif kind == "subagent.started" and _sub_agent(record) is not None:
+                self.spawns[tool_id] = _sub_agent(record)
+        for tool_id, agent in self.spawns.items():
+            if callers.get(tool_id) is not None:
+                self.parents[agent] = callers[tool_id]
 
     def _clean(self, value: str) -> str:
         """The text with invisible characters removed, the number removed counted."""
@@ -193,9 +230,7 @@ class _Reader:
             if self.cwd is None and isinstance(cwd, str):
                 self.cwd = self._clean(cwd)
         elif kind == "user.message":
-            source = body.get("source")
-            if not (isinstance(source, str) and source in _NOT_THE_PERSON):
-                self._text(record, Kind.HUMAN, body, {"typed": True})
+            self._prompt(record, body)
         elif kind == "assistant.message":
             self._text(record, Kind.TEXT, body, {})
         elif kind == "tool.execution_start":
@@ -204,6 +239,15 @@ class _Reader:
             self._complete(record, body)
         elif not _ignored(kind):
             self.unknown[self._clean(kind)] += 1
+
+    def _prompt(self, record: RawRecord, body: dict) -> None:
+        """A message is the person's words only with no source and no agent; a source not known is named in a gap."""
+        source = body.get("source")
+        if source is None:
+            if _sub_agent(record) is None:
+                self._text(record, Kind.HUMAN, body, {"typed": True})
+        elif not (isinstance(source, str) and (source in _PROGRAM_SOURCES or source.startswith(_PROGRAM_PREFIXES))):
+            self.unknown_sources.append(record.line)
 
     def _text(self, record: RawRecord, kind: Kind, body: dict, extra: dict) -> None:
         """A person's or the agent's text; an empty message (the agent's turn before a tool call) is not an event."""
@@ -292,6 +336,8 @@ class _Reader:
         elif call.name == _VIEW_TOOL:
             path = arguments.get("path") if isinstance(arguments.get("path"), str) else ""
             detail, kind = {"path_or_pattern": self._clean(path)}, Kind.READ
+        elif call.tool_id in self.spawns:
+            detail, kind = {"agent_id": self._clean(self.spawns[call.tool_id])}, Kind.SPAWN
         else:
             detail, kind = {"input_keys": sorted(self._clean(str(k)) for k in arguments)}, Kind.TOOL
         return self._event(call.start, line, kind, detail, status, capture=capture, tool_id=call.tool_id,
@@ -299,10 +345,15 @@ class _Reader:
 
     def _event(self, record: RawRecord, line: int, kind: Kind, detail: dict, status: Status, *,
                capture: Capture = Capture.FULL, tool_id: str | None = None, name: str = "") -> Event:
-        """One event at line; its timestamp is the record's own. seq is numbered later by the timeline."""
+        """One event at line; its timestamp and agent are the record's own. seq is numbered later by the timeline."""
         stamp = record.data.get("timestamp")
-        return Event(-1, self._clean(stamp) if isinstance(stamp, str) else "", kind, self.session_id, self.agent_id,
-                     self.parent_agent_id, self.actor, Source(self.source_name, line), status, capture, tool_id,
+        agent, parent, actor = self.agent_id, self.parent_agent_id, self.actor
+        sub = _sub_agent(record)
+        if sub is not None:
+            parent = self._clean(self.parents[sub]) if sub in self.parents else self.agent_id
+            agent, actor = self._clean(sub), Actor.SUBAGENT
+        return Event(-1, self._clean(stamp) if isinstance(stamp, str) else "", kind, self.session_id, agent,
+                     parent, actor, Source(self.source_name, line), status, capture, tool_id,
                      name, detail)
 
 

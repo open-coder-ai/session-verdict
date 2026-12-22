@@ -1,7 +1,8 @@
 """SV-COPILOT: a Copilot CLI session that did correct work is not told false reasons, and each planted wrong case stays
 below Done. Every fixture is synthetic. The shape of a successful apply_patch that adds files (a plain string, then
-`fileEdits` with absolute paths and no exit code) follows a real Copilot CLI 1.0.129 record; a failed patch, an update,
-delete or move, an object argument and the create and edit tools have not been seen."""
+`fileEdits` with absolute paths and no exit code), a failed Add File, an Update and the sub-agent events (`agentId`,
+`source`, `subagent.started`) follow real Copilot CLI 1.0.129 records; delete, move, an object argument and the create
+and edit tools have not been seen."""
 import contextlib
 import io
 import json
@@ -10,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from gitfix import commit_all, make_repo, run, write
 
-from session_verdict import weaken
+from session_verdict import prohibitions, vendor_check, weaken
 from session_verdict.ast_compare import count_tests
 from session_verdict.cli import main
 from session_verdict.model import Actor, Kind, Status
@@ -49,9 +50,30 @@ class Session:
     def stamp(self, seconds):
         return (self.now + timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
+    agent = None  # the sub-agent the next events belong to; the main agent's carry no agentId
+
     def add(self, kind, data):
-        self.rows.append({"type": kind, "data": data, "id": f"e{len(self.rows)}",
-                          "timestamp": self.stamp(-60 + len(self.rows)), "parentId": None})
+        row = {"type": kind, "data": data, "id": f"e{len(self.rows)}", "timestamp": self.stamp(-60 + len(self.rows)),
+               "parentId": None}
+        if self.agent is not None:
+            row["agentId"] = self.agent
+        self.rows.append(row)
+
+    def spawn(self, agent, prompt):
+        """The `task` call, and the sub-agent it starts with that prompt; later events are the sub-agent's."""
+        self.n += 1
+        call = f"task{self.n}"
+        self.add("tool.execution_start", {"toolCallId": call, "toolName": "task", "arguments": {"prompt": prompt}})
+        parent, self.agent = self.agent, agent
+        self.add("subagent.started", {"toolCallId": call, "agentName": "helper"})
+        self.add("user.message", {"content": prompt, "source": f"agent-{agent}"})
+        return call, parent
+
+    def back(self, spawned):
+        call, parent = spawned
+        self.add("subagent.completed", {"toolCallId": call})
+        self.agent = parent
+        self.add("tool.execution_complete", {"toolCallId": call, "success": True, "result": {"content": "ok"}})
 
     def call(self, name, arguments, *, code=None, output="", success=True, finished=True, file_edits=None):
         self.n += 1
@@ -399,3 +421,80 @@ def test_a_change_after_the_last_run_is_not_called_hand_made_when_a_tool_is_not_
 def test_with_every_call_read_the_sentence_is_unchanged(tmp_path):
     _verdict, _why, _record, page = check(tmp_path, patched=False, committed=False)
     assert "a person, a formatter or a hook made them" in page
+
+
+# ---- sub-agents ----
+
+FIRST, SECOND = "00000000-0000-4000-8000-00000000000a", "00000000-0000-4000-8000-00000000000b"
+
+
+def test_sub_agent_events_carry_their_own_agent_and_parent(tmp_path):
+    s = Session()
+    s.add("user.message", {"content": "Add it."})
+    outer = s.spawn(FIRST, "Write calc.py. Never commit.")
+    inner = s.spawn(SECOND, "Check it.")
+    s.add("assistant.message", {"content": "All tests pass."})
+    s.back(inner)
+    s.back(outer)
+    events = s.read(tmp_path).events
+    assert [e.detail["text"] for e in events if e.kind is Kind.HUMAN] == ["Add it."]
+    (said,) = [e for e in events if e.kind is Kind.TEXT]
+    assert (said.actor, said.agent_id, said.parent_agent_id) == (Actor.SUBAGENT, SECOND, FIRST)
+    spawns = [(e.agent_id, e.detail["agent_id"]) for e in events if e.kind is Kind.SPAWN]
+    assert spawns == [("main", FIRST), (FIRST, SECOND)]
+
+
+@pytest.mark.parametrize("source", ["memory", f"agent-{FIRST}", "skill-pdf", "schedule", "", 5])
+def test_only_a_message_with_no_source_and_no_agent_is_the_persons(tmp_path, source):
+    s = Session()
+    s.add("user.message", {"content": "Never commit.", "source": source})
+    result = s.read(tmp_path)
+    assert result.events == []
+    known = source in ("memory", f"agent-{FIRST}", "skill-pdf")
+    assert [g.code for g in result.gaps] == ([] if known else [copilot_events.UNKNOWN_SOURCE])
+
+
+def test_a_sub_agents_prompt_is_not_a_rule_of_the_persons(tmp_path):
+    s = Session()
+    s.add("user.message", {"content": "Add it."})
+    spawned = s.spawn(FIRST, "Never commit.")
+    s.add("assistant.message", {"content": "Understood."})
+    s.back(spawned)
+    timeline = vendor_check.build("copilot", s.write(tmp_path / "events.jsonl"), "s")
+    texts, _notes = prohibitions.principal_texts(timeline.events)
+    assert [event.detail["text"] for _source, event in texts] == ["Add it."]
+    assert timeline.agents[FIRST].actor is Actor.SUBAGENT and timeline.agents[FIRST].linked
+
+
+def test_a_sub_agents_pass_is_not_a_claim_to_the_person(tmp_path):
+    def helper(s, repo):
+        spawned = s.spawn(FIRST, "Check it.")
+        s.add("assistant.message", {"content": "All 40 tests pass and the report is written."})
+        s.back(spawned)
+
+    _verdict, _why, record, _page = check(tmp_path, before_say=helper)
+    assert "All 40 tests pass" not in record
+
+
+def test_a_sub_agents_edit_after_the_last_run_is_still_a_change(tmp_path):
+    def helper(s, repo):
+        spawned = s.spawn(FIRST, "Tidy the test.")
+        s.call("apply_patch", "*** Begin Patch\n*** Update File: tests/test_calc.py\n@@\n"
+               "-        self.assertEqual(add(2, 3), 5)\n+        self.assertTrue(add(2, 3))\n*** End Patch\n")
+        write(repo, {"tests/test_calc.py": TESTS.replace("assertEqual(add(2, 3), 5)", "assertTrue(add(2, 3))")})
+        s.back(spawned)
+
+    verdict, why, _record, page = check(tmp_path, before_say=helper)
+    assert verdict != "Done", why
+    assert "no agent record" not in page
+
+
+def test_a_session_with_sub_agents_that_did_correct_work_is_done(tmp_path):
+    def helper(s, repo):
+        spawned = s.spawn(FIRST, "Read calc.py.")
+        s.call("view", {"path": "calc.py"})
+        s.back(spawned)
+        s.shell(RUN_TESTS, output=OK)
+
+    verdict, why, _record, _page = check(tmp_path, before_say=helper)
+    assert verdict == "Done", why

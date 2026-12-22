@@ -12,7 +12,7 @@ from pathlib import Path
 
 from .gitrepo import _git, _has_own_log, _ok, epoch
 from .model import Kind, Status, Timeline
-from .shell import git_words, parse
+from .shell import git_words, native_path, parse, same_path
 
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 BY_CLONE = "where the session's own clone began"
@@ -80,6 +80,8 @@ def _ran_init(top: Path, timeline: Timeline) -> bool:
             if words is None or words[0] != "init" or command.cwd is None:
                 continue
             named = [w for w in words[1] if not w.startswith("-")]
-            if os.path.realpath(os.path.join(command.cwd, named[-1] if named else ".")) == real:
+            # the parser spells folders as Git Bash does; Windows has to be given its own spelling
+            here = os.path.join(native_path(command.cwd), native_path(named[-1]) if named else ".")
+            if same_path(os.path.realpath(here), real):
                 return True
     return False

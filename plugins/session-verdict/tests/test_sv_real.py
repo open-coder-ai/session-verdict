@@ -5,6 +5,7 @@ The transcripts are reduced, made-up copies of the shapes real short sessions le
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -14,8 +15,10 @@ from e2e import LATER, SID, WHEN
 from gitfix import commit_all, make_repo, sha, write
 from htmltext import report_text
 
+from session_verdict import session_start
 from session_verdict.cli import main
 from session_verdict.judge_scope import _scope_words
+from session_verdict.lineage import build_timeline
 from session_verdict.script_writes import script_writes
 from session_verdict.shell import bash_path
 
@@ -628,3 +631,13 @@ def test_an_edit_inside_the_git_folder_refuses_the_clones_start(tmp_path, tool):
     record = s.check()
     assert "base_cloned" not in gap_codes(record)
     assert record["verdict"] != "Done"
+
+
+def test_a_git_init_is_placed_when_the_parser_spells_folders_as_git_bash_does(tmp_path, monkeypatch):
+    """What Windows does, on any system: the parsed folder is `/c/...` and only `native_path` names it."""
+    s = Session(tmp_path, folder=".")
+    s.w.bash("git init repo", "Initialized empty Git repository")
+    real = session_start.parse
+    monkeypatch.setattr(session_start, "parse", lambda c, cwd: [replace(x, cwd="/bash" + x.cwd) for x in real(c, cwd)])
+    monkeypatch.setattr(session_start, "native_path", lambda path: path.removeprefix("/bash"))
+    assert session_start._ran_init(s.repo, build_timeline(s.w.finish(), {}))

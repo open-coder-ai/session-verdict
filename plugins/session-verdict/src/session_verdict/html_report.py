@@ -361,16 +361,15 @@ def _done(outcome: Outcome) -> list[View]:
     return _group("What was done", parts)
 
 
-def _passed(outcome: Outcome) -> list[View]:
-    items = completed_parts(outcome)[0]
+def _passed(outcome: Outcome, items: list[str]) -> list[View]:
     parts = [(_section("What passed", _list("ul", items)), len(items))] if items else []
     return _group("What passed", [*parts, _reruns(outcome, "pass")])
 
 
-def _failed(outcome: Outcome, entries: tuple[Entry, ...], views_of: dict[int, int]) -> list[View]:
+def _failed(outcome: Outcome, entries: tuple[Entry, ...], views_of: dict[int, int], items: list[str],
+            tail: list[str]) -> list[View]:
     """Test reports with failures, claims that did not pass, re-runs that failed, broken rules and mismatches.
     views_of gives for each entry's number the number of the view that shows it."""
-    _, items, tail = completed_parts(outcome)
     lines = [_inline(item) for item in items]
     for number, entry in enumerate(entries, 1):
         first = entry.claims[0]
@@ -498,13 +497,11 @@ def _proof(j: Judgement) -> str:
 
 def _done_summary(outcome: Outcome) -> str:
     """What was completed: each confirmed claim with its proof, the files changed, and whether they are committed."""
-    lines = []
-    for entry in claim_entries(outcome.judgements):
-        first = entry.claims[0]
-        if first.level in _GOOD and not reports_failures(outcome, entry):
-            lines.append(f"<li>{_text(claim_text(first.claim.text))}: {_text(_proof(first))}.</li>")
-    if len(lines) > _SUMMARY_SHOWN:
-        lines[_SUMMARY_SHOWN:] = [f"<li>And {len(lines) - _SUMMARY_SHOWN} more, under What passed.</li>"]
+    done = [entry.claims[0] for entry in claim_entries(outcome.judgements)
+            if entry.claims[0].level in _GOOD and not reports_failures(outcome, entry)]
+    lines = [f"<li>{_text(claim_text(j.claim.text))}: {_text(_proof(j))}.</li>" for j in done[:_SUMMARY_SHOWN]]
+    if len(done) > _SUMMARY_SHOWN:
+        lines.append(f"<li>And {len(done) - _SUMMARY_SHOWN} more, under What passed.</li>")
     if outcome.edits:
         names = ", ".join(f"<code>{_text(path)}</code>" for path, _ in outcome.edits[:_SUMMARY_SHOWN])
         more = len(outcome.edits) - _SUMMARY_SHOWN
@@ -562,8 +559,9 @@ def _views(outcome: Outcome) -> list[View]:
     entries = claim_entries(listed_claims(outcome))
     claims, where = _claims(outcome, entries)
     views_of = {number: 1 + len(asked) + at for number, at in where.items()}
-    views = [_start(outcome, named), *asked, *claims, *_done(outcome), *_passed(outcome),
-             *_failed(outcome, entries, views_of), *_outside(outcome)]
+    passed, failed, tail = completed_parts(outcome)
+    views = [_start(outcome, named), *asked, *claims, *_done(outcome), *_passed(outcome, passed),
+             *_failed(outcome, entries, views_of, failed, tail), *_outside(outcome)]
     if some:
         views.append(View("What I could not see", block, len(unseen)))
     else:  # nothing to list: no link of its own, and the line still ends the page

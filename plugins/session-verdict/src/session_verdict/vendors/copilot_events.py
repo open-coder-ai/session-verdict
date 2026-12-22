@@ -36,6 +36,7 @@ _PROGRAM_SOURCES = frozenset(_DATA["program_sources"])
 _PROGRAM_PREFIXES = tuple(_DATA["program_source_prefixes"])
 _DRIVE = re.compile(r"[A-Za-z]:")
 _SHELL_TOOL = "powershell"  # file writes are made inside PowerShell, so they arrive as shell commands
+_BASH_TOOL = "bash"  # the shell tool outside Windows: its command is read as it is
 _VIEW_TOOL = "view"
 _GUARD = "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }"
 _HALF = 4000
@@ -314,22 +315,23 @@ class _Reader:
         capture = Capture.TRUNCATED if cut else Capture.FULL
         line = call.end.line if call.end is not None else call.start.line
         status = Status.COMPLETED if call.end is not None else Status.NO_RESULT
-        if call.name == _SHELL_TOOL:
+        if call.name in (_SHELL_TOOL, _BASH_TOOL):
+            powershell = call.name == _SHELL_TOOL
             command = arguments.get("command") if isinstance(arguments.get("command"), str) else ""
             code, note, status = _exit(call, command)
-            written = file_write(command) if code == 0 else None
+            written = file_write(command) if powershell and code == 0 else None
             if written is not None:  # one strict Set-Content/Add-Content write that exited 0: an edit of that path
                 return self._event(call.start, line, Kind.EDIT, edit_detail(self._clean(written[0]), written[1],
                                    [self._clean(x) for x in written[2]]), Status.NO_RESULT, tool_id=call.tool_id,
                                    name=call.name)
-            read_as = without_reads(command)
-            not_read = read_as is None and uses_powershell_syntax(command)
+            read_as = without_reads(command) if powershell else None
+            not_read = powershell and read_as is None and uses_powershell_syntax(command)
             if not_read:
                 self.powershell.append(line)
             detail = {"command": self._clean(command), "cwd": self.cwd, "exit_code": code, "output": output,
                       "background": False, "background_task_id": None, "persisted_path": None,
                       "full_output_available": False, "exit_evidence": "numeric" if code is not None else "none",
-                      "exit_note": note, "shell": "powershell", "command_read": not not_read}
+                      "exit_note": note, "shell": call.name, "command_read": not not_read}
             if read_as is not None:
                 detail["command"], detail["as_written"] = self._clean(read_as), detail["command"]
             kind = Kind.SHELL

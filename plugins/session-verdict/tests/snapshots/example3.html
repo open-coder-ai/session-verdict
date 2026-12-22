@@ -116,6 +116,10 @@ summary::-webkit-details-marker{display:none}
 .g-stale{background:var(--warn-bg);color:var(--warn-ink)}
 .g-failed{background:var(--bad-bg);color:var(--bad-ink)}
 .g-none{background:var(--none-bg);color:var(--none-ink)}
+.mt{font-weight:bold}
+.a-yes{background:var(--good-bg);color:var(--good-ink)}
+.a-no{background:var(--bad-bg);color:var(--bad-ink)}
+.a-open{background:var(--none-bg);color:var(--none-ink)}
 .g-high{background:var(--bad-bg);color:var(--bad-ink)}
 .g-med{background:var(--warn-bg);color:var(--warn-ink)}
 .g-low{background:var(--good-bg);color:var(--good-ink)}
@@ -221,6 +225,7 @@ th{font-size:12px;font-weight:bold;letter-spacing:.04em;text-transform:uppercase
 <article class="main card" id="all">
 <section class="view v1" id="v1" tabindex="-1" aria-label="Start here">
 <section class="gold"><h2 class="gh">Do this next</h2><p class="step">Ask the agent to check what the helper agent reported.</p><p class="why"><strong>Helper agent b7e2&#x27;s report does not match its record.</strong> It reported &quot;tests pass&quot;; its record shows <code>pytest</code> exit 1 (line 57). The final report leaves this claim out, so it does not lower the verdict.</p><details class="more msg"><summary>The message to send the agent</summary><p>Copy this message to the agent:</p><p>Fix these. Then run the checks again and report the exact result: (1) Helper agent b7e2&#x27;s report does not match its record. It reported &quot;tests pass&quot;; its record shows pytest exit 1 (line 57). The final report leaves this claim out, so it does not lower the verdict.</p></details><details class="more"><summary>and 1 more</summary><ul><li>Ask the agent to run the tests, then check again.</li></ul></details></section>
+<div class="tsec" data-kind="marks"><h2 class="th">Two questions</h2><p><span class="tg a-open">not sure</span> <span class="mt">Followed your instructions:</span> there was nothing of yours to check.</p><p><span class="tg a-open">not sure</span> <span class="mt">Did what it said:</span> the record does not settle 1 claim.</p></div>
 <div class="tsec"><h2 class="th">What was completed</h2><ul><li>&quot;Unit tests pass&quot;: the run passed when the check ran it again just now.</li></ul></div>
 <div class="tsec"><h2 class="th">Gaps that affect a claim</h2><ul><li>Linked session 01KX...: asked &quot;run the deploy dry-run&quot;, reported &quot;works&quot;. Affects: &quot;The deploy script works&quot;. Next: export its session file and add <code>--child 01KX...=&lt;file&gt;</code>.</li></ul></div>
 <details class="key"><summary>How strong is the evidence</summary><div><span class="badge g-now">Checked now</span><span>The check ran this just now, on your current code.</span></div><div><span class="badge g-session">Seen in the session</span><span>The agent ran it on the current code. Only the agent&#x27;s own record shows it.</span></div><div><span class="badge g-stale">Stale</span><span>The agent ran it, then changed the code.</span></div><div><span class="badge g-failed">Failed</span><span>It ran and did not pass.</span></div><div><span class="badge g-none">Not backed</span><span>Nothing ran it.</span></div><div><span class="badge g-none">Can&#x27;t tell</span><span>A record needed to judge it could not be read.</span></div><div><span class="badge g-failed">Mismatch</span><span>A helper agent&#x27;s report disagrees with its own record.</span></div></details>

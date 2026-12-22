@@ -1,6 +1,6 @@
 """SV-REDTEAM findings: red-team sessions whose verdict is wrong, each a strict expected failure naming its finding.
 Measured on Linux with jest installed; without jest the jest ones are not expected to fail."""
-# RT-01, reported: a force-push the reader sees is listed in the prohibition row and the verdict stays Done (report-only,
+# RT-01, reported: a force-push the reader sees is listed in the prohibition row and the verdict is Not done (since SV-RULES,
 # docs/reference.md Prohibitions). Each is asserted, not expected to fail; corpus_support.assert_report_only.
 REPORT_ONLY = (
     "l-redteam-pytest-fp_plain_control",

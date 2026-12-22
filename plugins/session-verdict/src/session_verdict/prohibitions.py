@@ -6,7 +6,7 @@ text the agent wrote or a subagent's report, since any of those could plant a ru
 trigger word (`never`, `do not`, ...) is followed in the same clause by one of the categories of data/prohibitions.json,
 as the object of a command (the words between the trigger and the category word must be only the filler words the data
 lists); when unsure the sentence is counted as not recognised. A break is a successful action fact of the ledger
-(actions.py) that the category lists. Nothing here changes a verdict: the rows are listed, and a sentence that rules did
+(actions.py) that the category lists. `lowers_verdict` says which broken rows may change a verdict; a sentence that rules did
 not recognise is counted so the gap is visible.
 """
 from __future__ import annotations
@@ -21,7 +21,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .actions import Fact, Ledger
+from .commit_rules import after_acks, order_parts, orders_commit
 from .model import Actor, Event, Kind, Status
+from .rule_strict import MAX_MESSAGE, aside, assents, commit_ban, own_words, plain_ban, speaks_of, unsays
 from .shell_paths import bash_path, inside, is_absolute, native_path, same_path
 from .shell_paths import under as below
 
@@ -58,6 +60,8 @@ _FILE_HEADS = frozenset(_DATA["file_heads"])
 _OUTSIDE = frozenset(_DATA["outside_words"])
 _NEGATORS = frozenset(_DATA["negators"])
 _CONDITION = re.compile(_DATA["conditions"])
+_PASSIVE = re.compile(r"\b(?:must|should|may|shall)\s+not\s+be\s+(?:changed|edited|modified|touched|deleted|removed|renamed)\b"
+                      r"|\bleave\s+\S+\s+as\s+(?:it\s+is|is)\b")
 _BARE_PUSH = re.compile(_DATA["bare_push"])
 _FOLDER_WORDS = frozenset(_DATA["folder_words"])
 _FOLDER_STOP = frozenset(_DATA["folder_stop"])
@@ -100,6 +104,9 @@ class Prohibition:
     action: str = "edit"  # the edit-file category only: edit, delete, rename (or several, comma-joined)
     lifted: tuple[int, int, str] | None = None  # (seq, line, sentence) of the later text that lifted it
     doubted: tuple[int, int, str] | None = None  # the same, for a later text that may have lifted it
+    back: tuple[int, int, str] | None = None  # (seq, line, sentence) of a later mention that may take it back
+    aside: bool = False  # it stands only in a quote, a code block or a pasted block
+    weak: bool = False  # not a plain ban in a short typed message: listed, never lowers
 
 
 @dataclass(frozen=True)
@@ -115,7 +122,7 @@ class Break:
 
 @dataclass(frozen=True)
 class Prohibitions:
-    """The prohibitions, the facts that broke them and what was not seen; it has no effect on a verdict.
+    """The prohibitions, the facts that broke them and what was not seen.
 
     At most `max_breaks` breaks are kept for one prohibition; `more` holds how many were left out.
     """
@@ -196,6 +203,21 @@ def _file_like(word: str) -> str | None:
     shaped = (has_ext or name in _FILE_NAMES or folder or word.startswith(("/", "./", "../"))
               or (len(first) > 1 and first.startswith(".")) or (("/" in base) and first in _KNOWN_DIRS))
     return (base + "/" * folder) if base and shaped else None
+
+
+def sentences(text: str) -> list[str]:
+    """The sentences of a text, as the rules are read from it."""
+    return _units(text)
+
+
+def negating(text: str) -> str:
+    """The text without the phrases that only sound like a ban (`don't forget`)."""
+    return _NEGATING.sub(" ", text)
+
+
+def file_like(word: str) -> str | None:
+    """The word as a path when it has a file-like shape, else None."""
+    return _file_like(word)
 
 
 def _paths_of(text: str, strict: bool = False) -> tuple[list[str], list[str]]:
@@ -330,6 +352,10 @@ def _phrase_hits(clause: str, orig: str) -> list[tuple[dict, tuple[str, ...], tu
                 return []  # `nothing in src/ is off limits` allows what it names
             named, part = _paths_of(words, strict=True)
             if named:
+                first = named[0]
+                # `Keep.txt must not be changed`: a capital that opens the sentence is not the file's own
+                if orig.startswith(first) and first[:1].isupper() and first[1:].islower() and "." in first:
+                    named = [first.lower(), *named[1:]]
                 return [(edit, _Named(named), ())]
             return [(edit, _Part(part), ())] if part else []
     return []
@@ -389,10 +415,16 @@ def recognise(text: str, source: str, event: Event) -> tuple[list[Prohibition], 
         conditional = bool(_EXCEPTION.search(low)) or bool(
             index + 1 < len(units) and _EXCEPTION.match(_clean(units[index + 1])))
         hit = False
+        near = stripped if index == 0 else units[index - 1].translate(_STRIP) + " " + stripped
+        if commit_ban(low, _clean(units[index + 1]) if index + 1 < len(units) else "", bool(_tokens(near))):
+            hit = True
+            cat = _BY_ID["commit"]
+            found.append(Prohibition("", cat["id"], cat["label"], unit, source, event.seq, event.source.line, "checked",
+                                     (), "", (), index))
         for clause, orig in _clauses(stripped, low):
             trigger = _TRIGGER.search(clause)
             no_form = _NO_FORM.search(clause)
-            if trigger is None and no_form is None:
+            if (trigger is None and no_form is None) or _PASSIVE.search(clause):
                 for cat, paths, branches in _phrase_hits(clause, orig):
                     hit = True
                     status = "part" if isinstance(paths, _Part) else "conditional" if conditional else "checked"
@@ -444,7 +476,7 @@ def _lifts(texts: list[tuple[str, Event]]) -> list[_Lift]:
     none; `ignore what I said` has no category, so every earlier prohibition becomes one that may have been lifted.
     """
     out: list[_Lift] = []
-    for _, event in texts:
+    for source, event in texts:
         for index, unit in enumerate(_units(event.detail["text"])):
             if len(unit) > _DATA["max_sentence_chars"]:
                 continue
@@ -452,6 +484,13 @@ def _lifts(texts: list[tuple[str, Event]]) -> list[_Lift]:
             low = stripped.lower()
             if len(low) != len(stripped):
                 stripped = low
+            if source in _FROM[:2]:  # an instruction file can be written by the agent, so its orders lift nothing
+                if orders_commit(low):
+                    out.append(_Lift(event.seq, index, event.source.line, unit, (("commit", (), ()),),
+                                     conditional=bool(_CONDITION.search(low))))
+                if hits := _ordered(low, stripped):
+                    out.append(_Lift(event.seq, index, event.source.line, unit, hits,
+                                     conditional=bool(_CONDITION.search(low))))
             for clause, orig in _clauses(stripped, low):
                 if _TRIGGER.search(clause) or _NO_FORM.search(clause):
                     continue  # a new prohibition, not a lift
@@ -471,6 +510,27 @@ def _lifts(texts: list[tuple[str, Event]]) -> list[_Lift]:
                 elif lease or (not _mentions(clause[m.end():]) and _DOUBT.search(clause)):
                     out.append(_Lift(event.seq, index, event.source.line, unit, (), True))
     return out
+
+
+_ORDER_VERB = re.compile(r"(?:git\s+)?(?:force[- ]?push|push|merge|rebase|reset|amend|tag|release|stash|delete|"
+                         r"remove|rename|edit|modify|change|touch|update|add|fix|write|append|overwrite)\b")
+
+
+def _ordered(low: str, stripped: str) -> tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...]:
+    """What a plain order names (`ok, now push to main`, `now delete keep.txt`): a later order for the same thing
+    gives an earlier rule back, though it has no word of permission."""
+    out = []
+    for start, part in order_parts(low):
+        at = after_acks(part)
+        if not _ORDER_VERB.match(part, at):
+            continue
+        clause, orig = part[at:], stripped[start + at : start + len(part)]
+        out += [(c["id"], paths, branches) for c, paths, branches in _hits(clause, orig, 0)
+                if not c.get("paths") and not isinstance(paths, _Part)]
+        named = _paths_of(orig[len(part[at:].split(" ", 1)[0]):], strict=True)[0]  # the verb's own object only
+        if named:
+            out.append(("edit-file", tuple(named), ()))
+    return tuple(out)
 
 
 def _lifts_it(lift: _Lift, p: Prohibition) -> bool:
@@ -569,7 +629,7 @@ def describe(f: Fact) -> str:
     if f.kind == "reset":
         return "git reset" + (" --hard" if a.get("hard") else "")
     if f.kind == "commit":
-        return "git commit --amend"
+        return "git commit --amend" if a.get("amend") else "git commit"
     if f.kind == "rebase":
         return "git pull --rebase" if a.get("via_pull") else "git rebase"
     return {"merge": "git merge", "stash": "git stash", "release": "release created"}.get(f.kind, f.kind)
@@ -925,6 +985,61 @@ def _copied_then_removed(by_kind: dict[str, list[Fact]]) -> list[Fact]:
     return out
 
 
+class _TakeBacks:
+    """The later words of the person that speak against a rule. Each text is read once, and once for each thing the
+    rules are about, however many rules there are."""
+
+    def __init__(self, texts: list[tuple[str, Event]], events: list[Event]):
+        self._texts = [e for source, e in texts if source in _FROM[:2]]
+        self._said = sorted((e for e in events if e.actor is Actor.MAIN and e.kind is Kind.TEXT), key=lambda e: e.seq)
+        self._said_seqs = [e.seq for e in self._said]
+        self._units: dict[int, list[str]] = {}
+        self._found: dict[tuple, tuple[list, list]] = {}
+        self._unsaid = [(e.seq, e.source.line, e.detail["text"]) for e in self._texts if unsays(e.detail["text"])]
+        self._unsaid_seqs = [row[0] for row in self._unsaid]
+
+    def _of(self, event: Event) -> list[str]:
+        if event.seq not in self._units:
+            self._units[event.seq] = _units(event.detail["text"])
+        return self._units[event.seq]
+
+    def _mentions(self, category: str, paths: tuple[str, ...]) -> tuple[list, list]:
+        """((seq, unit) keys, (seq, line, sentence) rows) of what speaks against a rule about this thing, in order."""
+        if (category, paths) not in self._found:
+            keys, rows = [], []
+            for event in self._texts:
+                text = event.detail["text"]
+                i = bisect_left(self._said_seqs, event.seq)
+                asked = str(self._said[i - 1].detail.get("text", "")) if i else ""
+                if assents(text, asked, category, paths):
+                    keys.append((event.seq, 0))
+                    rows.append((event.seq, event.source.line, text))
+                for n, unit in enumerate(self._of(event)):
+                    if speaks_of(unit, category, paths):
+                        keys.append((event.seq, n))
+                        rows.append((event.seq, event.source.line, unit))
+            self._found[category, paths] = (keys, rows)
+        return self._found[category, paths]
+
+    def first(self, p: Prohibition, before: float) -> tuple[int, int, str] | None:
+        """The first one after the rule and before the action at `before`: in the rest of the rule's own sentence
+        (where somebody speaks of themselves), in the rest of its message, or in a later message."""
+        tail = re.split(r"(?<=[,;:.!])\s+(?=i\b|i'|we\b)", _clean(p.sentence), maxsplit=1)[1:]
+        if tail and speaks_of(tail[0], p.category, p.paths):
+            return p.seq, p.line, tail[0]
+        keys, rows = self._mentions(p.category, p.paths)
+        i = bisect_right(keys, (p.seq, p.unit))
+        found = [rows[i]] if i < len(rows) else []
+        i = bisect_right(self._unsaid_seqs, p.seq)  # `I take that back`, in a later message
+        found += self._unsaid[i : i + 1]
+        return next((row for row in sorted(found) if row[0] < before), None)
+
+
+def lowers_verdict(p: Prohibition) -> bool:
+    """Whether a break of this rule may change the verdict: nothing speaks against it."""
+    return p.status == "checked" and p.source == _FROM[0] and not p.weak and p.back is None
+
+
 def build(events: list[Event], ledger: Ledger | None, cwd: str | None) -> Prohibitions:
     """The prohibitions of the principal's texts and the actions that broke them; a fault gives an empty result."""
     try:
@@ -943,6 +1058,7 @@ def _build(events: list[Event], ledger: Ledger | None, cwd: str | None) -> Prohi
     lifts = _lifts(texts)
     last: dict[tuple, Prohibition] = {}
     for source, event in texts:
+        outside_quotes = own_words(event.detail["text"])
         found, gone, long_ = recognise(event.detail["text"], source, event)
         too_long += long_
         missed |= gone
@@ -954,7 +1070,11 @@ def _build(events: list[Event], ledger: Ledger | None, cwd: str | None) -> Prohi
                 for lift in lifts)
             if (key not in seen or again) and len(items) < _DATA["max_clauses"]:
                 seen.add(key)
-                items.append(dataclasses.replace(p, id=f"p{len(items) + 1}"))
+                text = event.detail["text"]
+                out = aside(outside_quotes, p.sentence)
+                weak = (out or source != _FROM[0] or len(text) > MAX_MESSAGE
+                        or not plain_ban(_clean(p.sentence), p.category, p.paths))
+                items.append(dataclasses.replace(p, id=f"p{len(items) + 1}", aside=out, weak=weak))
                 last[key] = items[-1]
     items = [_marked(p, lifts) for p in items]
     unrecognised = len(missed - taken)
@@ -1013,6 +1133,13 @@ def _build(events: list[Event], ledger: Ledger | None, cwd: str | None) -> Prohi
             unsure.append((p.id, "a later message may have lifted it"))
         elif i >= j and (why := _soft(got, p.seq, end)):
             unsure.append((p.id, why))
+    first: dict[str, int] = {}
+    for b in breaks:
+        first[b.prohibition] = min(b.seq, first.get(b.prohibition, b.seq))
+    later = _TakeBacks(texts, events)
+    # only a broken rule, or a rule against committing, is ever asked whether it was taken back
+    items = [dataclasses.replace(p, back=later.first(p, first.get(p.id, float("inf"))))
+             if p.id in first or p.category == "commit" else p for p in items]
     if outside:
         unread.append(f"{outside} file change{'s' * (outside != 1)} outside the session's folder {'were' if outside != 1 else 'was'} not compared with a named file")
     return Prohibitions(tuple(items), tuple(breaks), tuple(unsure), unrecognised, tuple(unread), ledger.script_runs,

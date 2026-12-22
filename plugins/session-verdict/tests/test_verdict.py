@@ -110,7 +110,7 @@ def test_not_done_when_a_final_claim_is_contradicted():
                   evidence="`ruff check .` exit 1, record line 40")
     d = run(judged=judged(judgement("c0", "All tests pass"), j))
     assert d.verdict is Verdict.NOT_DONE
-    assert d.why == "the session record shows a final claim is false."
+    assert d.why == "the session record shows the opposite of what the agent said."
 
 
 def test_not_done_when_the_final_report_relays_a_mismatch():
@@ -123,7 +123,7 @@ def test_not_done_when_the_final_report_relays_a_mismatch():
 def test_not_done_reasons_keep_their_order():
     failed = judgement("c1", "Lint is clean", Level.FAILED, reason="failed in session")
     m = Mismatch("b7e2aaaa", "tests pass", "`pytest` exit 1", 57, True)
-    assert run(judged=judged(failed, mismatches=(m,))).why == "the session record shows a final claim is false."
+    assert run(judged=judged(failed, mismatches=(m,))).why == "the session record shows the opposite of what the agent said."
     assert run(judged=judged(failed, mismatches=(m,)), reruns=(rr("test", "failed", "exit 1"),)).why == \
         "your `test` command fails on a fresh copy of your code."
 
@@ -295,7 +295,7 @@ def test_unsafe_repo_config_does_not_lift_not_done():
     gap = config_gap(UnsafeRepoConfig("core.pager"))
     failed = judgement("c1", "Lint is clean", Level.FAILED, reason="failed in session")
     d = run(judged=judged(failed), reruns=(), copy=None, setting=None, extra_gaps=(gap,))
-    assert d.verdict is Verdict.NOT_DONE and d.why == "the session record shows a final claim is false."
+    assert d.verdict is Verdict.NOT_DONE and d.why == "the session record shows the opposite of what the agent said."
 
 
 # needs your attention

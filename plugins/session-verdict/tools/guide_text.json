@@ -43,6 +43,13 @@
    "you": "Each says which claim it affects and, where there is one, the next step."
   },
   {
+   "name": "Two questions",
+   "title": "Two questions",
+   "shows": "Followed your instructions, and Did what it said: each yes, no or not sure, with the reason. On Start here, under the next step.",
+   "evidence": "Your rules, what you asked and the claims, as judged elsewhere on the page. Yes is said only when something was checked and nothing speaks against it.",
+   "you": "Read no and not sure first. They do not change the verdict by themselves."
+  },
+  {
    "name": "What was completed",
    "title": "What was completed",
    "shows": "On Start here for Done and Partly done: each confirmed claim in one line with its proof, the files the agent edited, and whether anything is left to commit.",

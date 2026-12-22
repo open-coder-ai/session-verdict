@@ -157,7 +157,7 @@ def test_the_step_is_something_to_do_with_its_item_and_the_message_under_it():
     assert '<p class="step">Ask the agent to fix the 2 failing tests in <code>test</code>.</p><p class="why">' in gold
     assert "The message to send the agent" in gold
     rest = page.split('<h2 class="th">Needs your attention</h2>')[1].split("</div>")[0]
-    assert rest.startswith('<ol start="2">') and "fails now" not in rest  # the item in the box is not said again
+    assert rest.startswith("<ol><li>") and "fails now" not in rest  # the item in the box is not said again
 
 
 def test_done_and_partly_done_say_what_was_completed_and_whether_it_is_committed():

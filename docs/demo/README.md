@@ -48,7 +48,19 @@ Fix these. Then run the checks again and report the exact result: (1) test fails
 >
 > **You.** Do it, or send the message to the agent. Then check again.
 
-### 3. What you asked
+### 3. Two questions
+
+not sure Followed your instructions: what you asked for was not checked.
+
+no Did what it said: the record shows otherwise for 1 claim.
+
+> **Shows.** Followed your instructions, and Did what it said: each yes, no or not sure, with the reason. On Start here, under the next step.
+>
+> **Evidence.** Your rules, what you asked and the claims, as judged elsewhere on the page. Yes is said only when something was checked and nothing speaks against it.
+>
+> **You.** Read no and not sure first. They do not change the verdict by themselves.
+
+### 4. What you asked
 
 You asked: "Add CSV export to the invoices table. Include the tax column, and export only the rows that match the filters the user has set."
 
@@ -66,7 +78,7 @@ Met means a named test passed and uses changed code. Such a test can still be fa
 >
 > **You.** Treat Met as "a test that passed touches the change", not as proof the ask is done: open the named test. Treat Not shown as "not checked", and check it yourself.
 
-### 4. What it said
+### 5. What it said
 
 #### What it said (1 of 1)
 | Level | Claim | Evidence | Said by |
@@ -83,7 +95,7 @@ Failed: It ran and did not pass.
 >
 > **You.** Trust Checked now most. Treat Seen in the session as the agent's say-so. Act on Stale, Failed and Not backed.
 
-### 5. Files the agent edited
+### 6. Files the agent edited
 
 - Edited onceportal/export.py
 - Edited oncetests/test_export.py
@@ -94,7 +106,7 @@ Failed: It ran and did not pass.
 >
 > **You.** Use it to see where the work was. Read before you commit ranks what changed.
 
-### 6. Read before you commit
+### 7. Read before you commit
 
 | Risk | File | Why |
 | --- | --- | --- |
@@ -107,7 +119,7 @@ Failed: It ran and did not pass.
 >
 > **You.** Open the HIGH files before you commit. LOW means no higher signal fired; its reason says what the file is (a test file, documentation, a small change, a file a test mentions). It is not a safety rating.
 
-### 7. What failed
+### 8. What failed
 
 - "I added tests for the export and they pass": did not pass. See the claim
 
@@ -117,7 +129,7 @@ Failed: It ran and did not pass.
 >
 > **You.** Fix or check each one before you trust the work.
 
-### 8. Checks run again
+### 9. Checks run again
 
 | Command | Result | Code checked |
 | --- | --- | --- |
@@ -129,7 +141,7 @@ Failed: It ran and did not pass.
 >
 > **You.** This is the tool's own result, not the agent's. Where it disagrees with what the agent claimed, look there first.
 
-### 9. What I could not see
+### 10. What I could not see
 
 - 3 asks were not checked (Not shown or Can't tell): "CSV export of the invoices table", "Include the tax column", "Export only rows matching the 'filters'". Affects: no claim by the agent.
 
@@ -139,7 +151,7 @@ Failed: It ran and did not pass.
 >
 > **You.** Always printed. "Nothing" is the good answer; any line is a limit on how far to trust the verdict.
 
-### 10. The footer
+### 11. The footer
 
 Running tests again runs your project's own code on this computer. Clean-up afterwards may be incomplete.\
 Commands from `.session-verdict.json` in the starting commit.\
@@ -152,7 +164,7 @@ Report format 1 | record: …/state/session-verdict/e1a1.../record.json
 >
 > **You.** Check that the head and tree are the ones you mean to commit. Check the SHA-256 of the report file matches the one the command printed.
 
-### 11. The key to the levels
+### 12. The key to the levels
 
 > **Shows.** The key to the seven levels used in What it said, from Checked now (strongest) to Mismatch. It is a closed fold at the end of Start here.
 >
@@ -165,7 +177,7 @@ Report format 1 | record: …/state/session-verdict/e1a1.../record.json
 The report leaves out a section that has nothing to say. These are the parts this example does not print; a session
 that needs them prints them.
 
-### 12. Needs your attention
+### 13. Needs your attention
 
 > **Shows.** The items that lower the verdict or must not be missed, most severe first, on Start here. The first one may already be under Do this next. Here: `test` passed in the session but fails in a clean copy.
 >
@@ -173,7 +185,7 @@ that needs them prints them.
 >
 > **You.** Deal with these before anything else. Each is a reason the verdict is not Done.
 
-### 13. A note for you
+### 14. A note for you
 
 > **Shows.** Changes that were there before the session, or that someone else made after it. The agent is not asked to fix them.
 >
@@ -181,7 +193,7 @@ that needs them prints them.
 >
 > **You.** Look at them yourself.
 
-### 14. Rules of yours that were broken
+### 15. Rules of yours that were broken
 
 > **Shows.** The rules you set that an action of the session broke, repeated on Start here so they are never hidden.
 >
@@ -189,7 +201,7 @@ that needs them prints them.
 >
 > **You.** Check each against its record line. It does not change the verdict.
 
-### 15. Gaps that affect a claim
+### 16. Gaps that affect a claim
 
 > **Shows.** The lines of What I could not see that limit a claim, repeated on Start here so they are never hidden.
 >
@@ -197,7 +209,7 @@ that needs them prints them.
 >
 > **You.** Each says which claim it affects and, where there is one, the next step.
 
-### 16. What was completed
+### 17. What was completed
 
 > **Shows.** On Start here for Done and Partly done: each confirmed claim in one line with its proof, the files the agent edited, and whether anything is left to commit.
 >
@@ -205,7 +217,7 @@ that needs them prints them.
 >
 > **You.** Read it to see what you got. It is a short list; What passed has all of it.
 
-### 17. Actions claimed
+### 18. Actions claimed
 
 > **Shows.** One row per action the agent said it did (a push, a commit, a file written): In session, Failed or Can't tell, with the fact behind it. It is under What was done, and printed only when the agent claimed an action.
 >
@@ -213,7 +225,7 @@ that needs them prints them.
 >
 > **You.** Check the Failed rows. It does not change the verdict.
 
-### 18. Your rules
+### 19. Your rules
 
 > **Shows.** What you told the agent never to do (never push to main, do not edit a named file, no force-push), each marked Broken, Can't tell, Lifted or No break seen, beside the sentence and where it came from. It also counts the sentences that have a trigger word (never, do not, avoid) and that no rule could read, so they were not checked. Shown when a prohibition was recognised or such a sentence was counted. Not in this report; the demo's other pages show one sentence counted and not checked.
 >
@@ -221,7 +233,7 @@ that needs them prints them.
 >
 > **You.** Treat Broken as a lead to check against the record line, and the count of unread sentences as rules nobody checked: look at them yourself. It does not change the verdict.
 
-### 19. What passed
+### 20. What passed
 
 > **Shows.** Each claim the session record or a re-run backs, quoted plainly with how it was confirmed, and the configured commands that passed. A test report with failures is never listed here.
 >
@@ -229,7 +241,7 @@ that needs them prints them.
 >
 > **You.** Scan it to see what is done, even when the verdict is not Done.
 
-### 20. Files changed outside this session
+### 21. Files changed outside this session
 
 > **Shows.** Files that changed and that no record of the agent explains, or that someone changed after the session.
 >
@@ -237,7 +249,7 @@ that needs them prints them.
 >
 > **You.** Look at them yourself, then check again.
 
-### 21. Helper agents
+### 22. Helper agents
 
 > **Shows.** Printed only when the session used subagents. A subagent is another agent the main agent started. One line says every report matches its own record, or a row per report that does not (level Mismatch).
 >

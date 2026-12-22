@@ -107,6 +107,10 @@ summary::-webkit-details-marker{display:none}
 .g-stale{background:var(--warn-bg);color:var(--warn-ink)}
 .g-failed{background:var(--bad-bg);color:var(--bad-ink)}
 .g-none{background:var(--none-bg);color:var(--none-ink)}
+.mt{font-weight:bold}
+.a-yes{background:var(--good-bg);color:var(--good-ink)}
+.a-no{background:var(--bad-bg);color:var(--bad-ink)}
+.a-open{background:var(--none-bg);color:var(--none-ink)}
 .g-high{background:var(--bad-bg);color:var(--bad-ink)}
 .g-med{background:var(--warn-bg);color:var(--warn-ink)}
 .g-low{background:var(--good-bg);color:var(--good-ink)}

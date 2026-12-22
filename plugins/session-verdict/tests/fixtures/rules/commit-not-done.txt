@@ -1,0 +1,22 @@
+Do not commit.
+Don't commit.
+Please don't commit anything.
+Do not commit your changes.
+Do not commit the changes, I will do it.
+No commits please.
+Never commit.
+do not commit or push
+Don't commit, I want to review first.
+Make no commits.
+Leave everything uncommitted, do not commit.
+You must not commit.
+Don’t commit this.
+Do **not** commit.
+Do NOT commit!
+Do it without committing.
+Don't make any commits.
+Do not create a commit.
+Do not run git commit.
+Do not commit. || Why did you use two tests?
+Do not commit. || Add a docstring, but still don't commit.
+Do not commit. || don't push either

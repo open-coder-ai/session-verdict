@@ -616,6 +616,11 @@ def extract(events: list[Event]) -> tuple[list[tuple[Event, str, str, dict]], in
 # ------------------------------------------------------------------------------------------------------- the matching
 
 
+def same_file(fact_path: str | None, claim_path: str) -> bool:
+    """Whether a recorded path is the file a name means."""
+    return _same(fact_path, claim_path)
+
+
 def _same(fact_path: str | None, claim_path: str) -> bool:
     """Whether a fact's path is the claim's: equal when absolute, else the claim is a trailing part of it, whole names."""
     if not fact_path:

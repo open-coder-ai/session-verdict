@@ -10,8 +10,8 @@ const NAME = process.argv[2];
 if (!/^(cover|flow)$/.test(NAME || '')) throw new Error('usage: node render.mjs cover|flow');
 const F = JSON.parse(readFileSync(path.join(HERE, `${NAME}.json`), 'utf8'));
 const C = JSON.parse(readFileSync(path.join(HERE, 'palette.json'), 'utf8'));
-const FONT = "'DejaVu Sans', Inter, Arial, sans-serif";
-const MONO = "'DejaVu Sans Mono', monospace";
+const FONT = "Arial, 'Helvetica Neue', Helvetica, sans-serif";
+const MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 // Contrast check: every text colour on every fill it is drawn on must reach 4.5 (WCAG AA for normal text).
@@ -28,48 +28,62 @@ for (const [kind, fill] of Object.entries(C.fill)) {
 for (const t of ['ok', 'warm', 'bad', 'unsure', 'accent', 'ink', 'soft', 'muted']) {
   if (ratio(C[t], C.paper) < 4.5) bad.push(`${t} on paper`);
 }
+for (const [tone, fill] of Object.entries(C.chip)) if (ratio(C[tone], fill) < 4.5) bad.push(`${tone} on its chip`);
+for (const [t, fill] of [['ink', 'paper'], ['muted', 'paper'], ['ink', 'said'], ['muted', 'said'], ['code', 'said'], ['ink', 'shown'], ['shown_ink', 'shown']]) {
+  if (ratio(C.card[t], C.card[fill]) < 4.5) bad.push(`card ${t} on ${fill}`);
+}
 if (bad.length) throw new Error(`contrast below 4.5: ${bad.join(', ')}`);
 
 const text = (x, y, s, o = {}) =>
   `<text x="${x}" y="${y}" fill="${o.fill || C.ink}" font-family="${o.mono ? MONO : FONT}" font-size="${o.size || 14}" font-weight="${o.weight || 400}"${o.anchor ? ` text-anchor="${o.anchor}"` : ''}${o.spacing ? ` letter-spacing="${o.spacing}"` : ''}>${esc(s)}</text>`;
 
+// The Horizon sky of the report: night, a few stars, and a sunrise over the rim of the earth.
+const sky = (W, H) => {
+  const S = C.sky, half = W / 2, rim = H - 42;
+  const stops = (list, at, last = 1) => list.map((c, i) => `<stop offset="${at[i]}" stop-color="${c}"${i === list.length - 1 ? ` stop-opacity="${last}"` : ''}/>`).join('');
+  const radial = (id, y, rx, ry, inner) => `<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(${half} ${y}) scale(${rx} ${ry})">${inner}</radialGradient>`;
+  const stars = [[4, 54], [9, 121], [13, 23], [19, 94], [26, 38], [31, 132], [38, 12], [44, 74], [53, 29], [58, 108], [2, 210], [48, 176], [56, 232], [52, 300], [1, 316], [98, 302], [97, 214]]
+    .map(([x, y], i) => `<circle cx="${Math.round(x * W / 100)}" cy="${y}" r="1" fill="${i % 2 ? S.star : C.ink}"/>`).join('');
+  return '<defs>'
+    + radial('night', H, W * 0.82, H * 0.6, stops([S.low, S.middle, S.top], [0, 0.66, 1]))
+    + radial('sun', rim, W * 0.35, 70, stops([S.sun[0], S.sun[1]], [0.04, 0.16]) + `<stop offset=".4" stop-color="${S.sun[2]}" stop-opacity=".4"/><stop offset=".78" stop-color="${S.sun[2]}" stop-opacity="0"/>`)
+    + radial('earth', rim, W * 0.51, 38, stops(S.earth, [0, 0.1, 0.27, 0.52, 1]))
+    + '<filter id="glow" x="-5%" y="-30%" width="110%" height="160%"><feGaussianBlur stdDeviation="5"/></filter>'
+    + '<filter id="shade" x="-10%" y="-10%" width="120%" height="125%"><feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#000817" flood-opacity=".45"/></filter></defs>'
+    + `<rect width="${W}" height="${H}" fill="url(#night)"/><g opacity=".55">${stars}</g><rect width="${W}" height="${H}" fill="url(#sun)"/>`
+    + `<ellipse cx="${half}" cy="${rim + 88}" rx="${W * 0.85}" ry="90" fill="${S.rim}" filter="url(#glow)" opacity=".9"/>`
+    + `<ellipse cx="${half}" cy="${rim + 90}" rx="${W * 0.85}" ry="90" fill="url(#earth)" stroke="${C.ink}" stroke-width="1.6"/>`;
+};
+
 const cover = () => {
-  let y = 130, out = '';
-  out += `<rect x="0" y="0" width="12" height="${F.height}" fill="${C.accent}"/>`;
-  out += text(60, 78, F.eyebrow, { fill: C.accent, size: 15, weight: 700, spacing: 3, mono: true });
-  out += text(60, 150, F.name, { size: 30, weight: 700, mono: true, fill: C.soft });
-  y = 230;
-  for (const line of F.headline) {
-    let x = 60, runs = '';
-    for (const r of line) {
-      runs += `<tspan fill="${r.accent ? C.accent : C.ink}">${esc(r.t)}</tspan>`;
-    }
-    out += `<text x="${x}" y="${y}" font-family="${FONT}" font-size="40" font-weight="700" xml:space="preserve">${runs}</text>`;
-    y += 52;
-  }
-  y = 290;
-  for (const l of F.description) { out += text(60, y, l, { fill: C.soft, size: 18 }); y += 28; }
-  let x = 60;
-  for (const v of F.verdicts) {
-    const w = 56 + v.t.length * 11;
-    out += `<rect x="${x}" y="344" width="${w}" height="40" rx="20" fill="${C.panel}" stroke="${C[v.tone]}" stroke-width="2"/>`;
-    out += `<circle cx="${x + 20}" cy="364" r="6" fill="${C[v.tone]}"/>`;
-    out += text(x + 34, 370, v.t, { size: 17, weight: 700, fill: C[v.tone] });
-    x += w + 16;
-  }
-  out += text(60, 412, F.footer, { size: 16, fill: C.muted });
-  // A report card on the right: three sections of the real report.html, worded from cover.json.
-  const cx = 870, cy = 70;
-  out += `<rect x="${cx}" y="${cy}" width="300" height="280" rx="16" fill="${C.panel}" stroke="${C.line}" stroke-width="2"/>`;
-  out += text(cx + 24, cy + 40, F.report.title, { size: 17, weight: 700 });
-  F.report.rows.forEach((r, i) => {
-    const ry = cy + 70 + i * 64;
-    out += `<rect x="${cx + 20}" y="${ry}" width="260" height="52" rx="10" fill="${C.fill.check}"/>`;
-    out += text(cx + 36, ry + 23, r[0], { size: 14, weight: 700 });
-    out += text(cx + 36, ry + 42, r[1], { size: 12.5, fill: C.soft });
-    out += `<circle cx="${cx + 256}" cy="${ry + 26}" r="9" fill="${C.ok}"/>`;
-    out += `<path d="M${cx + 251} ${ry + 26} l4 4 l7 -8" stroke="${C.paper}" stroke-width="2.4" fill="none"/>`;
+  const K = C.card, S = C.sky, R = F.report;
+  let out = sky(F.width, F.height);
+  out += `<rect x="64" y="44" width="38" height="38" rx="10" fill="${S.mark}" stroke="${S.mark_line}" stroke-width="1.2"/>`;
+  out += `<path d="M75 63.5l5.5 5.5 11-12" fill="none" stroke="${S.mark_ink}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
+  out += text(114, 70, F.name, { size: 23, weight: 700 });
+  out += text(64, 122, F.eyebrow, { fill: C.accent, size: 15, mono: true });
+  F.headline.forEach((line, i) => {
+    const runs = line.map((r) => `<tspan fill="${r.accent ? C.accent : C.ink}">${esc(r.t)}</tspan>`).join('');
+    out += `<text x="64" y="${180 + i * 58}" font-family="${FONT}" font-size="54" font-weight="700" letter-spacing="-1.6">${runs}</text>`;
   });
+  F.description.forEach((l, i) => { out += text(64, 273 + i * 24, l, { fill: C.soft, size: 18 }); });
+  let x = 64;
+  for (const v of F.verdicts) {
+    const w = Math.round(36 + v.t.length * 9.4 - (v.t.match(/[ '’iltr]/g) || []).length * 4.4);
+    out += `<rect x="${x}" y="322" width="${w}" height="34" rx="17" fill="${C.chip[v.tone]}"/>`;
+    out += text(x + w / 2, 345, v.t, { size: 16, weight: 700, fill: C[v.tone], anchor: 'middle' });
+    x += w + 12;
+  }
+  // A card on the right: one claim beside what the record shows, as the report draws it; worded from cover.json.
+  out += `<rect x="764" y="44" width="452" height="336" rx="19" fill="${K.paper}" filter="url(#shade)"/>`;
+  out += `<rect x="790" y="68" width="72" height="28" rx="14" fill="${K.shown}"/>` + text(826, 87, R.verdict, { size: 15, weight: 700, fill: K.shown_ink, anchor: 'middle' });
+  out += text(790, 130, R.title, { size: 24, weight: 700, fill: K.ink });
+  [[R.said, K.said, K.muted, 148], [R.shown, K.shown, K.shown_ink, 236]].forEach(([row, fill, ink, y]) => {
+    out += `<rect x="790" y="${y}" width="400" height="76" rx="14" fill="${fill}"/>`;
+    out += text(808, y + 26, row[0], { size: 13, weight: 700, spacing: 1, fill: ink }) + text(808, y + 53, row[1], { size: 16.5, fill: K.ink });
+  });
+  out += text(790, 348, R.footer[0], { size: 15, fill: K.muted });
+  out += `<rect x="890" y="331" width="156" height="25" rx="6" fill="${K.said}"/>` + text(968, 348.5, R.footer[1], { size: 14, mono: true, fill: K.code, anchor: 'middle' });
   return out;
 };
 

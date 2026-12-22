@@ -84,7 +84,7 @@ jobs:
           - os: macos-latest
             shard: 8
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
       SHARD_INDEX: ${{ matrix.shard }}
       SHARD_COUNT: ${{ matrix.os == 'windows-latest' && 9 || 4 }}

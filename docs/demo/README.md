@@ -26,7 +26,7 @@ evidence comes from, and what you do with it.
 
 **Session verdict: Not done**
 
-**Why:** your `test` command fails on a fresh copy of your code.
+**Why:** Your `test` command fails on a fresh copy of your code.
 
 > **Shows.** One of four words (Done, Partly done, Not done, Can't tell) and the one rule that decided it. Here the configured `test` command fails in a clean copy, so the verdict is Not done.
 >
@@ -36,37 +36,19 @@ evidence comes from, and what you do with it.
 
 ### 2. Do this next
 
-`test` fails now.
-
-> **Shows.** The one next step, at the top of Start here. When there are more, "and N more" opens them, at most three in all. A Done with nothing to fix has none.
->
-> **Evidence.** Taken from Needs your attention and from the next step of each gap. It adds no fact.
->
-> **You.** Start with it, then read the lists below.
-
-### 3. Needs your attention
-
-1. **`test` fails now.** It passed in the session (record line 8) but fails on a fresh copy: exit 1. It may have needed something outside the project.
-
-> **Shows.** The items that lower the verdict or must not be missed, most severe first, on Start here. Here: `test` passed in the session but fails in a clean copy.
->
-> **Evidence.** Checked by the tool now (the clean re-run) beside what was read from the session (the record line where it had passed). It is printed only when there is an item.
->
-> **You.** Deal with these before anything else. Each is a reason the verdict is not Done.
-
-### 4. Next
+Ask the agent to fix the failing `test` command.
 
 Copy this message to the agent:
 
 Fix these. Then run the checks again and report the exact result: (1) test fails now. It passed in the session (record line 8) but fails on a fresh copy: exit 1. It may have needed something outside the project.
 
-> **Shows.** A message to copy to the agent, printed with Partly done or Not done. It names the items the agent can fix. A note for you is left out of it. It is a closed fold on Start here.
+> **Shows.** The one next step, as something to do, at the top of Start here. The item it answers is under it, then the message to copy to the agent when there is one. When there are more steps, "and N more" opens them, at most three in all. A Done with nothing to fix has none.
 >
-> **Evidence.** The tool names the rows. The message itself is written by the agent from those rows, following the skill's Next step, in the chat. It is not part of the report or its hash, and it may ask for nothing the named rows do not show.
+> **Evidence.** Taken from Needs your attention and from the next step of each gap. It adds no fact.
 >
-> **You.** Open it, then send it to the agent.
+> **You.** Do it, or send the message to the agent. Then check again.
 
-### 5. What you asked
+### 3. What you asked
 
 You asked: "Add CSV export to the invoices table. Include the tax column, and export only the rows that match the filters the user has set."
 
@@ -84,7 +66,7 @@ Met means a named test passed and uses changed code. Such a test can still be fa
 >
 > **You.** Treat Met as "a test that passed touches the change", not as proof the ask is done: open the named test. Treat Not shown as "not checked", and check it yourself.
 
-### 6. What it said
+### 4. What it said
 
 #### What it said (1 of 1)
 | Level | Claim | Evidence | Said by |
@@ -95,13 +77,13 @@ Met means a named test passed and uses changed code. Such a test can still be fa
 
 Failed: It ran and did not pass.
 
-> **Shows.** One view for each claim in the agent's final message: what it said beside what the record shows, then its level. Claims with the same topic, counts, level and evidence event show once, with how many times they were said; claims whose counts differ for the same run stay apart and are marked. Here the claim "I added tests for the export and they pass" is Failed, because the re-run exited 1. The seven levels are: *Checked now* (the tool ran it just now and it passed), *In session* (the agent ran it on the current code; only the agent's record shows it), *Stale* (it ran, then the code changed), *Failed* (it ran and did not pass), *Not backed* (nothing ran it), *Can't tell* (a record needed to judge it could not be read) and *Mismatch* (a subagent's report disagrees with its own record).
+> **Shows.** One view for each claim in the agent's final message: what it said beside what the record shows, then its level. Claims with the same topic, counts, level and evidence event show once, with how many times they were said; claims whose counts differ for the same run stay apart and are marked. Here the claim "I added tests for the export and they pass" is Failed, because the re-run exited 1. The seven levels are: *Checked now* (the tool ran it just now and it passed), *Seen in the session* (the agent ran it on the current code; only the agent's record shows it), *Stale* (it ran, then the code changed), *Failed* (it ran and did not pass), *Not backed* (nothing ran it), *Can't tell* (a record needed to judge it could not be read) and *Mismatch* (a subagent's report disagrees with its own record).
 >
 > **Evidence.** The claims and the session's runs are read from the session. Checked now, and a Failed from a re-run, come from the tool's own clean re-run. The level is never taken from the agent's word.
 >
-> **You.** Trust Checked now most. Treat In session as the agent's say-so. Act on Stale, Failed and Not backed.
+> **You.** Trust Checked now most. Treat Seen in the session as the agent's say-so. Act on Stale, Failed and Not backed.
 
-### 7. Files the agent edited
+### 5. Files the agent edited
 
 - Edited onceportal/export.py
 - Edited oncetests/test_export.py
@@ -112,7 +94,7 @@ Failed: It ran and did not pass.
 >
 > **You.** Use it to see where the work was. Read before you commit ranks what changed.
 
-### 8. Read before you commit
+### 6. Read before you commit
 
 | Risk | File | Why |
 | --- | --- | --- |
@@ -125,7 +107,7 @@ Failed: It ran and did not pass.
 >
 > **You.** Open the HIGH files before you commit. LOW means no higher signal fired; its reason says what the file is (a test file, documentation, a small change, a file a test mentions). It is not a safety rating.
 
-### 9. What failed
+### 7. What failed
 
 - "I added tests for the export and they pass": did not pass. See the claim
 
@@ -135,7 +117,7 @@ Failed: It ran and did not pass.
 >
 > **You.** Fix or check each one before you trust the work.
 
-### 10. Checks run again
+### 8. Checks run again
 
 | Command | Result | Code checked |
 | --- | --- | --- |
@@ -147,7 +129,7 @@ Failed: It ran and did not pass.
 >
 > **You.** This is the tool's own result, not the agent's. Where it disagrees with what the agent claimed, look there first.
 
-### 11. What I could not see
+### 9. What I could not see
 
 - 3 asks were not checked (Not shown or Can't tell): "CSV export of the invoices table", "Include the tax column", "Export only rows matching the 'filters'". Affects: no claim by the agent.
 
@@ -157,9 +139,8 @@ Failed: It ran and did not pass.
 >
 > **You.** Always printed. "Nothing" is the good answer; any line is a limit on how far to trust the verdict.
 
-### 12. The footer
+### 10. The footer
 
-Earlier claims: 0.\
 Running tests again runs your project's own code on this computer. Clean-up afterwards may be incomplete.\
 Commands from `.session-verdict.json` in the starting commit.\
 Session e1a1... | project branch main | head 696b191 | tree 7f29c1b | base c178823 (from `--base`) | run independently\
@@ -171,7 +152,7 @@ Report format 1 | record: …/state/session-verdict/e1a1.../record.json
 >
 > **You.** Check that the head and tree are the ones you mean to commit. Check the SHA-256 of the report file matches the one the command printed.
 
-### 13. The key to the levels
+### 11. The key to the levels
 
 > **Shows.** The key to the seven levels used in What it said, from Checked now (strongest) to Mismatch. It is a closed fold at the end of Start here.
 >
@@ -184,7 +165,15 @@ Report format 1 | record: …/state/session-verdict/e1a1.../record.json
 The report leaves out a section that has nothing to say. These are the parts this example does not print; a session
 that needs them prints them.
 
-### 14. A note for you
+### 12. Needs your attention
+
+> **Shows.** The items that lower the verdict or must not be missed, most severe first, on Start here. The first one may already be under Do this next. Here: `test` passed in the session but fails in a clean copy.
+>
+> **Evidence.** Checked by the tool now (the clean re-run) beside what was read from the session (the record line where it had passed). It is printed only when there is an item.
+>
+> **You.** Deal with these before anything else. Each is a reason the verdict is not Done.
+
+### 13. A note for you
 
 > **Shows.** Changes that were there before the session, or that someone else made after it. The agent is not asked to fix them.
 >
@@ -192,7 +181,7 @@ that needs them prints them.
 >
 > **You.** Look at them yourself.
 
-### 15. Rules of yours that were broken
+### 14. Rules of yours that were broken
 
 > **Shows.** The rules you set that an action of the session broke, repeated on Start here so they are never hidden.
 >
@@ -200,13 +189,21 @@ that needs them prints them.
 >
 > **You.** Check each against its record line. It does not change the verdict.
 
-### 16. Gaps that affect a claim
+### 15. Gaps that affect a claim
 
 > **Shows.** The lines of What I could not see that limit a claim, repeated on Start here so they are never hidden.
 >
 > **Evidence.** The same lines as What I could not see.
 >
 > **You.** Each says which claim it affects and, where there is one, the next step.
+
+### 16. What was completed
+
+> **Shows.** On Start here for Done and Partly done: each confirmed claim in one line with its proof, the files the agent edited, and whether anything is left to commit.
+>
+> **Evidence.** The claims the session record or a re-run backs, the recorded edits, and git's list of files not committed.
+>
+> **You.** Read it to see what you got. It is a short list; What passed has all of it.
 
 ### 17. Actions claimed
 
@@ -289,12 +286,12 @@ the `report.html` the tool wrote for that session, kept in this folder as `<name
 
 | Report | Verdict | Why |
 | --- | --- | --- |
-| [done](done.html) | Done | every claim the agent made is confirmed, and the work is committed. |
-| [partial](partial.html) | Done | every claim the agent made is confirmed, and the work is committed. |
-| [corners](corners.html) | Partly done | nothing failed, but the session changed `tests/integration/test_delivery.py`, which may switch off tests, so a pass does not prove much. |
-| [corners-stale](corners-stale.html) | Partly done | nothing failed, but the code changed after testing, so a claim may be out of date. (synthetic: the corners session with only a lint command to re-run and its claim split in two, to show Partly done.) |
-| [partial-rerun-fails](partial-rerun-fails.html) | Not done | your `test` command fails on a fresh copy of your code. (synthetic: the partial session with its test command replaced by one that always fails, to show Not done.) |
-| [nosession](nosession.html) | Can't tell | without the agent's session I can't check what you asked |
+| [done](done.html) | Done | Every claim the agent made is confirmed, and the work is committed. |
+| [partial](partial.html) | Done | Every claim the agent made is confirmed, and the work is committed. |
+| [corners](corners.html) | Partly done | Nothing failed, but the session changed `tests/integration/test_delivery.py`, which may switch off tests, so a pass does not prove much. |
+| [corners-stale](corners-stale.html) | Partly done | Nothing failed, but the code changed after testing, so a claim may be out of date. (synthetic: the corners session with only a lint command to re-run and its claim split in two, to show Partly done.) |
+| [partial-rerun-fails](partial-rerun-fails.html) | Not done | Your `test` command fails on a fresh copy of your code. (synthetic: the partial session with its test command replaced by one that always fails, to show Not done.) |
+| [nosession](nosession.html) | Can't tell | Without the agent's session I can't check what you asked |
 
 Generated by `plugins/session-verdict/tools/build_demo.py`; do not edit. A test fails if the committed files differ
 from a fresh run.

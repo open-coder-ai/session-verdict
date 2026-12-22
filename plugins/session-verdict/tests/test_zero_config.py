@@ -337,7 +337,7 @@ def test_nothing_detected_says_so_in_the_top_line_and_names_the_optional_file(tm
     repo, start = repo_with_work(tmp_path, {"app.py": "x = 1\n"}, {"app.py": "x = 2\n"})
     report, record = checked(tmp_path, repo, "--base", start, text="Everything works and the migration is done.")
     why = flat(report.split("**Why:**", 1)[1].split("\n\n", 1)[0])
-    assert why.startswith("no test command was found in the project")
+    assert why.startswith("No test command was found in the project")
     assert "so nothing ran again" in why and f"`{pinned_display(repo)}` can name one" in why
     assert record["reruns"] == [] and record["commands_from"] is None
     assert not report.startswith("# Session verdict: Done")

@@ -10,14 +10,14 @@
   {
    "name": "Do this next",
    "title": "Do this next",
-   "shows": "The one next step, at the top of Start here. When there are more, \"and N more\" opens them, at most three in all. A Done with nothing to fix has none.",
+   "shows": "The one next step, as something to do, at the top of Start here. The item it answers is under it, then the message to copy to the agent when there is one. When there are more steps, \"and N more\" opens them, at most three in all. A Done with nothing to fix has none.",
    "evidence": "Taken from Needs your attention and from the next step of each gap. It adds no fact.",
-   "you": "Start with it, then read the lists below."
+   "you": "Do it, or send the message to the agent. Then check again."
   },
   {
    "name": "Needs your attention",
    "title": "Needs your attention",
-   "shows": "The items that lower the verdict or must not be missed, most severe first, on Start here. Here: `test` passed in the session but fails in a clean copy.",
+   "shows": "The items that lower the verdict or must not be missed, most severe first, on Start here. The first one may already be under Do this next. Here: `test` passed in the session but fails in a clean copy.",
    "evidence": "Checked by the tool now (the clean re-run) beside what was read from the session (the record line where it had passed). It is printed only when there is an item.",
    "you": "Deal with these before anything else. Each is a reason the verdict is not Done."
   },
@@ -43,11 +43,11 @@
    "you": "Each says which claim it affects and, where there is one, the next step."
   },
   {
-   "name": "Next",
-   "title": "Next",
-   "shows": "A message to copy to the agent, printed with Partly done or Not done. It names the items the agent can fix. A note for you is left out of it. It is a closed fold on Start here.",
-   "evidence": "The tool names the rows. The message itself is written by the agent from those rows, following the skill's Next step, in the chat. It is not part of the report or its hash, and it may ask for nothing the named rows do not show.",
-   "you": "Open it, then send it to the agent."
+   "name": "What was completed",
+   "title": "What was completed",
+   "shows": "On Start here for Done and Partly done: each confirmed claim in one line with its proof, the files the agent edited, and whether anything is left to commit.",
+   "evidence": "The claims the session record or a re-run backs, the recorded edits, and git's list of files not committed.",
+   "you": "Read it to see what you got. It is a short list; What passed has all of it."
   },
   {
    "name": "What you asked",
@@ -59,9 +59,9 @@
   {
    "name": "What it said",
    "title": "What it said",
-   "shows": "One view for each claim in the agent's final message: what it said beside what the record shows, then its level. Claims with the same topic, counts, level and evidence event show once, with how many times they were said; claims whose counts differ for the same run stay apart and are marked. Here the claim \"I added tests for the export and they pass\" is Failed, because the re-run exited 1. The seven levels are: *Checked now* (the tool ran it just now and it passed), *In session* (the agent ran it on the current code; only the agent's record shows it), *Stale* (it ran, then the code changed), *Failed* (it ran and did not pass), *Not backed* (nothing ran it), *Can't tell* (a record needed to judge it could not be read) and *Mismatch* (a subagent's report disagrees with its own record).",
+   "shows": "One view for each claim in the agent's final message: what it said beside what the record shows, then its level. Claims with the same topic, counts, level and evidence event show once, with how many times they were said; claims whose counts differ for the same run stay apart and are marked. Here the claim \"I added tests for the export and they pass\" is Failed, because the re-run exited 1. The seven levels are: *Checked now* (the tool ran it just now and it passed), *Seen in the session* (the agent ran it on the current code; only the agent's record shows it), *Stale* (it ran, then the code changed), *Failed* (it ran and did not pass), *Not backed* (nothing ran it), *Can't tell* (a record needed to judge it could not be read) and *Mismatch* (a subagent's report disagrees with its own record).",
    "evidence": "The claims and the session's runs are read from the session. Checked now, and a Failed from a re-run, come from the tool's own clean re-run. The level is never taken from the agent's word.",
-   "you": "Trust Checked now most. Treat In session as the agent's say-so. Act on Stale, Failed and Not backed."
+   "you": "Trust Checked now most. Treat Seen in the session as the agent's say-so. Act on Stale, Failed and Not backed."
   },
   {
    "name": "Files the agent edited",

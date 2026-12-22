@@ -26,8 +26,9 @@ REQUEST = ("Add a CSV export to the invoices page.\nInclude the tax column, and 
            "Do not push to main.")
 
 
-def _claim(number: int, text: str, level: Level, evidence: str, seq: int | None = None) -> Judgement:
-    claim = Claim(f"c{number}", text, "test", "all", None, 50, "main", True)
+def _claim(number: int, text: str, level: Level, evidence: str, seq: int | None = None, topic: str = "test",
+           count: int | None = None) -> Judgement:
+    claim = Claim(f"c{number}", text, topic, "all", count, 50, "main", True)
     return Judgement(claim, level, evidence, "main agent", seq, "", ())
 
 
@@ -45,15 +46,16 @@ def _outcome(number: int, decision: Decision, claims: tuple[Judgement, ...], **m
     edits = (("portal/export.py", 3), ("tests/test_export.py", 1))
     ranked = ReadFirst((Row("HIGH", "portal/export.py", "No test mentions it, +96 -22"),
                         Row("LOW", "tests/test_export.py", "Test file")))
-    base = Outcome(decision, claims, (), (), 0, 0, _facts(number), ranked, edits=edits, rerun_asked=False)
+    base = Outcome(decision, claims, (), (), 0, 0, _facts(number), ranked, edits=edits, rerun_asked=False,
+                   uncommitted=())
     return dataclasses.replace(base, **more)
 
 
 def done() -> Outcome:
     return _outcome(
         1, Decision(Verdict.DONE, DONE_WHY, (), ()),
-        (_claim(1, "All 46 tests pass.", Level.IN_SESSION, "`python3 -m pytest` exit 0, record line 212", 212),
-         _claim(2, "Lint is clean.", Level.IN_SESSION, "`ruff check .` exit 0, record line 230", 230)),
+        (_claim(1, "All 46 tests pass.", Level.IN_SESSION, "`python3 -m pytest` exit 0, record line 212", 212, count=46),
+         _claim(2, "Lint is clean.", Level.IN_SESSION, "`ruff check .` exit 0, record line 230", 230, topic="lint")),
         asks=_asks(AskRow("Met", "CSV export of the invoices table",
                           "`tests/test_export.py::test_downloads_a_csv` passed and uses changed code")))
 
@@ -67,13 +69,14 @@ def partly_done() -> Outcome:
     failed = "**The agent reports a failure:** \"394 passed and 10 failed\"."
     evidence = "`python3 -m pytest` in the session: 394 passed, 10 failed, record line 512"
     return _outcome(
-        2, Decision(Verdict.PARTLY, "an admitted test failure is confirmed by the record.", (failed, mine),
+        2, Decision(Verdict.PARTLY, "the agent said 10 tests fail, and the record shows the same.", (failed, mine),
                     (line,), (gap,), (mine,), (mine,)),
         (_claim(1, "394 passed and 10 failed in 8m 11s.", Level.IN_SESSION, evidence, 512),
          _claim(2, "394 passed and 10 failed.", Level.IN_SESSION, evidence, 512),
          _claim(3, "404 passed and 0 failed.", Level.FAILED, evidence, 512)),
         asks=_asks(AskRow("Met", "CSV export of the invoices table", "a named test passed and uses changed code"),
-                   AskRow("Not shown", "Include the tax column", "no test cited")))
+                   AskRow("Not shown", "Include the tax column", "no test cited")),
+        uncommitted=("portal/export.py",))
 
 
 def not_done() -> Outcome:

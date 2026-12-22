@@ -39,7 +39,7 @@ def test_a_ledger_with_claims_adds_one_section_and_changes_no_other_part():
     counted = re.compile(r'<span class="ct">\d+</span>')
     added = re.compile(r'^<div class="tsec"><h2 class="th">Actions claimed.*\n', re.MULTILINE)
     assert counted.sub("", added.sub("", page)) == counted.sub("", base)
-    for want in ("In session", "Failed", "Can&#x27;t tell", "1 matched, 1 failed, 1 can&#x27;t tell",
+    for want in ("Seen in the session", "Failed", "Can&#x27;t tell", "1 matched, 1 failed, 1 can&#x27;t tell",
                  "They do not change the verdict", "not counted as missing"):
         assert want in page
 

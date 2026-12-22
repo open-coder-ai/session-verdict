@@ -60,6 +60,7 @@ class Outcome:
     rerun_asked: bool = True  # False when the check read the record only: nothing was executed, no copy made
     admitted: tuple[Admitted, ...] = ()  # the failures the final report admits, with what the record says of them
     edits: tuple[tuple[str, int], ...] = ()  # (file, times) the agent's recorded edit tools wrote, for the page only
+    uncommitted: tuple[str, ...] | None = None  # files not committed, for the page only; None when git was not asked
 
 
 _DROPPED = (("claims", "claims"), ("judgements", "judgements"), ("reruns", "re-runs"), ("mismatches", "mismatches"))
@@ -415,7 +416,7 @@ def _footer(outcome: Outcome) -> str:
     """The earlier-claims count, the facts of the run, the schema and the record path."""
     f = outcome.facts
     n = outcome.earlier_claims
-    earlier = f"Earlier claims: {n}, not checked. The record file lists them." if n else "Earlier claims: 0."
+    earlier = f"Earlier claims: {n}, not checked. The record file lists them.\n" if n else ""
     branch = f"project branch {_value(f.branch)}" if f.branch is not None else "project not on a branch"
     head = f"head {plain(short_id('commit', redact(f.head)))}" if f.head is not None else "head none"
     tree = f"tree {plain(short_id('commit', redact(f.tree)))}" if f.tree is not None else "tree none"
@@ -432,7 +433,8 @@ def _footer(outcome: Outcome) -> str:
     if not outcome.rerun_asked:
         run += "\nTests did not run again. Add `--rerun` to run them on a copy of your project."
     source = f"\nSession record read from the file {_value(f.read_from)}." if f.read_from is not None else ""
-    return f"{earlier}{run}\n{facts}{source}\nReport format {SCHEMA} | record: {_value(f.record_path_display)}{f.record_note}"
+    head_lines = f"{earlier}{run.lstrip(chr(10))}\n" if run else earlier
+    return f"{head_lines}{facts}{source}\nReport format {SCHEMA} | record: {_value(f.record_path_display)}{f.record_note}"
 
 
 def _chosen(how: str, refused: bool = False, ref: str | None = None, at: str | None = None,

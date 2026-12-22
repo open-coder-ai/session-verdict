@@ -12,7 +12,8 @@ import re
 import textwrap
 from pathlib import Path
 
-from .model import Level, Verdict
+from .judge_text import _quoted_counts
+from .model import Judgement, Level, Verdict
 from .report import (
     Entry,
     Outcome,
@@ -32,7 +33,7 @@ from .report import (
     unseen_lines,
 )
 from .text import controls, escape, plain, redact, scrub, untrusted
-from .verdict import RERUN_REASONS, claim_text
+from .verdict import RERUN_REASONS, _cap, claim_text
 
 _DATA = Path(__file__).with_name("data")
 _VERDICT_CLASS = {Verdict.DONE: "v-done", Verdict.PARTLY: "v-part", Verdict.NOT_DONE: "v-not",
@@ -55,6 +56,25 @@ _LEVEL_MEANING = {
 _MARKDOWN_ESCAPE = re.compile(r"\\([\\<\[\]*])")
 _GOLD_SHOWN = 3
 _EDITS_SHOWN = 200
+_SUMMARY_SHOWN = 5
+_FAILS_NOW = re.compile(r"\*\*`(.+?)` fails now\.\*\*")
+# (words of an attention item, what to do about it)
+_TASKS = (
+    ("**Claimed a pass after a failed run.**", "Ask the agent to run the tests again and report the result."),
+    ("**Claimed more tests than ran.**", "Ask the agent to report the real test counts."),
+    ("**Test counts do not match the run.**", "Ask the agent to report the real test counts."),
+    ("report does not match its record.**", "Ask the agent to check what the helper agent reported."),
+    ("This session did not check the CI claim", "Check the CI result yourself."),
+    ("**Files changed after the last check.**", "Ask the agent to run the tests again on the changed files."),
+    ("The test copy lacks these git-ignored files", "Check the files the tests need that git does not track."),
+)
+_GAP_STEPS = {
+    "no_setting": "Or save a settings file, so the check can run the tests itself.",
+    "invalid_setting": "Fix the settings file on the starting branch.",
+    "uncommitted_included": "Commit the uncommitted files, then check again.",
+    "unattributed": "Look at the files changed outside the session, then check again.",
+    "formatter_not_compared": "Look at the formatter's change, then check again.",
+}
 _OWN_VIEWS = 20  # claim entries with a view and a link of their own; the page does not grow a view for every claim
 _GOOD = (Level.CHECKED_NOW, Level.IN_SESSION)
 
@@ -143,6 +163,11 @@ class View:
     claim: int = 0  # the number of a claim view inside its group, from 1; 0 for a group
 
 
+def _label(level: Level) -> str:
+    """The evidence level as the page's chip says it."""
+    return "Seen in the session" if level is Level.IN_SESSION else level.value
+
+
 # the views of the groups
 
 
@@ -195,7 +220,7 @@ def _claim_body(entry: Entry, number: int, total: int, cut: str) -> str:
     items += [f'<li class="clash">{_text(clash)}</li>' for clash in clashes]
     items.append("<li>A fresh check: the tool ran it again.</li>" if fresh else
                  "<li>From the record of the session. The tool did not run it again.</li>")
-    level = first.level.value
+    level = _label(first.level)
     row = _row(_LEVEL_CLASS[first.level], level, _text(claim_text(first.claim.text)), _evidence(entry))
     meaning = f'<p class="lv">{_text(level)}: {_text(_LEVEL_MEANING[first.level])}</p>'
     body = row + f'<ul class="facts">{"".join(items)}</ul>' + meaning + cut
@@ -211,7 +236,7 @@ def _claim_rows(rest: list[tuple[int, Entry]], total: int) -> str:
         notes += [f"also said as {_text(o)}" for o in others] + [_text(clash) for clash in clashes]
         notes += ["a fresh check"] if fresh else []
         lead = f"Claim {number}" + "".join(f" · {note}" for note in notes)
-        rows.append(_row(_LEVEL_CLASS[entry.claims[0].level], entry.claims[0].level.value,
+        rows.append(_row(_LEVEL_CLASS[entry.claims[0].level], _label(entry.claims[0].level),
                          _text(claim_text(entry.claims[0].claim.text)), f"{lead} · {_evidence(entry)}"))
     intro = "<p>From the record of the session, unless a row says a fresh check.</p>"
     return _section(f"What it said ({len(rest)} more of {total})", intro + "".join(rows), "claim-list")
@@ -230,8 +255,8 @@ def _claims(outcome: Outcome, entries: tuple[Entry, ...]) -> tuple[list[View], d
         entry, number = entries[index], index + 1
         first = entry.claims[0]
         words = [f"said {len(entry.claims)} times"] if len(entry.claims) > 1 else []
-        words += ["conflict"] if entry.conflicts else []
-        word = f'<span class="nw {_LEVEL_CLASS[first.level]}">{_text(first.level.value)}</span>'
+        words += ["two different counts"] if entry.conflicts else []
+        word = f'<span class="nw {_LEVEL_CLASS[first.level]}">{_text(_label(first.level))}</span>'
         word += "".join(f'<span class="nm">{n}</span>' for n in words)
         views.append(View(f"Claim {number}", _claim_body(entry, number, total, note if at == 1 else ""), total,
                           _text(claim_text(first.claim.text)), word, at))
@@ -269,7 +294,7 @@ def _actions(outcome: Outcome) -> tuple[str, int]:
     if outcome.ledger is None or not (outcome.ledger.rows or outcome.ledger.failed):
         return "", 0
     rows, tail = ledger_parts(outcome.ledger)
-    body = "".join(_row(_LEVEL_CLASS[Level(level)], level, _text(said), _inline(evidence))
+    body = "".join(_row(_LEVEL_CLASS[Level(level)], _label(Level(level)), _text(said), _inline(evidence))
                    for level, said, evidence in rows)
     return _section(f"Actions claimed ({len(rows)})", body + _paragraphs(tail)), len(rows)
 
@@ -399,42 +424,104 @@ def _headline(item: str) -> str:
     return item.split("\n\n")[0]
 
 
+def _task(item: str) -> str:
+    """An attention item as something to do. The item itself is shown under it, or in the list."""
+    lead = _headline(item)
+    if lead.startswith("**The agent reports a failure:**"):
+        n = (_quoted_counts(item) or {}).get("failed")
+        what = f"the {n} failing test{'s' * (n != 1)}" if n else "the failure it reports"
+        return f"Ask the agent to fix {what}."
+    if (m := _FAILS_NOW.match(item)) is not None:
+        if "also fail at the starting commit" in item:
+            return f"Look at the tests in `{m.group(1)}` that already failed before this session."
+        n = (_quoted_counts(item) or {}).get("failed")
+        what = f"the {n} failing test{'s' * (n != 1)} in `{m.group(1)}`" if n else f"the failing `{m.group(1)}` command"
+        return f"Ask the agent to fix {what}."
+    return next((step for start, step in _TASKS if start in item), "Ask the agent to fix this.")
+
+
 def _steps(outcome: Outcome) -> list[tuple[str, str]]:
-    """The next steps as (step, the gap it answers), each step once: what to ask the agent to fix, then what the person
-    can do about each gap, the gaps that affect a claim first. A Done has none unless something is to be fixed."""
+    """The next steps as (something to do, the attention item it answers), each step once: what to ask the agent, then
+    what the person can do about each gap, the gaps that affect a claim first. A Done has none unless something is to
+    be fixed."""
     decision = outcome.decision
     steps: dict[str, str] = {}
     for item in tasks_of(decision):
-        steps.setdefault(_headline(item), "")
-    if decision.verdict is not Verdict.DONE:
-        for gap in sorted(decision.gaps, key=lambda g: not g.affects):
-            if gap.next_step:
-                step = " ".join(gap.next_step.split()).rstrip(".:")
-                steps.setdefault(step[:1].upper() + step[1:] + ".", gap.text)
+        steps.setdefault(_task(item), item)
+    if decision.verdict is Verdict.DONE:
+        return list(steps.items())
+    if any(j.level in (Level.NOT_BACKED, Level.CANT_TELL, Level.STALE) for j in outcome.judgements):
+        steps.setdefault("Ask the agent to run the tests, then check again.", "")
+    for gap in sorted(decision.gaps, key=lambda g: not g.affects):
+        if gap.code in _GAP_STEPS:
+            steps.setdefault(_GAP_STEPS[gap.code], "")
+        elif gap.next_step:
+            step = " ".join(gap.next_step.split()).rstrip(".:")
+            steps.setdefault(step[:1].upper() + step[1:] + ".", "")
+    if outcome.uncommitted and not any(step.startswith("Commit") for step in steps):
+        steps["Commit the work, then check again."] = ""
     return list(steps.items())
 
 
-def _step(step: tuple[str, str]) -> str:
-    what, why = step
-    return _inline(what) + (f'<span class="why">{_inline(why)}</span>' if why else "")
-
-
-def _gold(outcome: Outcome) -> str:
+def _gold(outcome: Outcome) -> tuple[str, str]:
+    """(the yellow box, the attention item it shows, which the list below then leaves out). The message for the agent
+    sits under the first step."""
     steps = _steps(outcome)
     if not steps:
-        return ""
-    body = f'<p class="step">{_step(steps[0])}</p>'
+        return "", ""
+    what, item = steps[0]
+    body = f'<p class="step">{_inline(what)}</p>'
+    body += f'<p class="why">{_inline(item)}</p>' if item else ""
+    note = next_note(outcome)
+    if note is not None:
+        body += ('<details class="more msg"><summary>The message to send the agent</summary>'
+                 f"<p>Copy this message to the agent:</p><p>{_inline(note)}</p></details>")
     if len(steps) > 1:
-        rest = "".join(f"<li>{_step(s)}</li>" for s in steps[1:_GOLD_SHOWN])
+        rest = "".join(f"<li>{_inline(step)}</li>" for step, _ in steps[1:_GOLD_SHOWN])
         hidden = len(steps) - _GOLD_SHOWN
         tail = f"<p>The other {hidden} are in the lists on this page.</p>" if hidden > 0 else ""
         body += f'<details class="more"><summary>and {len(steps) - 1} more</summary><ul>{rest}</ul>{tail}</details>'
-    return f'<section class="gold"><h2 class="gh">Do this next</h2>{body}</section>'
+    return f'<section class="gold"><h2 class="gh">Do this next</h2>{body}</section>', item
+
+
+def _proof(j: Judgement) -> str:
+    """What confirms a backed claim, in plain words."""
+    counts = _quoted_counts(j.claim.text) or {}
+    n = counts.get("passed", j.claim.count if j.claim.topic == "test" else None)
+    passed = f"{n} test{'s' * (n != 1)} passed" if n else "the run passed"
+    if j.claim.topic in ("ci", "review"):
+        return "the session record shows it"
+    if j.level is Level.CHECKED_NOW:
+        return f"{passed} when the check ran it again just now"
+    return f"{passed} in the session, and nothing changed after the run"
+
+
+def _done_summary(outcome: Outcome) -> str:
+    """What was completed: each confirmed claim with its proof, the files changed, and whether they are committed."""
+    lines = []
+    for entry in claim_entries(outcome.judgements):
+        first = entry.claims[0]
+        if first.level in _GOOD and not reports_failures(outcome, entry):
+            lines.append(f"<li>{_text(claim_text(first.claim.text))}: {_text(_proof(first))}.</li>")
+    if len(lines) > _SUMMARY_SHOWN:
+        lines[_SUMMARY_SHOWN:] = [f"<li>And {len(lines) - _SUMMARY_SHOWN} more, under What passed.</li>"]
+    if outcome.edits:
+        names = ", ".join(f"<code>{_text(path)}</code>" for path, _ in outcome.edits[:_SUMMARY_SHOWN])
+        more = len(outcome.edits) - _SUMMARY_SHOWN
+        lines.append(f"<li>Files the agent edited: {names}{f' and {more} more' if more > 0 else ''}.</li>")
+    if not lines:
+        return ""
+    if outcome.uncommitted == ():
+        lines.append("<li>Committed: nothing is left to commit.</li>")
+    elif outcome.uncommitted:
+        n = len(outcome.uncommitted)
+        lines.append(f"<li>Not committed yet: {n} file{'s' * (n != 1)}.</li>")
+    return _section("What was completed", f"<ul>{''.join(lines)}</ul>")
 
 
 def _key() -> str:
     """What each evidence level means."""
-    rows = "".join(f'<div><span class="badge {_LEVEL_CLASS[level]}">{_text(level.value)}</span>'
+    rows = "".join(f'<div><span class="badge {_LEVEL_CLASS[level]}">{_text(_label(level))}</span>'
                    f'<span>{_text(meaning)}</span></div>' for level, meaning in _LEVEL_MEANING.items())
     return f'<details class="key"><summary>How strong is the evidence</summary>{rows}</details>'
 
@@ -442,10 +529,17 @@ def _key() -> str:
 def _start(outcome: Outcome, named: list[str]) -> View:
     """The next step, every line that may never be hidden, and the message for the agent."""
     decision = outcome.decision
-    parts = [_gold(outcome)]
-    tasks = tasks_of(decision)
+    gold, shown = _gold(outcome)
+    parts = [gold]
+    if decision.verdict is Verdict.DONE and not gold and not named and not decision.notes:
+        parts.append("<p>There is nothing you need to do.</p>")
+    if decision.verdict in (Verdict.DONE, Verdict.PARTLY):
+        parts.append(_done_summary(outcome))
+    tasks = [item for item in tasks_of(decision) if item != shown]
     if tasks:
-        parts.append(_section("Needs your attention", _list("ol", tasks)))
+        listed = _list("ol", tasks)
+        # the numbers are those of the message to the agent, which counts the item in the yellow box first
+        parts.append(_section("Needs your attention", listed.replace("<ol>", '<ol start="2">') if shown else listed))
     if decision.notes:
         parts.append(_section("A note for you", _list("ul", decision.notes)))
     broken = []
@@ -454,13 +548,9 @@ def _start(outcome: Outcome, named: list[str]) -> View:
         parts.append(_section("Rules of yours that were broken", _rule_rows(broken)))
     if named:
         parts.append(_section("Gaps that affect a claim", _list("ul", named)))
-    if decision.verdict is Verdict.DONE and not any(parts):
-        parts.append("<p>There is nothing you need to do.</p>")
-    note = next_note(outcome)
-    if note is not None:
-        parts.append(_section("Next", '<details class="more"><summary>The message to send the agent</summary>'
-                                      f"<p>Copy this message to the agent:</p><p>{_inline(note)}</p></details>"))
     count = len(decision.attention) + len(broken) + len(named)
+    if not count:  # nothing to look at: count what is listed as completed
+        count = sum(part.count("<li>") for part in parts)
     return View("Start here", "\n".join(filter(None, [*parts, _key()])), count)
 
 
@@ -561,7 +651,7 @@ def render_html(outcome: Outcome) -> str:
         "__MARK__": _VERDICT_MARK[decision.verdict],
         "__VERDICT__": _text(decision.verdict.value),
         "__SIZE__": ' data-size="xlong"' if length > 160 else ' data-size="long"' if length > 80 else "",
-        "__WHY__": _inline(decision.why),
+        "__WHY__": _inline(_cap(decision.why)),
         "__FORBIDDEN__": _forbidden_line(outcome),
         "__PANEL__": _panel(views),
         "__VIEWS__": _sections(views),

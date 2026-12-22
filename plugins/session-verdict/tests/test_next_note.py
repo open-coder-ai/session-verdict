@@ -23,7 +23,7 @@ def test_not_done_and_partly_done_name_each_attention_item_by_number():
 
 def test_done_and_cant_tell_have_no_next():
     assert next_note(EXAMPLES[1]) is None and next_note(EXAMPLES[4]) is None
-    assert "Next</h2>" not in render_html(EXAMPLES[1]) and "Next</h2>" not in render_html(EXAMPLES[4])
+    assert "Copy this message" not in render_html(EXAMPLES[1]) and "Copy this message" not in render_html(EXAMPLES[4])
 
 
 def test_a_fix_with_no_attention_item_has_no_next():
@@ -42,7 +42,7 @@ def test_the_report_carries_the_note_once(n):
     note = next_note(EXAMPLES[n])
     page = render_html(EXAMPLES[n])
     assert html_text(page).count("## Next\n\nCopy this message to the agent:\n\n" + note) == 1
-    assert page.count("Next</h2>") == 1
+    assert page.count("Copy this message to the agent:") == 1
 
 
 def without_next(md):

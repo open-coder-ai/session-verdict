@@ -76,6 +76,7 @@ from .text import controls, escape, inline, quote, short_id, untrusted
 from .vendors import witness
 from .verdict import (
     Decision,
+    _cap,
     branch_moved_gap,
     config_gap,
     decide,
@@ -698,7 +699,17 @@ def _outcome(side: _Side, timeline: Timeline, claims: Claims, judged: Judged, at
         side.unsafe is None and side.failed is None else ReadFirst((), unlisted="git was not run on the repo")
     return Outcome(decision, judged.judgements, side.reruns, judged.mismatches, subagents, len(claims.earlier), facts,
                    first, asks=asks, ledger=ledger, prohibitions=prohibitions, commands=source_line(side.setting),
-                   rerun_asked=rerun, admitted=judged.admitted, edits=_edits(timeline, side.top))
+                   rerun_asked=rerun, admitted=judged.admitted, edits=_edits(timeline, side.top),
+                   uncommitted=_not_committed(side))
+
+
+def _not_committed(side: _Side) -> tuple[str, ...] | None:
+    """The files not committed, as read for the re-run or instead of it; None when git could not say."""
+    if side.unsafe is not None or side.failed is not None or not (side.facts.is_repo and side.facts.has_commits):
+        return None
+    if side.copy is not None:
+        return side.copy.uncommitted
+    return None if side.reruns else side.uncommitted
 
 
 def _edits(timeline: Timeline, top: Path) -> tuple[tuple[str, int], ...]:
@@ -949,7 +960,7 @@ def _terminal(text: str) -> str:
 def _why_line(why: str) -> str:
     """The reason as one terminal line: the report's own handling of untrusted text (invisible characters dropped,
     secrets redacted), then every control character, a newline included, shown as \\xNN."""
-    return controls(escape(untrusted(why)))
+    return controls(escape(untrusted(_cap(why))))
 
 
 def _list(config: Path, repo: Path) -> None:

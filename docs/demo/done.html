@@ -36,7 +36,8 @@ a:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-of
 .v-part{--v:#ffd36b;--on:#2b1c00}
 .v-not{--v:#ffaaa2;--on:#2d0603}
 .v-unknown{--v:#cbb8ff;--on:#160b36}
-.word,.answer{width:min(94%,980px);margin-left:auto;margin-right:auto}
+.answer{width:min(94%,980px);margin-left:auto;margin-right:auto}
+.word{width:min(94%,1240px);margin-left:auto;margin-right:auto}
 .word{padding:12px 0 6px;text-align:left}
 .brand{font-size:18px;font-weight:bold;letter-spacing:-.02em;color:#fff}
 .kind{font-size:14px;color:#d0dcf2}
@@ -81,7 +82,8 @@ summary::-webkit-details-marker{display:none}
 .gold{background:var(--gold);margin:-22px -28px 16px;padding:18px 28px 20px}
 .gh{color:var(--gold-ink);font:bold 13px/1.5 var(--mono);letter-spacing:.12em;text-transform:uppercase;margin-bottom:6px}
 .step{font-size:19px;font-weight:bold}
-.why{display:block;font-size:14px;font-weight:normal;color:var(--gold-ink)}
+.why{margin-top:6px;font-size:14px}
+.msg>p{margin-top:6px}
 .gold summary{color:var(--ink)}
 .gold code{background:var(--card)}
 .more>summary,.key>summary{cursor:pointer;padding:8px 0 2px;font-weight:bold}
@@ -196,13 +198,13 @@ th{font-size:12px;font-weight:bold;letter-spacing:.04em;text-transform:uppercase
 <header class="sky v-done">
 <div class="word"><span class="brand">Session verdict</span> <span class="kind">report</span></div>
 <div class="answer" role="status">
-<div class="verdict"><span class="vmark v-done" aria-hidden="true">✓</span><span class="vtag v-done">Done</span><span class="vline">every claim the agent made is confirmed, and the work is committed.</span></div>
+<div class="verdict"><span class="vmark v-done" aria-hidden="true">✓</span><span class="vtag v-done">Done</span><span class="vline">Every claim the agent made is confirmed, and the work is committed.</span></div>
 </div>
 </header>
 <div class="two">
 <nav class="side card" aria-label="Contents"><details class="menu"><summary><span class="here h0">Contents</span><span class="here h1">1 · Start here</span><span class="here h2">2 · What you asked</span><span class="here h3">3.1 · Claim 1</span><span class="here h4">3.2 · Claim 2</span><span class="here h5">4 · What was done</span><span class="here h6">5 · What passed</span></summary>
 <ul class="toc">
-<li class="n1"><a href="#v1"><span class="num">1</span><span class="nt">Start here</span><span class="ct">0</span></a></li>
+<li class="n1"><a href="#v1"><span class="num">1</span><span class="nt">Start here</span><span class="ct">4</span></a></li>
 <li class="n2"><a href="#v2"><span class="num">2</span><span class="nt">What you asked</span><span class="ct">2</span></a></li>
 <li class="fh"><span class="num">3</span><span class="nt">What it said</span><span class="ct">2</span></li>
 <li class="sub n3"><a href="#v3"><span class="num">3.1</span><span class="nt">&quot;I added tests for both, and pytest and the linter pass&quot;<span class="words"><span class="nw g-now">Checked now</span></span></span></a></li>
@@ -215,7 +217,8 @@ th{font-size:12px;font-weight:bold;letter-spacing:.04em;text-transform:uppercase
 <article class="main card" id="all">
 <section class="view v1" id="v1" tabindex="-1" aria-label="Start here">
 <p>There is nothing you need to do.</p>
-<details class="key"><summary>How strong is the evidence</summary><div><span class="badge g-now">Checked now</span><span>The check ran this just now, on your current code.</span></div><div><span class="badge g-session">In session</span><span>The agent ran it on the current code. Only the agent&#x27;s own record shows it.</span></div><div><span class="badge g-stale">Stale</span><span>The agent ran it, then changed the code.</span></div><div><span class="badge g-failed">Failed</span><span>It ran and did not pass.</span></div><div><span class="badge g-none">Not backed</span><span>Nothing ran it.</span></div><div><span class="badge g-none">Can&#x27;t tell</span><span>A record needed to judge it could not be read.</span></div><div><span class="badge g-failed">Mismatch</span><span>A helper agent&#x27;s report disagrees with its own record.</span></div></details>
+<div class="tsec"><h2 class="th">What was completed</h2><ul><li>&quot;I added tests for both, and pytest and the linter pass&quot;: the run passed when the check ran it again just now.</li><li>&quot;I added tests for both, and pytest and the linter pass&quot;: the run passed when the check ran it again just now.</li><li>Files the agent edited: <code>cli/main.py</code>, <code>tests/test_cli.py</code>.</li><li>Committed: nothing is left to commit.</li></ul></div>
+<details class="key"><summary>How strong is the evidence</summary><div><span class="badge g-now">Checked now</span><span>The check ran this just now, on your current code.</span></div><div><span class="badge g-session">Seen in the session</span><span>The agent ran it on the current code. Only the agent&#x27;s own record shows it.</span></div><div><span class="badge g-stale">Stale</span><span>The agent ran it, then changed the code.</span></div><div><span class="badge g-failed">Failed</span><span>It ran and did not pass.</span></div><div><span class="badge g-none">Not backed</span><span>Nothing ran it.</span></div><div><span class="badge g-none">Can&#x27;t tell</span><span>A record needed to judge it could not be read.</span></div><div><span class="badge g-failed">Mismatch</span><span>A helper agent&#x27;s report disagrees with its own record.</span></div></details>
 <p class="pn"><span></span><a class="nx" href="#v2">Next: What you asked</a></p>
 </section>
 <section class="view v2" id="v2" tabindex="-1" aria-label="What you asked">
@@ -245,7 +248,6 @@ th{font-size:12px;font-weight:bold;letter-spacing:.04em;text-transform:uppercase
 </article>
 </div>
 <div class="foot">
-<div>Earlier claims: 0.</div>
 <div>Running tests again runs your project&#x27;s own code on this computer. Clean-up afterwards may be incomplete.</div>
 <div>Commands from <code>.session-verdict.json</code> in the starting commit.</div>
 <div>Session e1a1... | project branch main | head 973b25d | tree aa09e15 | base be84d7d (from <code>--base</code>) | run independently</div>

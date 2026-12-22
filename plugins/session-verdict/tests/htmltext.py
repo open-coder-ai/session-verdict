@@ -5,7 +5,8 @@ The page is read back into the same line layout: `# Session verdict: <verdict>`,
 per section with its list items, table rows (`| a | b |`) and paragraphs, a `---` line, then the footer lines. A code
 span is shown in backticks. Nothing is escaped for Markdown: a value is shown as the page shows it. The sections come in
 the page's order. Each claim has its own "What it said (n of N)" section, and a claim's evidence and its speaker are two
-cells here (the page joins them with a dot). The panel, the gold next step and the key to the levels are left out.
+cells here (the page joins them with a dot). The panel, the step in the gold box and the key to the levels are left out.
+The attention item the box shows is read as the first of "Needs your attention", and its message as "Next".
 """
 from __future__ import annotations
 
@@ -71,10 +72,19 @@ def html_text(page: str) -> str:
     body = page[page.index('<div class="verdict">'):page.index("</main>")]
     tag = re.search(r'<span class="vtag [^"]*">(.*?)</span><span class="vline"[^>]*>(.*?)</span>', body)
     parts = [f"# Session verdict: {_inline(tag.group(1))}", f"**Why:** {_inline(tag.group(2))}"]
+    gold = re.search(r'<section class="gold">.*?</section>', body, re.DOTALL)
+    boxed = re.search(r'<p class="why">(.*?)</p>', gold.group(0), re.DOTALL) if gold else None
+    message = re.search(r'<details class="more msg"><summary>.*?</summary>(.*?)</details>', gold.group(0), re.DOTALL) \
+        if gold else None
+    attention = [f"1. {_inline(boxed.group(1))}"] if boxed else []
     claims, rows, rest = None, [], []
     for m in re.finditer(r'^<div class="tsec"[^>]*><h2 class="th">(.*?)</h2>(.*?)</div>$', body, re.MULTILINE | re.DOTALL):
         heading = _inline(m.group(1))
         name = re.sub(r" \([^()]*\)$", "", heading)
+        if name == "Needs your attention" and attention:
+            listed = re.findall(r"<li>(.*?)</li>", m.group(2), re.DOTALL)
+            attention += [f"{n}. {_inline(item)}" for n, item in enumerate(listed, 2)]
+            continue
         if name != "What it said":
             parts.append(f"## {heading}\n\n" + _body(name, m.group(2)))
             continue
@@ -88,6 +98,11 @@ def html_text(page: str) -> str:
     if claims is not None:
         table = rows[0].split("\n")[:2] + [line for block in rows for line in block.split("\n")[2:]]
         parts[claims] += "\n\n" + "\n\n".join(["\n".join(table), *rest])
+    if attention:
+        parts.insert(2, "## Needs your attention\n\n" + "\n".join(attention))
+    if message:  # before the last section, so that what was not seen still ends the report
+        last = max((i for i, part in enumerate(parts) if part.startswith("## ")), default=len(parts))
+        parts.insert(last, "## Next\n\n" + _body("Next", message.group(1)))
     foot = re.search(r'<div class="foot">(.*?)\n</div>', body, re.DOTALL).group(1)
     parts.append("---\n" + "\n".join(_inline(line) for line in re.findall(r"<div>(.*?)</div>", foot)))
     return "\n\n".join(parts) + "\n"

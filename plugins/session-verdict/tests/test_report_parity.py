@@ -21,6 +21,7 @@ DEMO = HERE.parent.parent.parent / "docs" / "demo"
 PARITY = sorted(p.stem for p in (HERE / "parity").glob("*.md"))
 # headings the page names differently; "Completed" is split into what passed and what failed
 RENAMED = {"Final claims": ("What it said",), "What the agent said": ("What it said",),
+           "Needs your attention": ("Needs your attention", "Do this next"), "Next": ("Do this next",),
            "Completed": ("What passed", "What failed")}
 INLINE = ("code", "strong")  # markup inside a line of text; every other tag ends a piece of text
 
@@ -36,7 +37,7 @@ class _Text(HTMLParser):
         classes = (dict(attrs).get("class") or "").split()
         self.skip += tag in ("style", "title", "nav")
         self.in_h2 = tag == "h2"
-        if {"tsec", "foot", "sky"} & set(classes):
+        if {"tsec", "foot", "sky", "gold"} & set(classes):
             self.blocks.append([])
         self.blocks[-1].append("" if tag in INLINE else " ")
 
@@ -105,12 +106,20 @@ def _wanted(cell):
     # the page shows the person's request whole where main cut it
     if cell.startswith('You asked: "') and cell.endswith('..."'):
         cell = cell.removesuffix('..."')
-    return cell
+    # the page's chip says it in plain words
+    return "Seen in the session" if cell == "In session" else cell
+
+
+def _capital(line):
+    """A Why line as the page starts it."""
+    first = line.split(" ", 1)[0]
+    return line[:1].upper() + line[1:] if first.isalpha() and first.islower() else line
 
 
 def check_parity(md, page):
     blocks, page_headings = page_text(page)
     headings, units = expectations(md)
+    why = next(line for line in md.split("\n") if line.startswith("**Why:** ")).removeprefix("**Why:** ")
     title = html.unescape(re.search(r"<title>(.*?)</title>", page).group(1))
     assert title == headings[0]
     for heading in headings[1:]:
@@ -122,7 +131,11 @@ def check_parity(md, page):
         if count:
             assert any(h.endswith((f"({count[1]})", f"of {count[1]})")) for h in found), heading
     for unit in units:
+        if unit == ["Earlier claims: 0."]:
+            continue  # said only when there are some
         cells = [_wanted(cell) for cell in unit]
+        if unit == [why]:
+            cells = [_capital(cells[0])]
         assert any(all(cell in block for cell in cells) for block in blocks), f"missing from the page: {unit!r}"
 
 

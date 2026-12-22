@@ -60,7 +60,7 @@ def test_an_admitted_test_failure_the_record_confirms_is_partly_done(tmp_path):
     record, report = run(tmp_path, DOC, "Added a docstring to f. 394 passed, 10 failed.")
     assert record["verdict"] == "Partly done"
     assert record["why"].endswith(
-        "the session record matches the agent's claims; it reported 10 failing tests (confirmed from the record, not run again).")
+        "the agent said 10 tests fail, and the record shows the same.")
     assert '"394 passed, 10 failed" (confirmed from the session record)' in report
     assert 'The agent said 10 tests failed (confirmed from the session record; not run again).' in report
     assert "To compare with the code before this change, add `--rerun`." in report

@@ -731,9 +731,10 @@ def _matched_why(admitted: Admitted) -> str:
     """The Partly done why for a test failure the agent reported and the record's own numbers confirm."""
     quoted = _quoted_counts(admitted.admission.text) or {}
     n = quoted.get("failed")
-    tests = f"{n} failing test{'s' * (n != 1)}" if n is not None else "failing tests"
-    how = "checked now" if admitted.confirmed == "now" else "confirmed from the record, not run again"
-    return f"the session record matches the agent's claims; it reported {tests} ({how})."
+    tests = f"{n} test{'s' * (n != 1)}" if n is not None else "some tests"
+    proof = "a new run" if admitted.confirmed == "now" else "the record"
+    fail = "fails" if n == 1 else "fail"
+    return f"the agent said {tests} {fail}, and {proof} shows the same."
 
 
 def _not_asked_dependent_cause(base: BaseInfo | None) -> str:

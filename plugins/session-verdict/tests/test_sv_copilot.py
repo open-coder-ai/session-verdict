@@ -362,7 +362,7 @@ def test_the_reproduced_session_committed_is_done(tmp_path):
 
 def test_the_reproduced_session_uncommitted_is_partly_done_for_that_alone(tmp_path):
     verdict, why, _record, page = check(tmp_path, committed=False, said=SAID + " No commit was made.")
-    assert (verdict, why) == ("Partly done", "nothing failed, but the work is not committed.")
+    assert (verdict, why) == ("Partly done", "Nothing failed, but the work is not committed.")
     assert "who made" not in page and "did not make" not in page
 
 

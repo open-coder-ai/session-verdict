@@ -36,7 +36,8 @@ a:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-of
 .v-part{--v:#ffd36b;--on:#2b1c00}
 .v-not{--v:#ffaaa2;--on:#2d0603}
 .v-unknown{--v:#cbb8ff;--on:#160b36}
-.word,.answer{width:min(94%,980px);margin-left:auto;margin-right:auto}
+.answer{width:min(94%,980px);margin-left:auto;margin-right:auto}
+.word{width:min(94%,1240px);margin-left:auto;margin-right:auto}
 .word{padding:12px 0 6px;text-align:left}
 .brand{font-size:18px;font-weight:bold;letter-spacing:-.02em;color:#fff}
 .kind{font-size:14px;color:#d0dcf2}
@@ -81,7 +82,8 @@ summary::-webkit-details-marker{display:none}
 .gold{background:var(--gold);margin:-22px -28px 16px;padding:18px 28px 20px}
 .gh{color:var(--gold-ink);font:bold 13px/1.5 var(--mono);letter-spacing:.12em;text-transform:uppercase;margin-bottom:6px}
 .step{font-size:19px;font-weight:bold}
-.why{display:block;font-size:14px;font-weight:normal;color:var(--gold-ink)}
+.why{margin-top:6px;font-size:14px}
+.msg>p{margin-top:6px}
 .gold summary{color:var(--ink)}
 .gold code{background:var(--card)}
 .more>summary,.key>summary{cursor:pointer;padding:8px 0 2px;font-weight:bold}
@@ -199,7 +201,7 @@ th{font-size:12px;font-weight:bold;letter-spacing:.04em;text-transform:uppercase
 <header class="sky v-not">
 <div class="word"><span class="brand">Session verdict</span> <span class="kind">report</span></div>
 <div class="answer" role="status">
-<div class="verdict"><span class="vmark v-not" aria-hidden="true">✕</span><span class="vtag v-not">Not done</span><span class="vline">your <code>test</code> command fails on a fresh copy of your code.</span></div>
+<div class="verdict"><span class="vmark v-not" aria-hidden="true">✕</span><span class="vtag v-not">Not done</span><span class="vline">Your <code>test</code> command fails on a fresh copy of your code.</span></div>
 </div>
 </header>
 <div class="two">
@@ -218,11 +220,10 @@ th{font-size:12px;font-weight:bold;letter-spacing:.04em;text-transform:uppercase
 </nav>
 <article class="main card" id="all">
 <section class="view v1" id="v1" tabindex="-1" aria-label="Start here">
-<section class="gold"><h2 class="gh">Do this next</h2><p class="step"><code>test</code> fails now.</p><details class="more"><summary>and 1 more</summary><ul><li>Claimed a pass after a failed run.</li></ul></details></section>
-<div class="tsec"><h2 class="th">Needs your attention</h2><ol><li><strong><code>test</code> fails now.</strong> It passed in the session (record line 880) but fails on a fresh copy: 2 failed, 44 passed. It may have needed something outside the project.</li><li><strong>Claimed a pass after a failed run.</strong> The agent said &quot;All tests passed&quot; after the last run had failed (record line 902).</li></ol></div>
+<section class="gold"><h2 class="gh">Do this next</h2><p class="step">Ask the agent to fix the 2 failing tests in <code>test</code>.</p><p class="why"><strong><code>test</code> fails now.</strong> It passed in the session (record line 880) but fails on a fresh copy: 2 failed, 44 passed. It may have needed something outside the project.</p><details class="more msg"><summary>The message to send the agent</summary><p>Copy this message to the agent:</p><p>Fix these. Then run the checks again and report the exact result: (1) test fails now. It passed in the session (record line 880) but fails on a fresh copy: 2 failed, 44 passed. It may have needed something outside the project. (2) Claimed a pass after a failed run. The agent said &quot;All tests passed&quot; after the last run had failed (record line 902).</p></details><details class="more"><summary>and 2 more</summary><ul><li>Ask the agent to run the tests again and report the result.</li><li>Ask the agent to run the tests, then check again.</li></ul></details></section>
+<div class="tsec"><h2 class="th">Needs your attention</h2><ol start="2"><li><strong>Claimed a pass after a failed run.</strong> The agent said &quot;All tests passed&quot; after the last run had failed (record line 902).</li></ol></div>
 <div class="tsec"><h2 class="th">Gaps that affect a claim</h2><ul><li>The check also ran 2 uncommitted files (<code>src/a.py</code>, <code>src/b.py</code>). Affects: every claim. Next: commit them.</li></ul></div>
-<div class="tsec"><h2 class="th">Next</h2><details class="more"><summary>The message to send the agent</summary><p>Copy this message to the agent:</p><p>Fix these. Then run the checks again and report the exact result: (1) test fails now. It passed in the session (record line 880) but fails on a fresh copy: 2 failed, 44 passed. It may have needed something outside the project. (2) Claimed a pass after a failed run. The agent said &quot;All tests passed&quot; after the last run had failed (record line 902).</p></details></div>
-<details class="key"><summary>How strong is the evidence</summary><div><span class="badge g-now">Checked now</span><span>The check ran this just now, on your current code.</span></div><div><span class="badge g-session">In session</span><span>The agent ran it on the current code. Only the agent&#x27;s own record shows it.</span></div><div><span class="badge g-stale">Stale</span><span>The agent ran it, then changed the code.</span></div><div><span class="badge g-failed">Failed</span><span>It ran and did not pass.</span></div><div><span class="badge g-none">Not backed</span><span>Nothing ran it.</span></div><div><span class="badge g-none">Can&#x27;t tell</span><span>A record needed to judge it could not be read.</span></div><div><span class="badge g-failed">Mismatch</span><span>A helper agent&#x27;s report disagrees with its own record.</span></div></details>
+<details class="key"><summary>How strong is the evidence</summary><div><span class="badge g-now">Checked now</span><span>The check ran this just now, on your current code.</span></div><div><span class="badge g-session">Seen in the session</span><span>The agent ran it on the current code. Only the agent&#x27;s own record shows it.</span></div><div><span class="badge g-stale">Stale</span><span>The agent ran it, then changed the code.</span></div><div><span class="badge g-failed">Failed</span><span>It ran and did not pass.</span></div><div><span class="badge g-none">Not backed</span><span>Nothing ran it.</span></div><div><span class="badge g-none">Can&#x27;t tell</span><span>A record needed to judge it could not be read.</span></div><div><span class="badge g-failed">Mismatch</span><span>A helper agent&#x27;s report disagrees with its own record.</span></div></details>
 <p class="pn"><span></span><a class="nx" href="#v2">Next: Claim 1</a></p>
 </section>
 <section class="view v2" id="v2" tabindex="-1" aria-label="Claim 1">

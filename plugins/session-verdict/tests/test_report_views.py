@@ -11,7 +11,7 @@ from test_report import EXAMPLES, claims, judgement, timeline
 from session_verdict.asks import Asks, _whole
 from session_verdict.export import record_json
 from session_verdict.html_report import render_html
-from session_verdict.model import Level
+from session_verdict.model import Gap, Level
 from session_verdict.report import claim_entries, next_note
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
@@ -60,7 +60,7 @@ def test_a_conflict_stays_two_entries_and_each_is_flagged():
     rows = (TWICE[0], said("c2", "404 passed and 0 failed."))
     assert [e.conflicts for e in claim_entries(rows)] == [(2,), (1,)]
     page = render_html(replace(EXAMPLES[1], judgements=rows))
-    assert "Conflicts with claim 2: the same run, other counts." in page and '<span class="nm">conflict</span>' in page
+    assert "Conflicts with claim 2: the same run, other counts." in page and '<span class="nm">two different counts</span>' in page
 
 
 def test_a_test_report_with_failures_is_under_what_failed_never_under_passed_or_done():
@@ -143,12 +143,30 @@ def test_each_verdict_has_its_own_colour_mark_and_word():
 
 def test_the_next_step_panel_names_each_step_once_and_at_most_three():
     o = EXAMPLES[2]
-    items = tuple(f"**Step {n}.** text" for n in (1, 1, 2, 3, 4))
-    page = render_html(replace(o, decision=replace(o.decision, attention=items)))
+    gaps = tuple(Gap(f"code{n}", "text", (), f"do thing {n}") for n in (1, 1, 2, 3, 4))
+    page = render_html(replace(o, judgements=(), decision=replace(o.decision, attention=(), gaps=gaps)))
     gold = re.search(r'<section class="gold">.*?</section>', page, re.DOTALL).group(0)
-    assert Counter(re.findall(r"Step (\d)", gold)) == {"1": 1, "2": 1, "3": 1}
+    assert Counter(re.findall(r"Do thing (\d)", gold)) == {"1": 1, "2": 1, "3": 1}
     assert "and 3 more" in gold and "The other 1 are" in gold
     assert '<section class="gold">' not in render_html(EXAMPLES[1])
+
+
+def test_the_step_is_something_to_do_with_its_item_and_the_message_under_it():
+    page = render_html(EXAMPLES[2])
+    gold = re.search(r'<section class="gold">.*?</section>', page, re.DOTALL).group(0)
+    assert '<p class="step">Ask the agent to fix the 2 failing tests in <code>test</code>.</p><p class="why">' in gold
+    assert "The message to send the agent" in gold
+    rest = page.split('<h2 class="th">Needs your attention</h2>')[1].split("</div>")[0]
+    assert rest.startswith('<ol start="2">') and "fails now" not in rest  # the item in the box is not said again
+
+
+def test_done_and_partly_done_say_what_was_completed_and_whether_it_is_committed():
+    done = view(render_html(replace(EXAMPLES[1], edits=(("a.py", 1),), uncommitted=())), "What was completed")
+    assert "46 tests passed" in done or "the run passed" in done
+    assert "Files the agent edited: <code>a.py</code>." in done and "nothing is left to commit" in done
+    left = render_html(replace(EXAMPLES[1], uncommitted=("a.py", "b.py")))
+    assert "Not committed yet: 2 files." in left and "Commit the work" not in left  # a Done asks for nothing
+    assert "What was completed" not in render_html(EXAMPLES[2])
 
 
 def test_the_sample_script_writes_one_page_per_verdict(tmp_path):

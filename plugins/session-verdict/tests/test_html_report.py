@@ -80,7 +80,7 @@ def test_the_variants_are_all_checked():
 
 
 def test_sections_in_a_fixed_order_and_omitted_when_empty():
-    order = ["Needs your attention", "A note for you", "Gaps that affect a claim", "Next", "What you asked",
+    order = ["What was completed", "Needs your attention", "A note for you", "Gaps that affect a claim", "Next", "What you asked",
              "What it said", "Files the agent edited", "Read before you commit", "Helper agents", "What passed",
              "Checks run again", "What failed", "Checks run again", "Helper agents", "What I could not see"]
     quiet = variants()["nothing-to-say"]
@@ -107,7 +107,7 @@ def test_no_shortcuts_section_and_no_unbuilt_sections():
 def test_verdict_tag_and_one_line():
     page = render_html(EXAMPLES[2])
     assert '<span class="vtag v-not">Not done</span>' in page
-    assert 'class="vline">your <code>test</code> command fails on a fresh copy of your code.</span>' in page
+    assert 'class="vline">Your <code>test</code> command fails on a fresh copy of your code.</span>' in page
     assert 'class="tg g-failed">Failed</span>' in page and 'class="tg g-none">Not backed</span>' in page
 
 
@@ -151,7 +151,7 @@ def test_a_stray_double_star_is_text_not_bold():
 
 def test_markdown_escapes_are_shown_as_the_character():
     page = render_html(replace(EXAMPLES[1], decision=replace(EXAMPLES[1].decision, why="a \\<b> \\[c\\] \\\\d")))
-    assert "a &lt;b&gt; [c] \\d" in page
+    assert "A &lt;b&gt; [c] \\d" in page
 
 
 def test_read_first_tags_use_the_demo_classes_and_are_capped():

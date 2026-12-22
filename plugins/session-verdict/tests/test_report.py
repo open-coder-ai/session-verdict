@@ -331,7 +331,7 @@ def test_a_why_line_whose_command_ends_in_token_keeps_its_code_span():
 
     d = run(reruns=(verdict_rr("xtoken:", "failed", "exit 1", exit_code=1),))
     why = render(replace(EXAMPLES[1], decision=d)).split("\n")[2]
-    assert why == "**Why:** your `xtoken:` command fails on a fresh copy of your code."
+    assert why == "**Why:** Your `xtoken:` command fails on a fresh copy of your code."
 
 
 def test_read_first_section_is_capped_ordered_and_escaped():

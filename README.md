@@ -1,9 +1,7 @@
 <img src="docs/assets/cover.svg" width="100%" alt="session-verdict cover: the question 'Was the agent's work really done?', the four verdicts Done, Partly done, Not done and Can't tell, and an example report.">
 
 # Check whether an agent session's work was really done
-
-[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](plugins/session-verdict/pyproject.toml)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE) [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](plugins/session-verdict/pyproject.toml)
 
 It reads the record of a coding session and checks what the agent said in its final report against what really ran. The answer is **Done**, **Partly done**, **Not done** or **Can't tell**, and it lists what it could not see. By default it runs none of your code. With `--rerun` it also runs your tests again, on a clean copy of your files.
 
@@ -31,7 +29,9 @@ Report (HTML): …/session-verdict/11111111-1111-4111-8111-111111111111/report.h
 ```
 
 To run the tests again, add `verdict --rerun` to the end of the command. In the example, the reason is then ``Your `pytest` command fails on a fresh copy of your code.`` This takes as long as your tests, and runs the repo's own code on your computer. Tests use the packages in your `.venv`, `venv` or active virtualenv; without one, install them where session-verdict runs.
-Exit code: 0 Done, 3 Partly done, 4 Not done, 5 Can't tell (1 git failed, 2 wrong usage). For another session, use `session-verdict list`, then `session-verdict check --session <id>`; `check` exits 0 for any verdict. Click the picture for a report explained part by part:
+
+Exit code: 0 Done, 3 Partly done, 4 Not done, 5 Can't tell (1 git failed, 2 wrong usage).\
+For another session, use `session-verdict list`, then `session-verdict check --session <id>`; `check` exits 0 for any verdict. Click the picture for a report explained part by part:
 
 [![A session-verdict report that says Partly done: nothing failed, but the session changed a test file in a way that may switch off tests. The open part, What you asked, marks two requests Met and one, never retry a 4xx, Not shown.](docs/demo/img/report.png)](https://open-coder-ai.github.io/session-verdict/demo/guide.html)
 

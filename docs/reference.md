@@ -1782,7 +1782,7 @@ Vibe, Tabnine) are not listed. The evidence tiers are:
 ## Quick start
 
 This quick start audits a synthetic session from a terminal, so you can see a report without installing the plugin.
-It needs `python` with `pytest` installed, because the re-run runs the demo repo's test. Run it from the root of a fresh clone. It builds a small demo repo with a synthetic session in a temporary folder
+It needs git and Python 3.10 or later; no test is run, so `pytest` is not needed. Run it from the root of a fresh clone. It builds a small demo repo with a synthetic session in a temporary folder
 (using the test helpers in this repo), then checks that session:
 
 ```
@@ -1816,10 +1816,13 @@ tree ids in the report are in its hash):
 
 ```
 Session verdict: Done
-Why: every final claim is backed, the configured re-runs pass, and the work is committed.
+Why: The session record backs every final claim; the tests did not run again.
 Report: …/out/report.html
-SHA-256: ba5257b8704266c2a2eadedba4ba0afe4dd806e1e935689910d43660f978ae70
+SHA-256: d007329592c0ffb35bc2f7d2f21e2b943b3e4d72570b52658ce0ac112d09ce43
 ```
+
+With `--rerun` added to the last command (this needs `pytest`), the demo repo's test runs in a clean copy and the second
+line is `Why: Every claim the agent made is confirmed, and the work is committed.`
 
 `report.html` is the report, the only one: open `"$DEMO/out/report.html"` in a browser. It is one self-contained page
 with no script and no network, and it holds the verdict and why, what you asked, the claims and their levels, what the
@@ -1839,9 +1842,9 @@ source, is [docs/demo/README.md](demo/README.md).
    nothing. On Windows a runner that is a `.cmd` file (`npm test`, `mvn`, `gradle`) is not run: the report says so, and the
    command can be pinned in its python, node or `.exe` form (see `docs/reference.md`).
 
-2. Run `/session-verdict` in the session. It re-runs those commands in a clean copy, from the base the hook recorded
-   when the session began. That base is labelled "saved by the plugin, not independent": the agent's shell can
-   rewrite it.
+2. Run `/session-verdict` in the session. It judges from the session's record and runs no tests. Ask for the tests to
+   be run again and it adds `--rerun`, which runs those commands in a clean copy. It starts from the base the hook
+   recorded when the session began, labelled "saved by the plugin, not independent": the agent's shell can rewrite it.
 
 3. To audit another session after the fact, from the repo in a terminal, list its sessions, then check one. A typed
    `--base` takes a commit id taken before the session started, and it is the only independent base:

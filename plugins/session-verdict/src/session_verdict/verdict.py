@@ -653,9 +653,13 @@ def _unattributed(attribution: Attribution, unread: tuple[str, ...] = ()) -> Gap
         return None
     late = bool(attribution.after_last_check)
     pre = sorted(set(attribution.predating) & {h.path for h in attribution.unattributed})
-    rest = sorted({h.path for h in attribution.unattributed} - set(pre))
+    unsure = sorted(set(attribution.maybe_predating) & {h.path for h in attribution.unattributed})
+    rest = sorted({h.path for h in attribution.unattributed} - set(pre) - set(unsure))
     pre_n, rest_n = len(pre), len(rest)  # files, not hunks: one file may hold several
     sentences = []
+    if unsure:
+        which = "this change" if len(unsure) == 1 else f"these {len(unsure)} changes"
+        sentences.append(f"No record shows who made {which}: {_paths(unsure)}.")
     if rest_n and unread:
         which = "this change" if rest_n == 1 else f"these {rest_n} changes"
         sentences.append(f"No record shows who made {which}: {_paths(rest)}. {_unread_note(unread)}")
@@ -671,7 +675,7 @@ def _unattributed(attribution: Attribution, unread: tuple[str, ...] = ()) -> Gap
     elif pre:
         sentences.append(f"These {pre_n} changes were already there, not committed, when the session started: {_paths(pre)}.")
     text = " ".join(sentences)
-    step = ("look at it, then check again" if pre_n + rest_n == 1 else "look at them, then check again")
+    step = ("look at it, then check again" if pre_n + rest_n + len(unsure) == 1 else "look at them, then check again")
     left_out = sorted(set(attribution.after_session) - set(attribution.after_last_check) - set(attribution.mixed))
     if left_out:
         came = "it came" if len(left_out) == 1 else "they came"
@@ -1038,7 +1042,11 @@ def _attention(judged: Judged, reruns: tuple[RerunResult, ...], attribution: Att
     items += [f"This session did not check the CI claim: {claim_text(c.text)}." for c in judged.ci_unchecked]
     mine = tuple(p for p in attribution.after_last_check if p not in attribution.after_session)
     predating = set(attribution.predating)
-    rest = tuple(p for p in mine if p not in predating)
+    unsure = tuple(p for p in mine if p in attribution.maybe_predating)
+    rest = tuple(p for p in mine if p not in predating and p not in unsure)
+    if unsure:
+        items.append(f"**Files changed after the last check.** {_paths(unsure)} changed after the last recorded test run. "
+                     f"No record shows who made {'it' if len(unsure) == 1 else 'them'}.")
     if rest:
         made = "it" if len(rest) == 1 else "them"
         who = f"No record shows who made {made}. {_unread_note(unread)}" if unread else \

@@ -13,7 +13,7 @@ import stat
 import subprocess
 import tempfile
 import threading
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -123,6 +123,7 @@ class BaseInfo:
     recover_failed: str | None = None  # why no base could be recovered from git history, or why it was refused
     cloned: str | None = None  # how the start of a project the session made itself is known; never independent
     dirty_at_start: bool = False  # the hook recorded the repo as dirty (uncommitted changes) at the session's start
+    dirty_unknown: bool = False  # the hook did not ask, so whether work was there at the start is not known
 
 
 @dataclass(frozen=True)
@@ -620,6 +621,11 @@ def _kill(proc: subprocess.Popen) -> None:
     """Kill git and, where it has its own session, everything it started (a clone's pack and transport helpers)."""
     try:
         if os.name == "nt":
+            # the git on PATH may be a wrapper: ending it alone leaves the real git running and holding the pipes
+            taskkill = os.path.join(os.environ.get("SystemRoot") or r"C:\Windows", "System32", "taskkill.exe")
+            with suppress(OSError, subprocess.TimeoutExpired):
+                subprocess.run([taskkill, "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=10,
+                               check=False)
             proc.kill()
         else:
             os.killpg(proc.pid, 9)
@@ -645,17 +651,19 @@ def _run(argv: list[str], cwd: Path, env: dict, timeout: int | None = None) -> s
                threading.Thread(target=_drain, args=(proc.stderr, _ERROR_CAP, err, lambda: None), daemon=True)]
     for thread in threads:
         thread.start()
+    grace = 10.0
     try:
         proc.wait(timeout=limit)
     except subprocess.TimeoutExpired:
+        grace = 0.5  # out of time: a process that outlived the kill and holds a pipe is not waited for
         _kill(proc)
         proc.wait()
         raise
     finally:
-        for thread in threads:
-            thread.join(10)
-        for stream in (proc.stdout, proc.stderr):
-            stream.close()
+        for thread, stream in zip(threads, (proc.stdout, proc.stderr), strict=True):
+            thread.join(grace)
+            if not thread.is_alive():  # closing under a blocked read would wait for it
+                stream.close()
     if big.is_set():
         raise GitOutputTooLarge(f"its output is larger than {_OUTPUT_CAP} bytes")
     return subprocess.CompletedProcess(argv, proc.returncode, bytes(out), bytes(err))
@@ -921,7 +929,8 @@ def _recorded_base(repo: Path, rec) -> BaseInfo | str:
                      "only; a reflog can be rewritten)")
     late = rec.source if rec.source != "startup" else None
     return BaseInfo(None, commit, (), recorded=True, late=late, recorded_at=rec.at, hints=tuple(hints),
-                    dirty_at_start=getattr(rec, "dirty", None) is True)
+                    dirty_at_start=getattr(rec, "dirty", None) is True,
+                    dirty_unknown=getattr(rec, "dirty_unknown", False))
 
 
 def _default_base(repo: Path, explicit: str | None, session_start: str | None) -> BaseInfo:

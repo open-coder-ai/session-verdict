@@ -1,7 +1,8 @@
 """The recorder and the reader of the session's recorded base: what a SessionStart hook writes, and what `check` reads.
 
 `record-base` reads the hook's JSON from stdin and writes `base.json` once into the session's state folder (the one the
-check writes its report to), or, when `base.json` is already there, appends one line to `base-events.jsonl`. It prints
+check writes its report to), or, when `base.json` is already there, appends one line to `base-events.jsonl`. A start in
+a folder that is in no git project records the projects lying directly in it (`start_above`). It prints
 nothing, because a hook's stdout enters the model's context, and it returns 0 on every path, because a failing
 SessionStart hook is only a non-blocking error. `check` reads the file back with `read_record` (further down). The file
 is "recorded by the hook": the agent's shell can rewrite it, so it is never independent; only a typed `--base <sha>` is.
@@ -25,12 +26,12 @@ import time
 from pathlib import Path
 from typing import BinaryIO
 
-from . import fsops
+from . import fsops, start_above
 
 SCHEMA = 1
 BASE_NAME = "base.json"
 EVENTS_NAME = "base-events.jsonl"
-_DEFAULTS = {"max_hook_input_bytes": 1048576, "max_base_field_chars": 4096, "max_base_repos": 8,
+_DEFAULTS = {"max_hook_input_bytes": 1048576, "max_base_field_chars": 4096, "max_base_repos": 40,
              "max_base_file_bytes": 65536, "max_base_events_bytes": 1048576, "base_seconds": 5}
 
 
@@ -64,6 +65,7 @@ NOTE_GIT_OLD = "git is older than the version this needs"
 NOTE_UNSAFE = "the project's git settings can run programs"
 NOTE_TIMEOUT = "git did not finish in time"
 NOTE_CUT = "details dropped to fit the size limit"
+NOTE_LEFT = "git projects in the folder left out"
 
 
 class _Late(Exception):
@@ -337,12 +339,12 @@ def _dump(body: dict) -> bytes:
     return (json.dumps(body, ensure_ascii=True, separators=(",", ":")) + "\n").encode("ascii")
 
 
-def _base_bytes(hook: dict, repos: list[dict], note: str | None, at: str) -> bytes:
+def _base_bytes(hook: dict, repos: list[dict], note: str | None, at: str, left: int = 0) -> bytes:
     """The exact bytes of base.json, within MAX_FILE: a fixed key order, one line.
 
-    `note` is present only when `repos` is empty or fields had to go. A record over the cap loses, in this order,
-    `transcript_path`, `cwd` and `git_common_dir` (each becomes null), and the note names what went; if it is still
-    over, `repos` is emptied. A file is always written, so "too long" never reads as "the hook did not run".
+    `note` is present only when `repos` is empty, projects were `left` out or fields had to go. A record over the cap
+    loses, in this order, `transcript_path`, `cwd` and `git_common_dir` (each becomes null), and the note names what
+    went; if it is still over, projects go from the end and are counted, and the last one empties `repos`. A file is always written, so "too long" never reads as "the hook did not run".
     """
     repos = [dict(r) for r in repos[:MAX_REPOS]]
     fields = {"transcript_path": hook["transcript_path"], "cwd": hook["cwd"]}
@@ -350,6 +352,8 @@ def _base_bytes(hook: dict, repos: list[dict], note: str | None, at: str) -> byt
 
     def build() -> bytes:
         parts = [note] if note and not repos else []
+        if left:
+            parts.append(f"{NOTE_LEFT}: {left}")
         if dropped:
             parts.append(f"{NOTE_CUT}: {', '.join(dropped)}")
         body: dict = {"schema": SCHEMA, "session_id": hook["session_id"], "source": hook["source"], "at": at,
@@ -374,7 +378,12 @@ def _base_bytes(hook: dict, repos: list[dict], note: str | None, at: str) -> byt
             fields[name] = None
         dropped.append(name)
         data = build()
+    while len(data) > MAX_FILE and len(repos) > 1:
+        repos.pop()
+        left += 1
+        data = build()
     if len(data) > MAX_FILE:
+        left += 1 if left else 0
         repos.clear()
         dropped.append("repos")
         data = build()
@@ -425,6 +434,15 @@ def _guard_repo(cwd: Path, entry: dict | None) -> Path:
     return Path(tempfile.gettempdir()) / "session-verdict-no-repo"
 
 
+def _recorded(folder: int) -> bool:
+    """Whether something is already at base.json's name."""
+    try:
+        fsops.stat_at(BASE_NAME, folder)
+    except OSError:
+        return False
+    return True
+
+
 def record(stream: BinaryIO, clock: _Clock, agent: str | None = None) -> None:
     """Read one SessionStart input from stream and write base.json once, or append an event; may raise."""
     raw = _read_input(stream, clock)
@@ -434,7 +452,7 @@ def record(stream: BinaryIO, clock: _Clock, agent: str | None = None) -> None:
     cwd = Path(hook["cwd"])
     if not cwd.is_dir():
         return
-    from .cli import _open_state, _open_state_root, _out_dir, _state_split, _vet_state
+    from .cli import _open_state, _open_state_root, _out_dir, _repo_root, _state_split, _vet_state
 
     entry, note = _repo_entry(cwd, clock)
     repos = [entry] if entry is not None else []
@@ -448,7 +466,11 @@ def record(stream: BinaryIO, clock: _Clock, agent: str | None = None) -> None:
     finally:
         os.close(root_fd)
     try:
-        if not _create_once(folder, _base_bytes(hook, repos, note, at)):
+        left = 0
+        # a folder in no project (a start inside one, or in its .git, is not that): its projects, at the first firing
+        if note == NOTE_NOT_REPO and not os.path.lexists(_repo_root(cwd) / ".git") and not _recorded(folder):
+            repos, left = start_above.projects(cwd, clock, MAX_REPOS)
+        if not _create_once(folder, _base_bytes(hook, repos, note, at, left)):
             _append_event(folder, _event_bytes(hook, repos, at))
     finally:
         os.close(folder)
@@ -500,6 +522,7 @@ class RecordRead:
     mtime: float | None = None
     note: str | None = None  # the hook's `note` when the record holds no entry for this repo (a refused record)
     dirty: bool | None = None  # the repo held uncommitted changes when the hook recorded the session's start
+    dirty_unknown: bool = False  # the record says so itself (null): the hook did not ask
     unlisted: bool = False  # the record is sound and does not name this project
 
 
@@ -603,7 +626,8 @@ def _parse(data: bytes, session_id: str) -> tuple[dict | None, str | None]:
         return None, "the file's time is not a time"
     if not isinstance(body["repos"], list) or len(body["repos"]) > MAX_REPOS or \
             not all(isinstance(r, dict) and _REPO_KEYS.issuperset(r) and isinstance(r.get("top"), str) and
-                    isinstance(r.get("head"), str) for r in body["repos"]):
+                    isinstance(r.get("head"), str) for r in body["repos"]) \
+            or len({r["top"] for r in body["repos"]}) != len(body["repos"]):
         return None, "the file's list of projects is in the wrong form"
     if "agent" in body and (not isinstance(body["agent"], str) or not _AGENT.fullmatch(body["agent"])):
         return None, "the file has a field of the wrong type"
@@ -671,4 +695,5 @@ def read_record(session_id: str, top: Path, repo: Path) -> RecordRead:
     dirty = entry.get("dirty")
     return RecordRead("found", None, head, body["source"], body["at"],
                       count if isinstance(count, int) and not isinstance(count, bool) else None, info.st_mtime,
-                      dirty=dirty if isinstance(dirty, bool) else None)
+                      dirty=dirty if isinstance(dirty, bool) else None,
+                      dirty_unknown="dirty" in entry and dirty is None)

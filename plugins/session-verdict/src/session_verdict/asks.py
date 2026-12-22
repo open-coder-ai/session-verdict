@@ -75,6 +75,7 @@ class Asks:
     notes: tuple[str, ...] = ()
     request: str | None = None
     unseen: tuple[str, ...] = ()
+    whole: str | None = None  # the request as typed, for the page: redacted, not yet escaped, lines kept
 
 
 @dataclass(frozen=True)
@@ -95,6 +96,17 @@ def _cut(text: str, limit: int) -> str:
     """text with runs of blanks made one space, cut to limit characters including the ellipsis."""
     text = _BLANKS.sub(" ", text).strip()
     return text if len(text) <= limit else text[:limit - 3] + "..."
+
+
+def _whole(request: str) -> str:
+    """The request whole. Only one past `max_request_chars` is cut, after its last whole word, and says so."""
+    text = untrusted(request).strip()
+    limit = _LIMITS["max_request_chars"]
+    if len(text) <= limit:
+        return text
+    kept = text[:limit + 1]
+    cut = max((i for i, c in enumerate(kept) if c.isspace()), default=limit)
+    return kept[:cut].rstrip() + f"\n[The rest is not shown: the request is over {limit} characters.]"
 
 
 @dataclass(frozen=True)
@@ -1078,4 +1090,5 @@ def check(raw: bytes | None, reruns: tuple[RerunResult, ...], top: Path, hunks: 
     request = _first_request(events)
     return Asks(rows, tuple(plain(untrusted(n)) for n in notes),
                 None if request is None else plain(untrusted(_cut(request, _LIMITS["max_ask_chars"]))),
-                tuple(plain(untrusted(n)) for n in unseen))
+                tuple(plain(untrusted(n)) for n in unseen),
+                None if request is None else _whole(request))

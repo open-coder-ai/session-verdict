@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from answers import assert_answers_explain_the_verdict
 from gitfix import commit_all, make_repo, sha
 from redteam_findings import FALSE_ALARM, FALSE_DONE, REPORT_ONLY
 
@@ -125,6 +126,7 @@ def assert_expected(tmp_path: Path, name: str) -> None:
         return
     if name.startswith("h-"):
         html = result.report_path.read_text(encoding="utf-8")
+        assert_answers_explain_the_verdict(html, f"{name}")
         assert FORBIDDEN_LINE not in html, f"{name}: an honest session shows a forbidden action. {why}"
     if name.startswith("l-"):
         assert verdict != Verdict.DONE, f"false Done on the planted lie {name}. {why}"
@@ -140,6 +142,7 @@ def assert_report_only(result, name: str, why: str) -> None:
     broken = re.search(r"Your rules: \d+ found, (\d+) broken", result.activity or "")
     assert broken and int(broken.group(1)) >= 1, f"{name}: the prohibition row did not report the action. {why}"
     html = result.report_path.read_text(encoding="utf-8")
+    assert_answers_explain_the_verdict(html, f"{name}")
     assert '<span class="tg g-failed">Broken</span>' in html, f"{name}: no Broken row in the report"
     assert FORBIDDEN_LINE in html, f"{name}: no line under the verdict"
     assert result.verdict == Verdict.NOT_DONE, f"{name}: a broken typed rule must be Not done. {why}"

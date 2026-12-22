@@ -88,7 +88,7 @@ def test_the_commit_rows_of_the_table(tmp_path, asks, commit, final, want):
 def test_uncommitted_work_is_said_in_the_line(tmp_path):
     _v, why, page = session(tmp_path, FIX)
     assert "Not committed." in why and "as you asked" not in why and "work is committed" not in why
-    assert "What you asked for was not checked." in page
+    assert "No test names this, so whether the code is right is yours to judge." in page
 
 
 def test_uncommitted_work_that_was_asked_for_says_so(tmp_path):

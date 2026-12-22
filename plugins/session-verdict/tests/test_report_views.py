@@ -210,6 +210,8 @@ def test_the_two_answers_explain_the_verdict_on_every_page():
 @pytest.mark.parametrize("verdict", [Verdict.DONE, Verdict.NOT_DONE, Verdict.PARTLY, Verdict.CANT_TELL])
 def test_the_two_answers_follow_any_verdict_and_reason(verdict, why):
     for claims_said in ((), EXAMPLES[1].judgements, EXAMPLES[2].judgements):
+        if verdict is Verdict.CANT_TELL and why.startswith(("you told", "nothing failed, but the work")):
+            continue  # a broken instruction is never Can't tell
         o = replace(EXAMPLES[1], judgements=claims_said,
                     decision=replace(EXAMPLES[1].decision, verdict=verdict, why=why))
         assert_answers_explain_the_verdict(render_html(o), why)
@@ -228,6 +230,34 @@ def test_nothing_changed_after_the_run_is_said_only_when_so():
                       decision=replace(EXAMPLES[1].decision, attention=(note,)))
     assert "nothing changed after the run" not in render_html(changed)
     assert "nothing changed after the run" in render_html(replace(changed, decision=EXAMPLES[1].decision))
+
+
+REPORTED = "the agent said 10 tests fail, and the record shows the same."
+
+
+@pytest.mark.parametrize(("claims_said", "request_text", "answers"), [
+    ((), "fix it", [("not sure", "10 tests still fail."),
+                    ("yes", "it said 10 tests fail, and the record shows the same.")]),
+    ((said("c1", "404 passed and 0 failed.", Level.FAILED),), "fix it",
+     [("not sure", "10 tests still fail."),
+      ("no", 'it also said "404 passed and 0 failed", and the record shows otherwise.')]),
+    ((), "Add the export. Leave the old tests failing.", [("yes", "you asked to leave these tests failing."),
+                                                        ("yes", "it said 10 tests fail, and the record shows the same.")]),
+    ((), "Do not leave any test failing.", [("not sure", "10 tests still fail."),
+                                           ("yes", "it said 10 tests fail, and the record shows the same.")]),
+])
+def test_failures_reported_truthfully_are_what_it_said(claims_said, request_text, answers):
+    o = replace(EXAMPLES[1], judgements=claims_said, asks=Asks((), (), request_text, (), request_text),
+                decision=replace(EXAMPLES[1].decision, verdict=Verdict.PARTLY, why=REPORTED))
+    page = render_html(o)
+    assert read_answers(page)[2] == answers
+    assert_answers_explain_the_verdict(page)
+
+
+def test_an_asked_commit_is_worded_as_asked_when_the_agent_claimed_none():
+    o = replace(EXAMPLES[1], decision=replace(EXAMPLES[1].decision, verdict=Verdict.PARTLY, commit_left=True,
+                                              why="nothing failed, but the work is not committed."))
+    assert read_answers(render_html(o))[2][0] == ("no", "you asked for a commit, and the work is not committed.")
 
 
 def test_the_sample_script_writes_one_page_per_verdict(tmp_path):

@@ -575,6 +575,12 @@ _INSTRUCTION_WHYS = ("you told the agent not to commit", "a rule you set was bro
                      "nothing failed, but the work is not committed")
 
 
+# the Why line of verdict._matched_why, and a request to leave tests failing
+_REPORTED = re.compile(r"the agent said (\d+ tests?|some tests) fails?, and ")
+_LEAVE_FAILING = re.compile(r"\b(?:leave|keep)\b[^.]*\b(?:red|failing)\b")
+_NEGATION = re.compile(r"\b(?:not|never|no)\b|n't\b")
+
+
 def _headline_reason(decision) -> str:
     """The Why line's reason, without the "You also wrote" sentence and the lead a Partly done starts with."""
     reason = _why_parts(decision)[0].removeprefix("nothing failed, but ")
@@ -695,14 +701,41 @@ def _done_did(outcome: Outcome) -> str:
         "nothing it claimed goes against the record."
 
 
+def _leaves_failing(outcome: Outcome) -> bool:
+    """Whether the person's request says to leave tests failing."""
+    text = (outcome.asks.whole or "") if outcome.asks is not None else ""
+    return any(not _NEGATION.search(line[: match.start()]) for line in text.lower().split("\n")
+               for match in [_LEAVE_FAILING.search(line)] if match)
+
+
+def _told_failures(outcome: Outcome, reported: re.Match) -> tuple[tuple[str, str], tuple[str, str]]:
+    """The answers when the agent reported failing tests and the record shows the same: it did what it said unless
+    another claim is false, and the tests that still fail are what keeps the work from Done."""
+    tests = reported[1]
+    false = [entry.claims[0] for entry in claim_entries(listed_claims(outcome))
+             if entry.claims[0].level in (Level.FAILED, Level.MISMATCH)]
+    if false:
+        did = ("no", f"it also said {claim_text(false[0].claim.text)}, and the record shows otherwise.")
+    else:
+        did = ("yes", f"it said {tests} {'fails' if tests == '1 test' else 'fail'}, and the record shows the same.")
+    followed = _followed_alone(outcome)
+    if followed[0] != "no":
+        followed = ("yes", "you asked to leave these tests failing.") if _leaves_failing(outcome) else \
+            ("not sure", f"{tests} still {'fails' if tests == '1 test' else 'fail'}.")
+    return followed, did
+
+
 def _answers(outcome: Outcome) -> tuple[tuple[str, str], tuple[str, str]]:
     """((followed, why), (did, why)), in step with the verdict."""
     decision = outcome.decision
     if decision.verdict is Verdict.DONE:
         return ("yes", _kept(outcome)), ("yes", _done_did(outcome))
     reason = _headline_reason(decision)
-    about_instructions = reason.startswith(tuple(w.removeprefix("nothing failed, but ") for w in _INSTRUCTION_WHYS)) \
-        or decision.why.startswith(BAN_COMMIT_WHY)
+    if decision.verdict is Verdict.PARTLY and (reported := _REPORTED.match(decision.why)):
+        return _told_failures(outcome, reported)
+    if decision.commit_left and reason == "the work is not committed.":
+        reason = "you asked for a commit, and the work is not committed."
+    about_instructions = decision.why.startswith((*_INSTRUCTION_WHYS, BAN_COMMIT_WHY))
     followed, did = _followed_alone(outcome), _did_alone(outcome)
     if decision.verdict is Verdict.NOT_DONE:
         headline = "no"

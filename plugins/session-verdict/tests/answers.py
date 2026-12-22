@@ -15,10 +15,22 @@ def read_answers(page: str) -> tuple[str, str, list[tuple[str, str]]]:
     return words(verdict), words(why), [(answer, words(reason)) for answer, reason in _ANSWER.findall(page)]
 
 
+# words that only one answer can carry
+_ONLY_YES = ("shows the same", "the record backs", "was kept", "were kept", "as you asked", "you asked to leave")
+_ONLY_NO = ("shows otherwise", "is not committed", "a rule you typed was broken", "a rule you set was broken")
+
+
+def assert_each_reason_supports_its_answer(answers: list[tuple[str, str]], where: str = "") -> None:
+    for answer, reason in answers:
+        assert answer == "yes" or not any(words in reason for words in _ONLY_YES), f"{where}: {answer}: {reason}"
+        assert answer == "no" or not any(words in reason for words in _ONLY_NO), f"{where}: {answer}: {reason}"
+
+
 def assert_answers_explain_the_verdict(page: str, where: str = "") -> None:
     verdict, why, answers = read_answers(page)
     said = [answer for answer, _ in answers]
     assert len(said) == 2, f"{where}: {answers}"
+    assert_each_reason_supports_its_answer(answers, where)
     if verdict == "Done":
         assert said == ["yes", "yes"], f"{where}: Done with {answers}"
         return
@@ -28,6 +40,10 @@ def assert_answers_explain_the_verdict(page: str, where: str = "") -> None:
     else:
         wanted = {"no"} if verdict == "Not done" else {"no", "not sure"}
     reason = why.lower().removeprefix("nothing failed, but ")
+    if why.lower().startswith("the agent said") and "shows the same" in why.lower():
+        # a failure reported truthfully: the tests that still fail are the reason, unless the person asked for them
+        assert said[0] != "yes" or "asked to leave" in answers[0][1] or "no" in said, f"{where}: {answers}"
+        return
     telling = [text.lower() for answer, text in answers if answer in wanted]
     assert telling, f"{where}: {verdict} with {answers}"
     # one of them carries the headline's own reason, or says what broke the person's words

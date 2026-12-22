@@ -602,3 +602,29 @@ def test_a_prediction_is_no_claim_and_gives_no_done(tmp_path, said):
     record = run_check(s)
     assert record["claims"]["final"] == []
     assert record["verdict"] != "Done", record["why"]
+
+
+@pytest.mark.parametrize("code", ["open(*a)", "open('a', **k)", "from pathlib import Path\nPath(*p).write_text('')",
+                                  "from pathlib import Path\nPath('a').write_text(*t)",
+                                  "from pathlib import Path\nPath('a').open(**k)"])
+def test_a_starred_argument_to_a_write_is_not_read_in_full(code):
+    assert script_writes(("python3", "-c", code), None)[1] is False
+
+
+@pytest.mark.parametrize("tool", ["edit", "write"])
+def test_an_edit_inside_the_git_folder_refuses_the_clones_start(tmp_path, tool):
+    s = Session(tmp_path, folder=".")
+    s.w.human("clone the project and add double with a test")
+    s.w.bash("git clone https://example.invalid/project.git repo", "Cloning into 'repo'...")
+    reflog(s.repo, CLONE)
+    log = str(s.repo / ".git" / "logs" / "HEAD")
+    if tool == "edit":
+        s.w.edit(log, "clone", "clone: from", "clone")
+    else:
+        s.w.write(log, "x\n")
+    s.w.bash(f"cd {s.repo.as_posix()} && {CAT_EDIT}{PY_EDIT}{TEST_CMD}", PASS_2)
+    s.disk()
+    s.w.say(CLAIM)
+    record = s.check()
+    assert "base_cloned" not in gap_codes(record)
+    assert record["verdict"] != "Done"

@@ -117,6 +117,10 @@ class _Reader:
 
     def _call(self, node: ast.Call) -> None:
         func = node.func
+        named = func.id if isinstance(func, ast.Name) else getattr(func, "attr", "")
+        if named in _ONLY_CALLED and (any(isinstance(a, ast.Starred) for a in node.args)
+                                      or any(k.arg is None for k in node.keywords)):
+            self.closed = False  # what a starred argument holds, such as a mode, is not in sight
         if isinstance(func, ast.Name) and func.id == "open":
             self._open(node.args[0] if node.args else None, _argument(node, 1, "mode"))
         elif isinstance(func, ast.Attribute) and func.attr in ("write_text", "write_bytes"):

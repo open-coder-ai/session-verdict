@@ -42,7 +42,8 @@ def made_by_session(top: Path, timeline: Timeline) -> tuple[str, str] | None:
     if times != sorted(times) or not first - _SKEW <= times[0] <= last + _SKEW or set(start.group("old")) != {"0"}:
         return None  # the log runs backwards, began before the session or after it, or lost its first entry
     commands = [str(e.detail.get("command") or "") for e in timeline.events if e.kind is Kind.SHELL]
-    if any(_REWRITES.search(c) for c in commands):
+    edited = [str(e.detail.get("path") or "") for e in timeline.events if e.kind is Kind.EDIT]
+    if any(_REWRITES.search(c) for c in commands) or any(".git" in re.split(r"[/\\]", p.lower()) for p in edited):
         return None
     message, commit = start.group("message"), start.group("new")
     if _REMOTE_CLONE.match(message):

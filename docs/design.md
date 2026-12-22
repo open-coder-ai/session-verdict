@@ -384,6 +384,10 @@ checker's own tool calls and everything after the call are left out of the judge
   clean filter only when the index entry is racy (its mtime equals the index's); once a clock tick passed after the
   fixture's `git add`, git saw the size change and skipped the content check, so no marker (1 failure in 40 and in 38
   runs; 0 in 100 after the step became `git add -A`). The guard under test refused correctly every time.
+- **A read named by a full object id is asked once in a check.** `ls-tree <id>` and `rev-parse --verify -q <id>^{tree}`
+  answers are kept in memory for one check, successes only, after the guard of that call; every read of HEAD, a ref,
+  the index, the work tree or the config still asks git. So a loose object overwritten during the check is not read
+  again: the check keeps the content the id stood for when it first read it.
 - **A lookup git cannot finish caps every claim (R8c, review of R8a).** Changed 2026-12-07 (review, R8c): when
   `hunks_since` raised (a partial clone whose pre-session blobs are missing now that lazy fetch is off), the
   `attribution_failed` gap affected no claim, so an unexplained committed edit gave Done. It now affects every claim

@@ -1,10 +1,11 @@
 {
   "name": "session-verdict",
-  "version": "0.2.84",
+  "version": "0.2.85",
   "description": "Judges whether a Claude Code session's work was really done, from its transcript and a clean re-run.",
   "license": "Apache-2.0",
   "author": {
     "name": "open-coder-ai"
   },
-  "repository": "https://github.com/open-coder-ai/session-verdict"
+  "repository": "https://github.com/open-coder-ai/session-verdict",
+  "hooks": "./hooks/claude-hooks.json"
 }

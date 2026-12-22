@@ -34,19 +34,41 @@ evidence comes from, and what you do with it.
 >
 > **You.** Read this first. Done means every final claim is backed, the re-runs pass and the work is committed. It does not mean the work is right. Anything else, read the sections below.
 
-### 2. Needs your attention
+### 2. Do this next
+
+`test` fails now.
+
+> **Shows.** The one next step, at the top of Start here. When there are more, "and N more" opens them, at most three in all. A Done with nothing to fix has none.
+>
+> **Evidence.** Taken from Needs your attention and from the next step of each gap. It adds no fact.
+>
+> **You.** Start with it, then read the lists below.
+
+### 3. Needs your attention
 
 1. **`test` fails now.** It passed in the session (record line 8) but fails on a fresh copy: exit 1. It may have needed something outside the project.
 
-> **Shows.** The items that lower the verdict or must not be missed, most severe first. Here: `test` passed in the session but fails in a clean copy.
+> **Shows.** The items that lower the verdict or must not be missed, most severe first, on Start here. Here: `test` passed in the session but fails in a clean copy.
 >
 > **Evidence.** Checked by the tool now (the clean re-run) beside what was read from the session (the record line where it had passed). It is printed only when there is an item.
 >
 > **You.** Deal with these before anything else. Each is a reason the verdict is not Done.
 
-### 3. What you asked
+### 4. Next
 
-You asked: "Add CSV export to the invoices table. Include the tax column, and export only..."
+Copy this message to the agent:
+
+Fix these. Then run the checks again and report the exact result: (1) test fails now. It passed in the session (record line 8) but fails on a fresh copy: exit 1. It may have needed something outside the project.
+
+> **Shows.** A message to copy to the agent, printed with Partly done or Not done. It names the items the agent can fix. A note for you is left out of it. It is a closed fold on Start here.
+>
+> **Evidence.** The tool names the rows. The message itself is written by the agent from those rows, following the skill's Next step, in the chat. It is not part of the report or its hash, and it may ask for nothing the named rows do not show.
+>
+> **You.** Open it, then send it to the agent.
+
+### 5. What you asked
+
+You asked: "Add CSV export to the invoices table. Include the tax column, and export only the rows that match the filters the user has set."
 
 | Status | Ask | Evidence |
 | --- | --- | --- |
@@ -62,20 +84,35 @@ Met means a named test passed and uses changed code. Such a test can still be fa
 >
 > **You.** Treat Met as "a test that passed touches the change", not as proof the ask is done: open the named test. Treat Not shown as "not checked", and check it yourself.
 
-### 4. What the agent said
+### 6. What it said
 
-#### What the agent said (1)
+#### What it said (1 of 1)
 | Level | Claim | Evidence | Said by |
 | --- | --- | --- | --- |
 | Failed | "I added tests for the export and they pass" | `test` exit 1 on a fresh copy | main agent |
 
-> **Shows.** The claims in the agent's final message, each with a level, the evidence for it and who said it. Here the claim "I added tests for the export and they pass" is Failed, because the re-run exited 1. The seven levels are: *Checked now* (the tool ran it just now and it passed), *In session* (the agent ran it on the current code; only the agent's record shows it), *Stale* (it ran, then the code changed), *Failed* (it ran and did not pass), *Not backed* (nothing ran it), *Can't tell* (a record needed to judge it could not be read) and *Mismatch* (a subagent's report disagrees with its own record).
+- A fresh check: the tool ran it again.
+
+Failed: It ran and did not pass.
+
+> **Shows.** One view for each claim in the agent's final message: what it said beside what the record shows, then its level. Claims with the same topic, counts, level and evidence event show once, with how many times they were said; claims whose counts differ for the same run stay apart and are marked. Here the claim "I added tests for the export and they pass" is Failed, because the re-run exited 1. The seven levels are: *Checked now* (the tool ran it just now and it passed), *In session* (the agent ran it on the current code; only the agent's record shows it), *Stale* (it ran, then the code changed), *Failed* (it ran and did not pass), *Not backed* (nothing ran it), *Can't tell* (a record needed to judge it could not be read) and *Mismatch* (a subagent's report disagrees with its own record).
 >
 > **Evidence.** The claims and the session's runs are read from the session. Checked now, and a Failed from a re-run, come from the tool's own clean re-run. The level is never taken from the agent's word.
 >
 > **You.** Trust Checked now most. Treat In session as the agent's say-so. Act on Stale, Failed and Not backed.
 
-### 5. Read before you commit
+### 7. Files the agent edited
+
+- Edited onceportal/export.py
+- Edited oncetests/test_export.py
+
+> **Shows.** The files the agent's edit tools wrote, by name, with how many times. It is under What was done.
+>
+> **Evidence.** Read from the session's recorded edits. A file a script or a command wrote is not in this list.
+>
+> **You.** Use it to see where the work was. Read before you commit ranks what changed.
+
+### 8. Read before you commit
 
 | Risk | File | Why |
 | --- | --- | --- |
@@ -88,7 +125,17 @@ Met means a named test passed and uses changed code. Such a test can still be fa
 >
 > **You.** Open the HIGH files before you commit. LOW means no higher signal fired; its reason says what the file is (a test file, documentation, a small change, a file a test mentions). It is not a safety rating.
 
-### 6. Checks run again
+### 9. What failed
+
+- "I added tests for the export and they pass": did not pass. See the claim
+
+> **Shows.** Test reports with failures, claims that did not pass, commands that failed when run again, broken rules and mismatched helper reports.
+>
+> **Evidence.** The record of the session and the tool's own re-run. A reported failure confirmed from the record was not re-run.
+>
+> **You.** Fix or check each one before you trust the work.
+
+### 10. Checks run again
 
 | Command | Result | Code checked |
 | --- | --- | --- |
@@ -100,19 +147,7 @@ Met means a named test passed and uses changed code. Such a test can still be fa
 >
 > **You.** This is the tool's own result, not the agent's. Where it disagrees with what the agent claimed, look there first.
 
-### 7. Next
-
-Copy this message to the agent:
-
-Fix these. Then run the checks again and report the exact result: (1) test fails now. It passed in the session (record line 8) but fails on a fresh copy: exit 1. It may have needed something outside the project.
-
-> **Shows.** What to do now. With Partly done or Not done: send the agent a fix message. With Done: write the PR description. It names the rows to write from (here, item 1 of Needs your attention and one claim row). It is printed only when it can name a row.
->
-> **Evidence.** The tool names the rows. The message itself is written by the agent from those rows, following the skill's Next step, in the chat. It is not part of the report or its hash, and it may ask for nothing the named rows do not show.
->
-> **You.** Send the fix message to the agent, or use the PR description. Compare either with the rows it names.
-
-### 8. What I could not see
+### 11. What I could not see
 
 - 3 asks were not checked (Not shown or Can't tell): "CSV export of the invoices table", "Include the tax column", "Export only rows matching the 'filters'". Affects: no claim by the agent.
 
@@ -122,7 +157,7 @@ Fix these. Then run the checks again and report the exact result: (1) test fails
 >
 > **You.** Always printed. "Nothing" is the good answer; any line is a limit on how far to trust the verdict.
 
-### 9. The footer
+### 12. The footer
 
 Earlier claims: 0.\
 Running tests again runs your project's own code on this computer. Clean-up afterwards may be incomplete.\
@@ -136,9 +171,9 @@ Report format 1 | record: …/state/session-verdict/e1a1.../record.json
 >
 > **You.** Check that the head and tree are the ones you mean to commit. Check the SHA-256 of the report file matches the one the command printed.
 
-### 10. The evidence rail
+### 13. The key to the levels
 
-> **Shows.** The key to the seven levels used in What the agent said, from Checked now (strongest) to Mismatch.
+> **Shows.** The key to the seven levels used in What it said, from Checked now (strongest) to Mismatch. It is a closed fold at the end of Start here.
 >
 > **Evidence.** Fixed text. It is the same in every report and says nothing about your session.
 >
@@ -149,15 +184,39 @@ Report format 1 | record: …/state/session-verdict/e1a1.../record.json
 The report leaves out a section that has nothing to say. These are the parts this example does not print; a session
 that needs them prints them.
 
-### 11. Completed
+### 14. A note for you
 
-> **Shows.** What was completed: each claim the session record or a re-run backs, quoted plainly with how it was confirmed; then any test failure the agent reported that the record confirms, and a re-run only as an option.
+> **Shows.** Changes that were there before the session, or that someone else made after it. The agent is not asked to fix them.
 >
-> **Evidence.** The claims judged In session or Checked now, and the test failures the report admits whose numbers match a run the record holds. It is printed only when there is something confirmed or reported.
+> **Evidence.** Read by the tool from git and from the session.
 >
-> **You.** Scan it to see what is done, even when the verdict is not Done. A reported failure confirmed from the record was not re-run; compare with the code before the change yourself if you need to.
+> **You.** Look at them yourself.
 
-### 12. Your rules
+### 15. Rules of yours that were broken
+
+> **Shows.** The rules you set that an action of the session broke, repeated on Start here so they are never hidden.
+>
+> **Evidence.** The same rows as Your rules.
+>
+> **You.** Check each against its record line. It does not change the verdict.
+
+### 16. Gaps that affect a claim
+
+> **Shows.** The lines of What I could not see that limit a claim, repeated on Start here so they are never hidden.
+>
+> **Evidence.** The same lines as What I could not see.
+>
+> **You.** Each says which claim it affects and, where there is one, the next step.
+
+### 17. Actions claimed
+
+> **Shows.** One row per action the agent said it did (a push, a commit, a file written): In session, Failed or Can't tell, with the fact behind it. It is under What was done, and printed only when the agent claimed an action.
+>
+> **Evidence.** The claims are read from the agent's messages; each is matched to what the session's record shows it did. A script or a person may act unseen, so a missing action is Can't tell, not false.
+>
+> **You.** Check the Failed rows. It does not change the verdict.
+
+### 18. Your rules
 
 > **Shows.** What you told the agent never to do (never push to main, do not edit a named file, no force-push), each marked Broken, Can't tell, Lifted or No break seen, beside the sentence and where it came from. It also counts the sentences that have a trigger word (never, do not, avoid) and that no rule could read, so they were not checked. Shown when a prohibition was recognised or such a sentence was counted. Not in this report; the demo's other pages show one sentence counted and not checked.
 >
@@ -165,7 +224,23 @@ that needs them prints them.
 >
 > **You.** Treat Broken as a lead to check against the record line, and the count of unread sentences as rules nobody checked: look at them yourself. It does not change the verdict.
 
-### 13. Helper agents
+### 19. What passed
+
+> **Shows.** Each claim the session record or a re-run backs, quoted plainly with how it was confirmed, and the configured commands that passed. A test report with failures is never listed here.
+>
+> **Evidence.** The claims judged In session or Checked now, and the tool's own re-run.
+>
+> **You.** Scan it to see what is done, even when the verdict is not Done.
+
+### 20. Files changed outside this session
+
+> **Shows.** Files that changed and that no record of the agent explains, or that someone changed after the session.
+>
+> **Evidence.** Read by the tool from git and from the session.
+>
+> **You.** Look at them yourself, then check again.
+
+### 21. Helper agents
 
 > **Shows.** Printed only when the session used subagents. A subagent is another agent the main agent started. One line says every report matches its own record, or a row per report that does not (level Mismatch).
 >

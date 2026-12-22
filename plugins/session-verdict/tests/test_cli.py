@@ -120,7 +120,7 @@ def test_in_session_prints_four_lines(tmp_path, capsys, monkeypatch):
     report = report_text(Path(lines[2][8:]))
     assert report.startswith("# Session verdict: Done\n\n**Why:** " + lines[1][5:] + "\n")
     # the cut-off: only the report before the checker's call is judged
-    assert "## What the agent said (1)" in report and '"All 3 tests pass"' in report and "migration" not in report
+    assert "## What it said (1)" in report and '"All 3 tests pass"' in report and "migration" not in report
     assert "run in-session" in report
 
 
@@ -1037,7 +1037,7 @@ def test_session_may_be_a_transcript_file_path_and_the_report_names_the_file(tmp
     assert main(["check", "--session", str(path), "--repo", str(repo), "--base", sha(repo)]) == 0
     [folder] = path_folders(tmp_path)
     report = report_text(tmp_path / "state" / "session-verdict" / folder / "report.html")
-    assert report.startswith("# Session verdict: Done\n") and "## What the agent said (1)" in report
+    assert report.startswith("# Session verdict: Done\n") and "## What it said (1)" in report
     assert "Session record read from the file" in flat(report) and SID in report
     assert "read from the file" not in report.split("## What I could not see")[1].split("\n---\n")[0]
 

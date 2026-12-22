@@ -9,6 +9,7 @@ import os
 import stat
 import sys
 import time
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -62,7 +63,7 @@ from .locate import (
     list_candidates,
     valid_session_id,
 )
-from .model import Actor, Gap, RerunResult, Timeline, Verdict
+from .model import Actor, Gap, Kind, RerunResult, Status, Timeline, Verdict
 from .prohibitions import build as build_prohibitions
 from .readers import CLAUDE, agent_info, agents
 from .records import read_repo_file
@@ -697,7 +698,26 @@ def _outcome(side: _Side, timeline: Timeline, claims: Claims, judged: Judged, at
         side.unsafe is None and side.failed is None else ReadFirst((), unlisted="git was not run on the repo")
     return Outcome(decision, judged.judgements, side.reruns, judged.mismatches, subagents, len(claims.earlier), facts,
                    first, asks=asks, ledger=ledger, prohibitions=prohibitions, commands=source_line(side.setting),
-                   rerun_asked=rerun, admitted=judged.admitted)
+                   rerun_asked=rerun, admitted=judged.admitted, edits=_edits(timeline, side.top))
+
+
+def _edits(timeline: Timeline, top: Path) -> tuple[tuple[str, int], ...]:
+    """(file, times) for the edits the record shows, a file inside the project named from its top, by name."""
+    roots = tuple(dict.fromkeys(str(r).replace("\\", "/").rstrip("/") + "/" for r in (top, os.path.realpath(top))))
+    home = str(Path.home()).replace("\\", "/").rstrip("/") + "/"
+    times: Counter = Counter()
+    for event in timeline.events:
+        if event.kind is not Kind.EDIT or event.status is Status.FAILED:
+            continue
+        path = str(event.detail.get("path") or "")
+        if not path:
+            continue
+        slashed = path.replace("\\", "/")
+        inside = next((slashed[len(r):] for r in roots if slashed.startswith(r)), None)
+        if inside is None and len(home) > 1 and slashed.startswith(home):
+            inside = "~/" + slashed[len(home):]
+        times[path if inside is None else inside] += 1
+    return tuple(sorted(times.items()))
 
 
 def _vet_state(root: Path, parts: tuple[str, ...]) -> None:

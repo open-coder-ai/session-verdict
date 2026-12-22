@@ -3,9 +3,9 @@ the report says.
 
 The page is read back into the same line layout: `# Session verdict: <verdict>`, `**Why:** <reason>`, a `## <heading>`
 per section with its list items, table rows (`| a | b |`) and paragraphs, a `---` line, then the footer lines. A code
-span is shown in backticks. Nothing is escaped for Markdown: a value is shown as the page shows it. The page's claims
-section is headed "What the agent said (N)", not "Final claims (N)", and a claim's evidence and its speaker are two
-cells here (the page joins them with a dot). The rail beside the report is left out.
+span is shown in backticks. Nothing is escaped for Markdown: a value is shown as the page shows it. The sections come in
+the page's order. Each claim has its own "What it said (n of N)" section, and a claim's evidence and its speaker are two
+cells here (the page joins them with a dot). The panel, the gold next step and the key to the levels are left out.
 """
 from __future__ import annotations
 
@@ -14,18 +14,20 @@ import re
 from pathlib import Path
 
 _ROW_COLUMNS = {"What you asked": ("Status", "Ask", "Evidence"),
-                "What the agent said": ("Level", "Claim", "Evidence", "Said by"),
+                "What it said": ("Level", "Claim", "Evidence", "Said by"),
                 "Read before you commit": ("Risk", "File", "Why"),
                 "Actions claimed": ("Level", "Action", "Evidence"),
                 "Your rules": ("Status", "Prohibition", "Evidence")}
-_BLOCK = re.compile(r"<(ol|ul)>(.*?)</\1>|<table>(.*?)</table>|((?:<div class=\"trow\">.*?</div>)+)|<p>(.*?)</p>",
+_BLOCK = re.compile(r"<(ol|ul)(?: class=\"facts\")?>(.*?)</\1>|<table>(.*?)</table>|((?:<div class=\"trow\">.*?</div>)+)"
+                    r"|<p(?: class=\"lv\")?>(.*?)</p>",
                     re.DOTALL)
 
 
 def _inline(raw: str) -> str:
     """One piece of the page's inline HTML as text: <code> as backticks, <strong> as **, entities decoded."""
     raw = re.sub(r"<code>(.*?)</code>", lambda m: f"`{m.group(1)}`", raw, flags=re.DOTALL)
-    return html.unescape(re.sub(r"<[^>]+>", "", re.sub(r"</?strong>", "**", raw)))
+    raw = re.sub(r"</?strong>", "**", raw.replace("<br>", "\n"))
+    return html.unescape(re.sub(r"<[^>]+>", "", raw))
 
 
 def _table(header, rows) -> str:
@@ -38,7 +40,7 @@ def _body(name: str, body: str) -> str:
     for m in _BLOCK.finditer(body):
         if m.group(1):
             lines = []
-            for n, item in enumerate(re.findall(r"<li>(.*?)</li>", m.group(2), re.DOTALL), 1):
+            for n, item in enumerate(re.findall(r"<li[^>]*>(.*?)</li>", m.group(2), re.DOTALL), 1):
                 text, _, block = item.partition("<pre>")
                 mark = f"{n}. " if m.group(1) == "ol" else "- "
                 lines.append(mark + _inline(text) + (
@@ -54,7 +56,7 @@ def _body(name: str, body: str) -> str:
             rows = []
             for row in re.findall(r'<div class="trow">(.*?)</div>', m.group(4), re.DOTALL):
                 cells = [_inline(c) for c in re.findall(r"<span[^>]*>(.*?)</span>", row, re.DOTALL)]
-                if name == "What the agent said":
+                if name == "What it said":
                     evidence, _, said_by = cells[2].rpartition(" · ")
                     cells[2:] = [evidence, said_by]
                 rows.append(cells)
@@ -67,12 +69,25 @@ def _body(name: str, body: str) -> str:
 def html_text(page: str) -> str:
     """The report page as text in the layout described above."""
     body = page[page.index('<div class="verdict">'):page.index("</main>")]
-    tag = re.search(r'<span class="vtag [^"]*">(.*?)</span><span class="vline">(.*?)</span>', body)
+    tag = re.search(r'<span class="vtag [^"]*">(.*?)</span><span class="vline"[^>]*>(.*?)</span>', body)
     parts = [f"# Session verdict: {_inline(tag.group(1))}", f"**Why:** {_inline(tag.group(2))}"]
-    for m in re.finditer(r'<div class="tsec"[^>]*><h2 class="th">(.*?)</h2>(.*?)</div>(?=\n<div class="(?:tsec|foot)")',
-                         body, re.DOTALL):
+    claims, rows, rest = None, [], []
+    for m in re.finditer(r'^<div class="tsec"[^>]*><h2 class="th">(.*?)</h2>(.*?)</div>$', body, re.MULTILINE | re.DOTALL):
         heading = _inline(m.group(1))
-        parts.append(f"## {heading}\n\n" + _body(re.sub(r" \(\d+\)$", "", heading), m.group(2)))
+        name = re.sub(r" \([^()]*\)$", "", heading)
+        if name != "What it said":
+            parts.append(f"## {heading}\n\n" + _body(name, m.group(2)))
+            continue
+        # the claims' sections are one section here: one table, then whatever else they say
+        total = re.search(r"(\d+)\)$", heading).group(1)
+        if claims is None:
+            claims = len(parts)
+            parts.append(f"## What it said ({total})")
+        for block in _body(name, m.group(2)).split("\n\n"):
+            (rows if block.startswith("| Level |") else rest).append(block)
+    if claims is not None:
+        table = rows[0].split("\n")[:2] + [line for block in rows for line in block.split("\n")[2:]]
+        parts[claims] += "\n\n" + "\n\n".join(["\n".join(table), *rest])
     foot = re.search(r'<div class="foot">(.*?)\n</div>', body, re.DOTALL).group(1)
     parts.append("---\n" + "\n".join(_inline(line) for line in re.findall(r"<div>(.*?)</div>", foot)))
     return "\n\n".join(parts) + "\n"

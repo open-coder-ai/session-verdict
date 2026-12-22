@@ -50,6 +50,11 @@ DONE_WHY_NO_RERUN = ("the session record backs every final claim, the work is co
 DONE_WHY_NOT_ASKED = "the session record backs every final claim; the tests did not run again."
 
 
+# the gaps about changes someone other than the agent made
+_OUTSIDE_CODES = frozenset({"unattributed", "changed_after_session", "check_defining_changed_after_session",
+                            "unlinked_edit"})
+
+
 @dataclass(frozen=True)
 class Decision:
     """The verdict, its rule, the items that need attention, the lines on what was not seen and the gaps behind them."""
@@ -59,6 +64,11 @@ class Decision:
     attention: tuple[str, ...]
     could_not_see: tuple[str, ...]
     gaps: tuple[Gap, ...] = ()
+    # display only, none of them read by the verdict: the attention items about files the agent did not change, those of
+    # them that are a note for the person and no task for the agent, and the could-not-see lines about such files
+    outside: tuple[str, ...] = ()
+    notes: tuple[str, ...] = ()
+    outside_lines: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -168,8 +178,10 @@ def decide(*, judged: Judged, attribution: Attribution, reruns: tuple[RerunResul
         why += "`" if why.count("`") % 2 else ""
     claims = {j.claim.id: claim_text(j.claim.text) for j in judged.judgements}
     lines = tuple(dict.fromkeys(_line(s, claims) for s in seen))
+    outside, notes = _file_items(attribution, unread)
     return Decision(verdict, why, _attention(judged, reruns, attribution, copy, unread), lines,
-                    tuple(dict.fromkeys(gaps)))
+                    tuple(dict.fromkeys(gaps)), outside, notes,
+                    tuple(dict.fromkeys(_line(s, claims) for s in seen if s.gap.code in _OUTSIDE_CODES)))
 
 
 def _environment_why(verdict: Verdict, why: str, reruns: tuple[RerunResult, ...]) -> str:
@@ -905,6 +917,14 @@ def _attention(judged: Judged, reruns: tuple[RerunResult, ...], attribution: Att
               if n.startswith(_DIFFERS_COUNT)]
     items += [_mismatch(m) for m in judged.mismatches if not m.relayed]
     items += [f"This session did not check the CI claim: {claim_text(c.text)}." for c in judged.ci_unchecked]
+    items += _file_items(attribution, unread)[0]
+    return tuple(dict.fromkeys(items))
+
+
+def _file_items(attribution: Attribution, unread: tuple[str, ...]) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """The attention items about files changed by others, and those of them the agent cannot be asked to fix."""
+    items: list[str] = []
+    notes: list[str] = []
     mine = tuple(p for p in attribution.after_last_check if p not in attribution.after_session)
     predating = set(attribution.predating)
     rest = tuple(p for p in mine if p not in predating)
@@ -917,13 +937,15 @@ def _attention(judged: Judged, reruns: tuple[RerunResult, ...], attribution: Att
     pre = tuple(p for p in mine if p in predating)
     if pre:
         were = "It was" if len(pre) == 1 else "They were"
-        items.append(f"**Files changed after the last check.** {_paths(pre)} changed after the last recorded test run. {were} "
+        notes.append(f"**Files changed after the last check.** {_paths(pre)} changed after the last recorded test run. {were} "
                      "already changed, not committed, when the session started.")
+        items.append(notes[-1])
     later = tuple(p for p in attribution.after_last_check if p in attribution.after_session)
     if later:
-        items.append(f"**A check setting changed after the session.** {_paths(later)} controls what the check runs. Someone "
+        notes.append(f"**A check setting changed after the session.** {_paths(later)} controls what the check runs. Someone "
                      "else changed it, so the result depends on that change.")
-    return tuple(dict.fromkeys(items))
+        items.append(notes[-1])
+    return tuple(items), tuple(notes)
 
 
 def _passed_line(rerun: RerunResult, judgements: tuple[Judgement, ...]) -> int | None:

@@ -10,9 +10,13 @@
 __CSS__
 .gwrap{max-width:1180px;margin:0 auto;padding:16px 16px 48px;display:flex;flex-direction:column;gap:16px}
 .gwrap h1{font-size:26px;font-weight:700}
-.gwrap h2.gh{font-size:19px;font-weight:700}
+.gwrap h2.gh{font:700 19px/1.4 var(--sans);letter-spacing:0;text-transform:none;color:var(--ink);margin:0}
 .gwrap p.lead{color:var(--muted);max-width:70ch}
 .fixnote{background:var(--warn-bg);color:var(--warn-ink);border-radius:12px;padding:10px 14px;font-size:14px}
+.gl .verdict .vtag{color:var(--ink);font-size:20px}
+.gl .sky,.gl .verdict{justify-content:flex-start}
+.gl code{color:var(--ink)}
+.gl .gold{margin:0;border-radius:12px}
 .grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:0 16px;align-items:stretch}
 .gl{background:var(--t-panel);color:var(--t-ink);font-family:var(--mono);font-size:13.5px;line-height:1.6;padding:10px 16px;min-width:0;display:flex;flex-direction:column;gap:10px;justify-content:flex-start;border-left:1px solid var(--t-line);border-right:1px solid var(--t-line)}
 .gl.first{border-radius:12px 12px 0 0;border-top:1px solid var(--t-line)}

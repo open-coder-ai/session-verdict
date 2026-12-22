@@ -3,7 +3,8 @@
 The expected content is read from report.md files that main's `check` wrote: tests/parity/*.md are the six demo
 pages' report.md as main wrote them, and tests/snapshots/example*.md and no_session.md are main's report.md for the
 synthetic outcomes. Nothing here is written from memory: each heading, line, list item and table cell of those files
-must appear, in order, in the HTML page of the same run.
+must appear in the HTML page of the same run. The page shows them in groups, so their order is the page's own; the
+cells of one row, and each line, must still sit together in one block of the page.
 """
 import html
 import re
@@ -18,32 +19,35 @@ from session_verdict.html_report import render_html
 HERE = Path(__file__).resolve().parent
 DEMO = HERE.parent.parent.parent / "docs" / "demo"
 PARITY = sorted(p.stem for p in (HERE / "parity").glob("*.md"))
-# the one heading the HTML names differently; its count is kept
-RENAMED = {"Final claims": "What the agent said"}
+# headings the page names differently; "Completed" is split into what passed and what failed
+RENAMED = {"Final claims": ("What it said",), "What the agent said": ("What it said",),
+           "Completed": ("What passed", "What failed")}
 INLINE = ("code", "strong")  # markup inside a line of text; every other tag ends a piece of text
-RAIL = "How strong is the evidence"
 
 
 class _Text(HTMLParser):
-    """The visible text of a page (not its style or title) and its section headings."""
+    """The visible text of a page (not its style, title or panel), block by block, and its section headings."""
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
-        self.parts, self.headings, self.skip, self.in_h2 = [], [], 0, False
+        self.blocks, self.headings, self.skip, self.in_h2 = [[]], [], 0, False
 
     def handle_starttag(self, tag, attrs):
-        self.skip += tag in ("style", "title")
+        classes = (dict(attrs).get("class") or "").split()
+        self.skip += tag in ("style", "title", "nav")
         self.in_h2 = tag == "h2"
-        self.parts.append("" if tag in INLINE else " ")
+        if {"tsec", "foot", "sky"} & set(classes):
+            self.blocks.append([])
+        self.blocks[-1].append("" if tag in INLINE else " ")
 
     def handle_endtag(self, tag):
-        self.skip -= tag in ("style", "title")
+        self.skip -= tag in ("style", "title", "nav")
         self.in_h2 = False
-        self.parts.append("" if tag in INLINE else " ")
+        self.blocks[-1].append("" if tag in INLINE else " ")
 
     def handle_data(self, data):
         if not self.skip:
-            self.parts.append(data)
+            self.blocks[-1].append(data)
             if self.in_h2:
                 self.headings.append(data)
 
@@ -55,9 +59,10 @@ def _norm(text):
 
 
 def page_text(page):
+    """(the text of each block, the headings)."""
     parser = _Text()
     parser.feed(page)
-    return _norm("".join(parser.parts)), [_norm(h) for h in parser.headings]
+    return [_norm("".join(block)) for block in parser.blocks], [_norm(h) for h in parser.headings]
 
 
 def _cells(row):
@@ -94,22 +99,31 @@ def expectations(md):
     return headings, units
 
 
+def _wanted(cell):
+    # the claims section's name in the Next line moved with its heading (SV-D10 follow-up)
+    cell = _norm(cell.replace("the Final claims row", "the What the agent said row"))
+    # the page shows the person's request whole where main cut it
+    if cell.startswith('You asked: "') and cell.endswith('..."'):
+        cell = cell.removesuffix('..."')
+    return cell
+
+
 def check_parity(md, page):
-    text, page_headings = page_text(page)
+    blocks, page_headings = page_text(page)
     headings, units = expectations(md)
-    want = [RENAMED.get(re.sub(r" \(\d+\)$", "", h), re.sub(r" \(\d+\)$", "", h)) + (
-        re.search(r" \(\d+\)$", h).group() if re.search(r" \(\d+\)$", h) else "") for h in headings]
-    # the page also prints the key to the levels beside the report; that is added, not instead of anything
     title = html.unescape(re.search(r"<title>(.*?)</title>", page).group(1))
-    assert [title] + [h for h in page_headings if h != RAIL] == want
-    at = 0
+    assert title == headings[0]
+    for heading in headings[1:]:
+        count = re.search(r" \((\d+)\)$", heading)
+        name = re.sub(r" \(\d+\)$", "", heading)
+        names = RENAMED.get(name, (name,))
+        found = [h for h in page_headings if re.sub(r" \([^()]*\)$", "", h) in names]
+        assert found, f"no heading for {heading!r}"
+        if count:
+            assert any(h.endswith((f"({count[1]})", f"of {count[1]})")) for h in found), heading
     for unit in units:
-        for cell in unit:
-            # the claims section's name in the Next line moved with its heading (SV-D10 follow-up)
-            cell = cell.replace("the Final claims row", "the What the agent said row")
-            found = text.find(_norm(cell), at)
-            assert found >= 0, f"missing from the page, in order: {cell!r}"
-            at = found + len(_norm(cell))
+        cells = [_wanted(cell) for cell in unit]
+        assert any(all(cell in block for cell in cells) for block in blocks), f"missing from the page: {unit!r}"
 
 
 @pytest.mark.parametrize("name", PARITY)

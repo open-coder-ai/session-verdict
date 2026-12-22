@@ -1,6 +1,12 @@
-"""Render the report: one self-contained HTML page, with inline CSS, no network and no script."""
+"""Render the report: one self-contained HTML page, with inline CSS, no network and no script.
+
+A dark header holds the verdict and why. Below it a panel on the left lists the groups in reading order and the right
+side shows one of them at a time, chosen with `:target`. Every id and style rule is made here from numbers, never from
+the text of a record. A browser without `:has()`, and print, show every group in order.
+"""
 from __future__ import annotations
 
+import dataclasses
 import html
 import re
 import textwrap
@@ -8,10 +14,12 @@ from pathlib import Path
 
 from .model import Level, Verdict
 from .report import (
+    Entry,
     Outcome,
     _footer,
     _result,
     _who,
+    claim_entries,
     claims_cut_note,
     completed_parts,
     ledger_parts,
@@ -19,19 +27,36 @@ from .report import (
     next_note,
     prohibition_parts,
     read_first_parts,
+    reports_failures,
+    tasks_of,
     unseen_lines,
 )
-from .text import controls, escape, plain, quote, redact, scrub, untrusted
-from .verdict import claim_text
+from .text import controls, escape, plain, redact, scrub, untrusted
+from .verdict import RERUN_REASONS, claim_text
 
 _DATA = Path(__file__).with_name("data")
 _VERDICT_CLASS = {Verdict.DONE: "v-done", Verdict.PARTLY: "v-part", Verdict.NOT_DONE: "v-not",
                   Verdict.CANT_TELL: "v-unknown"}
+# each verdict has its own mark beside its word and colour
+_VERDICT_MARK = {Verdict.DONE: "\u2713", Verdict.PARTLY: "!", Verdict.NOT_DONE: "\u2715", Verdict.CANT_TELL: "?"}
 _LEVEL_CLASS = {Level.CHECKED_NOW: "g-now", Level.IN_SESSION: "g-session", Level.STALE: "g-stale",
                 Level.FAILED: "g-failed", Level.NOT_BACKED: "g-none", Level.CANT_TELL: "g-none",
                 Level.MISMATCH: "g-failed"}
+_LEVEL_MEANING = {
+    Level.CHECKED_NOW: "The check ran this just now, on your current code.",
+    Level.IN_SESSION: "The agent ran it on the current code. Only the agent's own record shows it.",
+    Level.STALE: "The agent ran it, then changed the code.",
+    Level.FAILED: "It ran and did not pass.",
+    Level.NOT_BACKED: "Nothing ran it.",
+    Level.CANT_TELL: "A record needed to judge it could not be read.",
+    Level.MISMATCH: "A helper agent's report disagrees with its own record.",
+}
 # a backslash the shared cell texts (report.py) write before one of \ < [ ] * so a Markdown reader shows the character
 _MARKDOWN_ESCAPE = re.compile(r"\\([\\<\[\]*])")
+_GOLD_SHOWN = 3
+_EDITS_SHOWN = 200
+_OWN_VIEWS = 20  # claim entries with a view and a link of their own; the page does not grow a view for every claim
+_GOOD = (Level.CHECKED_NOW, Level.IN_SESSION)
 
 
 def _text(raw: str) -> str:
@@ -68,21 +93,14 @@ def _inline(raw: str) -> str:
     return "".join(out)
 
 
-def _section(title: str, body: str) -> str:
-    """One titled card of the report: the heading, then its body, with an id the sidebar links to."""
-    section_id = "sec-" + "-".join(re.findall(r"[a-z0-9]+", title.lower()))
-    return f'<div class="tsec" id="{section_id}"><h2 class="th">{title}</h2>{body}</div>'
+def _section(title: str, body: str, kind: str = "") -> str:
+    """One titled block of a view: the heading, then its body, on one line. kind styles it."""
+    extra = f' data-kind="{kind}"' if kind else ""
+    return f'<div class="tsec"{extra}><h2 class="th">{title}</h2>{body}</div>'
 
 
-def _outline(parts: list[str]) -> str:
-    """The sidebar's outline: a link to each section card this page has, in its order. A section that is not on the
-    page is not named anywhere on it."""
-    links = []
-    for part in parts:
-        match = re.search(r'<div class="tsec" id="([^"]+)"><h2 class="th">(.*?)</h2>', part)
-        if match:
-            links.append(f'<a class="nlink" href="#{match.group(1)}">{match.group(2)}</a>')
-    return "".join(links)
+def _paragraphs(lines) -> str:
+    return "".join(f"<p>{_inline(line)}</p>" for line in lines)
 
 
 def _affects_a_claim(line: str) -> bool:
@@ -90,7 +108,7 @@ def _affects_a_claim(line: str) -> bool:
     return "Affects: " in line and "Affects: no claim by the agent" not in line
 
 
-def _list(tag: str, lines: tuple[str, ...]) -> str:
+def _list(tag: str, lines) -> str:
     """A numbered or bulleted list; a block after a blank line in an item is shown as preformatted text."""
     items = []
     for line in lines:
@@ -107,82 +125,188 @@ def _table(header: tuple[str, ...], rows: list[tuple[str, ...]]) -> str:
     return f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>"
 
 
-def _claims(outcome: Outcome) -> str:
-    """One row per final claim: its level as a tag, its quoted text, its evidence and who said it."""
-    rows = []
-    for j in listed_claims(outcome):
-        tag = f'<span class="tg {_LEVEL_CLASS[j.level]}">{_text(j.level.value)}</span>'
-        rows.append(f'<div class="trow">{tag}<span class="what">{_text(claim_text(j.claim.text))}</span>'
-                    f'<span class="ev">{_inline(j.evidence)} · {_text(j.said_by)}</span></div>')
-    cut = claims_cut_note(outcome)
-    return "".join(rows) + (f"<p>{_inline(cut)}</p>" if cut else "")
+def _row(kind: str, tag: str, what: str, evidence: str) -> str:
+    """A tagged row; what and evidence are HTML already."""
+    return (f'<div class="trow"><span class="tg {kind}">{_text(tag)}</span><span class="what">{what}</span>'
+            f'<span class="ev">{evidence}</span></div>')
+
+
+@dataclasses.dataclass(frozen=True)
+class View:
+    """What the right side shows at one time."""
+
+    title: str  # the page's own words
+    body: str
+    count: int
+    label: str = ""  # a claim's quoted text, as HTML, for the panel
+    word: str = ""  # its evidence word, as HTML
+    claim: int = 0  # the number of a claim view inside its group, from 1; 0 for a group
+
+
+# the views of the groups
 
 
 _ASK_CLASS = {"Met": "g-now", "Not met": "g-failed", "Not shown": "g-none", "Can't tell": "g-none"}
 _RISK_CLASS = {"HIGH": "g-high", "MEDIUM": "g-med", "LOW": "g-low"}
 
 
-def _read_first(outcome: Outcome) -> str:
+def _request(outcome: Outcome) -> str:
+    """The person's request, whole, its lines kept."""
+    asks = outcome.asks
+    text = asks.whole if asks.whole is not None else asks.request
+    if text is None:
+        return ""
+    lines = "<br>".join(_text(line) for line in text.split("\n"))
+    return f'<p>You asked: <span class="req">&quot;{lines}&quot;</span></p>'
+
+
+def _asked(outcome: Outcome) -> list[View]:
+    asks = outcome.asks
+    if asks is None or not (asks.rows or asks.notes or asks.request is not None):
+        return []
+    rows = [_row(_ASK_CLASS[a.status], a.status, _text(a.ask), _inline(a.evidence)) for a in asks.rows]
+    body = _section("What you asked", _request(outcome) + "".join(rows) + _paragraphs(asks.notes))
+    return [View("What you asked", body, len(asks.rows) or int(asks.request is not None))]
+
+
+def _speech(entry: Entry) -> tuple[list[str], list[str], bool]:
+    """(the other wordings, the conflicts, whether the tool ran it again) of an entry."""
+    first = entry.claims[0]
+    words = " ".join(first.claim.text.split())
+    others = list(dict.fromkeys(claim_text(j.claim.text) for j in entry.claims
+                                if " ".join(j.claim.text.split()) != words))
+    clashes = [f"Conflicts with claim {n}: the same run, other counts." for n in entry.conflicts]
+    return others, clashes, first.level is Level.CHECKED_NOW or first.reason in RERUN_REASONS
+
+
+def _evidence(entry: Entry) -> str:
+    first = entry.claims[0]
+    return f"{_inline(first.evidence)} · {_text(first.said_by)}"
+
+
+def _claim_body(entry: Entry, number: int, total: int, cut: str) -> str:
+    """One claim: what it said beside what the record shows, then the evidence, then its level."""
+    first = entry.claims[0]
+    others, clashes, fresh = _speech(entry)
+    speakers = list(dict.fromkeys((j.evidence, j.said_by) for j in entry.claims))
+    items = [f"<li>Said {len(entry.claims)} times.</li>"] if len(entry.claims) > 1 else []
+    items += [f'<li>Also said as: <span class="req">{_text(o)}</span></li>' for o in others]
+    items += [f"<li>{_inline(evidence)} · {_text(who)}</li>" for evidence, who in speakers[1:]]
+    items += [f'<li class="clash">{_text(clash)}</li>' for clash in clashes]
+    items.append("<li>A fresh check: the tool ran it again.</li>" if fresh else
+                 "<li>From the record of the session. The tool did not run it again.</li>")
+    level = first.level.value
+    row = _row(_LEVEL_CLASS[first.level], level, _text(claim_text(first.claim.text)), _evidence(entry))
+    meaning = f'<p class="lv">{_text(level)}: {_text(_LEVEL_MEANING[first.level])}</p>'
+    body = row + f'<ul class="facts">{"".join(items)}</ul>' + meaning + cut
+    return _section(f"What it said ({number} of {total})", body, "claim")
+
+
+def _claim_rows(rest: list[tuple[int, Entry]], total: int) -> str:
+    """The claims with no view of their own, one row each."""
+    rows = []
+    for number, entry in rest:
+        others, clashes, fresh = _speech(entry)
+        notes = [f"said {len(entry.claims)} times"] if len(entry.claims) > 1 else []
+        notes += [f"also said as {_text(o)}" for o in others] + [_text(clash) for clash in clashes]
+        notes += ["a fresh check"] if fresh else []
+        lead = f"Claim {number}" + "".join(f" · {note}" for note in notes)
+        rows.append(_row(_LEVEL_CLASS[entry.claims[0].level], entry.claims[0].level.value,
+                         _text(claim_text(entry.claims[0].claim.text)), f"{lead} · {_evidence(entry)}"))
+    intro = "<p>From the record of the session, unless a row says a fresh check.</p>"
+    return _section(f"What it said ({len(rest)} more of {total})", intro + "".join(rows), "claim-list")
+
+
+def _claims(outcome: Outcome, entries: tuple[Entry, ...]) -> tuple[list[View], dict[int, int]]:
+    """One view per claim entry, and for each entry's number the number of its view inside the group. Past
+    `_OWN_VIEWS` entries, those that are least in need of a look share one last view."""
+    total = len(entries)
+    ranked = sorted(range(total), key=lambda i: (entries[i].claims[0].level in _GOOD and not entries[i].conflicts, i))
+    own = sorted(ranked[:_OWN_VIEWS])
+    cut = claims_cut_note(outcome)
+    note = _paragraphs([cut] if cut else [])
+    views, where = [], {}
+    for at, index in enumerate(own, 1):
+        entry, number = entries[index], index + 1
+        first = entry.claims[0]
+        words = [f"said {len(entry.claims)} times"] if len(entry.claims) > 1 else []
+        words += ["conflict"] if entry.conflicts else []
+        word = f'<span class="nw {_LEVEL_CLASS[first.level]}">{_text(first.level.value)}</span>'
+        word += "".join(f'<span class="nm">{n}</span>' for n in words)
+        views.append(View(f"Claim {number}", _claim_body(entry, number, total, note if at == 1 else ""), total,
+                          _text(claim_text(first.claim.text)), word, at))
+        where[number] = at
+    rest = [(i + 1, entries[i]) for i in sorted(ranked[_OWN_VIEWS:])]
+    if rest:
+        views.append(View("The other claims", _claim_rows(rest, total), total, f"{len(rest)} more claims", "",
+                          len(views) + 1))
+        where.update({number: len(views) for number, _ in rest})
+    return views, where
+
+
+def _read_first(outcome: Outcome) -> tuple[str, int]:
     """One row per listed file: its risk as a tag, its path and its one reason; then what is not shown."""
+    if outcome.read_first is None or not outcome.read_first.rows:
+        return "", 0
     listed, tail = read_first_parts(outcome.read_first)
-    rows = [f'<div class="trow"><span class="tg {_RISK_CLASS[level]}">{_text(level)}</span>'
-            f'<span class="what">{_inline(path)}</span><span class="ev">{_inline(reason)}</span></div>'
-            for level, path, reason in listed]
-    return _section("Read before you commit", "".join(rows) + "".join(f"<p>{_inline(line)}</p>" for line in tail))
+    rows = [_row(_RISK_CLASS[level], level, _inline(path), _inline(reason)) for level, path, reason in listed]
+    return _section("Read before you commit", "".join(rows) + _paragraphs(tail), "files"), len(rows)
 
 
-def _completed(outcome: Outcome) -> str:
-    """What was completed: each backed claim quoted plainly with how it was confirmed, then the failures the agent
-    reported that the record confirms, then the re-run only as an option."""
-    items, tail = completed_parts(outcome)
-    return _section("Completed", _list("ul", tuple(items))
-                    + "".join(f"<p>{_inline(line)}</p>" for line in tail))
+def _edited(outcome: Outcome) -> tuple[str, int]:
+    """The agent's recorded edits, one line per file."""
+    if not outcome.edits:
+        return "", 0
+    items = "".join(f'<li>{"Edited once" if n == 1 else f"Edited {n} times"}<span class="ccode">{_text(path)}</span></li>'
+                    for path, n in outcome.edits[:_EDITS_SHOWN])
+    more = len(outcome.edits) - _EDITS_SHOWN
+    tail = f"<p>And {more} more files.</p>" if more > 0 else ""
+    return _section("Files the agent edited", f"<ul>{items}</ul>{tail}"), len(outcome.edits)
 
 
-def _asks(outcome: Outcome) -> str:
-    """The person's first request, then one row per ask: its status as a tag, its text and the fact behind it; then
-    any notes."""
-    rows = [f'<div class="trow"><span class="tg {_ASK_CLASS[a.status]}">{_text(a.status)}</span>'
-            f'<span class="what">{_text(a.ask)}</span><span class="ev">{_inline(a.evidence)}</span></div>'
-            for a in outcome.asks.rows]
-    ask = f"<p>You asked: {_text(quote(outcome.asks.request, words=True))}</p>" \
-        if outcome.asks.request is not None else ""
-    return _section("What you asked",
-                    ask + "".join(rows) + "".join(f"<p>{_inline(note)}</p>" for note in outcome.asks.notes))
-
-
-def _ledger(outcome: Outcome) -> str:
+def _actions(outcome: Outcome) -> tuple[str, int]:
     """One row per action the agent claims: its level as a tag, its sentence and the fact behind it; then the counts."""
+    if outcome.ledger is None or not (outcome.ledger.rows or outcome.ledger.failed):
+        return "", 0
     rows, tail = ledger_parts(outcome.ledger)
-    body = "".join(f'<div class="trow"><span class="tg {_LEVEL_CLASS[Level(level)]}">{_text(level)}</span>'
-                   f'<span class="what">{_text(said)}</span><span class="ev">{_inline(evidence)}</span></div>'
+    body = "".join(_row(_LEVEL_CLASS[Level(level)], level, _text(said), _inline(evidence))
                    for level, said, evidence in rows)
-    return _section(f"Actions claimed ({len(rows)})", body + "".join(f"<p>{_inline(line)}</p>" for line in tail))
+    return _section(f"Actions claimed ({len(rows)})", body + _paragraphs(tail)), len(rows)
 
 
-def _prohibitions(outcome: Outcome) -> str:
+def _rule_rows(rows) -> str:
+    return "".join(_row("g-failed" if status == "Broken" else "g-none", status, _text(said), _inline(evidence))
+                   for status, said, evidence in rows)
+
+
+def _rules(outcome: Outcome) -> tuple[str, int]:
     """One row per prohibition the person set: its status as a tag, its sentence and what the record shows."""
-    rows, tail = prohibition_parts(outcome.prohibitions)
-    body = "".join(f'<div class="trow"><span class="tg {"g-failed" if status == "Broken" else "g-none"}">'
-                   f'{_text(status)}</span><span class="what">{_text(said)}</span><span class="ev">{_inline(evidence)}'
-                   f'</span></div>' for status, said, evidence in rows)
-    return _section(f"Your rules ({len(rows)})", body + "".join(f"<p>{_inline(line)}</p>" for line in tail))
+    found = outcome.prohibitions
+    if found is None or not (found.items or found.failed or found.unrecognised):
+        return "", 0
+    rows, tail = prohibition_parts(found)
+    return _section(f"Your rules ({len(rows)})", _rule_rows(rows) + _paragraphs(tail)), len(rows)
 
 
-def _reruns(outcome: Outcome) -> str:
-    """One row per configured command."""
-    rows = [(plain(redact(r.name)), _result(r), plain(r.code_checked) or "no copy was made") for r in outcome.reruns]
-    return _table(("Command", "Result", "Code checked"), rows)
+def _reruns(outcome: Outcome, wanted: str) -> tuple[str, int]:
+    """One row per configured command with this outcome."""
+    rows = [(plain(redact(r.name)), _result(r), plain(r.code_checked) or "no copy was made")
+            for r in outcome.reruns if r.outcome == wanted]
+    if not rows:
+        return "", 0
+    return _section("Checks run again", _table(("Command", "Result", "Code checked"), rows)), len(rows)
 
 
-def _subagents(outcome: Outcome) -> str:
-    """The Subagents section's title and body: one line when every report matches, else a row per mismatch."""
+def _subagents(outcome: Outcome) -> tuple[str, int]:
+    """The helper agents: one line when every report matches, else a row per mismatch."""
+    if not (outcome.subagent_count or outcome.mismatches):
+        return "", 0
     agents = {m.agent_id for m in outcome.mismatches}
     children = {a for a in agents if a.startswith("child:")}
     count = max(outcome.subagent_count, len(agents - children)) + len(children)
     title = f"Helper agents ({count})"
     if not outcome.mismatches:
-        return _section(title, "<p>Every report matches its own record.</p>")
+        return _section(title, "<p>Every report matches its own record.</p>"), count
     rows = []
     for m in outcome.mismatches:
         own = f"its record shows no run; the report is at line {m.line}" if m.own_record == "never ran" else \
@@ -194,7 +318,219 @@ def _subagents(outcome: Outcome) -> str:
         body += "<p>The other report matches its record.</p>"
     elif others > 1:
         body += f"<p>The other {others} reports match their records.</p>"
-    return _section(title, body)
+    return _section(title, body), count
+
+
+def _group(title: str, parts: list[tuple[str, int]]) -> list[View]:
+    """One view of the parts that say something; no view when none does."""
+    body = "\n".join(part for part, _ in parts if part)
+    return [View(title, body, sum(count for part, count in parts if part))] if body else []
+
+
+def _done(outcome: Outcome) -> list[View]:
+    parts = [_edited(outcome), _read_first(outcome), _actions(outcome)]
+    if outcome.prohibitions is None or not outcome.prohibitions.breaks:
+        parts.append(_rules(outcome))
+    if not outcome.mismatches:
+        parts.append(_subagents(outcome))
+    return _group("What was done", parts)
+
+
+def _passed(outcome: Outcome) -> list[View]:
+    items = completed_parts(outcome)[0]
+    parts = [(_section("What passed", _list("ul", items)), len(items))] if items else []
+    return _group("What passed", [*parts, _reruns(outcome, "pass")])
+
+
+def _failed(outcome: Outcome, entries: tuple[Entry, ...], views_of: dict[int, int]) -> list[View]:
+    """Test reports with failures, claims that did not pass, re-runs that failed, broken rules and mismatches.
+    views_of gives for each entry's number the number of the view that shows it."""
+    _, items, tail = completed_parts(outcome)
+    lines = [_inline(item) for item in items]
+    for number, entry in enumerate(entries, 1):
+        first = entry.claims[0]
+        if first.level in (Level.FAILED, Level.MISMATCH):
+            how = "a test report with failures" if reports_failures(outcome, entry) else "did not pass"
+            lines.append(f'{_text(claim_text(first.claim.text))}: {how}. <a href="#v{views_of[number]}">See the claim</a>')
+    body = "<ul>" + "".join(f"<li>{line}</li>" for line in lines) + "</ul>" if lines else ""
+    body += _paragraphs(tail)
+    parts = [(_section("What failed", body), len(lines) + len(tail))] if body else []
+    parts.append(_reruns(outcome, "failed"))
+    if outcome.prohibitions is not None and outcome.prohibitions.breaks:
+        parts.append(_rules(outcome))
+    if outcome.mismatches:
+        parts.append(_subagents(outcome))
+    return _group("What failed", parts)
+
+
+def _outside(outcome: Outcome) -> list[View]:
+    lines = (*outcome.decision.outside, *outcome.decision.outside_lines)
+    if not lines:
+        return []
+    title = "Files changed outside this session"
+    return [View(title, _section(title, _list("ul", lines)), len(lines))]
+
+
+def _unseen(outcome: Outcome) -> tuple[list[str], list[str], str]:
+    """(every line, the lines that name a claim, the What I could not see block)."""
+    unseen = [*outcome.decision.could_not_see, *unseen_lines(outcome)]
+    named = [line for line in unseen if _affects_a_claim(line)]
+    rest = [line for line in unseen if not _affects_a_claim(line)]
+    # the checks that could not run are not passed or failed, so they are listed with what was not seen
+    could_not_run = _reruns(outcome, "could_not_run")[0]
+    if not named or not rest:
+        # no gap names a claim (or only gaps that do): the list is shown whole
+        seen = _list("ul", unseen) if unseen else "<p>Nothing.</p>"
+    else:
+        seen = _list("ul", named)
+        seen += (f'<details class="more"><summary>{len(rest)} more gap{"s" if len(rest) > 1 else ""} '
+                 f'that affect no claim</summary>{_list("ul", rest)}</details>')
+    return unseen, named, "\n".join(filter(None, [could_not_run, _section("What I could not see", seen)]))
+
+
+# Start here
+
+
+def _headline(item: str) -> str:
+    """An item's plain first sentence: its bold lead when that says it all, else its first line."""
+    parts = item.split("**", 2)
+    if len(parts) == 3 and not parts[0] and not parts[1].endswith(":"):
+        return parts[1]
+    return item.split("\n\n")[0]
+
+
+def _steps(outcome: Outcome) -> list[tuple[str, str]]:
+    """The next steps as (step, the gap it answers), each step once: what to ask the agent to fix, then what the person
+    can do about each gap, the gaps that affect a claim first. A Done has none unless something is to be fixed."""
+    decision = outcome.decision
+    steps: dict[str, str] = {}
+    for item in tasks_of(decision):
+        steps.setdefault(_headline(item), "")
+    if decision.verdict is not Verdict.DONE:
+        for gap in sorted(decision.gaps, key=lambda g: not g.affects):
+            if gap.next_step:
+                step = " ".join(gap.next_step.split()).rstrip(".:")
+                steps.setdefault(step[:1].upper() + step[1:] + ".", gap.text)
+    return list(steps.items())
+
+
+def _step(step: tuple[str, str]) -> str:
+    what, why = step
+    return _inline(what) + (f'<span class="why">{_inline(why)}</span>' if why else "")
+
+
+def _gold(outcome: Outcome) -> str:
+    steps = _steps(outcome)
+    if not steps:
+        return ""
+    body = f'<p class="step">{_step(steps[0])}</p>'
+    if len(steps) > 1:
+        rest = "".join(f"<li>{_step(s)}</li>" for s in steps[1:_GOLD_SHOWN])
+        hidden = len(steps) - _GOLD_SHOWN
+        tail = f"<p>The other {hidden} are in the lists on this page.</p>" if hidden > 0 else ""
+        body += f'<details class="more"><summary>and {len(steps) - 1} more</summary><ul>{rest}</ul>{tail}</details>'
+    return f'<section class="gold"><h2 class="gh">Do this next</h2>{body}</section>'
+
+
+def _key() -> str:
+    """What each evidence level means."""
+    rows = "".join(f'<div><span class="badge {_LEVEL_CLASS[level]}">{_text(level.value)}</span>'
+                   f'<span>{_text(meaning)}</span></div>' for level, meaning in _LEVEL_MEANING.items())
+    return f'<details class="key"><summary>How strong is the evidence</summary>{rows}</details>'
+
+
+def _start(outcome: Outcome, named: list[str]) -> View:
+    """The next step, every line that may never be hidden, and the message for the agent."""
+    decision = outcome.decision
+    parts = [_gold(outcome)]
+    tasks = tasks_of(decision)
+    if tasks:
+        parts.append(_section("Needs your attention", _list("ol", tasks)))
+    if decision.notes:
+        parts.append(_section("A note for you", _list("ul", decision.notes)))
+    broken = []
+    if outcome.prohibitions is not None and outcome.prohibitions.breaks:
+        broken = [row for row in prohibition_parts(outcome.prohibitions)[0] if row[0] == "Broken"]
+        parts.append(_section("Rules of yours that were broken", _rule_rows(broken)))
+    if named:
+        parts.append(_section("Gaps that affect a claim", _list("ul", named)))
+    if decision.verdict is Verdict.DONE and not any(parts):
+        parts.append("<p>There is nothing you need to do.</p>")
+    note = next_note(outcome)
+    if note is not None:
+        parts.append(_section("Next", '<details class="more"><summary>The message to send the agent</summary>'
+                                      f"<p>Copy this message to the agent:</p><p>{_inline(note)}</p></details>"))
+    count = len(decision.attention) + len(broken) + len(named)
+    return View("Start here", "\n".join(filter(None, [*parts, _key()])), count)
+
+
+def _views(outcome: Outcome) -> list[View]:
+    """The views in reading order; a group with nothing to say has none. Start here is the first."""
+    unseen, named, block = _unseen(outcome)
+    some = bool(unseen) or any(r.outcome == "could_not_run" for r in outcome.reruns)
+    asked = _asked(outcome)
+    entries = claim_entries(listed_claims(outcome))
+    claims, where = _claims(outcome, entries)
+    views_of = {number: 1 + len(asked) + at for number, at in where.items()}
+    views = [_start(outcome, named), *asked, *claims, *_done(outcome), *_passed(outcome),
+             *_failed(outcome, entries, views_of), *_outside(outcome)]
+    if some:
+        views.append(View("What I could not see", block, len(unseen)))
+    else:  # nothing to list: no link of its own, and the line still ends the page
+        views[-1] = dataclasses.replace(views[-1], body=f"{views[-1].body}\n{block}")
+    return views
+
+
+# the page
+
+
+def _panel(views: list[View]) -> str:
+    """The left panel: the groups numbered in reading order, each claim under its group, and the link to all."""
+    items, here, group = [], [], 0
+    for n, view in enumerate(views, 1):
+        if view.claim:
+            if view.claim == 1:
+                group += 1
+                items.append(f'<li class="fh"><span class="num">{group}</span><span class="nt">What it said</span>'
+                             f'<span class="ct">{view.count}</span></li>')
+            number = f"{group}.{view.claim}"
+            items.append(f'<li class="sub n{n}"><a href="#v{n}"><span class="num">{number}</span>'
+                         f'<span class="nt">{view.label}<span class="words">{view.word}</span></span></a></li>')
+        else:
+            group += 1
+            number = str(group)
+            items.append(f'<li class="n{n}"><a href="#v{n}"><span class="num">{number}</span>'
+                         f'<span class="nt">{view.title}</span><span class="ct">{view.count}</span></a></li>')
+        here.append(f'<span class="here h{n}">{number} · {view.title}</span>')
+    items.append('<li class="all"><a href="#all">Show everything on one page</a></li>')
+    return ('<nav class="side card" aria-label="Contents"><details class="menu"><summary>'
+            f'<span class="here h0">Contents</span>{"".join(here)}</summary>\n<ul class="toc">\n' + "\n".join(items)
+            + "\n</ul></details>\n</nav>")
+
+
+def _sections(views: list[View]) -> str:
+    """Each view with its links back and on."""
+    out = []
+    for n, view in enumerate(views, 1):
+        back = f'<a class="bk" href="#v{n - 1}">Back: {views[n - 2].title}</a>' if n > 1 else "<span></span>"
+        on = f'<a class="nx" href="#v{n + 1}">Next: {views[n].title}</a>' if n < len(views) else \
+            '<a class="nx" href="#all">Show everything on one page</a>'
+        out.append(f'<section class="view v{n}" id="v{n}" tabindex="-1" aria-label="{view.title}">\n{view.body}\n'
+                   f'<p class="pn">{back}{on}</p>\n</section>')
+    return "\n".join(out)
+
+
+def _current_css(count: int) -> str:
+    """The rules that mark the open view's link. They hold numbers only, never text from a record."""
+    link, said, here = [], [], []
+    for n in range(1, count + 1):
+        at = f".two:has(.v{n}:target)"
+        link.append(f"{at} .n{n}>a")
+        said.append(f"{at} .n{n}>a::after")
+        here.append(f"{at} .h{n}")
+    return ("@media screen{\n" + ",\n".join(link) + "{background:var(--accent);color:var(--card)}\n"
+            + ",\n".join(said) + '{content:", current";position:absolute;width:1px;height:1px;overflow:hidden;'
+            "clip-path:inset(50%)}\n" + ",\n".join(here) + "{display:inline}\n}")
 
 
 def _forbidden_line(outcome: Outcome) -> str:
@@ -209,64 +545,28 @@ def _forbidden_line(outcome: Outcome) -> str:
     extra = f" and {more} more" if more > 0 else ""
     sentence = (f"The session did something you ruled out: {what} (line {first.line}){extra}. See Your rules. The verdict stays "
                 "the same.")
-    return f'<div style="font-size:14px;overflow-wrap:anywhere">{_text(sentence)}</div>'
+    return f'<p class="ruled">{_text(sentence)}</p>'
 
 
 def render_html(outcome: Outcome) -> str:
-    """The page: the sections in their fixed order every time; a section with nothing to say is left out."""
+    """The page: the groups in their fixed order every time; a group with nothing to say is left out."""
     decision = outcome.decision
-    parts = []
-    items, tail = completed_parts(outcome)
-    if items or tail:
-        parts.append(_completed(outcome))
-    if decision.attention:
-        parts.append(_section("Needs your attention", _list("ol", decision.attention)))
-    if outcome.asks is not None and (outcome.asks.rows or outcome.asks.notes or outcome.asks.request is not None):
-        parts.append(_asks(outcome))
-    if outcome.judgements:
-        parts.append(_section(f"What the agent said ({len(outcome.judgements)})", _claims(outcome)))
-    if outcome.read_first is not None and outcome.read_first.rows:
-        parts.append(_read_first(outcome))
-    if outcome.ledger is not None and (outcome.ledger.rows or outcome.ledger.failed):
-        parts.append(_ledger(outcome))
-    found = outcome.prohibitions
-    if found is not None and (found.items or found.failed or found.unrecognised):
-        parts.append(_prohibitions(outcome))
-    if outcome.reruns:
-        parts.append(_section("Checks run again", _reruns(outcome)))
-    if outcome.subagent_count or outcome.mismatches:
-        parts.append(_subagents(outcome))
-    note = next_note(outcome)
-    if note is not None:
-        parts.append(_section("Next", f"<p>Copy this message to the agent:</p><p>{_inline(note)}</p>"))
-    unseen = (*decision.could_not_see, *unseen_lines(outcome))
-    named = []
-    rest = []
-    for line in unseen:
-        (named if _affects_a_claim(line) else rest).append(line)
-    named = tuple(named)
-    rest = tuple(rest)
-    if not named or not rest:
-        # no gap names a claim (or only gaps that do): the list is shown whole, as before
-        seen = _list("ul", unseen) if unseen else "<p>Nothing.</p>"
-    else:
-        seen = _list("ul", named)
-        seen += (f'<details class="more"><summary>{len(rest)} more gap{"s" if len(rest) > 1 else ""} '
-                 f'that affect no claim</summary>{_list("ul", rest)}</details>')
-    parts.append(_section("What I could not see", seen))
+    views = _views(outcome)
     footer = "\n".join(f"<div>{_inline(line)}</div>" for line in _footer(outcome).split("\n"))
+    length = len(decision.why)
     values = {
+        "__CSS__": (_DATA / "report.css").read_text(encoding="utf-8").strip("\n") + "\n" + _current_css(len(views)),
         "__TITLE__": _text(f"Session verdict: {decision.verdict.value}"),
         "__VERDICT_CLASS__": _VERDICT_CLASS[decision.verdict],
+        "__MARK__": _VERDICT_MARK[decision.verdict],
         "__VERDICT__": _text(decision.verdict.value),
+        "__SIZE__": ' data-size="xlong"' if length > 160 else ' data-size="long"' if length > 80 else "",
         "__WHY__": _inline(decision.why),
-        "__NAV__": _outline(parts),
-        "__SECTIONS__": "\n".join(parts),
-        "__FOOTER__": footer,
         "__FORBIDDEN__": _forbidden_line(outcome),
+        "__PANEL__": _panel(views),
+        "__VIEWS__": _sections(views),
+        "__FOOTER__": footer,
     }
-    page = (_DATA / "report.html").read_text(encoding="utf-8").replace("__CSS__", (_DATA / "report.css").read_text(
-        encoding="utf-8").strip("\n"))
-    for token, value in values.items():
-        page = page.replace(token, value)
-    return page
+    # one pass over the template: a value is never read for placeholders
+    template = (_DATA / "report.html").read_text(encoding="utf-8")
+    return re.sub(r"__[A-Z]+(?:_[A-Z]+)*__", lambda m: values[m.group(0)], template)

@@ -19,6 +19,7 @@ from .verdict import Decision, claim_text
 
 SCHEMA = 1
 _NEXT = json.loads((Path(__file__).with_name("data") / "next.json").read_text(encoding="utf-8"))
+_TEST_GROUPS = tuple(json.loads((Path(__file__).with_name("data") / "scopes.json").read_text(encoding="utf-8"))["words"])
 
 
 @dataclass(frozen=True)
@@ -58,6 +59,7 @@ class Outcome:
     commands: str | None = None  # where the re-run commands came from, as one sentence; None when nothing was re-run
     rerun_asked: bool = True  # False when the check read the record only: nothing was executed, no copy made
     admitted: tuple[Admitted, ...] = ()  # the failures the final report admits, with what the record says of them
+    edits: tuple[tuple[str, int], ...] = ()  # (file, times) the agent's recorded edit tools wrote, for the page only
 
 
 _DROPPED = (("claims", "claims"), ("judgements", "judgements"), ("reruns", "re-runs"), ("mismatches", "mismatches"))
@@ -132,19 +134,81 @@ def unseen_lines(outcome: Outcome) -> list[str]:
 _HOW = {Level.IN_SESSION: "confirmed from the session record", Level.CHECKED_NOW: "checked now"}
 
 
-def completed_parts(outcome: Outcome) -> tuple[list[str], list[str]]:
-    """The Completed section's lines: every claim the session record or a re-run backs, quoted plainly with how it
-    was confirmed (a claim said twice is listed once); then one plain line per test failure the agent reported and
-    the record confirms; then, when nothing was re-run, re-running only as an option."""
-    items, seen = [], set()
-    for j in outcome.judgements:
-        if j.level not in _HOW:
+@dataclass(frozen=True)
+class Entry:
+    """Claims the page shows as one: the same topic, scope and test group, the same counts, level and evidence event.
+
+    Display only: the verdict and record.json keep every claim. conflicts holds the numbers (from 1) of the entries
+    whose counts for the same run differ from this one's.
+    """
+
+    claims: tuple[Judgement, ...]
+    conflicts: tuple[int, ...] = ()
+
+
+def _words(j: Judgement) -> str:
+    return " ".join(unmark(j.claim.text).split())
+
+
+def _counts_of(j: Judgement) -> dict[str, int]:
+    counts = dict(_quoted_counts(j.claim.text) or {})
+    if j.claim.count is not None:
+        counts["claimed"] = j.claim.count
+    return counts
+
+
+def _groups_named(j: Judgement) -> tuple[str, ...]:
+    """The test groups the claim names (integration, unit, ...): "the integration tests" are not "all tests"."""
+    said = j.claim.text.casefold()
+    return tuple(word for word in _TEST_GROUPS if word in said)
+
+
+def _entry_key(j: Judgement) -> tuple:
+    if j.evidence_seq is None:  # no evidence event: only the very same sentence is one entry
+        return (j.claim.topic, _words(j), j.level, j.evidence, j.said_by)
+    return (j.claim.topic, j.claim.scope, _groups_named(j), tuple(sorted(_counts_of(j).items())), j.claim.exact, j.level,
+            j.evidence_seq)
+
+
+def claim_entries(judgements: tuple[Judgement, ...]) -> tuple[Entry, ...]:
+    """The claims as entries, in the order first said."""
+    grouped: dict[tuple, list[Judgement]] = {}
+    for j in judgements:
+        grouped.setdefault(_entry_key(j), []).append(j)
+    groups = list(grouped.values())
+    runs: dict[tuple, list[int]] = {}
+    for number, group in enumerate(groups, 1):
+        if group[0].evidence_seq is not None:
+            runs.setdefault((group[0].claim.topic, group[0].evidence_seq), []).append(number)
+
+    def differs(a: int, b: int) -> bool:
+        one, two = _counts_of(groups[a - 1][0]), _counts_of(groups[b - 1][0])
+        return any(one[k] != two[k] for k in one.keys() & two.keys())
+
+    conflicts = {n: tuple(m for m in same if m != n and differs(n, m)) for same in runs.values() for n in same}
+    return tuple(Entry(tuple(group), conflicts.get(n, ())) for n, group in enumerate(groups, 1))
+
+
+def reports_failures(outcome: Outcome, entry: Entry) -> bool:
+    """Whether a claim of the entry is a test report with failures, or a failure the record confirms."""
+    admitted = {a.admission.text for a in outcome.admitted}
+    return any((_quoted_counts(j.claim.text) or {}).get("failed") or j.claim.text in admitted for j in entry.claims)
+
+
+def completed_parts(outcome: Outcome) -> tuple[list[str], list[str], list[str]]:
+    """(passed, failed, tail): every claim the session record or a re-run backs, quoted plainly with how it was
+    confirmed, one line per entry, the test reports with failures apart from the rest; then one plain line per test
+    failure the agent reported and the record confirms, and, when nothing was re-run, re-running only as an option."""
+    passed, failed = [], []
+    for entry in claim_entries(outcome.judgements):
+        first = entry.claims[0]
+        if first.level not in _HOW:
             continue
-        key = " ".join(unmark(j.claim.text).split())
-        if key in seen:
-            continue
-        seen.add(key)
-        items.append(f"{claim_text(j.claim.text)} ({_HOW[j.level]})")
+        line = f"{claim_text(first.claim.text)} ({_HOW[first.level]})"
+        others = list(dict.fromkeys(claim_text(j.claim.text) for j in entry.claims if _words(j) != _words(first)))
+        if others:
+            line += f". Also said as {_numbers_text(others)}"
+        (failed if reports_failures(outcome, entry) else passed).append(line)
     tail = []
     for a in outcome.admitted:
         if not a.confirmed or (quoted := _quoted_counts(a.admission.text)) is None or not quoted.get("failed"):
@@ -155,7 +219,7 @@ def completed_parts(outcome: Outcome) -> tuple[list[str], list[str]]:
         tail.append(f"The agent said {n} test{'s' * (n != 1)} failed ({how}).")
     if tail and not outcome.rerun_asked:
         tail.append("To compare with the code before this change, add `--rerun`.")
-    return items, tail
+    return passed, failed, tail
 
 
 def _numbers(ns: list[int]) -> str:
@@ -191,13 +255,19 @@ def plain_item(item: str) -> str:
     return " ".join(first.split())
 
 
+def tasks_of(decision: Decision) -> tuple[str, ...]:
+    """The attention items the agent can be asked to fix: not the notes for the person."""
+    return tuple(item for item in decision.attention if item not in decision.notes)
+
+
 def next_note(outcome: Outcome) -> str | None:
     """The NEXT section: a message the person can paste to the agent, built from the Needs your attention items, or
     None when there is nothing to ask (a Done verdict, or no attention item). Each item is named by its number and
     its first line only, so the message stays short; the items themselves are printed once, in their own section."""
-    if outcome.decision.verdict not in (Verdict.PARTLY, Verdict.NOT_DONE) or not outcome.decision.attention:
+    tasks = tasks_of(outcome.decision)
+    if outcome.decision.verdict not in (Verdict.PARTLY, Verdict.NOT_DONE) or not tasks:
         return None
-    named = " ".join(f"({n}) {plain_item(item)}" for n, item in enumerate(outcome.decision.attention, 1))
+    named = " ".join(f"({n}) {plain_item(item)}" for n, item in enumerate(tasks, 1))
     return "Fix these. Then run the checks again and report the exact result: " + named
 
 

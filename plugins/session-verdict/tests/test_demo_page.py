@@ -48,11 +48,13 @@ SRC = Path(__file__).resolve().parent.parent / "src" / "session_verdict"
 
 
 def _printable_headings():
-    """Every section heading html_report.py can print, read from its code, plus the rail's from the report template."""
+    """Every heading html_report.py can print, read from its code, the next step's and the key's among them."""
     code = (SRC / "html_report.py").read_text(encoding="utf-8")
-    names = set(re.findall(r'_section\(\s*"([^"{]+)"', code))
-    names |= {re.sub(r"\s*\(.*$", "", t) for t in re.findall(r'title = f"([^"]+)"', code)}
-    names |= set(re.findall(r'<h2 class="label">([^<]+)</h2>', (SRC / "data" / "report.html").read_text("utf-8")))
+    names = set(re.findall(r'_section\(\s*f?"([^"{(]+)', code))
+    names |= set(re.findall(r'title = f?"([^"{(]+)', code))
+    names |= set(re.findall(r'<h2 class="gh">([^<]+)</h2>', code))
+    names |= set(re.findall(r"<summary>(How [^<]+)</summary>", code))
+    names = {name.strip() for name in names}
     return names
 
 
@@ -81,6 +83,7 @@ def test_the_guide_is_the_report_escaped_and_the_command_names_are_real():
     page = (DEMO / "guide.html").read_text(encoding="utf-8")
     report = (DEMO / "partial-rerun-fails.html").read_text(encoding="utf-8")
     cards = re.findall(r'^<div class="tsec"[^>]*>.*</div>$', report, re.MULTILINE)
+    cards = [card for card in cards if "\n" not in card]
     assert len(cards) >= 3
     for line in cards:
         assert line in page
@@ -125,7 +128,7 @@ def test_every_report_section_has_a_callout():
     covered = {item["name"] for item in demo_text.DATA["callouts"]}
     for name in MD_REPORTS:
         report = (DEMO / f"{name}.html").read_text(encoding="utf-8")
-        for heading in re.findall(r'<h2 class="th">([^<]*)</h2>', report):
+        for heading in re.findall(r'<h2 class="(?:th|gh)">([^<]*)</h2>', report):
             assert build_demo._MD_COUNT.sub("", heading) in covered, heading
 
 
@@ -148,7 +151,7 @@ def test_a_hostile_fixture_string_cannot_inject_links_html_or_images():
     o = replace(EXAMPLES[1], decision=replace(EXAMPLES[1].decision, why=HOSTILE),
                 read_first=ReadFirst((Row("HIGH", HOSTILE, HOSTILE),)))
     parts = build_demo.md_parts(render_html(o))
-    assert [name for name, _ in parts][:3] == ["verdict", "Completed", "What the agent said"]
+    assert [name for name, _ in parts][:3] == ["verdict", "What it said", "Read before you commit"]
     for _, piece in parts:
         text = piece if isinstance(piece, str) else "\n".join(piece)
         assert not re.search(r"(?<!\\)[<>\[\]@]", re.sub(r"`[^`]*`", "", text))

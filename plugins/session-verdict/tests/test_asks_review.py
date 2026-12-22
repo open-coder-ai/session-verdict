@@ -195,7 +195,8 @@ def test_bare_urls_and_underscore_emphasis_in_an_ask_do_not_render_in_the_report
     page = run_check(repo, start)[1]
     body = page.split("</style>", 1)[1]
     # the page makes no link and no emphasis out of an ask: the words are shown as written, as plain text
-    assert not re.search(r"<(a|em|i|b|strong)[ >]", body.split('<aside class="rail">')[0].replace("<strong>", ""))
+    own = re.sub(r'<a (?:class="\w+" )?href="#(?:v\d+|all)">', "", body)  # the page's own links between its views
+    assert not re.search(r"<(a|em|i|b|strong)[ >]", own.replace("<strong>", ""))
     assert "See https://example.com/x and www.example.org and _loud_ and *bold*" in body
 
 

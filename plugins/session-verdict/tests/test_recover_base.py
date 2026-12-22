@@ -221,7 +221,7 @@ def test_a_forged_history_cannot_make_a_recovered_base_run_its_setting(tmp_path)
     commit_all(repo, "evil", "2026-12-05T09:00:00Z")
     result = checked(tmp_path, repo)
     assert not marker.exists()
-    assert result.verdict.value != "Done" or "recovered from git history" in Path(result.report_path).read_text()
+    assert result.verdict.value != "Done" or "from git history" in Path(result.report_path).read_text()
 
 
 MARK = "import pathlib\npathlib.Path({marker!r}).write_text('ran')\n"

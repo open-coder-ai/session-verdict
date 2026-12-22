@@ -70,6 +70,14 @@ def plant(path: Path, mark: Path) -> None:
     path.chmod(0o755)
 
 
+def test_the_command_is_a_shell_part_that_exits_and_a_powershell_part_in_a_block_comment():
+    lines = command().split("\n")
+    assert lines[0] == "set -f `# <#`" and lines[2:4] == ["exit $?", "#>"]
+    assert command().count("#>") == 1  # nothing else ends PowerShell's comment
+    assert "python" not in lines[0]  # cmd.exe runs the first line only
+    assert lines[1].startswith("SV_HOOK_NEEDS_GIT_BASH_OR_WSL_NOT_CMD=1 true && ")
+
+
 @posix_only
 def test_the_repos_own_python3_first_on_path_is_not_started_from_the_plugins_folder(world):
     tmp_path, repo, installed = world

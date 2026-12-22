@@ -159,6 +159,7 @@ def _read_input(stream: BinaryIO, clock: _Clock) -> dict | None:
 
 _EVENT_KEYS = ("hook_event_name", "hookEventName", "event", "event_type", "hookName")
 _AGENT = re.compile(r"[a-z_]{1,32}")
+_SLASH_DRIVE = re.compile(r"/[A-Za-z]:")
 CLAUDE = "claude_code"
 
 
@@ -264,6 +265,8 @@ def _hook(raw: dict, named: str | None = None) -> dict | None:
         claude_shaped = agent == CLAUDE
     if agent is None:
         return None
+    if agent == "cursor" and isinstance(raw.get("workspace_roots"), list):
+        raw = {**raw, "workspace_roots": [_drive_path(r) for r in raw["workspace_roots"]]}
     if claude_shaped:
         session_id, source, cwd = raw.get("session_id"), raw.get("source"), _text(raw.get("cwd"))
         if raw.get("hook_event_name") != "SessionStart" or not isinstance(session_id, str) \
@@ -280,15 +283,25 @@ def _hook(raw: dict, named: str | None = None) -> dict | None:
     return _in_cursor_project(raw, hook) if named == "cursor" else hook
 
 
+def _drive_path(value):
+    """On Windows, a folder written /c:/x (as Cursor may) as c:/x; anything else as it is."""
+    return value[1:] if os.name == "nt" and isinstance(value, str) and _SLASH_DRIVE.match(value) else value
+
+
+def _folder(path: str) -> str:
+    """The real folder path names, in the case the filesystem compares."""
+    return os.path.normcase(os.path.realpath(path))
+
+
 def _in_cursor_project(raw: dict, hook: dict) -> dict | None:
     """hook for the workspace root that is CURSOR_PROJECT_DIR, the folder the hook command starts in; None, said on
     stderr, when the variable is not an absolute path to one of the roots."""
-    project = os.environ.get("CURSOR_PROJECT_DIR", "")
+    project = _drive_path(os.environ.get("CURSOR_PROJECT_DIR", ""))
     if os.path.isabs(project):
-        real = os.path.realpath(project)
+        real = _folder(project)
         roots = raw.get("workspace_roots")
         for root in roots if isinstance(roots, list) else []:
-            if _text(root) and os.path.isabs(root) and not os.path.islink(root) and os.path.realpath(root) == real:
+            if _text(root) and os.path.isabs(root) and not os.path.islink(root) and _folder(root) == real:
                 return {**hook, "cwd": root}
     sys.stderr.write("session-verdict: CURSOR_PROJECT_DIR is not one of Cursor's workspace_roots, so no base was "
                      "recorded\n")

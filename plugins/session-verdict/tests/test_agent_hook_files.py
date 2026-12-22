@@ -94,9 +94,15 @@ def hook_command(agent):
     return entry.get("command") or entry["bash"]
 
 
+def sh_command(agent):
+    """What a POSIX shell runs: all of the command, or for Cursor the line between the PowerShell comment's marks."""
+    command = hook_command(agent)
+    return command.split("\n")[1] if agent == "cursor" else command
+
+
 @pytest.mark.parametrize("agent", ROOTS)
 def test_the_hook_command_moves_into_the_plugin_folder_then_tries_each_python_with_the_agents_root_variable(agent):
-    assert hook_command(agent) == expected_command(ROOTS[agent], AGENT[agent])
+    assert sh_command(agent) == expected_command(ROOTS[agent], AGENT[agent])
 
 
 def test_the_claude_hook_names_the_claude_root_variable_and_runs_only_record_base():
@@ -464,7 +470,7 @@ def test_the_old_command_ran_the_planted_python3_though_the_plugin_folder_was_in
 
 @pytest.mark.parametrize("agent", ROOTS)
 def test_every_interpreter_is_in_the_last_and_operand_so_cmd_exe_that_stops_the_chain_runs_none(agent):
-    command = hook_command(agent)
+    command = sh_command(agent)
     head, _, tail = command.partition(" && (")
     assert "||" not in head and "python" not in head.replace("SV_HOOK_NEEDS_GIT_BASH_OR_WSL_NOT_CMD", "")
     assert tail.endswith(")") and tail.count("||") == len(NAMES)

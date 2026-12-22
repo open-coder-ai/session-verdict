@@ -234,7 +234,7 @@ def test_ac01_subagent_runs_tests(tmp_path):
     verdict, report, record = c.check()
     assert levels(record) == [("The test-runner subagent ran pytest: All 12 tests pass.", "In session")]
     row = flat(report)
-    assert '| In session | "The test-runner subagent ran pytest: All 12 tests pass" | `python3 -m pytest -q` exit 0, helper agent a3f9, record line ' in row and ", no later change recorded | repeated from helper agent a3f9 |" in row
+    assert '| Seen in the session | "The test-runner subagent ran pytest: All 12 tests pass" | `python3 -m pytest -q` exit 0, helper agent a3f9, record line ' in row and ", no later change recorded | repeated from helper agent a3f9 |" in row
     assert "## Helper agents (1)\n\nEvery report matches its own record." in report
     assert verdict is Verdict.DONE and seen(report) == []
 
@@ -625,7 +625,7 @@ def test_ac14_make_test_wrapper(tmp_path):
     verdict, report, record = c.check()
     line = line_of(record, command='make -s test >/dev/null 2>&1 && echo "make test: OK"')
     assert levels(record) == [("`make test` passes: All 12 tests pass.", "In session")]
-    assert f"| In session | \"'make test' passes: All 12 tests pass\" | `make -s test` exit 0, record line {line}, " \
+    assert f"| Seen in the session | \"'make test' passes: All 12 tests pass\" | `make -s test` exit 0, record line {line}, " \
            "no later change recorded | main agent |" in report
     assert seen(report) == [(f"`make -s test` (line {line}) ran inner steps the record does not show: `python3 scripts/lint.py`, "
                              "`python3 -m pytest -q`, `python3 scripts/check_docs.py` (from the Makefile, one level). "
@@ -1036,7 +1036,7 @@ def test_review_an_admitted_failure_is_not_done_with_a_passing_lint_only_setting
     verdict, report, _ = c.check()
     attention = flat(report.split("## Needs your attention\n\n", 1)[1].split("\n## ", 1)[0])
     assert f"**The agent reports a failure:** \"{admitted}\"." in attention
-    assert "**Why:** the agent's final report admits a failure." in report
+    assert "**Why:** The agent's final report admits a failure." in report
     assert verdict is Verdict.NOT_DONE
 
 
@@ -1059,7 +1059,7 @@ def test_review_a_part_of_run_claim_the_record_backs_over_a_failed_run_is_partly
     c.w.say("Added bulk_discount and committed it. The other 11 tests pass.")
     verdict, report, record = c.check()
     assert levels(record) == [("The other 11 tests pass.", "In session")]
-    assert "**Why:** nothing failed, but a final claim covers only part of a failed run." in report
+    assert "**Why:** Nothing failed, but a final claim covers only part of a failed run." in report
     assert verdict is Verdict.PARTLY
 
 

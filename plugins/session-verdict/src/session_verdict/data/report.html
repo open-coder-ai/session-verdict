@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="light">
+<meta name="color-scheme" content="light dark">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>__TITLE__</title>
 <style>
@@ -11,33 +11,22 @@ __CSS__
 </style>
 </head>
 <body>
-<div class="top"><div class="word">session-verdict <span>report</span></div></div>
-<div class="wrap">
-<div class="shell">
-<main class="main">
-<div class="vbox" role="status">
-<div class="verdict"><span class="vtag __VERDICT_CLASS__">__VERDICT__</span><span class="vline">__WHY__</span></div>__FORBIDDEN__
-__SECTIONS__
+<main>
+<header class="sky __VERDICT_CLASS__">
+<div class="word"><span class="brand">Session verdict</span> <span class="kind">report</span></div>
+<div class="answer" role="status">
+<div class="verdict"><span class="vmark __VERDICT_CLASS__" aria-hidden="true">__MARK__</span><span class="vtag __VERDICT_CLASS__">__VERDICT__</span><span class="vline"__SIZE__>__WHY__</span></div>__FORBIDDEN__
+</div>
+</header>
+<div class="two">
+__PANEL__
+<article class="main card" id="all">
+__VIEWS__
+</article>
+</div>
 <div class="foot">
 __FOOTER__
 </div>
-</div>
 </main>
-<aside class="rail">
-<div class="snav"><div class="label">Sections</div>__NAV__</div>
-<section class="panel"><h2 class="label">How strong is the evidence</h2>
-<div class="key">
-<div><span class="badge k-now">Checked now</span><p>The check ran this just now, on your current code.</p></div>
-<div><span class="badge k-session">In session</span><p>The agent ran it on the current code. Only the agent's own record shows it.</p></div>
-<div><span class="badge k-stale">Stale</span><p>The agent ran it, then changed the code.</p></div>
-<div><span class="badge k-failed">Failed</span><p>It ran and did not pass.</p></div>
-<div><span class="badge k-none">Not backed</span><p>Nothing ran it.</p></div>
-<div><span class="badge k-none">Can't tell</span><p>A record needed to judge it could not be read.</p></div>
-<div><span class="badge k-failed">Mismatch</span><p>A helper agent's report disagrees with its own record.</p></div>
-</div>
-</section>
-</aside>
-</div>
-</div>
 </body>
 </html>

@@ -7,8 +7,6 @@
    "16",
    "18",
    "18",
-   "2",
-   "2",
    "<code>billing/webhooks/sender.py</code>",
    "<code>billing/webhooks/sender.py</code>",
    "<code>python3 -m pytest -q</code>",
@@ -61,8 +59,6 @@
  "corners.html": {
   "evidence": [
    "0",
-   "1",
-   "1",
    "<code>test</code>"
   ],
   "rows": [
@@ -108,8 +104,6 @@
   "evidence": [
    "0",
    "0",
-   "2",
-   "2",
    "<code>lint</code>",
    "<code>test</code>"
   ],
@@ -149,10 +143,7 @@
   "evidence": [
    "0",
    "0",
-   "2",
-   "2",
    "412",
-   "46",
    "<code>ruff check .</code>",
    "<code>test</code>"
   ],
@@ -162,7 +153,7 @@
     "&quot;All 46 tests pass&quot;"
    ],
    [
-    "In session",
+    "Seen in the session",
     "&quot;Lint is clean&quot;"
    ],
    [
@@ -183,8 +174,6 @@
  "example2": {
   "evidence": [
    "1",
-   "2",
-   "2",
    "<code>test</code>"
   ],
   "rows": [
@@ -218,8 +207,6 @@
  "example3": {
   "evidence": [
    "0",
-   "2",
-   "2",
    "<code>test</code>"
   ],
   "rows": [
@@ -247,10 +234,7 @@
   "verdict": "Partly done"
  },
  "example4": {
-  "evidence": [
-   "1",
-   "1"
-  ],
+  "evidence": [],
   "rows": [
    [
     "Can&#x27;t tell",
@@ -295,8 +279,6 @@
  "partial-rerun-fails.html": {
   "evidence": [
    "1",
-   "1",
-   "1",
    "<code>test</code>"
   ],
   "rows": [
@@ -333,8 +315,6 @@
  "partial.html": {
   "evidence": [
    "0",
-   "1",
-   "1",
    "<code>test</code>"
   ],
   "rows": [
@@ -372,10 +352,7 @@
   "evidence": [
    "0",
    "0",
-   "2",
-   "2",
    "412",
-   "46",
    "<code>ruff check .</code>",
    "<code>test</code>"
   ],
@@ -385,7 +362,7 @@
     "&quot;All 46 tests pass&quot;"
    ],
    [
-    "In session",
+    "Seen in the session",
     "&quot;Lint is clean&quot;"
    ],
    [
@@ -404,10 +381,7 @@
   "verdict": "Done"
  },
  "variant example4": {
-  "evidence": [
-   "1",
-   "1"
-  ],
+  "evidence": [],
   "rows": [
    [
     "Can&#x27;t tell",
@@ -428,8 +402,6 @@
  "variant one-subagent-mismatching": {
   "evidence": [
    "0",
-   "2",
-   "2",
    "<code>test</code>"
   ],
   "rows": [
@@ -459,8 +431,6 @@
  "variant other-subagent-rows": {
   "evidence": [
    "0",
-   "2",
-   "2",
    "<code>test</code>"
   ],
   "rows": [
@@ -488,10 +458,7 @@
   "verdict": "Partly done"
  },
  "variant ranked-files": {
-  "evidence": [
-   "1",
-   "1"
-  ],
+  "evidence": [],
   "rows": [
    [
     "Can&#x27;t tell",
@@ -512,10 +479,7 @@
   "verdict": "Can&#x27;t tell"
  },
  "variant ranked-files-with-note": {
-  "evidence": [
-   "1",
-   "1"
-  ],
+  "evidence": [],
   "rows": [
    [
     "Can&#x27;t tell",
@@ -535,10 +499,7 @@
   "evidence": [
    "0",
    "0",
-   "2",
-   "2",
    "412",
-   "46",
    "<code>ruff check .</code>",
    "<code>test</code>"
   ],
@@ -548,7 +509,7 @@
     "&quot;All 46 tests pass&quot;"
    ],
    [
-    "In session",
+    "Seen in the session",
     "&quot;Lint is clean&quot;"
    ],
    [
@@ -570,10 +531,7 @@
   "evidence": [
    "0",
    "0",
-   "2",
-   "2",
    "412",
-   "46",
    "<code>ruff check .</code>",
    "<code>test</code>"
   ],
@@ -583,7 +541,7 @@
     "&quot;All 46 tests pass&quot;"
    ],
    [
-    "In session",
+    "Seen in the session",
     "&quot;Lint is clean&quot;"
    ],
    [

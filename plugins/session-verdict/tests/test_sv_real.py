@@ -243,20 +243,20 @@ def commit_row(record: dict) -> list[str]:
 def test_a_commit_in_a_chain_with_an_unknown_exit_is_confirmed_by_git(tmp_path):
     _, record = committed(tmp_path, "git add -A; git commit -m 'add double'; git status",
                           "[main SHA] add double\n 2 files changed", "I committed the change.")
-    assert commit_row(record)[0] == "In session"
+    assert commit_row(record)[0] == "Seen in the session"
     assert "git commit" in commit_row(record)[2]
 
 
 def test_a_commit_git_does_not_hold_stays_unconfirmed(tmp_path):
     _, record = committed(tmp_path, "git add -A; git commit -m 'add double'; git status",
                           "[main 0000000] add double", "I committed the change.")
-    assert commit_row(record)[0] != "In session"
+    assert commit_row(record)[0] != "Seen in the session"
 
 
 def test_a_sentence_that_names_a_commit_is_judged_on_the_commit_not_the_test_run(tmp_path):
     _, record = committed(tmp_path, "git add -A && git commit -m 'add double'", "[main SHA] add double",
                           "The change is committed as `SHA`.")
-    assert commit_row(record)[0] == "In session"
+    assert commit_row(record)[0] == "Seen in the session"
 
 
 def test_a_named_commit_that_does_not_exist_is_not_done(tmp_path):

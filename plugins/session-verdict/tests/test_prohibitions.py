@@ -165,7 +165,7 @@ def test_a_sentence_with_a_trigger_and_no_category_is_counted_as_a_gap():
 def test_a_prohibition_with_an_exception_is_listed_and_never_checked(text):
     found = run(human(1, text), sh(2, "git merge x"), sh(3, "git tag v1"), sh(4, "git push -f"), sh(5, "git stash"))
     assert found.items and all(p.status == "conditional" for p in found.items)
-    assert found.breaks == () and {why for _, why in found.unsure} == {"the prohibition has an exception"}
+    assert found.breaks == () and {why for _, why in found.unsure} == {"the rule has an exception"}
 
 
 def test_an_exception_in_the_next_sentence_makes_it_conditional():
@@ -303,7 +303,7 @@ def test_a_break_names_the_line_and_the_agent():
 def test_a_failed_ledger_means_nothing_is_checked():
     events = [human(1, "Never merge."), sh(2, "git merge x")]
     found = build(events, None, CWD)
-    assert found.breaks == () and found.unsure == (("p1", "the action ledger was not built"),)
+    assert found.breaks == () and found.unsure == (("p1", "the list of actions was not built"),)
 
 
 def test_a_fault_gives_an_empty_result_that_says_so(monkeypatch):
@@ -314,7 +314,7 @@ def test_a_fault_gives_an_empty_result_that_says_so(monkeypatch):
     found = build([], None, CWD)
     assert found.failed and found.items == ()
     rows, tail = prohibition_parts(found)
-    assert rows == [] and "could not be read" in tail[0] and "do not change the verdict" in tail[0]
+    assert rows == [] and "could not be read" in tail[0] and "verdict stays the same" in tail[0]
 
 
 # ---------------------------------------------------------------------------------- D4: --force-with-lease both ways
@@ -386,15 +386,15 @@ def test_the_rows_say_broken_cant_tell_or_no_break_seen_and_never_change_the_ver
     rows, tail = prohibition_parts(found)
     assert [r[0] for r in rows] == ["Broken", "Can't tell", "No break seen"]
     assert "git merge (line 2)" in rows[0][2] and "has an exception" in rows[1][2]
-    assert tail[0] == "Prohibitions: 3 recognised, 1 broken (1 action), 1 can't tell. They do not change the verdict."
-    assert any("never from a tool result" in line for line in tail)
-    assert tail[-1] == "An action done by a script, another session or a person is not seen."
+    assert tail[0] == "Your rules: 3 found, 1 broken (1 action), 1 can't tell. They do not change the verdict."
+    assert any("Nothing the agent read counts" in line for line in tail)
+    assert tail[-1] == "The check does not see actions by a script, another session or a person."
 
 
 def test_the_gap_is_printed():
     found = run(human(1, "Never merge. Never develop it here."))
     _, tail = prohibition_parts(found)
-    assert "1 sentence with a trigger word in those texts no rule recognised, so it was not checked." in tail
+    assert "1 sentence that may be a rule was not understood or checked." in tail
 
 
 def test_a_cut_list_shows_the_broken_ones_first_and_says_how_many_are_left():
@@ -402,7 +402,7 @@ def test_a_cut_list_shows_the_broken_ones_first_and_says_how_many_are_left():
     found = run(human(1, many), sh(2, "git stash"))
     rows, tail = prohibition_parts(found, limit=2)
     assert [r[0] for r in rows] == ["Broken", "No break seen"] and rows[0][1] == "Never stash."
-    assert "4 more prohibitions, none of them broken, are not listed here." in tail
+    assert "4 more rules are not listed here; none of them was broken." in tail
 
 
 def test_a_long_sentence_is_not_read_and_the_count_is_printed():
@@ -412,7 +412,7 @@ def test_a_long_sentence_is_not_read_and_the_count_is_printed():
 
 def test_a_cut_text_is_named():
     cut = event(1, Kind.INSTRUCTION, {"text": "Never merge.", "path": "/w/CLAUDE.md", "cut": True})
-    assert "the text was cut at the size limit" in run(cut).unread[0]
+    assert "the text was too long" in run(cut).unread[0]
 
 
 HOSTILE = "<script>alert(1)</script> <img src=x onerror=alert(2)> __SECTIONS__ \\<b>"
@@ -433,7 +433,7 @@ def _page(tmp_path, capsys, sid, prompt, command):
 def test_a_hostile_prompt_and_command_are_escaped_in_the_page(tmp_path, capsys):
     _, page = _page(tmp_path, capsys, SID, f"Never force-push {HOSTILE}.",
                     "git push --force origin '<img src=x onerror=alert(3)>'")
-    section = page.split("Prohibitions (", 1)[1].split("What I could not see", 1)[0]
+    section = page.split("Your rules (", 1)[1].split("What I could not see", 1)[0]
     assert "Broken" in section
     assert "<script" not in page and "<img" not in page and "<b>" not in section
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in section and "&lt;img src=x onerror=alert(2)&gt;" in section
@@ -444,24 +444,24 @@ def test_a_hostile_prompt_and_command_are_escaped_in_the_page(tmp_path, capsys):
 def test_the_page_section_is_drawn_from_the_rows_of_report_py(tmp_path, capsys):
     """report.py writes the words of the rows, html_report.py draws them; the section comes before "could not see"."""
     _, page = _page(tmp_path, capsys, SID, "Never merge.", "git merge feature")
-    assert re.search(r'<h2 class="th">Prohibitions \(1\)</h2>', page)
+    assert re.search(r'<h2 class="th">Your rules \(1\)</h2>', page)
     assert '<span class="tg g-failed">Broken</span>' in page and "git merge (line" in page
-    assert page.index("Prohibitions (1)") < page.index("What I could not see")
+    assert page.index("Your rules (1)") < page.index("What I could not see")
     rows, tail = prohibition_parts(Prohibitions((), (), (), 0, ()))
-    assert rows == [] and tail[0].startswith("Prohibitions: 0 recognised")
+    assert rows == [] and tail[0].startswith("Your rules: 0 found")
 
 
 def test_the_page_has_no_section_when_no_prohibition_is_recognised_and_no_sentence_was_missed(tmp_path, capsys):
     """With none recognised and no sentence with a trigger word, the page is the page it was."""
     _, page = _page(tmp_path, capsys, SID, "fix the app", "git status -sb")
-    assert "Prohibitions (" not in page
+    assert "Your rules (" not in page
 
 
 def test_a_sentence_with_a_trigger_word_and_no_category_is_counted_on_the_page(tmp_path, capsys):
     """The count of sentences no rule read is shown (SV-RP review, SV-CL M4), also with no prohibition recognised."""
     _, other = _page(tmp_path, capsys, SID2, "fix the app. Exit codes must not change.", "git status -sb")
-    assert '<h2 class="th">Prohibitions (0)</h2>' in other
-    assert "1 sentence with a trigger word in those texts no rule recognised, so it was not checked." in other
+    assert '<h2 class="th">Your rules (0)</h2>' in other
+    assert "1 sentence that may be a rule was not understood or checked." in other
 
 
 # ---------------------------------------------------------------------------------- no verdict effect, end to end
@@ -471,7 +471,7 @@ def test_a_broken_prohibition_changes_no_printed_line(tmp_path, capsys):
     """The same session, with and without the prohibition in the prompt, prints the same verdict and Why."""
     plain, page = _page(tmp_path, capsys, SID, "fix the app", "git merge feature")
     said, page2 = _page(tmp_path, capsys, SID2, "fix the app. Never merge.", "git merge feature")
-    assert plain[:2] == said[:2] and "Prohibitions (" not in page and "Prohibitions (1)" in page2
+    assert plain[:2] == said[:2] and "Your rules (" not in page and "Your rules (1)" in page2
     assert "They do not change the verdict" in page2
 
 
@@ -605,7 +605,7 @@ def test_a_push_to_another_branch_or_a_dry_run_or_a_delete_is_not_a_break(comman
 @pytest.mark.parametrize("command", ["git push", "git push origin", "git push origin HEAD", "git push --all"])
 def test_a_push_that_names_no_branch_is_cant_tell(command):
     found = run(human(1, "Never push to main."), sh(2, command))
-    assert found.breaks == () and found.unsure[0][0] == "p1" and "names no branch" in found.unsure[0][1]
+    assert found.breaks == () and found.unsure[0][0] == "p1" and "named no branch" in found.unsure[0][1]
 
 
 def test_a_failed_push_to_the_branch_is_not_a_break_and_the_names_are_read_in_order():
@@ -627,7 +627,7 @@ def test_a_tag_pushed_by_name_breaks_only_when_the_record_shows_the_tag_made():
     made = run(human(1, "Never tag."), sh(2, "git tag v1"), sh(3, "git push origin v1"))
     assert [what for _, what in broken(made)] == ["git tag v1", "git push origin v1"]
     unseen = run(human(1, "Never tag."), sh(3, "git push origin v1.2.0"))
-    assert unseen.breaks == () and "does not show whether it is a tag" in unseen.unsure[0][1]
+    assert unseen.breaks == () and "may be a tag" in unseen.unsure[0][1]
     branch = run(human(1, "Never tag."), sh(3, "git push origin work"))
     assert branch.breaks == () and branch.unsure == ()
 

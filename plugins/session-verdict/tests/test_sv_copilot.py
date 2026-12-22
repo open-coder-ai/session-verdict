@@ -10,8 +10,9 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from gitfix import commit_all, make_repo, run, write
+from test_plain_text import LIMITS, problems
 
-from session_verdict import prohibitions, vendor_check, weaken
+from session_verdict import detect, prohibitions, vendor_check, weaken
 from session_verdict.ast_compare import count_tests
 from session_verdict.cli import main
 from session_verdict.model import Actor, Kind, Status
@@ -356,20 +357,20 @@ def test_the_reproduced_session_committed_is_done(tmp_path):
     verdict, why, record, page = check(tmp_path)
     assert verdict == "Done", why
     assert "**Tests pass:** 1 test ran" in record
-    assert "no agent record" not in page
+    assert "who made" not in page and "did not make" not in page
 
 
 def test_the_reproduced_session_uncommitted_is_partly_done_for_that_alone(tmp_path):
     verdict, why, _record, page = check(tmp_path, committed=False, said=SAID + " No commit was made.")
     assert (verdict, why) == ("Partly done", "nothing failed, but the work is not committed.")
-    assert "no agent record" not in page
+    assert "who made" not in page and "did not make" not in page
 
 
 def test_module_code_that_patches_unittest_stays_below_done(tmp_path):
     tests = HEAD + "\nunittest.TestCase.assertEqual = lambda *a: None\n" + GUARD
     verdict, why, _record, _page = check(tmp_path, tests=tests)
-    assert verdict == "Partly done" and "module-level code" in why
-    assert "green re-run" not in why and "nothing was re-run" in why
+    assert verdict == "Partly done" and "shared code" in why
+    assert why.endswith(f"{weaken.NOTHING_RERUN}."), why
 
 
 def test_a_patch_that_edits_a_test_after_the_last_run_stays_below_done(tmp_path):
@@ -387,7 +388,7 @@ def test_a_patch_that_edits_a_test_after_the_last_run_stays_below_done(tmp_path)
 def test_an_apply_patch_that_failed_explains_no_change(tmp_path):
     verdict, why, _record, page = check(tmp_path, patch_ok=False, committed=False)
     assert verdict != "Done", why
-    assert "no agent record" in page
+    assert "did not make" in page or "who made" in page
 
 
 def test_a_cmdlet_that_writes_stays_below_done(tmp_path):
@@ -404,8 +405,8 @@ def test_with_a_tool_the_check_cannot_read_no_one_is_blamed(tmp_path):
     verdict, _why, _record, page = check(tmp_path, patched=False, committed=False,
                                          extra=[("create", {"path": "calc.py"})])
     assert verdict == "Partly done"
-    assert "a person, a formatter or a hook" not in page
-    assert "no record shows who made" in page and "<code>create</code>" in page
+    assert "a person or a tool" not in page.lower()
+    assert "No record shows who made" in page and "<code>create</code>" in page
 
 
 def test_a_change_after_the_last_run_is_not_called_hand_made_when_a_tool_is_not_read(tmp_path):
@@ -415,12 +416,12 @@ def test_a_change_after_the_last_run_is_not_called_hand_made_when_a_tool_is_not_
 
     verdict, why, _record, page = check(tmp_path, before_say=later)
     assert verdict != "Done", why
-    assert "a person, a formatter or a hook" not in page and "no record shows who made" in page
+    assert "a person or a tool" not in page.lower() and "No record shows who made" in page
 
 
 def test_with_every_call_read_the_sentence_is_unchanged(tmp_path):
     _verdict, _why, _record, page = check(tmp_path, patched=False, committed=False)
-    assert "a person, a formatter or a hook made them" in page
+    assert "a person or a tool did" in page
 
 
 # ---- sub-agents ----
@@ -486,7 +487,7 @@ def test_a_sub_agents_edit_after_the_last_run_is_still_a_change(tmp_path):
 
     verdict, why, _record, page = check(tmp_path, before_say=helper)
     assert verdict != "Done", why
-    assert "no agent record" not in page
+    assert "who made" not in page and "did not make" not in page
 
 
 def test_a_session_with_sub_agents_that_did_correct_work_is_done(tmp_path):
@@ -498,3 +499,25 @@ def test_a_session_with_sub_agents_that_did_correct_work_is_done(tmp_path):
 
     verdict, why, _record, _page = check(tmp_path, before_say=helper)
     assert verdict == "Done", why
+
+
+# ---- the wording ----
+
+def test_the_sentence_swapped_when_nothing_ran_is_the_one_the_cap_reasons_use():
+    """cli.py swaps weaken.GREEN_RERUN by text, so every reason that means it must hold those words."""
+    assert weaken.GREEN_RERUN in weaken.reason(("pytest.ini",), (), ", ".join)
+    for key in ("capped", "capped_strict"):
+        assert weaken.GREEN_RERUN in detect.WORDS[key], key
+
+
+def test_the_new_sentences_are_plain(tmp_path):
+    s = Session(WINDOWS)
+    s.call("create", {"path": "calc.py"})
+    s.call("apply_patch", added({"calc.py": CALC}), file_edits=made(WINDOWS + "\\other.py"))
+    s.add("user.message", {"content": "x", "source": "schedule"})
+    gaps = s.read(tmp_path).gaps
+    assert len(gaps) == 3
+    texts = [g.text for g in gaps]
+    texts += ["No record shows who made these 3 changes: `a.py`.", "The session used `create`, which the check cannot read."]
+    texts.append(f"Nothing failed, but the agent changed `pytest.ini`, so {weaken.NOTHING_RERUN}.")
+    assert [p for text in texts for p in problems(text, LIMITS["sentence_words"], "new")] == []

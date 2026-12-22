@@ -28,9 +28,9 @@ def test_a_command_that_can_hide_a_set_leaves_pipefail_unproven(tmp_path, other)
 
 def test_the_reason_names_what_hides_the_command(tmp_path):
     j = piped(tmp_path, "trap 'set +o pipefail' DEBUG")
-    assert "`trap set +o pipefail DEBUG`" in j.evidence or "hide a command" in j.evidence, j.evidence
+    assert "`trap set +o pipefail DEBUG`" in j.evidence or "may change the shell" in j.evidence, j.evidence
     j = piped(tmp_path, "$(echo set) +o pipefail")
-    assert "hide a command" in j.evidence and "`$(echo set) +o pipefail`" in j.evidence, j.evidence
+    assert "may change the shell" in j.evidence and "`$(echo set) +o pipefail`" in j.evidence, j.evidence
 
 
 @pytest.mark.parametrize("other", [
@@ -93,7 +93,7 @@ def test_honest_npm_run_script_is_npm_run(tmp_path):
 def test_a_later_pass_in_a_form_not_recognised_is_cant_tell_and_named(tmp_path, failed, passed, fail_out, pass_out):
     j = run(tmp_path, [(failed, fail_out, 1), (passed, pass_out, 0)], FIXED)
     assert j.level is Level.CANT_TELL and j.reason != "failed in session", j.evidence
-    assert "may be the same runner in a form not recognised" in j.evidence and f"`{passed}`" in j.evidence, j.evidence
+    assert "may run the same tests in an unknown form" in j.evidence and f"`{passed}`" in j.evidence, j.evidence
 
 
 @pytest.mark.parametrize("steps", [

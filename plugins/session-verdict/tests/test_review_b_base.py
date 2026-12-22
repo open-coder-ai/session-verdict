@@ -135,7 +135,7 @@ def test_the_report_says_how_the_base_was_chosen_by_base(tmp_path):
     work = with_remote(tmp_path)
     done_session(tmp_path, work)
     assert main(["check", "--session", SID, "--repo", str(work), "--base", "origin/main"]) == 0
-    assert re.search(r"\| base origin/main @ [0-9a-f]{7} \(from --base origin/main, a ref the agent could change, not "
+    assert re.search(r"\| base origin/main @ [0-9a-f]{7} \(from `--base` origin/main, which the agent could change, not "
                      r"independent\) \| run outside the session\n", report_of(tmp_path))
 
 
@@ -144,7 +144,7 @@ def test_the_report_says_how_the_base_was_chosen_by_origin_head(tmp_path, monkey
     work = with_remote(tmp_path)
     done_session(tmp_path, work)
     assert main(["check", "--session", SID, "--repo", str(work)]) == 0
-    assert re.search(r"\| base origin/main @ [0-9a-f]{7} \(from origin\/HEAD, not independent\) \| run outside the session\n",
+    assert re.search(r"\| base origin/main @ [0-9a-f]{7} \(from `origin\/HEAD`, not independent\) \| run outside the session\n",
                      report_of(tmp_path))
 
 
@@ -154,7 +154,7 @@ def test_the_report_says_how_the_base_was_chosen_when_there_is_none(tmp_path, mo
     make_repo(repo, {"app.py": "x = 1\n"}, when=T1)
     done_session(tmp_path, repo)
     assert main(["check", "--session", SID, "--repo", str(repo)]) == 0
-    assert "| base none (from origin/HEAD, not independent) |" in report_of(tmp_path)
+    assert '| base none (from `origin/HEAD`, not independent) |' in report_of(tmp_path)
 
 
 def test_repointed_origin_head_runs_nothing_and_says_why(tmp_path, monkeypatch):
@@ -169,11 +169,10 @@ def test_repointed_origin_head_runs_nothing_and_says_why(tmp_path, monkeypatch):
     done_session(tmp_path, work)
     assert main(["check", "--session", SID, "--repo", str(work)]) == 0
     report = report_of(tmp_path)
-    assert not marker.exists() and "## Re-runs" not in report
+    assert not marker.exists() and "## Checks run again" not in report
     assert not report.startswith("# Session verdict: Done")
-    assert ("origin/HEAD points to refs/heads/evil, which is not under refs/remotes/, so it was not used as the "
-            "base; nothing was re-run. Affects: every claim. Next: pass `--base <branch>`.") in " ".join(report.split())
-    assert "| base none (from origin/HEAD, not independent) |" in report
+    assert ('origin/HEAD points to refs/heads/evil, which is not under refs/remotes/, so it was not used as the base; nothing ran again. Affects: every claim. Next: pass `--base <branch>`.') in " ".join(report.split())
+    assert '| base none (from `origin/HEAD`, not independent) |' in report
 
 
 def test_a_base_moved_during_the_session_runs_nothing_and_shows_the_hint_under_partly_done(tmp_path, monkeypatch):

@@ -210,7 +210,7 @@ def test_sidechain_records_in_the_main_file_are_not_read_as_the_main_agents_own(
     assert texts == ["I could not fix it; the tests still fail."]
     assert [e.kind for e in read.events if e.kind is Kind.HUMAN] == [Kind.HUMAN]
     (gap,) = [g for g in read.gaps if g.code == "sidechain_in_main"]
-    assert "2 records" in gap.text and "line 3" in gap.text and gap.affects == ("every",)
+    assert "2 helper agent records" in gap.text and "line 3" in gap.text and gap.affects == ("every",)
 
 
 def test_a_session_with_no_sidechain_records_has_no_such_gap_and_a_subagent_file_reads_whole(tmp_path):

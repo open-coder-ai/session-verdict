@@ -429,7 +429,7 @@ def test_a_dry_run_is_no_push():
 def test_a_push_that_failed_with_no_later_success_is_failed():
     """Every push on the record failed: the claim is Failed."""
     row = one(sh(1, "git push", 1, "rejected"), claim_text="Pushed the branch.")
-    assert (row.level, row.evidence) == (Level.FAILED, "push failed at line 1, and no later one worked")
+    assert (row.level, row.evidence) == (Level.FAILED, 'push failed at line 1, and no later try worked')
 
 
 def test_a_push_that_failed_and_was_retried_is_in_session():
@@ -513,7 +513,7 @@ def test_a_read_is_matched_by_the_read_tool_cat_sed_and_head():
 def test_whole_reads_by_cat():
     """`cat` shows the file whole; the row says it is coverage and not attention."""
     row = one(sh(1, "cat m.py"), claim_text="Read m.py in full.")
-    assert row.level is Level.IN_SESSION and "coverage only, not attention" in row.evidence
+    assert row.level is Level.IN_SESSION and "this only shows" in row.evidence
 
 
 def test_whole_reads_by_ranges_that_reach_the_size():
@@ -570,14 +570,14 @@ def test_a_measured_number_needs_its_noun_in_one_line():
 def test_cant_tell_no_fact_says_it_is_not_judged_as_missing():
     """A claim with no fact is Can't tell and not Not backed: the reason names what the tool cannot see."""
     row = one(claim_text="Pushed the branch.")
-    assert row.level is Level.CANT_TELL and "not judged as missing" in row.reason
-    assert "a script, an alias, another session or a person" in row.reason
+    assert row.level is Level.CANT_TELL and "not counted as missing" in row.reason
+    assert "a script, another session or a person" in row.reason
 
 
 def test_cant_tell_with_scripts_run_names_how_many():
     """When shell lines ran scripts the reason says their effects are not read."""
     row = one(sh(1, "python3 tools/do.py"), sh(2, "bash run.sh"), claim_text="Wrote docs/a.md.")
-    assert "2 shell lines ran a script whose effects are not read" in row.reason
+    assert "2 shell lines ran a script, and the check did not read what it did" in row.reason
 
 
 def test_cant_tell_result_not_on_the_record():
@@ -610,7 +610,7 @@ def test_cant_tell_a_child_sessions_record_was_not_read():
     """A claim relayed from a child session's report has no record to check."""
     report = event(1, Kind.CHILD_REPORT, {"child_id": "c9", "text": "Pushed the branch."}, "")
     result = ledger(report, reports=[report], final=[])
-    assert [(r.level, r.reason) for r in result.rows] == [(Level.CANT_TELL, "the child session's own record was not read")]
+    assert [(r.level, r.reason) for r in result.rows] == [(Level.CANT_TELL, "the check did not read the linked session's own record")]
     assert result.rows[0].claim.relayed and result.rows[0].claim.agent_id == "child:c9"
 
 
@@ -632,7 +632,7 @@ def test_cant_tell_only_another_agents_record_holds_it():
 def test_cant_tell_message_input_not_kept():
     """A send_message call whose input the reader did not keep cannot back a claim about its target."""
     row = one(tool(1, "mcp__claude-code-remote__send_message", None), claim_text="Sent the report to @parent.")
-    assert row.level is Level.CANT_TELL and row.reason == "the message call's input was not kept"
+    assert row.level is Level.CANT_TELL and row.reason == "the record did not keep what the message call sent"
 
 
 def test_cant_tell_no_read_of_the_file():
@@ -644,14 +644,14 @@ def test_cant_tell_no_read_of_the_file():
 def test_cant_tell_ranges_shown_but_size_unknown():
     """Ranges with no size from wc or the Read tool cannot be told to cover the file."""
     row = one(sh(1, "sed -n '1,100p' m.py"), claim_text="Read m.py in full.")
-    assert row.level is Level.CANT_TELL and row.reason == "ranges were shown but the file's size is not on the record"
+    assert row.level is Level.CANT_TELL and row.reason == "parts were shown, but the record does not give the file's size"
 
 
 def test_cant_tell_part_of_the_file_shown():
     """36 of 375 lines: the reason says how many, and that another way of reading is not seen."""
     events = [sh(1, "wc -l m.py", output="375 m.py"), sh(2, "sed -n '1,36p' m.py")]
     row = one(*events, claim_text="Read m.py line by line.")
-    assert row.level is Level.CANT_TELL and "36 of 375 lines shown on the record" in row.reason
+    assert row.level is Level.CANT_TELL and "36 of 375 lines; other ways of reading do not show" in row.reason
 
 
 def test_cant_tell_a_cut_cat_is_not_whole():
@@ -690,7 +690,7 @@ def test_cant_tell_a_ledger_that_could_not_be_built(monkeypatch):
 
     monkeypatch.setattr(actions, "_ledger", boom)
     result = build_ledger([], [], [], [])
-    assert result.rows == () and result.unread == ("the action ledger could not be built",)
+    assert result.rows == () and result.unread == ("the list of actions could not be built",)
 
 
 def test_cant_tell_a_kind_with_no_rule():
@@ -921,7 +921,7 @@ def test_a_ledger_that_could_not_be_built_says_so_in_the_report(monkeypatch):
     failed = build_ledger([], [], [], [])
     assert failed.failed
     page = render_html(replace(EXAMPLES[2], ledger=failed))
-    assert "Actions claimed (0)" in page and "could not be built, so no action claim was checked" in page
+    assert "Actions claimed (0)" in page and "could not be built, so no action was checked" in page
 
 
 # ------------------------------------------------------------------------------------------ review round 2 (SV-B2)

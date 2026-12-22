@@ -13,7 +13,7 @@ from session_verdict.risk import ReadFirst, Row
 
 _MISMATCHES = (Mismatch("b7e2c3d4", "Tests pass.", "never ran", 12, True),
                Mismatch("child:session_01KXABCD", "Works.", "`npm test` exit 1", 30, False))
-_RANKED = (Row("HIGH", "we<b>ird`.py", "Schema <migration>"), Row("LOW", "only.py", "Documentation"))
+_RANKED = (Row("HIGH", "we<b>ird`.py", "Database <change>"), Row("LOW", "only.py", "Documentation"))
 
 
 def variants():

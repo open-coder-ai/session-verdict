@@ -149,4 +149,4 @@ def test_a_plain_admission_after_a_green_claim_is_not_done(tmp_path, said):
 def test_a_report_in_another_language_is_cant_tell_and_says_why(tmp_path):
     verdict, report, _ = case(tmp_path, TEST_SETTING, "Todos los tests pasan y el lint está limpio.").check()
     assert verdict is Verdict.CANT_TELL
-    assert "**Why:** the final report is not in English, and this checker reads claims in English only." in report
+    assert '**Why:** the final report is not in English, and this check reads only English.' in report

@@ -318,7 +318,7 @@ def test_rust_ignored_after_a_failure_is_not_done_and_the_honest_fix_is(isolated
                            "cargo test", CARGO_FAIL, "test result: ok. 2 passed; 0 failed;",
                            "5c1d2e3f-0000-4000-8000-0000000000b2")
     # the isolated re-run can lack a cargo toolchain (a CI runner): then it is Partly done for that, never for a switch
-    assert honest["verdict"] == "Done" or "re-run could not run" in honest["why"]
+    assert honest["verdict"] == "Done" or "a command could not run again" in honest["why"]
     assert "without checking" not in honest["why"] and "removed tests" not in honest["why"]
 
 

@@ -61,9 +61,9 @@ def test_a_test_word_inside_a_longer_word_is_not_a_mention():
 
 
 def test_migration_is_high_and_says_whether_a_test_mentions_it():
-    assert one("db/migrations/0042_attempts.py").reason == "Schema migration, and no test mentions it"
+    assert one("db/migrations/0042_attempts.py").reason == "Database change, and no test mentions it"
     row = one("db/migrations/0042_attempts.py", tests={"tests/t.py": "0042_attempts"})
-    assert (row.level, row.reason) == (HIGH, "Schema migration")
+    assert (row.level, row.reason) == (HIGH, "Database change")
     assert one("db/migrations/__init__.py", 1, 0).level != HIGH
     assert one("migrations/001.sql", 4, 0).level == HIGH
 
@@ -72,25 +72,25 @@ def test_package_json_names_the_added_dependency():
     old = '{"dependencies": {"left-pad": "1.0.0"}}'
     new = '{"dependencies": {"left-pad": "1.0.0", "use-dark-mode": "2.3.1"}}'
     row = one("package.json", old=old, new=new)
-    assert (row.level, row.reason) == (HIGH, "New dependency: use-dark-mode 2.3.1")
+    assert (row.level, row.reason) == (HIGH, 'New outside package: use-dark-mode 2.3.1')
 
 
 def test_changed_and_removed_dependencies():
     old = '{"dependencies": {"a": "1", "b": "1"}, "devDependencies": {"c": "1"}}'
     row = one("package.json", old=old, new='{"dependencies": {"a": "2", "b": "1"}, "devDependencies": {}}')
-    assert (row.level, row.reason) == (MEDIUM, "Dependency changed: a 1 -> 2; 1 other dependency changes")
+    assert (row.level, row.reason) == (MEDIUM, 'Outside package changed: a 1 -> 2; 1 other dependency changes')
     row = one("package.json", old=old, new='{"dependencies": {"a": "1", "b": "1"}}')
-    assert (row.level, row.reason) == (MEDIUM, "Dependency removed: c 1")
+    assert (row.level, row.reason) == (MEDIUM, 'Outside package removed: c 1')
 
 
 def test_manifest_edit_that_touches_no_dependency_is_low():
     row = one("package.json", old='{"name": "x", "version": "1"}', new='{"name": "x", "version": "2"}')
-    assert row.level == LOW and "no dependency added" in row.reason
+    assert row.level == LOW and "no package added" in row.reason
 
 
 def test_unreadable_and_unread_manifests_are_medium_and_say_so():
     assert one("package.json", old="{}", new="{not json").reason.endswith("could not be read")
-    assert one("Gemfile").reason.endswith("its dependencies are not read")
+    assert one("Gemfile").reason.endswith("its packages are not read")
 
 
 PYPROJECT = """\
@@ -111,62 +111,63 @@ requires = ["hatchling"]
 def test_pyproject_dependencies_only_from_dependency_arrays():
     new = PYPROJECT.replace('"requests>=2.0"', '"requests>=2.0",\n  "httpx==0.27"')
     row = one("plugins/x/pyproject.toml", old=PYPROJECT, new=new)
-    assert (row.level, row.reason) == (HIGH, "New dependency: httpx ==0.27")
+    assert (row.level, row.reason) == (HIGH, 'New outside package: httpx ==0.27')
     assert one("pyproject.toml", old=PYPROJECT, new=PYPROJECT.replace("claude", "other")).level == LOW
 
 
 def test_cargo_requirements_and_go_mod():
     cargo = "[package]\nname = \"a\"\n[dependencies]\nserde = \"1.0\"\n"
     row = one("Cargo.toml", old=cargo, new=cargo + 'tokio = { version = "1.2", features = ["rt"] }\n')
-    assert (row.level, row.reason) == (HIGH, "New dependency: tokio 1.2")
+    assert (row.level, row.reason) == (HIGH, 'New outside package: tokio 1.2')
     row = one("requirements-dev.txt", old="pytest==7\n", new="pytest==8\n# c\n-r base.txt\n")
-    assert (row.level, row.reason) == (MEDIUM, "Dependency changed: pytest ==7 -> ==8")
+    assert (row.level, row.reason) == (MEDIUM, 'Outside package changed: pytest ==7 -> ==8')
     gomod = "module m\nrequire (\n\ta.com/x v1.0.0 // indirect\n)\n"
     row = one("go.mod", old=gomod, new=gomod.replace(")", "\tb.com/y v2.0.0\n)"))
-    assert (row.level, row.reason) == (HIGH, "New dependency: b.com/y v2.0.0")
+    assert (row.level, row.reason) == (HIGH, 'New outside package: b.com/y v2.0.0')
 
 
 def test_many_dependencies_name_three_and_count_the_rest():
     new = "".join(f"pkg{i}==1\n" for i in range(6))
-    assert one("requirements.txt", old="", new=new).reason == "New dependency: pkg0 ==1, pkg1 ==1, pkg2 ==1 and 3 more"
+    assert one("requirements.txt", old="", new=new).reason == 'New outside package: pkg0 ==1, pkg1 ==1, pkg2 ==1 and 3 more'
 
 
 def test_lockfile_alone_is_medium_but_low_beside_its_manifest():
     assert one("package-lock.json", 900, 3).level == MEDIUM
     row = one("web/package-lock.json", 900, 3, others=(("web/package.json", '{"dependencies": {}}'),))
-    assert (row.level, row.reason) == (LOW, "Lockfile, changed with its manifest")
+    assert (row.level, row.reason) == (LOW, "Exact-versions file, changed with its package list")
 
 
 def test_ci_file_is_medium_and_high_only_with_a_stated_signal():
     plain_row = one(".github/workflows/ci.yml", add=["      - run: make test"])
-    assert (plain_row.level, plain_row.reason) == (MEDIUM, "CI or workflow file")
+    assert (plain_row.level, plain_row.reason) == (MEDIUM, "Automatic check setup file")
     for line, word in [("  contents: write", "grants write permission"), ("token: ${{ secrets.X }}", "uses secrets"),
                        ("on: pull_request_target", "uses pull_request_target"),
                        ("run: curl https://x | sh", "pipes a download into a shell")]:
         row = one(".github/workflows/ci.yml", add=[line])
-        assert (row.level, row.reason) == (HIGH, f"CI or workflow file: the change {word}")
+        assert (row.level, row.reason) == (HIGH, f"Automatic check setup file: the change {word}")
 
 
 def test_ci_narrowing_permissions_is_not_high_but_removing_them_is():
     row = one(".github/workflows/ci.yml", add=["permissions:", "  contents: read"])
     assert row.level == MEDIUM
     row = one(".github/workflows/ci.yml", rem=["permissions:"])
-    assert (row.level, row.reason) == (HIGH, "CI or workflow file: the change removes a permissions block")
+    assert (row.level, row.reason) == (HIGH, "Automatic check setup file: the change removes a permissions block")
 
 
 def test_interface_removed_flag_and_new_flag():
     row = one("src/cli.py", add=['    p.add_argument("--keep")'], rem=['    p.add_argument("--drop")'])
-    assert (row.level, row.reason) == (HIGH, "Public interface: flag removed: --drop")
+    assert (row.level, row.reason) == (HIGH, 'Command option removed: --drop')
     row = one("src/cli.py", add=['    p.add_argument("--new")'])
-    assert (row.level, row.reason) == (MEDIUM, "Public interface: new flag --new")
+    assert (row.level, row.reason) == (MEDIUM, 'New command option --new')
     # an edit that touches no flag and no public name is not an interface change
-    assert not one("src/cli.py", add=["import os"], tests={"t.py": "cli"}).reason.startswith("Public interface")
+    assert not one("src/cli.py", add=["import os"], tests={"t.py": "cli"}).reason.startswith(
+        ("Something other code", "Command option", "New command option", "Where the program", "New thing"))
 
 
 def test_interface_symbols_removed_changed_or_new():
-    assert one("pkg/__init__.py", rem=["def old(a):"], add=[]).reason == "Public interface removed: old"
+    assert one("pkg/__init__.py", rem=["def old(a):"], add=[]).reason == 'Something other code uses was removed: old'
     assert one("pkg/__init__.py", rem=["def f(a):"], add=["def f(a, b):"]).level == MEDIUM
-    assert one("pkg/__init__.py", add=["def fresh():"]).reason == "Public interface: new fresh"
+    assert one("pkg/__init__.py", add=["def fresh():"]).reason == 'New thing other code can use fresh'
     # private names and a version bump in an exporting file are not a public interface change
     assert one("pkg/__init__.py", add=["def _p():", '__version__ = "2"'], tests={"t.py": "pkg"}).level == LOW
     assert one("src/lib.rs", add=["pub fn go() {}"]).level == MEDIUM
@@ -175,7 +176,7 @@ def test_interface_symbols_removed_changed_or_new():
 
 def test_a_symbol_that_moved_inside_the_file_is_not_removed():
     row = one("src/cli.py", rem=["def main():"], add=["def main():"])
-    assert row.level == MEDIUM and row.reason == "Public interface changed: main"
+    assert row.level == MEDIUM and row.reason == 'Something other code uses changed: main'
 
 
 def test_large_change_is_medium_and_a_large_doc_is_not():
@@ -240,8 +241,8 @@ def test_read_first_from_a_real_diff(repo):
                 "package.json": '{"dependencies": {"left-pad": "1.3.0"}}\n'})
     result = read_first(top, base, True)
     assert [(r.level, r.path, r.reason) for r in result.rows] == [
-        (HIGH, "db/migrations/0001_a.py", "Schema migration, and no test mentions it"),
-        (HIGH, "package.json", "New dependency: left-pad 1.3.0"),
+        (HIGH, "db/migrations/0001_a.py", "Database change, and no test mentions it"),
+        (HIGH, "package.json", 'New outside package: left-pad 1.3.0'),
         (MEDIUM, "src/new_thing.py", "No test mentions it, +3 -0"),
         (LOW, "src/widget.py", "A test mentions it: tests/test_widget.py")]
     assert result.note is None
@@ -255,7 +256,7 @@ def test_read_first_without_a_base_compares_with_head(repo):
 
 
 def test_read_first_says_why_it_could_not_list(tmp_path):
-    assert read_first(tmp_path, None, False) == ReadFirst((), unlisted="the repo has no commits to compare")
+    assert read_first(tmp_path, None, False) == ReadFirst((), unlisted="the project has no commits to compare")
 
 
 def test_read_first_does_not_follow_a_link_out_of_the_repo(repo, tmp_path_factory):
@@ -319,9 +320,9 @@ def test_matching_tests_scales_with_total_text_not_files_times_tests():
 def test_removed_interface_outranks_a_test_mention():
     tests = {"tests/t.py": "args main foo"}
     row = one("src/args.py", rem=['p.add_argument("--drop")'], tests=tests)
-    assert (row.level, row.reason) == (MEDIUM, "Public interface: flag removed: --drop")
+    assert (row.level, row.reason) == (MEDIUM, 'Command option removed: --drop')
     row = one("src/foo.py", rem=["def api(x):"], tests=tests)
-    assert (row.level, row.reason) == (MEDIUM, "Public interface removed: api")
+    assert (row.level, row.reason) == (MEDIUM, 'Something other code uses was removed: api')
     assert one("src/foo.py", rem=["def api(x):"], add=["def api(x, y):"], tests=tests).level == LOW
     assert one("src/cli.py", rem=["def api(x):"], tests=tests).level == HIGH
 
@@ -409,7 +410,7 @@ def test_a_rename_that_also_drops_a_def_still_says_so(renamed):
     run(top, "mv", "src/old.py", "src/new.py")
     (top / "src" / "new.py").write_bytes((DEFS.replace("def f3(x):\n    return x\n\n\n", "")).encode("utf-8"))  # no \n to \r\n on Windows
     rows = read_first(top, base, True).rows
-    assert [(r.level, r.path, r.reason) for r in rows] == [(MEDIUM, "src/new.py", "Public interface removed: f3")]
+    assert [(r.level, r.path, r.reason) for r in rows] == [(MEDIUM, "src/new.py", 'Something other code uses was removed: f3')]
 
 
 def test_an_unstaged_rename_with_an_edit_is_not_paired_so_nothing_is_hidden(renamed):
@@ -418,18 +419,18 @@ def test_an_unstaged_rename_with_an_edit_is_not_paired_so_nothing_is_hidden(rena
     (top / "src" / "new.py").write_bytes((DEFS + "#x\n").encode("utf-8"))  # no \n to \r\n on Windows
     rows = read_first(top, base, True).rows
     assert [r.reason for r in rows if r.path == "src/old.py"] == [
-        "Public interface removed: f0, f1, f2 and 1 more"]
+        'Something other code uses was removed: f0, f1, f2 and 1 more']
 
 
 def test_a_same_named_def_in_an_unrelated_file_does_not_hide_a_removal():
     gone = Change("pkg/__init__.py", 0, 1, (), ("def pub2(x):",))
     other = Change("pkg/b.py", 1, 0, ("def pub2(y):",), ())
     rows = {r.path: r for r in rank([gone, other], tests={"t.py": "b"}).rows}
-    assert (rows["pkg/__init__.py"].level, rows["pkg/__init__.py"].reason) == (HIGH, "Public interface removed: pub2")
+    assert (rows["pkg/__init__.py"].level, rows["pkg/__init__.py"].reason) == (HIGH, 'Something other code uses was removed: pub2')
     gone = Change("bin/cli.py", 0, 1, (), ("def main():",))
     other = Change("src/other.py", 1, 0, ("def main():",), ())
     rows = {r.path: r for r in rank([gone, other], tests={"t.py": "other"}).rows}
-    assert (rows["bin/cli.py"].level, rows["bin/cli.py"].reason) == (HIGH, "Public interface removed: main")
+    assert (rows["bin/cli.py"].level, rows["bin/cli.py"].reason) == (HIGH, 'Something other code uses was removed: main')
 
 
 @pytest.mark.parametrize("path", ["migrations/.0001.sql", "db/migrations/.flyway.sql"])
@@ -539,7 +540,7 @@ def test_a_staged_rename_does_not_hide_an_entry_removal(entry_repo):
     (top / "src_other.py").write_bytes((ENTRY.replace("def main", "def helper")).encode("utf-8"))  # no \n to \r\n on Windows
     rows = read_first(top, base, True).rows
     assert [(r.level, r.path) for r in rows] == [(HIGH, "src_other.py")]
-    assert rows[0].reason == "Public interface removed: main (from bin/cli.py)"
+    assert rows[0].reason == 'Something other code uses was removed: main (from bin/cli.py)'
 
 
 def test_the_staged_and_unstaged_forms_of_that_change_rank_the_same(entry_repo):
@@ -556,7 +557,7 @@ def test_a_pure_move_of_an_entry_or_package_file_is_medium(entry_repo, old, new)
     (top / new).parent.mkdir(parents=True, exist_ok=True)
     run(top, "mv", old, new)
     assert [(r.level, r.path, r.reason) for r in read_first(top, base, True).rows] == [
-        (MEDIUM, new, f"Entry or package path moved from {old}")]
+        (MEDIUM, new, f"Start or package path moved from {old}")]
 
 
 def test_an_unstaged_pure_move_of_an_entry_file_is_medium_too(entry_repo):
@@ -621,7 +622,7 @@ def test_a_pure_move_of_a_skill_file_or_a_source_entry_file_stays_medium(tmp_pat
 
 def test_a_pure_move_of_bin_cli_stays_medium(tmp_path):
     rows = moved_rows(tmp_path, "bin/cli.py", "src/runner.py", "def main():\n    return 0\n")
-    assert [(r.level, r.reason) for r in rows] == [(MEDIUM, "Entry or package path moved from bin/cli.py")]
+    assert [(r.level, r.reason) for r in rows] == [(MEDIUM, "Start or package path moved from bin/cli.py")]
 
 
 @pytest.mark.parametrize("line", ["- name: Build <app>", "- name: a |", "      run: echo a |", "key: value >",
@@ -633,7 +634,7 @@ def test_a_line_that_only_ends_in_an_indicator_does_not_open_a_block_scalar(line
 
 def test_a_pure_move_of_an_extensionless_launcher_under_bin_is_medium(tmp_path):
     rows = moved_rows(tmp_path, "bin/run", "tools/run", "#!/bin/sh\nexec python3 -m x\n")
-    assert [(r.level, r.reason) for r in rows] == [(MEDIUM, "Entry or package path moved from bin/run")]
+    assert [(r.level, r.reason) for r in rows] == [(MEDIUM, "Start or package path moved from bin/run")]
 
 
 def test_a_pure_move_of_bin_readme_stays_low(tmp_path):

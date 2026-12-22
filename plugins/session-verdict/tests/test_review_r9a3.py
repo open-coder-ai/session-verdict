@@ -12,7 +12,7 @@ from session_verdict.shell import parse, runner_topic
 
 DATA = Path(__file__).parent.parent / "src" / "session_verdict" / "data"
 BACKED = (Level.IN_SESSION, Level.CHECKED_NOW)
-CHANGED = "the tests or their configuration may have changed between the failing and the passing run"
+CHANGED = "the tests or their settings may have changed between the failing and passing runs"
 NPM_FAIL = "Tests:       1 failed, 11 passed, 12 total"
 NPM_PASS = "Tests:       12 passed, 12 total"
 

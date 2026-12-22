@@ -34,7 +34,7 @@ def not_read(tmp_path, work, marker, *args):
     """The check reads no setting and runs nothing, and says why."""
     report = checked(tmp_path, work, *args)
     assert not marker.exists()
-    assert "came from a ref the agent could change" in " ".join(report.split())
+    assert "agent could change where the check started" in " ".join(report.split())
     return report
 
 
@@ -44,13 +44,13 @@ def test_a_fresh_clone_with_the_default_base_reads_no_setting_and_runs_nothing(t
     resolved = resolve_base(work, None, START)
     assert resolved.commit == base and resolved.independent is False
     report = not_read(tmp_path, work, marker)
-    assert "(from origin/HEAD, not independent)" in report
+    assert "(from `origin/HEAD`, not independent)" in report
 
 
 def test_a_ref_name_base_reads_no_setting_and_runs_nothing(tmp_path):
     work, marker, _ = marker_remote(tmp_path)
     report = not_read(tmp_path, work, marker, "--base", "origin/main")
-    assert "(from --base origin/main, a ref the agent could change, not independent)" in report
+    assert "(from `--base` origin/main, which the agent could change, not independent)" in report
     run(work, "branch", "mine", "origin/main")
     not_read(tmp_path, work, marker, "--base", "mine")
 
@@ -131,8 +131,7 @@ def test_a_partly_done_with_no_rerun_never_says_a_rerun_happened(tmp_path, monke
     work, marker, base = marker_remote(tmp_path)
     report = " ".join(checked(tmp_path, work).split())
     assert report.startswith("# Session verdict: Partly done") and not marker.exists()
-    assert "configured re-runs pass" not in report and "Checked now" not in report and "## Re-runs" not in report
-    assert "nothing was re-run because no base was recorded for this session, and origin/HEAD is a ref the agent could " \
-        "change" in report
+    assert 'configured check runs pass' not in report and "Checked now" not in report and "## Checks run again" not in report
+    assert 'nothing ran again because no starting commit was recorded, and the agent could change `origin/HEAD`' in report
     given = " ".join(checked(tmp_path, work, "--base", base).split())
-    assert marker.exists() and "because no base was recorded" not in given and "## Re-runs" in given
+    assert marker.exists() and "because no starting commit was recorded" not in given and "## Checks run again" in given

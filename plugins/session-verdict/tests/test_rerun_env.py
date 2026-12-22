@@ -20,12 +20,12 @@ def diag(output, code=1, found=True, failures=None, env=(), argv=("npm", "test")
 
 
 def test_missing_program_is_named():
-    assert diag("", 127, found=False) == "could not re-run: `npm` not found in the environment, so the tests never ran"
+    assert diag("", 127, found=False) == 'could not run again: `npm` not found in the environment, so the tests never ran'
 
 
 def test_missing_dependency_is_named_but_a_real_failure_is_not_blamed_on_it():
     text = "> jest\nsh: 1: jest: not found\n"
-    assert "`jest` not found: the repo's own dependencies are not installed" in diag(text, 127)
+    assert "`jest` not found: installed packages are missing" in diag(text, 127)
     assert diag(text, 127, failures=2) is None  # a test summary with failures: the work's own
     assert diag("FAIL x\n", 1) is None
 
@@ -94,16 +94,16 @@ def test_unknown_tool_in_the_step_is_its_own_cause(tmp_path):
     repo = _repo(tmp_path, {"a.txt": "x\n"})
     results, _ = rerun_all(repo, Setting((), (Step("t", ("no-such-tool-xyz", "test"), 30),)))
     assert results[0].outcome == "could_not_run" and results[0].environment
-    assert results[0].reason.startswith("could not re-run: `no-such-tool-xyz` not found")
+    assert results[0].reason.startswith('could not run again: `no-such-tool-xyz` not found')
 
 
 def test_why_names_the_cause_and_never_touches_done():
     class R:
         environment, outcome = True, "could_not_run"
-        reason = "could not re-run: `npm` not found in the environment, so the tests never ran"
+        reason = 'could not run again: `npm` not found in the environment, so the tests never ran'
 
-    why = _environment_why(Verdict.CANT_TELL, "no final claim has a run in the record.", (R(),))
-    assert why.endswith("Could not re-run: 'npm' not found in the environment.")
+    why = _environment_why(Verdict.CANT_TELL, "no run backs any final claim.", (R(),))
+    assert why.endswith("Could not run again: 'npm' not found in the environment.")
     assert _environment_why(Verdict.DONE, "ok.", (R(),)) == "ok."
     assert _environment_why(Verdict.PARTLY, "x.", ()) == "x."
 
@@ -120,7 +120,7 @@ def test_slow_suite_reruns_only_affected_tests_and_is_never_a_pass(tmp_path):
     results, _ = rerun_all(repo, Setting((), (step,)), base)
     got = results[0]
     assert got.outcome == "could_not_run" and got.environment  # a pass of a part is not a pass of the suite
-    assert "test_mod.py" in got.reason and "rest of the suite was not re-run" in got.reason
+    assert "test_mod.py" in got.reason and "rest did not run" in got.reason
 
 
 def test_slow_suite_affected_failure_is_a_failure(tmp_path):
@@ -130,7 +130,7 @@ def test_slow_suite_affected_failure_is_a_failure(tmp_path):
     commit_all(repo, "work", WHEN)
     step = Step("pytest", (PY, "-m", "pytest", "-q", "-p", "no:cacheprovider"), 8)
     results, _ = rerun_all(repo, Setting((), (step,)), base)
-    assert results[0].outcome == "failed" and "only the affected tests were re-run" in results[0].reason
+    assert results[0].outcome == "failed" and "only the affected tests ran again" in results[0].reason
 
 
 def test_missing_package_with_no_test_run_is_the_environment_but_a_real_run_is_not():

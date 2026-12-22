@@ -41,14 +41,14 @@ def test_a_ledger_with_claims_adds_one_section_and_changes_no_other_part():
     sidebar = re.compile(r'<a class="nlink" href="#[^"]*">Actions claimed \(\d+\)</a>')
     assert page[:start] + sidebar.sub("", page[end:]) == base
     for want in ("In session", "Failed", "Can&#x27;t tell", "1 matched, 1 failed, 1 can&#x27;t tell",
-                 "They do not change the verdict", "not judged as missing"):
+                 "They do not change the verdict", "not counted as missing"):
         assert want in page
 
 
 def test_the_section_sits_after_what_the_agent_said_and_before_the_re_runs():
     """The fixed order of the sections puts it between the claims and the re-runs."""
     page = render_html(with_ledger(3, ledger(sh(1, "git push"), text(9, "Pushed it."))))
-    order = [page.index(t) for t in ("What the agent said", "Actions claimed", "Re-runs")]
+    order = [page.index(t) for t in ("What the agent said", "Actions claimed", "Checks run again")]
     assert order == sorted(order)
 
 

@@ -27,9 +27,9 @@ _WALK = 5000  # first-parent commits looked at
 _MIN_NEW = 8  # an edit's new text shorter than this proves nothing about the base
 _COMMITS = re.compile(r"\bgit\b(?:\s+-\S+(?:\s+\S+)?)*\s+commit\b")
 
-BY_REFLOG = "the branch's reflog entry at the session's first timestamp"
-BY_DATE = "the newest commit older than the session's first timestamp"
-BY_FIRST = "the parent of the first commit the session made"
+BY_REFLOG = "where the branch pointed at the session's start"
+BY_DATE = "the newest commit older than the session's start"
+BY_FIRST = "the parent of the session's first commit"
 
 
 @dataclass(frozen=True)
@@ -44,14 +44,14 @@ def recover(top: Path, timeline: Timeline, started: str | None = None) -> Recove
     reader could not put on the timeline (Cursor's, to the minute): used only when the timeline has none."""
     stamp = timeline.first_timestamp or started
     if stamp is None:
-        return Recovered(None, None, "the session has no start time to look the repo up at")
+        return Recovered(None, None, "the session has no start time to look up")
     try:
         start = epoch(stamp)
     except (ValueError, OverflowError):
         return Recovered(None, None, "the session's start time could not be read")
     head = _commit(top, "HEAD")
     if head is None:
-        return Recovered(None, None, "the repo has no commits")
+        return Recovered(None, None, "the project has no commits")
     refused: list[str] = []
     for how, found in ((BY_REFLOG, _by_reflog(top, start)), (BY_DATE, _by_date(top, start)),
                        (BY_FIRST, _by_first_commit(top, timeline, start))):
@@ -111,17 +111,17 @@ def _by_first_commit(top: Path, timeline: Timeline, start: float) -> str | None:
 def contradicted(top: Path, commit: str, head: str, start: float, timeline: Timeline) -> str | None:
     """Why the evidence contradicts commit as the session's starting point, or None when nothing does."""
     if _git(top, ("merge-base", "--is-ancestor", commit, head), False).returncode != 0:
-        return "is not in HEAD's history (the history was rewritten after the session)"
+        return "is not in the current history (history was rewritten after the session)"
     when = _ok(top, "show", "-s", "--format=%ct", commit)
     if not (when and when.isdigit()):
         return "has no readable date"
     if int(when) > start + SKEW:
-        return "is dated after the session started (the commit and transcript clocks disagree)"
+        return "is dated after the session started (the clocks disagree)"
     seen = _already_has(top, commit, timeline)
     if seen is not None:
-        return f"already holds text the session's own edit wrote to {seen}, so it is later than the work it should precede"
+        return f"already holds text the session wrote to {seen}, so it is too late"
     if commit == head and _committed(timeline):
-        return "is HEAD itself although the session ran `git commit`, so the session's commit is not after it"
+        return "is the current commit although the session ran `git commit`"
     return None
 
 

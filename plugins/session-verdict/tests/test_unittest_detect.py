@@ -257,7 +257,7 @@ def test_a_passing_session_in_the_owners_layout_is_re_run_in_all_three_folders(t
     report, record = checked(tmp_path, repo, "All tests pass.", "--base", start)
     assert [(r["name"], r["outcome"]) for r in record["reruns"]] == [(n, "pass") for n, _ in RUNS]
     assert record["verdict"] == "Done" and report.startswith("# Session verdict: Done")
-    assert "no test command was detected" not in report
+    assert "no test command was found" not in report
 
 
 def test_a_failing_unittest_session_is_not_done(tmp_path):

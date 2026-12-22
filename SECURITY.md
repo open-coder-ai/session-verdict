@@ -13,7 +13,7 @@ transcript or repo that shows the problem. A report is read as soon as a maintai
 - The commands to re-run are read only from a base commit, never from the change under review and never from a ref
   name: a commit id you pass with `--base <sha>` (the only independent base), else the commit the plugin's SessionStart
   hook recorded for the session. The recorded one is a file the judged agent's shell can rewrite: an agent can forge it
-  and get a weak command re-run, and the check cannot detect that, so the report calls it "recorded by the hook, not
+  and get a weak command re-run, and the check cannot detect that, so the report calls it "saved by the plugin, not
   independent". A typed `--base <sha>` is the only independent base. A check run
   in the session is not independent either: the agent can fake the four printed lines, so read `report.html` and check
   its SHA-256.

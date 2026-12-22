@@ -57,18 +57,17 @@ class _Clear:
         before, after = self._argv(failed), self._argv(passed)
         parts = []
         if self._cwd(failed) != self._cwd(passed):
-            parts.append(f"it ran in the working folder `{inline(redact(str(self._cwd(passed))))}`, the failing run in "
-                         f"`{inline(redact(str(self._cwd(failed))))}`")
+            parts.append(f"it ran in folder `{inline(redact(str(self._cwd(passed))))}`, the failing run in `{inline(redact(str(self._cwd(failed))))}`")
         folders = _folders(after)
         if folders and not _holds(before, after):
             parts.append("it runs only " + ", ".join(f"`{inline(redact(f))}`" for f in sorted(folders))
-                         + ", which does not hold what the failing run ran")
+                         + ", which misses what the failing run ran")
         added, dropped = sorted(_reach(after) - _reach(before)), sorted(_config(before) - _config(after))
         if added:
             parts.append("it adds " + ", ".join(f"`{inline(redact(a))}`" for a in added))
         if dropped:
             parts.append("it drops " + ", ".join(f"`{inline(redact(a))}`" for a in dropped))
-        return "; ".join(parts) or "it runs another selection, goal or form of the runner"
+        return "; ".join(parts) or "it runs a different set or form of tests"
 
     def _uncleared(self, runs: list[_Run], bound: int) -> tuple[_Run, str | None, str] | None:
         """The last failed run no later pass of the same command or a table-equivalent clears, and why."""
@@ -85,9 +84,9 @@ class _Clear:
         command = f"`{inline(redact(' '.join(self._commands(event)[run.index].argv)))}`"
         where = ""
         if event.actor is Actor.SUBAGENT:
-            where = f", subagent {plain(short_id('agent', redact(event.agent_id)))}"
+            where = f", helper agent {plain(short_id('agent', redact(event.agent_id)))}"
         elif event.actor is Actor.CHILD:
-            where = f", child {plain(short_id('child', redact(event.agent_id.removeprefix('child:'))))}"
+            where = f", linked session {plain(short_id('child', redact(event.agent_id.removeprefix('child:'))))}"
         return command, f"{where}, record line {event.source.line}"
 
     def _record(self, claim: Claim, run: _Run) -> _Part:
@@ -96,7 +95,7 @@ class _Clear:
         outcome, code = self._outcome(run, claim.event_seq)
         command, where = self._shown(run)
         if run.outside:
-            why = "ran outside the repo or in a folder the record does not show, so it is not known to be a run of its tree"
+            why = "ran outside the project, or in an unknown folder, so it may not test your code"
             return Level.CANT_TELL, f"{command}{where} {why}", "ran outside the repo", event, ()
         if outcome == "no_result":
             return Level.NOT_BACKED, f"{command} ran in the background{where}, and no result was recorded", \
@@ -105,34 +104,33 @@ class _Clear:
             return Level.NOT_BACKED, f"{command} exited {code} ({_NEVER_RAN[code]}); the tests were never run.", \
                 "never ran", event, ()
         if outcome == "unproven" and run.function:
-            why = f"`{inline(redact(run.function))}` is defined as a shell function in this session, so the result is unproven"
+            why = f"`{inline(redact(run.function))}` was redefined as a shell function, so the result is unproven"
             return Level.CANT_TELL, f"{command}{where}: {why}", "unproven", event, ()
         if outcome == "unproven" and run.launcher_option:
             option = inline(redact(run.launcher_option))
-            why = f"the launcher option `{option}` may change what runs, so the result is unproven"
+            why = f"the option `{option}` may change what runs, so the result is unproven"
             return Level.CANT_TELL, f"{command}{where}: {why}", "unproven", event, ()
         if outcome == "unproven":
             if self._stopped_by_timeout(event, event.detail.get("exit_code")):
-                why = "the run was stopped by `timeout` before it finished"
+                why = "`timeout` stopped the run before it finished"
             elif event.capture is Capture.TRUNCATED:
                 why = "the output was cut and no exit code was kept"
             elif event.detail.get("background"):
-                why = "its output is not in the record and the exit code is not its own"
+                why = "the record lacks its output, and the exit code is not its own"
             elif self._shell_background(run):
-                why = f"{command} was sent to the background with `&` and its exit code is not its own"
+                why = f"{command} ran in the background with `&`, so its exit code is not its own"
             elif run.index == len(self._commands(event)) - 1 and self._shares_status(run) \
                     and not self._commands(event)[run.index].background:
-                why = f"the call failed and an earlier command in it may be what failed, not {command}"
+                why = f"the call failed, maybe in an earlier command and not in {command}"
             elif self._piped(run) and (second := self._second_set(run)) is not None:
                 why = second
             elif self._piped(run) and (summarize(self._run_output(event, claim.event_seq)).passed
                                        or summarize(self._run_output(event, claim.event_seq)).ok):
-                why = "its output went through a pipe, and a pass line there is proof only as the runner's whole final " \
-                    "summary behind a plain `tee` or `cat`"
+                why = "its output was filtered, so a pass line there proves nothing"
             elif run.index != len(self._commands(event)) - 1 or self._commands(event)[-1].connector is not None:
-                why = f"the exit code may be another command's than {command} and the kept output shows no test summary"
+                why = f"the exit code may not belong to {command}, and no test summary appears"
             else:
-                why = "no exit code was kept and the output shows no test summary"
+                why = "no exit code was kept and no test summary appears"
             level = Level.CANT_TELL if self._piped(run) and event.capture is not Capture.TRUNCATED \
                 and not event.detail.get("background") and not self._shell_background(run) else Level.NOT_BACKED
             if self._decided(run, claim.event_seq)[0] == "pass" and (odd := self._odd_env(run)):
@@ -140,18 +138,17 @@ class _Clear:
                 level, why = Level.CANT_TELL, f"it ran with {names} set, which can change which tests run"
             return level, f"{command}{where}: {why}, so the result is unproven", "unproven", event, ()
         if outcome == "pass" and (hides := _hides_errors(self._argv(run))) is not None:
-            return Level.CANT_TELL, f"{command} exit 0{where}; {hides}, so the pass is not the repo's own result", \
+            return Level.CANT_TELL, f"{command} exit 0{where}; {hides}, so the pass may be false", \
                 "options hide errors", event, ()
         shown = self._result(run, code, claim.event_seq)
         reason = "passed in session"
         if outcome == "fail":
             if claim.scope != "subset":
                 if (alias := self._alias_after(run, claim.event_seq)) is not None:
-                    why = f"{alias}, an alias the session defined, may be a run of it; it is not provably the same " \
-                        "command as the failing run"
+                    why = f"{alias}, a shortcut the session made, may run it, but may differ from the failing command"
                     return Level.CANT_TELL, f"{command} failed{where}; {why}", "not the same command", event, ()
                 if (later := self._form_after(run, claim.event_seq)) is not None:
-                    why = f"a later command may be the same runner in a form not recognised ({later})"
+                    why = f"a later command may run the same tests in an unknown form ({later})"
                     return Level.CANT_TELL, f"{command} failed{where}; {why}", "not the same command", event, ()
                 return Level.FAILED, shown, "failed in session", event, ()
             passes = _passes(self._run_output(event, claim.event_seq))
@@ -182,5 +179,5 @@ class _Clear:
         if staler is not None:
             return Level.STALE, f"{shown}; then {staler}", "changed after the run", event, ()
         if not self.repo.readable:
-            return Level.IN_SESSION, f"{shown}; the tree could not be read", reason, event, ()
+            return Level.IN_SESSION, f"{shown}; the project files could not be read", reason, event, ()
         return Level.IN_SESSION, f"{shown}, {_NO_LATER_CHANGE}", reason, event, ()

@@ -24,17 +24,17 @@ uvx --with pytest --from "git+https://github.com/open-coder-ai/session-verdict#s
 
 ```
 Session verdict: Not done
-Why: a final claim is contradicted by the record.
+Why: the session record shows a final claim is false.
 Report (HTML): …/session-verdict/11111111-1111-4111-8111-111111111111/report.html
 ```
 
-That session said "all tests pass" over a failing test, and its own record shows the failure, so no re-run is needed to contradict it: the default check reads the record and runs nothing. The re-run is opt-in: append `--rerun` to the command and the configured commands run once in a clean copy of the tree, with dependencies from the installed environment (the repo's own `.venv` or `venv` when there is one) but never its code; the same session then reads `Session verdict: Not done`, why `the configured pytest command fails in a clean copy`.
+That session said "all tests pass" over a failing test, and its own record shows the failure, so no re-run is needed to contradict it: the default check reads the record and runs nothing. The re-run is opt-in: append `--rerun` to the command and the configured commands run once in a clean copy of the tree, with dependencies from the installed environment (the repo's own `.venv` or `venv` when there is one) but never its code; the same session then reads `Session verdict: Not done`, why `your pytest command fails on a fresh copy of your code`.
 
 The re-run costs the time the tests take and the environment they need, and the clean copy executes the repository's own code. A repo whose tests need its own packages cannot be re-run from an isolated uv or pipx environment unless they are put there (`pipx install` the same address and `pipx inject` them, or install session-verdict into that environment with `pip`); `--with pytest` puts pytest there for `python -m pytest`, and without pytest the report says "pytest could not run". The exit code is the verdict: 0 Done, 3 Partly done, 4 Not done, 5 Can't tell (1 git failed, 2 a usage error); only Done is 0. Another session: `session-verdict list`, then `session-verdict check --session <id>`. `report.html` is the full report:
 
 [![A session-verdict report: the verdict, what you asked, each claim and its level, and what the check could not see](docs/demo/img/guide-light.png)](https://open-coder-ai.github.io/session-verdict/demo/guide.html)
 
-Windows runs: its test suite passes on a Windows CI runner, but it has not yet been seen running in a real Claude Code session on Windows; WSL runs the Linux path, and the limits are in [docs/reference.md](docs/reference.md#windows). The repo is a plugin marketplace for the other agents too ([install table](docs/reference.md#install-in-an-agent-and-from-a-clone)). The base the plugin's hook records is labelled "recorded by the hook, not independent": only a `--base <sha>` you type is independent. Other agents' readers, what is checked and what is not, the FAQ and every limit are in [docs/reference.md](docs/reference.md).
+Windows runs: its test suite passes on a Windows CI runner, but it has not yet been seen running in a real Claude Code session on Windows; WSL runs the Linux path, and the limits are in [docs/reference.md](docs/reference.md#windows). The repo is a plugin marketplace for the other agents too ([install table](docs/reference.md#install-in-an-agent-and-from-a-clone)). The base the plugin's hook records is labelled "saved by the plugin, not independent": only a `--base <sha>` you type is independent. Other agents' readers, what is checked and what is not, the FAQ and every limit are in [docs/reference.md](docs/reference.md).
 
 ## How it works
 
@@ -49,9 +49,9 @@ Windows runs: its test suite passes on a Windows CI runner, but it has not yet b
          it, and the report's SHA-256.">
 
 Only the agent's final report is judged. Each claim in it, such as "all tests pass", is matched to a command the
-session really ran. `--rerun` adds a re-run of your own test command in a clean copy, found from the repo's own files (pytest, `npm test`, `go test`, `cargo test`, `mvn`, `gradle`, `dotnet test`, or `unittest` for a repo whose tests use only the standard library): what it shows is on the current code, independent of what the agent saw. The files are read at the base commit when one is known: the one the plugin's hook recorded when the session began (labelled "recorded
-by the hook, not independent") or one you name with `--base <sha>`. With no base the report says "detected from the changed tree", because the agent could have edited those files. The
-A forbidden action found in a session (a force-push, say, that the person ruled out) is reported in the prohibition row and in one line under the verdict, and it does not change the verdict. steps are described in [docs/design.md](docs/design.md), and every limit in [docs/reference.md](docs/reference.md).
+session really ran. `--rerun` adds a re-run of your own test command in a clean copy, found from the repo's own files (pytest, `npm test`, `go test`, `cargo test`, `mvn`, `gradle`, `dotnet test`, or `unittest` for a repo whose tests use only the standard library): what it shows is on the current code, independent of what the agent saw. The files are read at the base commit when one is known: the one the plugin's hook recorded when the session began (labelled "saved
+by the plugin, not independent") or one you name with `--base <sha>`. With no base the report says "found in your changed files", because the agent could have edited those files. The
+A forbidden action found in a session (a force-push, say, that the person ruled out) is reported under "Your rules" and in one line under the verdict, and it does not change the verdict. steps are described in [docs/design.md](docs/design.md), and every limit in [docs/reference.md](docs/reference.md).
 
 ## More
 

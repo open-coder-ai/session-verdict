@@ -13,7 +13,7 @@ from pathlib import Path
 
 from .gitrepo import GitError, git
 
-PREFIX = "could not re-run: "
+PREFIX = "could not run again: "
 
 # `sh: 1: jest: not found`, `bash: jest: command not found`, `/bin/sh: jest: not found`
 _NOT_FOUND = re.compile(r"^(?:/\S+/)?(?:sh|bash|dash|zsh|cmd)(?::\s*\d+)?: (?:\d+: )?([\w@./+-]+): (?:command )?not found\s*$",
@@ -62,9 +62,8 @@ def diagnose(argv: tuple[str, ...], output: str, exit_code: int | None, program_
     if exit_code in (126, 127):
         tool = next(iter(_NOT_FOUND.findall(output) or _NOT_RECOGNISED.findall(output)), None)
         if tool is not None and failures is None:
-            return (f"{PREFIX}`{tool}` not found: the repo's own dependencies are not installed in the clean copy "
-                    "(for example a gitignored node_modules or .venv), so the tests never ran; "
-                    "add an install step as the setup command")
+            return (f"{PREFIX}`{tool}` not found: installed packages are missing from the test copy, so tests never ran; "
+                    "add a set-up step")
         return None
     found = _MODULE.search(output)
     if exit_code != 0 and not passed and found is not None:
@@ -72,8 +71,7 @@ def diagnose(argv: tuple[str, ...], output: str, exit_code: int | None, program_
         name = found.group(1) or found.group(2)
         if local is not None and local(name.split('.')[0]):
             return None  # a module of the repo itself that does not load: the work's
-        return (f"{PREFIX}`{name}` is not installed in the clean copy (the repo's own dependencies are not there), "
-                "so the tests never ran; add an install step as the setup command")
+        return (f"{PREFIX}`{name}` is not installed in the test copy, so tests never ran; add a set-up step")
     if exit_code == 0 or _REAL_FAILURE.search(output) or not failures:
         return None  # best effort: with no count of failing tests there is nothing to match each cause line against
     lines = [ln for ln in output.splitlines() if not _RETRY.search(ln)]
@@ -84,10 +82,9 @@ def diagnose(argv: tuple[str, ...], output: str, exit_code: int | None, program_
         return None
     service = sum(1 for ln in lines if _SERVICE.search(ln))
     if service and service >= failures:
-        return (f"{PREFIX}a local service the tests need is not reachable from the clean copy "
-                f"({_SERVICE.search(output).group(0)}); it was not started, and the checker does not start services")
+        return (f"{PREFIX}a local service the tests need cannot be reached from the test copy ({_SERVICE.search(output).group(0)}); this check starts "
+                "no services")
     config = sum(1 for ln in lines if _CONFIG.search(ln))
     if config and ignored_env and config >= failures:
-        return (f"{PREFIX}the tests read settings from {_names(ignored_env)}, which {'is' if len(ignored_env) == 1 else 'are'} "
-                "gitignored and so not in the clean copy; it was not copied (it may hold secrets)")
+        return (f"{PREFIX}tests read settings from {_names(ignored_env)}, which {'is' if len(ignored_env) == 1 else 'are'} git-ignored, so not copied; it may hold secrets")
     return None

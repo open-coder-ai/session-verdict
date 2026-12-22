@@ -133,15 +133,15 @@ class _After:
         """The level of a claim no session run backs."""
         if relayed is not None and relayed.startswith("child:") and not self._readable(relayed):
             child = plain(short_id("child", redact(relayed.removeprefix("child:"))))
-            return Level.CANT_TELL, f"rests on child session {child}, record not read", "child record not read", \
+            return Level.CANT_TELL, f"depends on linked session {child}, whose record was not read", "child record not read", \
                 None, (f"child_id={relayed.removeprefix('child:')}",)
         maybe = self._maybe_run(relayed, bound) if relayed is not None and self._readable(relayed) else None
         if maybe is not None:
             command, where = self._shown(_Run(maybe[0], self._commands(maybe[0]).index(maybe[1]), False))
-            return Level.CANT_TELL, f"no recognised run; {command}{where} may be the run", "unrecognised command", \
+            return Level.CANT_TELL, f"no known test run; {command}{where} may be it", "unrecognised command", \
                 None, (f"agent_id={relayed}",)
         if relayed is not None:
-            return Level.NOT_BACKED, "no run in any readable record", "relayed", None, (f"agent_id={relayed}",)
+            return Level.NOT_BACKED, "no record that can be read shows a run", "relayed", None, (f"agent_id={relayed}",)
         if configured:
-            return Level.CANT_TELL, "no matching run in the record", "no run", None, ()
-        return Level.CANT_TELL, "no configured command; no matching run in the record", "no run", None, ()
+            return Level.CANT_TELL, "the record shows no matching run", "no run", None, ()
+        return Level.CANT_TELL, "no command is set up; the record shows no matching run", "no run", None, ()

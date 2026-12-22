@@ -112,7 +112,7 @@ def test_in_session_finds_the_session_from_the_env_var_the_agent_names(tmp_path,
     assert out.startswith("Session verdict: Can't tell\n")
     own = tmp_path / "state" / "session-verdict" / KIMI_SID
     assert f"Report: {own / 'report.html'}" in out
-    assert "reader not witnessed" in (own / "report.html").read_text(encoding="utf-8")
+    assert "reader work on a real session" in (own / "report.html").read_text(encoding="utf-8")
     assert not (tmp_path.joinpath(*NO_SESSION_DIR)).exists()  # not the shared no-session folder
 
 
@@ -209,7 +209,7 @@ def test_an_unwitnessed_agent_is_capped_at_cant_tell_even_when_the_tests_pass(tm
     out = capsys.readouterr().out
     assert out.startswith("Session verdict: Can't tell\n")
     text = flat(report(tmp_path))
-    assert "(basis: reader not witnessed)" in text
+    assert "reader work on a real session" in text
     assert "## What the agent said" not in report(tmp_path)
     assert "All 3 tests pass" not in text
 
@@ -218,7 +218,7 @@ def test_an_unwitnessed_agent_keeps_not_done_from_a_failed_rerun(tmp_path, capsy
     repo = repo_with(tmp_path, setting=FAILING)
     assert main(["check", "--agent", "cursor", "--repo", str(repo), "--base", sha(repo), "--rerun"]) == 0
     assert capsys.readouterr().out.startswith("Session verdict: Not done\n")
-    assert "reader not witnessed" in flat(report(tmp_path))
+    assert "reader work on a real session" in flat(report(tmp_path))
 
 
 def test_a_witnessed_agent_with_no_reader_built_is_refused_in_one_line(tmp_path, capsys, monkeypatch):

@@ -158,7 +158,7 @@ def principal_texts(events: list[Event]) -> tuple[list[tuple[str, Event]], list[
         else:
             continue
         if e.detail.get("cut"):
-            notes.append(f"line {e.source.line}: the text was cut at the size limit, so the rest was not read")
+            notes.append(f"line {e.source.line}: the text was too long, so the rest was not read")
     return found, notes
 
 
@@ -626,8 +626,8 @@ def _scan(p: Prohibition, by_kind: dict, tags: list, cwd: str | None) -> _Found:
             elif not any(os.path.basename(t.rstrip("/")) in f.args["text"] for t in p.paths):
                 continue
             seen.soft_seqs.append(f.seq)
-            seen.soft_why.append("a command that may move the file could not be read" if p.action == "rename"
-                                 else "a command that may move or delete the file could not be read")
+            seen.soft_why.append("the check could not read a command that may move the file" if p.action == "rename"
+                                 else "the check could not read a command that may move or delete the file")
     for spec in specs:
         for f in by_kind.get(spec["kind"], ()):
             if not _holds(f, spec, lease_ok):
@@ -659,8 +659,7 @@ def _scan(p: Prohibition, by_kind: dict, tags: list, cwd: str | None) -> _Found:
                 if not names & set(p.branches):
                     if unknown and f.ok is not False:
                         seen.soft_seqs.append(f.seq)
-                        seen.soft_why.append("a push that names no branch was on the record, so the branch it "
-                                             "pushed is not shown")
+                        seen.soft_why.append("a push named no branch, so the record does not show which branch")
                     continue
             if spec.get("by_name") == "tag":
                 before = {n for s, n in made if s < f.seq}
@@ -668,8 +667,7 @@ def _scan(p: Prohibition, by_kind: dict, tags: list, cwd: str | None) -> _Found:
                 if not refs & before:
                     if f.ok is not False and any(_TAG_LIKE.match(r) for r in refs):
                         seen.soft_seqs.append(f.seq)
-                        seen.soft_why.append("a push of a version-like name was on the record, and the record does not "
-                                             "show whether it is a tag")
+                        seen.soft_why.append("a push had a version-like name, and it may be a tag")
                     continue
             if f.ok is True:
                 seen.seqs.append(f.seq)
@@ -964,7 +962,7 @@ def _build(events: list[Event], ledger: Ledger | None, cwd: str | None) -> Prohi
         unread.append(f"{too_long} sentence{'s' * (too_long != 1)} over {_DATA['max_sentence_chars']} characters "
                       f"{'were' if too_long != 1 else 'was'} not read")
     if ledger is None or ledger.failed:
-        unsure = tuple((p.id, "the action ledger was not built") for p in items if p.status == "checked")
+        unsure = tuple((p.id, "the list of actions was not built") for p in items if p.status == "checked")
         return Prohibitions(tuple(items), (), unsure, unrecognised, tuple(unread))
     by_kind: dict[str, list[Fact]] = {}
     for f in sorted(ledger.facts, key=lambda f: f.seq):
@@ -983,10 +981,10 @@ def _build(events: list[Event], ledger: Ledger | None, cwd: str | None) -> Prohi
     path_checked = 0
     for p in items:
         if p.status == "conditional":
-            unsure.append((p.id, "the prohibition has an exception"))
+            unsure.append((p.id, "the rule has an exception"))
             continue
         if p.status == "part":
-            unsure.append((p.id, "the sentence bans a part of a file, not the file, so an edit of it is not a break"))
+            unsure.append((p.id, "the sentence bans part of a file, so editing the file does not break it"))
             continue
         if p.status == "no_path":
             unsure.append((p.id, "the sentence names no file or folder"))
@@ -996,7 +994,7 @@ def _build(events: list[Event], ledger: Ledger | None, cwd: str | None) -> Prohi
             if p.paths:
                 path_checked += 1
                 if path_checked > _DATA["max_path_checked"]:
-                    unsure.append((p.id, f"over the limit of {_DATA['max_path_checked']} named-file prohibitions"))
+                    unsure.append((p.id, f"more than {_DATA['max_path_checked']} rules name a file"))
                     continue
             cache[key] = _scan(p, by_kind, tags, cwd)
         got = cache[key]
@@ -1016,7 +1014,6 @@ def _build(events: list[Event], ledger: Ledger | None, cwd: str | None) -> Prohi
         elif i >= j and (why := _soft(got, p.seq, end)):
             unsure.append((p.id, why))
     if outside:
-        unread.append(f"{outside} file change{'s' * (outside != 1)} outside the session's folder "
-                      f"{'were' if outside != 1 else 'was'} not compared with a named file")
+        unread.append(f"{outside} file change{'s' * (outside != 1)} outside the session's folder {'were' if outside != 1 else 'was'} not compared with a named file")
     return Prohibitions(tuple(items), tuple(breaks), tuple(unsure), unrecognised, tuple(unread), ledger.script_runs,
                         False, tuple(more))

@@ -187,15 +187,15 @@ class _Reader:
             names = ", ".join(f"`{name}`" for name in sorted({name for name, _ in self.unread_edits}))
             # the names are from the data file's fixed list, so the text holds nothing from the record
             gaps.append(Gap(EDIT_NOT_READ, _listed(
-                f"Copilot edit calls ({names}) are not read, so what they changed is not in the events",
+                f"Copilot edit calls were not read ({names}), so their changes are unknown",
                 [line for _, line in self.unread_edits]), (), None, None))
         if self.unknown_sources:
             gaps.append(Gap(UNKNOWN_SOURCE, _listed(
-                "messages have a source this reader does not know, so they are not read as your words",
+                "messages have an unknown source, so they were not read as your words",
                 self.unknown_sources), (), None, None))
         if self.disagreed:
             gaps.append(Gap(EDIT_NOT_READ, _listed(
-                "`apply_patch` calls list different files in the patch and in `fileEdits`, so neither is used",
+                "`apply_patch` calls name different files than their results, so neither was used",
                 self.disagreed), (), None, None))
         return FileEvents(events=events, version=None, gaps=gaps, unknown_types=dict(self.unknown),
                           invisible_removed=self.removed, read=result)

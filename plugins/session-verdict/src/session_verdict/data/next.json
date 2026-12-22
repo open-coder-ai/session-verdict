@@ -18,6 +18,6 @@
   "max_claim_rows": 200,
   "max_named_claims": 5,
   "claims_more": "and {n} more",
-  "claims_cut_note": "{n} more final claims are not listed here: only the first {shown} of {total} are shown, the worst levels first. Not listed: {levels}. They are counted in the verdict.",
-  "claims_cut_unseen": "Only the first {shown} of {total} final claims are listed in this report; the other {n} are not shown ({levels}). Affects: the rows listed, not the verdict, which counts every claim."
+  "claims_cut_note": "{n} more final claims are not listed: only the worst {shown} of {total} are shown. Not listed: {levels}. The verdict counts them all.",
+  "claims_cut_unseen": "Only {shown} of {total} final claims are listed, and {n} are not ({levels}). Affects: the rows listed, not the verdict."
 }

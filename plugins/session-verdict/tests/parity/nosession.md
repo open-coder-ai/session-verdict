@@ -9,7 +9,7 @@
 | LOW | `app/theme.py` | A test mentions it: tests/test_dark.py |
 | LOW | `tests/test_dark.py` | Test file |
 
-## Re-runs
+## Checks run again
 
 | Command | Result | Code checked |
 | --- | --- | --- |
@@ -17,11 +17,11 @@
 
 ## What I could not see
 
-- No session was given, and none was found for this repo. A session that ran in a git worktree needs `--repo <worktree path>` or a transcript file path, and Claude Code deletes transcripts after 30 days by default (cleanupPeriodDays). Affects: every claim. Next: run it inside the agent's session, or pass `--session` with a session id or a transcript file path.
+- No session was given, and none was found for this project. A session in a separate git folder needs `--repo <worktree path>` or a session file path. Claude Code deletes session files after 30 days by default (`cleanupPeriodDays`). Affects: every claim. Next: run it inside the agent's session, or pass `--session` with a session id or a file path.
 
 ---
 Earlier claims: 0.
-The re-run is not a sandbox, and cleanup of what it started is best effort. A clean checkout is not a sandbox either: the re-run runs the code of the repo itself.
-Commands from .session-verdict.json on the base.
-Session no-s... | repo branch main | head f23a993 | tree dba2db6 | base 9172376 (from `--base`) | run independently
-Report schema 1 | record: …/state/session-verdict/no-s.../record.json
+Running tests again runs your project's own code on this computer. Clean-up afterwards may be incomplete.
+Commands from .session-verdict.json in the starting commit.
+Session no-s... | project branch main | head f23a993 | tree dba2db6 | base 9172376 (from `--base`) | run independently
+Report format 1 | record: …/state/session-verdict/no-s.../record.json

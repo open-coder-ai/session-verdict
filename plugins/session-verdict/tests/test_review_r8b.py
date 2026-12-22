@@ -121,7 +121,7 @@ def test_sv9_a_long_rewrite_is_compared_by_ast_not_by_similarity(tmp_path):
 def test_the_verdict_is_cant_tell_naming_the_uncompared_file():
     d = run(attribution=Attribution((), (), HEAD, (), ("web/a.ts",)))
     assert d.verdict is Verdict.CANT_TELL
-    assert d.why == "a formatter's change to `web/a.ts` could not be compared, so it is not known to be only formatting."
+    assert d.why == "a formatter changed `web/a.ts` and the check could not compare it, so it may be more than formatting."
     assert any("web/a.ts" in line for line in d.could_not_see)
 
 

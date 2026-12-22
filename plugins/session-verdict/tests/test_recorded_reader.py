@@ -280,8 +280,8 @@ def test_the_recorded_by_hook_gap_is_always_present_with_its_exact_text(tmp_path
     result = read(events(tmp_path))
     last = result.gaps[-1]
     assert last.code == "recorded_by_hook"
-    assert last.text == ("These events were recorded by the agent's own hook, not read independently: the agent's "
-                          "shell could change the file.")
+    assert last.text == ("The agent's own plugin recorded these events, so the agent "
+                          "could have changed them.")
     assert last.affects == () and last.next_step is None and last.subject is None
 
 

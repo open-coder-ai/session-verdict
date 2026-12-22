@@ -60,7 +60,7 @@ def test_the_re_run_at_the_base_confirms_the_old_failure_said_in_the_next_senten
     text = "test_b fails. It already failed before my change."
     record = scenario(tmp_path, NEW_TEST, OLD, text, prompt=NEW_G)
     assert record["verdict"] == "Partly done"
-    assert "already failed the same way at the base commit" in record["why"]
+    assert "already failed the same way before them" in record["why"]
 
 
 def test_the_re_run_shows_the_change_caused_it_so_the_words_are_no_excuse(tmp_path):

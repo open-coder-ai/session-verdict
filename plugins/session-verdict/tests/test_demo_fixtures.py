@@ -128,12 +128,12 @@ def test_corners_with_no_rerun_of_the_suite_gives_stale_claims(tmp_path):
 
 def test_corners_flags_the_migration_no_test_mentions(tmp_path):
     _, _, report, _ = outcome(tmp_path, "corners")
-    assert "| HIGH | `migrations/0042_delivery_attempts.py` | Schema migration, and no test mentions it |" in report
+    assert "| HIGH | `migrations/0042_delivery_attempts.py` | Database change, and no test mentions it |" in report
 
 
 def test_nosession_names_the_missing_session(tmp_path):
     _, _, report, record = outcome(tmp_path, "nosession")
-    assert "No session was given, and none was found for this repo." in report
+    assert "No session was given, and none was found for this project." in report
     assert record["claims"]["final"] == []
 
 

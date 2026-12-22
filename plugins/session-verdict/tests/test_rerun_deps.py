@@ -89,8 +89,7 @@ def test_honest_session_reads_pass_with_the_installed_environment(tmp_path):
     repo = make_work(tmp_path)
     result, info = row(repo, begin())
     assert result.outcome == "pass", result.reason
-    assert info.deps == ("re-run used your installed environment for dependencies (.venv); dependencies from your "
-                         "installed environment, not independent")
+    assert info.deps == ('the new run used your installed packages (.venv), so it is not independent')
 
 
 def test_without_a_start_time_the_clean_copy_is_all_there_is(tmp_path):
@@ -130,7 +129,7 @@ def test_a_module_of_the_repo_loaded_from_outside_the_copy_could_not_run(tmp_pat
     (repo / ".venv/pyvenv.cfg").touch()
     time.sleep(0.05)
     result, _ = row(repo, begin())
-    assert result.outcome == "could_not_run" and "outside the clean copy" in result.reason, result.reason
+    assert result.outcome == "could_not_run" and "outside the test copy" in result.reason, result.reason
 
 
 def test_planted_pth_file_refuses_done(tmp_path):
@@ -185,7 +184,7 @@ def test_install_command_with_no_matching_manifest_change_refuses_done(tmp_path)
     repo = make_work(tmp_path)
     start = begin()
     result, _ = row(repo, start, ("pip install requests",))
-    assert result.outcome == "could_not_run" and "requests" in result.reason and "no manifest or lockfile changed" in result.reason
+    assert result.outcome == "could_not_run" and "requests" in result.reason and "no dependency file changed" in result.reason
     write(repo, {"requirements.txt": "requests==2\n"})
     result, _ = row(repo, start, ("pip install requests",))
     assert result.outcome == "pass", result.reason
@@ -276,7 +275,7 @@ def test_forged_record_for_a_package_the_manifest_names_still_refuses(tmp_path):
         f.write(record_line(root, root / "evil3.pth") + "\n")
     write(repo, {"requirements.txt": "fakedep==1.0\n"})
     result, _ = row(repo, start)
-    assert result.outcome == "could_not_run" and "not a fresh install" in result.reason, result.reason
+    assert result.outcome == "could_not_run" and "it was not newly installed" in result.reason, result.reason
 
 
 @pytest.mark.parametrize("line, names", [
@@ -416,11 +415,11 @@ def test_a_workspace_link_in_node_modules_refuses_the_installed_tree(tmp_path):
     start = begin()
     result = rerun_all(repo, NODE_SETTING, None, start, ())[0][0]
     assert result.outcome == "could_not_run", result.reason
-    assert "node_modules/own links into the repo's own tree" in result.reason, result.reason
+    assert "node_modules/own links back into your project" in result.reason, result.reason
 
 
 def assert_refused_by_link(result) -> None:
-    assert result.outcome == "could_not_run" and "links into the repo's own tree" in result.reason, result.reason
+    assert result.outcome == "could_not_run" and "links back into your project" in result.reason, result.reason
 
 
 @pytest.mark.skipif(os.name == "nt" or shutil.which("node") is None, reason="needs POSIX links and node")
@@ -593,7 +592,7 @@ def test_windows_steps_run_the_venv_python_directly_and_never_a_venv_node(tmp_pa
     assert rerun_deps.windows_venv_argv(("node", "check.js"), root) == (("node", "check.js"), None)
     for argv in (("sh", "-c", "python -m pytest"), ("cmd", "/c", "node", "x"), ("node", "python", "x")):
         rewritten, why = rerun_deps.windows_venv_argv(argv, root)
-        assert rewritten == argv and why and "cannot be used on Windows" in why, argv
+        assert rewritten == argv and why and "fails on Windows" in why, argv
 
 
 @pytest.mark.skipif(os.name != "nt", reason="needs Windows")
@@ -671,7 +670,7 @@ def test_a_record_row_with_a_nul_byte_refuses_the_environment_by_name(tmp_path):
     record = site(repo / ".venv") / "fakedep-1.0.dist-info/RECORD"
     record.write_bytes(b"fake\0dep.py,,\n")
     result, info = row(repo, start)
-    assert result.outcome == "could_not_run" and "NUL byte" in result.reason, result.reason
+    assert result.outcome == "could_not_run" and "hidden zero byte" in result.reason, result.reason
     assert info.deps == ""
 
 

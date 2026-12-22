@@ -53,8 +53,7 @@ EXIT_NOT_RECORDED = "gemini_exit_not_recorded"
 EXIT_NOTE = "unknown - Gemini CLI does not record a shell command's exit status"
 _HALF = 4000
 _CUT_MARK = "\n...\n"
-_EXIT_TEXT = ("Gemini CLI does not store a shell command's exit status in its session file (it appears only inside "
-              "the output text, which is not parsed), so no command here has a known exit status.")
+_EXIT_TEXT = ("Gemini CLI does not save a command's exit code, so no command here has a known result.")
 
 
 def read(source, *, session_id: str, agent_id: str, parent_agent_id: str | None, actor: Actor, source_name: str,

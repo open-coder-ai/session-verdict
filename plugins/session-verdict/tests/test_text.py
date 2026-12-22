@@ -119,3 +119,10 @@ def test_c1_and_del_are_escaped_like_c0():
 
 def test_scrub_removes_the_arabic_letter_mark_soft_hyphen_and_mongolian_vowel_separator():
     assert scrub("a\u061cb\u00adc\u180ed") == ("abcd", 3)
+
+
+def test_a_quote_cut_at_words_never_ends_mid_word():
+    assert quote("add a one-line docstring please", 20, words=True) == '"add a one-line..."'
+    assert quote("add a one-line docstring please", 18) == '"add a one-line ..."'  # without it, as before
+    assert quote("add a one-line docstring", 17, words=True) == '"add a one-line..."'
+    assert quote("x" * 30, 10, words=True) == '"xxxxxxx..."'  # nothing to cut at

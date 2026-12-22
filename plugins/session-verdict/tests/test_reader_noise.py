@@ -51,7 +51,7 @@ def test_one_unknown_version_is_one_line_counting_every_file(tmp_path):
         set_version(path, "2.1.345")
     t = build_timeline(main, {})
     assert texts(t, "unknown_version") == [
-        "Claude Code version 2.1.345 is not one this reader was tested on (3 files)."]
+        "This check was not tested on Claude Code version 2.1.345 (3 files)."]
 
 
 def test_unknown_versions_that_differ_share_one_line(tmp_path):
@@ -65,7 +65,7 @@ def test_unknown_versions_that_differ_share_one_line(tmp_path):
     set_version(b.path, "8.8.8")
     t = build_timeline(main, {})
     assert texts(t, "unknown_version") == [
-        "Claude Code versions 8.8.8 (2 files), 9.9.9 (1 file) are not ones this reader was tested on."]
+        'This check was not tested on Claude Code versions 8.8.8 (2 files), 9.9.9 (1 file).']
 
 
 def test_unknown_record_types_are_summed_across_files(tmp_path):
@@ -80,7 +80,7 @@ def test_unknown_record_types_are_summed_across_files(tmp_path):
     main = w.finish()
     t = build_timeline(main, {})
     assert texts(t, "unknown_record_types") == [
-        "Record types this reader does not know (2 files): alpha (3), beta (1)."]
+        "Some entries in the session log were new to this check (2 files): `alpha (3), beta (1)`."]
 
 
 def test_one_file_with_unknown_record_types_says_one_file(tmp_path):
@@ -90,7 +90,7 @@ def test_one_file_with_unknown_record_types_says_one_file(tmp_path):
     w.raw({"type": "alpha"})
     w.say("Done.")
     t = build_timeline(w.finish(), {})
-    assert texts(t, "unknown_record_types") == ["Record types this reader does not know (1 file): alpha (2)."]
+    assert texts(t, "unknown_record_types") == ["Some entries in the session log were new to this check (1 file): `alpha (2)`."]
 
 
 def test_a_known_version_and_no_unknown_types_give_no_such_gap(tmp_path):

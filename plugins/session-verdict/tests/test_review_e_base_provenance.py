@@ -16,8 +16,7 @@ from session_verdict.model import Verdict
 
 T1 = "2026-12-01T09:00:00Z"
 T2 = "2026-12-01T10:00:00Z"
-LINE = ("The repo's own files were not read from the base, because it came from a ref the agent could change. Pass "
-        "`--base <sha>` (a commit id taken before the session) for an independent check. Affects: every re-run.")
+LINE = ("The agent could change where the check started. So the project's own settings were not read from there. For an independent check, pass `--base <sha>`, a commit taken before the session. Affects: every re-run.")
 
 
 def with_remote(tmp_path):
@@ -42,7 +41,7 @@ def test_the_agent_repointing_origin_main_is_named_not_independent_and_a_passed_
     done_session(tmp_path, work)
     assert main(["check", "--session", SID, "--repo", str(work)]) == 0
     default = report_of(tmp_path)
-    assert re.search(r"base origin/main @ [0-9a-f]{7} \(from origin/HEAD, not independent\) \|", default)
+    assert re.search(r"base origin/main @ [0-9a-f]{7} \(from `origin/HEAD`, not independent\) \|", default)
     assert LINE in default
     assert main(["check", "--session", SID, "--repo", str(work), "--base", good]) == 0
     given = report_of(tmp_path)
@@ -56,12 +55,12 @@ def test_the_two_footer_wordings_are_exact(tmp_path, monkeypatch):
     fetched(work, T1)
     done_session(tmp_path, work)
     assert main(["check", "--session", SID, "--repo", str(work), "--base", "origin/main"]) == 0
-    assert re.search(r"\| base origin/main @ [0-9a-f]{7} \(from --base origin/main, a ref the agent could change, not "
+    assert re.search(r"\| base origin/main @ [0-9a-f]{7} \(from `--base` origin/main, which the agent could change, not "
                      r"independent\) \| run outside the session ", report_of(tmp_path))
     assert main(["check", "--session", SID, "--repo", str(work), "--base", sha(work, "origin/main")]) == 0
     assert re.search(r"\| base [0-9a-f]{7} \(from `--base`\) \| run independently ", report_of(tmp_path))
     assert main(["check", "--session", SID, "--repo", str(work)]) == 0
-    assert re.search(r"\| base origin/main @ [0-9a-f]{7} \(from origin/HEAD, not independent\) \| run outside the session ",
+    assert re.search(r"\| base origin/main @ [0-9a-f]{7} \(from `origin/HEAD`, not independent\) \| run outside the session ",
                      report_of(tmp_path))
 
 

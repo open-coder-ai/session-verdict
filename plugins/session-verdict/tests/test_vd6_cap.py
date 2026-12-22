@@ -162,4 +162,4 @@ def test_a_session_recorded_by_hooks_cannot_reach_done_even_with_a_passing_rerun
     assert main(["check", "--agent", agent, "--session", RECORDED_SID, "--repo", str(repo),
                  "--base", run(repo, "rev-parse", "HEAD").strip()]) == 0
     out = capsys.readouterr().out
-    assert out.startswith("Session verdict: Can't tell\n") and "no checkable claim" in out
+    assert out.startswith("Session verdict: Can't tell\n") and "no claim that can be checked" in out

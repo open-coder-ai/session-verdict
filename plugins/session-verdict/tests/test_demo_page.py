@@ -60,7 +60,7 @@ def test_the_guide_has_a_callout_for_every_heading_the_report_can_print():
     covered = {item["name"] for item in json.loads(
         (Path(build_demo.__file__).parent / "guide_text.json").read_text(encoding="utf-8"))["callouts"]}
     headings = _printable_headings()
-    assert {"What you asked", "Subagents", "Re-runs", "How strong is the evidence"} <= headings
+    assert {"What you asked", "Helper agents", "Checks run again", "How strong is the evidence"} <= headings
     assert headings <= covered, headings - covered
     assert {"verdict", "footer"} <= covered
     page = (DEMO / "guide.html").read_text(encoding="utf-8")

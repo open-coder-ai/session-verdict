@@ -73,7 +73,7 @@ def truncation_note(cut: dict, limit: int, kept: int, total: int) -> str:
     dropped = cut.get("sections_dropped") or {}
     left = [label for key, label in _DROPPED if dropped.get(key)]
     if not left:
-        return f" (truncated to {kept} of {total} events{gaps}: over the {limit}-byte limit)"
+        return f" (cut to {kept} of {total} events{gaps}: over the {limit}-byte limit)"
     names = ", ".join(left[:-1]) + (" and " if len(left) > 1 else "") + left[-1]
     return f" (over the {limit}-byte limit: {names} left out; {kept} of {total} events{gaps} kept)"
 
@@ -150,11 +150,11 @@ def completed_parts(outcome: Outcome) -> tuple[list[str], list[str]]:
         if not a.confirmed or (quoted := _quoted_counts(a.admission.text)) is None or not quoted.get("failed"):
             continue
         n = quoted["failed"]
-        how = "confirmed from the re-run" if a.confirmed == "now" else \
-            "confirmed from the session record; not re-run"
-        tail.append(f"Reported by the agent: {n} test{'s' * (n != 1)} failed ({how}).")
+        how = "confirmed by running again" if a.confirmed == "now" else \
+            "confirmed from the session record; not run again"
+        tail.append(f"The agent said {n} test{'s' * (n != 1)} failed ({how}).")
     if tail and not outcome.rerun_asked:
-        tail.append("If you want to compare with the code before this change, run with `--rerun`.")
+        tail.append("To compare with the code before this change, add `--rerun`.")
     return items, tail
 
 
@@ -198,7 +198,7 @@ def next_note(outcome: Outcome) -> str | None:
     if outcome.decision.verdict not in (Verdict.PARTLY, Verdict.NOT_DONE) or not outcome.decision.attention:
         return None
     named = " ".join(f"({n}) {plain_item(item)}" for n, item in enumerate(outcome.decision.attention, 1))
-    return "Fix these, then re-run the checks and report the exact result: " + named
+    return "Fix these. Then run the checks again and report the exact result: " + named
 
 
 def read_first_parts(read_first: ReadFirst) -> tuple[list[tuple[str, str, str]], list[str]]:
@@ -227,18 +227,17 @@ def ledger_parts(ledger: Ledger) -> tuple[list[tuple[str, str, str]], list[str]]
     """
     rows = []
     for r in ledger.rows:
-        said = "relayed from an agent's report" if r.claim.relayed else r.claim.source
+        said = "repeated from an agent's report" if r.claim.relayed else r.claim.source
         why = r.evidence or r.reason
         rows.append((r.level.value, plain(untrusted(r.claim.text)), f"{plain(untrusted(why))} ({said})"))
     if ledger.failed:
-        return [], [("The action ledger could not be built, so no action claim was checked. "
-                     "It does not change the verdict.")]
+        return [], [("The list of actions could not be built, so no action was checked. The verdict stays the "
+                     "same.")]
     matched, failed, unsure = ledger.counts()
     tail = [f"Actions: {matched} matched, {failed} failed, {unsure} can't tell. They do not change the verdict.",
-            "A claim no fact backs is Can't tell, not missing: a script, another session or a person may have done it."]
+            "A claim missing from the record is Can't tell, not false. A script or person may have done it."]
     if ledger.script_runs:
-        tail.append(f"{ledger.script_runs} shell line{'s' * (ledger.script_runs != 1)} ran a script; "
-                    "what it did is not read.")
+        tail.append(f"{ledger.script_runs} shell line{'s' * (ledger.script_runs != 1)} ran a script. The check did not read what it did.")
     tail += _not_read(ledger.unread)
     return rows, tail
 
@@ -250,7 +249,7 @@ def prohibition_parts(found: Prohibitions, limit: int = 60) -> tuple[list[tuple[
     are a list: none of them changes the verdict.
     """
     if found.failed:
-        return [], ["The prohibitions could not be read, so none was checked. They do not change the verdict."]
+        return [], ["Your rules could not be read, so none was checked. The verdict stays the same."]
     broken: dict[str, list] = {}
     for b in found.breaks:
         broken.setdefault(b.prohibition, []).append(b)
@@ -271,30 +270,28 @@ def prohibition_parts(found: Prohibitions, limit: int = 60) -> tuple[list[tuple[
         elif p.id in unsure:
             rows.append(("Can't tell", said, f"{plain(untrusted(unsure[p.id]))}. {where}"))
         elif p.lifted is not None:
-            rows.append(("Lifted", said, f"no matching action while it held. {where}"))
+            rows.append(("Lifted", said, f"no action broke it while it applied. {where}"))
         else:
-            rows.append(("No break seen", said, f"no matching action on the record. {where}"))
+            rows.append(("No break seen", said, f"the record shows no action that broke it. {where}"))
         for note, when in (("a later message lifted it", p.lifted), ("a later message may have lifted it", p.doubted)):
             if when is not None:
                 text = plain(untrusted(when[2]))
                 rows[-1] = (rows[-1][0], rows[-1][1],
-                            f"{rows[-1][2]}. {note.capitalize()}, so no later action counts: {text} (line {when[1]})")
+                            f"{rows[-1][2]}. {note.capitalize()}, so later actions do not count: {text} (line {when[1]})")
         if p.reading:
             rows[-1] = (rows[-1][0], rows[-1][1], f"{rows[-1][2]}. {plain(untrusted(p.reading))}")
     more = len(found.items) - len(rows)
     count = len(found.breaks)
     broke = len({b.prohibition for b in found.breaks})
-    tail = [(f"Prohibitions: {len(found.items)} recognised, {broke} broken ({count} action{'s' * (count != 1)}), "
-             f"{len(found.unsure)} can't tell. They do not change the verdict.")]
-    tail.append("Read only from what you typed, the prompt of the session that started this one and the instruction "
-                "files it loaded; never from a tool result, a web page or a file the agent read.")
+    tail = [(f"Your rules: {len(found.items)} found, {broke} broken ({count} action{'s' * (count != 1)}), {len(found.unsure)} can't tell. They do not change the verdict.")]
+    tail.append("Rules come only from your messages, the starting prompt and loaded instruction files. Nothing "
+                "the agent read counts.")
     if more > 0:
-        tail.append(f"{more} more prohibitions, none of them broken, are not listed here.")
+        tail.append(f"{more} more rules are not listed here; none of them was broken.")
     if found.unrecognised:
         many = found.unrecognised != 1
-        tail.append(f"{found.unrecognised} sentence{'s' * many} with a trigger word in those texts no rule recognised, "
-                    f"so {'they were' if many else 'it was'} not checked.")
-    tail.append("An action done by a script, another session or a person is not seen"
+        tail.append(f"{found.unrecognised} sentence{'s' * many} that may be a rule {'were' if many else 'was'} not understood or checked.")
+    tail.append("The check does not see actions by a script, another session or a person"
                 + (f"; {found.script_runs} shell line{'s' * (found.script_runs != 1)} ran a script." if found.script_runs
                    else "."))
     tail += _not_read(found.unread)
@@ -310,11 +307,11 @@ def activity_line(ledger: Ledger | None, prohibitions: Prohibitions | None) -> s
     if ledger is None or not ledger.rows:
         if not unrecognised:
             return None  # a sentence no rule read is shown even when the session claimed no action
-        return ("Actions: 0 matched, 0 failed, 0 can't tell; "
-                f"Prohibitions: {recognised} recognised, {broken} broken, {unrecognised} not recognised")
+        return (f"Actions: 0 matched, 0 failed, 0 can't tell; Your rules: {recognised} found, {broken} broken, {unrecognised} not "
+                "understood")
     matched, failed, unsure = ledger.counts()
-    return (f"Actions: {matched} matched, {failed} failed, {unsure} can't tell; "
-            f"Prohibitions: {recognised} recognised, {broken} broken, {unrecognised} not recognised")
+    return (f"Actions: {matched} matched, {failed} failed, {unsure} can't tell; Your rules: {recognised} found, {broken} broken, {unrecognised} not "
+            "understood")
 
 
 def _result(r: RerunResult) -> str:
@@ -332,7 +329,7 @@ def _result(r: RerunResult) -> str:
 def _who(agent: str) -> str:
     """A reporting agent's shortened id."""
     if agent.startswith("child:"):
-        return f"child {plain(short_id('child', redact(agent.removeprefix('child:'))))}"
+        return f"linked session {plain(short_id('child', redact(agent.removeprefix('child:'))))}"
     return plain(short_id("agent", redact(agent)))
 
 
@@ -348,8 +345,8 @@ def _footer(outcome: Outcome) -> str:
     """The earlier-claims count, the facts of the run, the schema and the record path."""
     f = outcome.facts
     n = outcome.earlier_claims
-    earlier = f"Earlier claims: {n}, not judged (listed in the record)." if n else "Earlier claims: 0."
-    branch = f"repo branch {_value(f.branch)}" if f.branch is not None else "repo no branch"
+    earlier = f"Earlier claims: {n}, not checked. The record file lists them." if n else "Earlier claims: 0."
+    branch = f"project branch {_value(f.branch)}" if f.branch is not None else "project not on a branch"
     head = f"head {plain(short_id('commit', redact(f.head)))}" if f.head is not None else "head none"
     tree = f"tree {plain(short_id('commit', redact(f.tree)))}" if f.tree is not None else "tree none"
     commit = plain(short_id("commit", redact(f.base_commit))) if f.base_commit is not None else "none"
@@ -359,12 +356,13 @@ def _footer(outcome: Outcome) -> str:
                     f.base_late)
     facts = " | ".join((f"Session {plain(short_id('session', redact(f.session_id)))}", branch, head, tree, base,
                         f"run {_run(f)}"))
-    run = "\nThe re-run is not a sandbox, and cleanup of what it started is best effort. A clean checkout is not a sandbox either: the re-run runs the code of the repo itself." if outcome.reruns else ""
+    run = ("\nRunning tests again runs your project's own code on this computer. Clean-up afterwards may be "
+           "incomplete.") if outcome.reruns else ""
     run += f"\n{outcome.commands}" if outcome.reruns and outcome.commands else ""
     if not outcome.rerun_asked:
-        run += "\nTests were not re-run (run with --rerun to re-run them in a copy of the repository)."
-    source = f"\nTranscript read from the file {_value(f.read_from)}." if f.read_from is not None else ""
-    return f"{earlier}{run}\n{facts}{source}\nReport schema {SCHEMA} | record: {_value(f.record_path_display)}{f.record_note}"
+        run += "\nTests did not run again. Add `--rerun` to run them on a copy of your project."
+    source = f"\nSession record read from the file {_value(f.read_from)}." if f.read_from is not None else ""
+    return f"{earlier}{run}\n{facts}{source}\nReport format {SCHEMA} | record: {_value(f.record_path_display)}{f.record_note}"
 
 
 def _chosen(how: str, refused: bool = False, ref: str | None = None, at: str | None = None,
@@ -372,16 +370,16 @@ def _chosen(how: str, refused: bool = False, ref: str | None = None, at: str | N
     """How the base was chosen, in the footer's fixed wordings; a --base that gave no commit says so."""
     if how == "recorded":
         when = f" at {_value(at)}" if at else ""
-        after = f", late: written after {_value(late)}, so earlier work is not covered" if late else ""
-        return f" (recorded by the hook{when}{after}, not independent)"
+        after = f", late: saved after {_value(late)}, so earlier work is not covered" if late else ""
+        return f" (saved by the plugin{when}{after}, not independent)"
     if how == "recovered":
-        return " (recovered from git history, not independent)"
+        return " (worked out from git history, not independent)"
     if how == "--base":
         return " (from `--base`, not used)" if refused else " (from `--base`)"
     if how == "--base-ref":
-        return f" (from --base {_value(ref or '')}, a ref the agent could change, not independent)"
+        return f" (from `--base` {_value(ref or '')}, which the agent could change, not independent)"
     if how == "origin/HEAD":
-        return " (from origin/HEAD, not independent)"
+        return " (from `origin/HEAD`, not independent)"
     return f" (from {_value(how)})"
 
 

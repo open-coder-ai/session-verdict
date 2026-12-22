@@ -57,9 +57,9 @@ def decide_now(judged_: Judged, *, reruns=(), gaps=(), final: int = 1, ledger=No
 
 ACTION = ActionClaim("a1", "pr_open", "I opened the pull request.", {}, 4, 7, "main", "final report", False)
 ROW_MATCHED = ActionRow(ACTION, Level.IN_SESSION, "pull request opened at line 3", "")
-ROW_FAILED = ActionRow(ACTION, Level.FAILED, "", "push failed at line 5, and no later one worked")
-ROW_UNMATCHED = ActionRow(ACTION, Level.CANT_TELL, "", "no pull request opened on the record; not judged as missing: "
-                                                       "a script, an alias, another session or a person may have done it")
+ROW_FAILED = ActionRow(ACTION, Level.FAILED, "", 'push failed at line 5, and no later try worked')
+ROW_UNMATCHED = ActionRow(ACTION, Level.CANT_TELL, "", "no record shows a pull request opened on the record; not counted as missing: "
+                                                       "a script, another session or a person may have done it")
 PROHIBITION = Prohibition("p1", "force-push", "force-push", "Never force-push.", "typed prompt", 1, 3, "checked")
 BREAK = Break("p1", "git push --force origin main", 9, 12, "main")
 
@@ -68,7 +68,7 @@ def ledger_of(*rows: ActionRow, script_runs: int = 0, unread: tuple[str, ...] = 
     return Ledger((), (ACTION,), tuple(rows), script_runs, unread, False, ())
 
 
-BASE_DONE = (Verdict.DONE, vmod.DONE_WHY_NO_RERUN + " because there is no setting to re-run.")
+BASE_DONE = (Verdict.DONE, vmod.DONE_WHY_NO_RERUN + ' because no command is set up to run.')
 
 
 def test_the_baseline_is_done_without_any_effect():
@@ -104,14 +104,14 @@ def test_failed_action_flag_on_gives_not_done_quoting_the_claim(monkeypatch):
     flags_on(monkeypatch, "failed_action_not_done")
     got = decide_now(judged(Level.CHECKED_NOW), ledger=ledger)
     assert got[0] is Verdict.NOT_DONE
-    assert "a claimed action failed on the record and no later one worked" in got[1]
+    assert "a claimed action failed and no later try worked" in got[1]
     assert "I opened the pull request" in got[1]
 
 
 def test_failed_action_flag_off_leaves_the_verdict_unchanged():
     verdict, why = decide_now(judged(Level.CHECKED_NOW), ledger=ledger_of(ROW_FAILED))
     assert verdict is BASE_DONE[0]  # the verdict does not move; the line says it covers tests and checks only
-    assert "every final claim" not in why and why.endswith("(tests and checks only: 1 claimed action failed on the record).")
+    assert "every final claim" not in why and why.endswith('(only tests and checks: 1 claimed action failed on the record).')
 
 
 # --- unmatched_action_partly
@@ -119,7 +119,7 @@ def test_failed_action_flag_off_leaves_the_verdict_unchanged():
 def test_unmatched_action_flag_on_gives_partly_done(monkeypatch):
     flags_on(monkeypatch, "unmatched_action_partly")
     got = decide_now(judged(Level.CHECKED_NOW), ledger=ledger_of(ROW_UNMATCHED))
-    assert got == (Verdict.PARTLY, "nothing failed, but a claimed action is not on the record.")
+    assert got == (Verdict.PARTLY, "nothing failed, but the record does not show a claimed action.")
 
 
 def test_unmatched_action_flag_off_leaves_the_verdict_unchanged():
@@ -154,32 +154,32 @@ def test_settled_ask_flag_on_gives_done_naming_the_ask(monkeypatch):
 
 def test_settled_ask_flag_off_keeps_the_no_checkable_claim_reason():
     assert decide_now(judged(), final=0, asks=MET_ASK) == (Verdict.CANT_TELL,
-                                                            "the final report has no checkable claim.")
+                                                            "the final report has no claim that can be checked.")
 
 
 def test_settled_rerun_flag_on_gives_done_naming_the_rerun(monkeypatch):
     run = RerunResult("test", ("pytest",), "pass", "", 0, None, 3, 0, "abc")
     flags_on(monkeypatch, "settled_ask_done")
     got = decide_now(judged(), final=0, reruns=(run,))
-    assert got == (Verdict.DONE, "the final report makes no completion claim, but the configured `test` re-run passes.")
+    assert got == (Verdict.DONE, 'the final report claims nothing finished, but your `test` check run passes.')
 
 
 def test_only_matched_actions_stay_cant_tell_with_the_named_reason(monkeypatch):
     flags_on(monkeypatch, "settled_ask_done")
     got = decide_now(judged(), final=0, ledger=ledger_of(ROW_MATCHED), asks=Asks((AskRow(NOT_MET, "x", ""),)))
-    assert got == (Verdict.CANT_TELL, "its claimed actions are on the record; what was asked is not shown.")
+    assert got == (Verdict.CANT_TELL, "the record shows its claimed actions; it does not show your request was met.")
 
 
 def test_settled_ask_flag_on_is_not_raised_past_an_open_gap(monkeypatch):
     gap = Gap("background_no_result", "1 background run has no recorded result.", EVERY, None)
     flags_on(monkeypatch, "settled_ask_done")
     got = decide_now(judged(), final=0, gaps=(gap,), asks=MET_ASK)
-    assert got == (Verdict.CANT_TELL, "the final report has no checkable claim.")
+    assert got == (Verdict.CANT_TELL, "the final report has no claim that can be checked.")
 
 
 def test_settled_ask_flag_off_with_the_action_row_keeps_the_old_reason():
     got = decide_now(judged(), final=0, ledger=ledger_of(ROW_MATCHED))
-    assert got == (Verdict.CANT_TELL, "the final report has no checkable claim.")
+    assert got == (Verdict.CANT_TELL, "the final report has no claim that can be checked.")
 
 
 # --- the shipped file, the loader and the report line
@@ -234,15 +234,14 @@ def test_the_activity_line_appears_only_with_an_action_row():
     assert report_mod.activity_line(Ledger((), (), (), 0, ()), None) is None
     found = Prohibitions((PROHIBITION, replace(PROHIBITION, id="p2")), (BREAK,), (), 1, ())
     line = report_mod.activity_line(ledger_of(ROW_MATCHED, ROW_FAILED, ROW_UNMATCHED), found)
-    assert line == ("Actions: 1 matched, 1 failed, 1 can't tell; "
-                    "Prohibitions: 2 recognised, 1 broken, 1 not recognised")
+    assert line == ("Actions: 1 matched, 1 failed, 1 can't tell; Your rules: 2 found, 1 broken, 1 not understood")
 
 
 def test_the_printed_result_has_the_line_only_when_it_is_set(capsys):
     result = cli.CheckResult(Verdict.DONE, "why", Path("report.html"), Path("record.json"), "abc")
     assert cli._print_result(result) == 0
     assert len(capsys.readouterr().out.splitlines()) == 4
-    cli._print_result(replace(result, activity="Actions: 0 matched, 0 failed, 0 can't tell; Prohibitions: 0 "
+    cli._print_result(replace(result, activity="Actions: 0 matched, 0 failed, 0 can't tell; Your rules: 0 "
                                                "recognised, 0 broken, 0 not recognised"))
     lines = capsys.readouterr().out.splitlines()
     assert len(lines) == 5 and lines[2].startswith("Actions: ")

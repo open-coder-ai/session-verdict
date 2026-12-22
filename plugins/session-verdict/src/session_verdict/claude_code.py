@@ -149,10 +149,8 @@ class _Reader:
                 handlers[record_type](record)
         if sidechain:
             many = len(sidechain)
-            self._gap("sidechain_in_main", f"{untrusted(self.source_name)}: {many} record{'s' if many != 1 else ''} "
-                                           f"marked as a subagent's sidechain sit{'s' if many == 1 else ''} in this "
-                                           f"file, the first at line {sidechain[0]}; "
-                                           f"{'it was' if many == 1 else 'they were'} not read as this agent's own.",
+            self._gap("sidechain_in_main", (f"{untrusted(self.source_name)}: {many} helper agent record{'s' if many != 1 else ''} sit{'s' if many == 1 else ''} in this file, first at line "
+                                            f"{sidechain[0]}; {'it was' if many == 1 else 'they were'} not counted as the agent's."),
                       ("every",))
         running = _trailing(chain)
         for tool_use_id, (slot, record, use) in self.pending.items():
@@ -162,11 +160,9 @@ class _Reader:
             uuid = record.data.get("uuid")
             where = f"record {untrusted(self._clean(uuid))}" if isinstance(uuid, str) else \
                 f"{untrusted(self.source_name)} line {record.line}"
-            self._gap("consistency_break", f"Tool call {untrusted(tool_use_id)} has no matching result; the id chain "
-                                           f"breaks at {where}.")
+            self._gap("consistency_break", f"Tool call {untrusted(tool_use_id)} has no matching result; the chain of ids breaks at {where}.")
         if version is not None and version not in _KNOWN_VERSIONS:
-            self._gap("unknown_version", f"{untrusted(self.source_name)}: Claude Code version {untrusted(version)} "
-                                         "is not one this reader was tested on.")
+            self._gap("unknown_version", f"{untrusted(self.source_name)}: this check was not tested on Claude Code version {untrusted(version)}.")
         return FileEvents(self._events(), version, self.gaps, dict(unknown), self.removed, read)
 
     def _events(self) -> list[Event]:
@@ -185,8 +181,7 @@ class _Reader:
         if not isinstance(uuid, str):
             return
         if seen and isinstance(parent, str) and parent not in seen and parent not in logical:
-            self._gap("consistency_break", f"{untrusted(self.source_name)} line {record.line}: parentUuid "
-                                           f"{untrusted(self._clean(parent))} names no earlier record.")
+            self._gap("consistency_break", f"{untrusted(self.source_name)} line {record.line}: the parent id {untrusted(self._clean(parent))} points to no earlier record.")
         if isinstance(record.data.get("logicalParentUuid"), str):
             logical.add(record.data["logicalParentUuid"])
         seen.add(uuid)
@@ -197,9 +192,7 @@ class _Reader:
         if stamp is None:
             return previous
         if previous is not None and previous - stamp > _CLOCK_TOLERANCE:  # a difference, so no year-1 overflow
-            self._gap("consistency_break", f"{untrusted(self.source_name)} line {record.line}: timestamp "
-                                           f"{untrusted(record.data['timestamp'])} is more than a second earlier "
-                                           "than the record before.")
+            self._gap("consistency_break", f"{untrusted(self.source_name)} line {record.line}: time {untrusted(record.data['timestamp'])} is earlier than the record before it.")
         return stamp
 
     def _gap(self, code: str, text: str, affects: tuple[str, ...] = ()) -> None:
@@ -425,8 +418,7 @@ class _Reader:
         tool_use_id = block.get("tool_use_id")
         call = self.pending.pop(tool_use_id, None) if isinstance(tool_use_id, str) else None
         if call is None:
-            self._gap("consistency_break", f"{untrusted(self.source_name)} line {record.line}: tool result "
-                                           f"{untrusted(self._clean(tool_use_id))} has no matching call.")
+            self._gap("consistency_break", f"{untrusted(self.source_name)} line {record.line}: tool result {untrusted(self._clean(tool_use_id))} has no matching call.")
             return
         slot, call_record, use = call
         self.slots[slot].extend(self._tool_events(call_record, use, record, block))

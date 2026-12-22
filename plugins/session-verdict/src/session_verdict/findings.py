@@ -161,7 +161,7 @@ def changed_after_session(top: Path, timeline: Timeline, attribution: Attributio
         raise
     except (GitError, ValueError) as exc:
         return [lookup_failed_gap("changed_after_session_failed",
-                                  f"Commits made after the session were not looked at: {untrusted(exc)}.")]
+                                  f"The check did not look at commits made after the session: {untrusted(exc)}.")]
     return [Gap("changed_after_session", f"Changed after the session, not judged: `{inline(untrusted(path))}` "
                                          f"(commit `{sha}`).", (), None) for path, sha in found.items()]
 
@@ -229,16 +229,15 @@ def unparsed_shell_gaps(timeline: Timeline) -> list[Gap]:
     if not lines:
         return []
     shown = ", ".join(str(n) for n in lines[:5]) + (", ..." if len(lines) > 5 else "")
-    return [Gap("shell_not_parsed", f"{len(lines)} shell command(s) were too large to read (record line {shown}), so "
-                                    "what they ran or wrote is unknown.", ("every",), "read those commands yourself")]
+    return [Gap("shell_not_parsed", (f"{len(lines)} shell command(s) were too large to read (record line {shown}). What they "
+                                    "did is unknown."), ("every",), "read those commands yourself")]
 
 
 def global_ignore_gaps(timeline: Timeline, ignore: GlobalIgnore) -> list[Gap]:
     """A global git file the record shows a linked agent writing (it could hide untracked work), and an unread one."""
     gaps = []
     if ignore.problem is not None:
-        gaps.append(Gap("global_ignore_unread", f"{ignore.problem[:1].upper()}{ignore.problem[1:]}, so ignore rules "
-                                                "set there were not applied.", (), None))
+        gaps.append(Gap("global_ignore_unread", f"{ignore.problem[:1].upper()}{ignore.problem[1:]}, so ignore rules set there were not applied.", (), None))
     files = {os.path.realpath(f) for f in (*ignore.config_files, ignore.excludes) if f and os.path.isabs(f)}
     linked = {a for a, info in timeline.agents.items() if info.linked}
     for event in sorted(timeline.events, key=lambda e: e.seq):
@@ -246,9 +245,9 @@ def global_ignore_gaps(timeline: Timeline, ignore: GlobalIgnore) -> list[Gap]:
             continue
         written = _global_write(event, timeline, files)
         if written is not None:
-            gaps.append(Gap("global_ignore_written", f"The session wrote to the user's global git config or ignore "
-                                                     f"file ({written}, record line {event.source.line}), which "
-                                                     "decides what git ignores, so untracked work could be hidden.",
+            gaps.append(Gap("global_ignore_written", (f"The session changed your global git settings ({written}, record "
+                                                     f"line {event.source.line}). Those choose what git ignores, so new files "
+                                                     "could be hidden."),
                             ("every",), "look at the file, then check again"))
             break
     return gaps

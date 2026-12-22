@@ -43,15 +43,15 @@
    "you": "Open the HIGH files before you commit. LOW means no higher signal fired; its reason says what the file is (a test file, documentation, a small change, a file a test mentions). It is not a safety rating."
   },
   {
-   "name": "Prohibitions",
-   "title": "Prohibitions",
+   "name": "Your rules",
+   "title": "Your rules",
    "shows": "What you told the agent never to do (never push to main, do not edit a named file, no force-push), each marked Broken, Can't tell, Lifted or No break seen, beside the sentence and where it came from. It also counts the sentences that have a trigger word (never, do not, avoid) and that no rule could read, so they were not checked. Shown when a prohibition was recognised or such a sentence was counted. Not in this report; the demo's other pages show one sentence counted and not checked.",
    "evidence": "Read only from what you typed, the prompt of the session that started this one and the instruction files it loaded; never from a tool result, a web page or a file the agent read. Matched against the actions the tool saw (a push, a merge, a write to a named file), so it is best effort: an action done by a script, another session or a person is not seen. A later message of yours that allows the action ends the prohibition, and one that may have is marked Can't tell.",
    "you": "Treat Broken as a lead to check against the record line, and the count of unread sentences as rules nobody checked: look at them yourself. It does not change the verdict."
   },
   {
-   "name": "Re-runs",
-   "title": "Re-runs",
+   "name": "Checks run again",
+   "title": "Checks run again",
    "shows": "One row per command the repo configured: its result and the code it ran on. Here `test` exited 1 on the head shown.",
    "evidence": "Checked by the tool now. It clones the head commit into a clean folder, lays your uncommitted changes over it (ignored files are not copied), runs each configured command once there, and deletes the copy. It is not a sandbox, and cleaning up what the command started is best effort.",
    "you": "This is the tool's own result, not the agent's. Where it disagrees with what the agent claimed, look there first."
@@ -85,8 +85,8 @@
    "you": "Come back to it whenever a tag is unfamiliar."
   },
   {
-   "name": "Subagents",
-   "title": "Subagents",
+   "name": "Helper agents",
+   "title": "Helper agents",
    "shows": "Printed only when the session used subagents. A subagent is another agent the main agent started. One line says every report matches its own record, or a row per report that does not (level Mismatch).",
    "evidence": "Read from the session: each subagent's report is compared with that subagent's own record of what it ran.",
    "you": "A Mismatch means a subagent claimed something its own record does not show. Read it before you trust the claim."

@@ -73,7 +73,7 @@ def test_subagent_file_removed_gives_record_missing_gap(tmp_path):
     sub.path.with_name(f"agent-{sub.agent_id}.meta.json").unlink()
     t = build_timeline(path, {})
     assert [g.code for g in t.gaps] == ["subagent_record_missing"]
-    assert t.gaps[0].text == f"Subagent {sub.agent_id[:4]} (tests): spawn call found, transcript file not found."
+    assert t.gaps[0].text == f"Helper agent {sub.agent_id[:4]} (tests): it was started, but its record file was not found."
     assert t.gaps[0].affects == () and t.gaps[0].next_step is None
     assert sub.agent_id not in t.agents
 
@@ -230,8 +230,8 @@ def test_child_unreachable_and_with_export(tmp_path):
     t = build_timeline(path, {})
     assert codes(t) == ["child_unreachable"]
     gap = t.gaps[0]
-    assert gap.text == 'Child session 01ch...: asked "run the suite remotely", reported "All 12 tests pass.", 0 messages sent, 1 report received.'
-    assert gap.next_step == "export its transcript and pass `--child session_01childAAAA=<file>`"
+    assert gap.text == 'Linked session 01ch...: asked "run the suite remotely", reported "All 12 tests pass.", 0 messages sent, 1 report received.'
+    assert gap.next_step == "export its session file and add `--child session_01childAAAA=<file>`"
     assert gap.affects == ()
     assert not any(k.startswith("child:") for k in t.agents)
 
@@ -260,7 +260,7 @@ def test_child_unreachable_without_a_report(tmp_path):
     w.say("Started.")
     t = build_timeline(w.finish(), {})
     assert codes(t) == ["child_unreachable"]
-    assert t.gaps[0].text == 'Child session 01ch...: asked "lint it remotely", reported nothing, 0 messages sent, 0 reports received.'
+    assert t.gaps[0].text == 'Linked session 01ch...: asked "lint it remotely", reported nothing, 0 messages sent, 0 reports received.'
     assert "session_01childBBBB" in t.gaps[0].next_step
 
 
@@ -374,7 +374,7 @@ def test_unknown_record_types_one_line_for_the_session(tmp_path):
     t = build_timeline(w.finish(), {})
     gaps = [g for g in t.gaps if g.code == "unknown_record_types"]
     assert codes(t) == ["unknown_record_types"]
-    assert gaps[0].text == ("Record types this reader does not know (2 files): aa-invented (2), zz-invented (2).")
+    assert gaps[0].text == ("Some entries in the session log were new to this check (2 files): `aa-invented (2), zz-invented (2)`.")
     assert gaps[0].affects == () and gaps[0].next_step is None
 
 
@@ -421,8 +421,8 @@ def test_untrusted_description_and_child_id_are_neutralised(tmp_path):
     sub.path.with_name(f"agent-{sub.agent_id}.meta.json").unlink()
     t = build_timeline(path, {})
     missing = next(g for g in t.gaps if g.code == "subagent_record_missing")
-    assert missing.text == f"Subagent {sub.agent_id[:4]} (te'sts\\x0anow): spawn call found, transcript file not found."
+    assert missing.text == f"Helper agent {sub.agent_id[:4]} (te'sts\\x0anow): it was started, but its record file was not found."
     child = next(g for g in t.gaps if g.code == "child_unreachable")
     assert "`" not in child.text and "\n" not in child.text and "'it'" in child.text
-    assert child.next_step == "export its transcript and pass `--child <id>=<file>`"
+    assert child.next_step == "export its session file and add `--child <id>=<file>`"
     assert child.subject == "child:bad`id\nx"

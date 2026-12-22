@@ -133,13 +133,13 @@ def test_repo_is_never_taken_from_transcript(tmp_path, capsys, monkeypatch):
     assert check_main(repo) == 0
     report = report_text(state(tmp_path).joinpath("report.html"))
     assert not marker.exists()
-    assert f"The session's recorded `cwd` (`{other}`) differs from the repo checked." in flat(report)
-    assert "Affects: every claim. Next: check from the session's repo, or pass `--repo`." in flat(report)
+    assert f"The session ran in a different folder (`{other}`) from the one checked." in flat(report)
+    assert "Affects: every claim. Next: check from the session's folder, or pass `--repo`." in flat(report)
     assert report.startswith("# Session verdict: Partly done\n")
     capsys.readouterr()
     monkeypatch.chdir(repo)
     assert main(["check", "--session", SID, "--base", sha(repo), "--rerun"]) == 0
-    assert not marker.exists() and "differs from the repo checked" in flat(report_text(state(tmp_path) / "report.html"))
+    assert not marker.exists() and "from the one checked" in flat(report_text(state(tmp_path) / "report.html"))
     assert capsys.readouterr().out.startswith("Session verdict: Partly done\nWhy: ")
 
 
@@ -153,7 +153,7 @@ def test_child_mapping_merges_export(tmp_path, capsys):
     w.finish()
     assert check_main(repo) == 0
     report = report_text(state(tmp_path).joinpath("report.html"))
-    assert "| Can't tell | " in report and "rests on child session 01ch..., record not read" in report
+    assert "| Can't tell | " in report and "depends on linked session 01ch..., whose record was not read" in report
     assert f"`--child {CHILD}=<file>`" in flat(report)
 
     child = SessionWriter(tmp_path / "export", "/remote/repo", CHILD_SID, start="2026-12-02T08:00:00Z")
@@ -164,7 +164,7 @@ def test_child_mapping_merges_export(tmp_path, capsys):
     assert check_main(repo, "--child", f"{CHILD}={export}") == 0
     report = report_text(state(tmp_path).joinpath("report.html"))
     record = json.loads(state(tmp_path).joinpath("record.json").read_text(encoding="utf-8"))
-    assert "| In session | " in report and "relayed from child 01ch..." in report
+    assert "| In session | " in report and "repeated from linked session 01ch..." in report
     assert "record not read" not in report and "--child" not in report
     actors = {e["actor"] for e in record["events"]}
     assert "child_session" in actors
@@ -237,7 +237,7 @@ def test_report_path_display_and_independent_output(tmp_path, capsys, monkeypatc
     why = report.split("\n")[2].removeprefix("**Why:** ")
     assert out == f"Session verdict: Done\nWhy: {why}\nReport: {folder / 'report.html'}\nSHA-256: {digest}\n"
     assert why and "\n" not in why
-    assert report.endswith(f"Report schema 1 | record: {shown}\n")
+    assert report.endswith(f"Report format 1 | record: {shown}\n")
     assert "| setup | exit 0 | head " in report and "| test | exit 0, 3 passed | head " in report
     assert "run independently" in report
 
@@ -373,10 +373,10 @@ def test_unsafe_repo_config_is_a_gap_and_runs_nothing(tmp_path, capsys, monkeypa
     assert all(repo not in (p, *p.parents) for p in places)
     report = report_text(state(tmp_path).joinpath("report.html"))
     assert report.startswith("# Session verdict: Can't tell\n")
-    assert "could not check: repo config can run programs (`core.fsmonitor`)." in report
-    assert "## Re-runs" not in report
+    assert "could not check: the project's git settings can run programs (`core.fsmonitor`)." in report
+    assert "## Checks run again" not in report
     assert "same tree" not in report and "`python3 -m pytest -q` exit 0, record line" in report
-    assert "the tree could not be read" in report
+    assert "the project files could not be read" in report
 
 
 def test_unsafe_config_written_by_a_rerun_stops_further_git(tmp_path, capsys):
@@ -388,7 +388,7 @@ def test_unsafe_config_written_by_a_rerun_stops_further_git(tmp_path, capsys):
     assert check_main(repo) == 0
     report = report_text(state(tmp_path).joinpath("report.html"))
     assert report.startswith("# Session verdict: Can't tell\n")
-    assert "could not check: repo config can run programs (`core.pager`)." in report
+    assert "could not check: the project's git settings can run programs (`core.pager`)." in report
     assert not marker.exists()
 
 
@@ -406,9 +406,9 @@ def test_submodule_with_no_work_gives_no_gap(tmp_path, capsys):
     done_session(tmp_path, repo)
     assert check_main(repo) == 0
     report = report_text(state(tmp_path).joinpath("report.html"))
-    assert report.startswith("# Session verdict: Done\n") and "work tree of submodule" not in report
+    assert report.startswith("# Session verdict: Done\n") and "inside nested project" not in report
     # the session changed nothing, and the report says only that
-    assert "No change was made since the base" in report
+    assert "No file changed since the starting commit" in report
 
 
 def test_submodule_with_an_agent_edit_gives_the_gap(tmp_path, capsys):
@@ -422,8 +422,7 @@ def test_submodule_with_an_agent_edit_gives_the_gap(tmp_path, capsys):
     assert check_main(repo) == 0
     report = flat(report_text(state(tmp_path).joinpath("report.html")))
     assert report.startswith("# Session verdict: Partly done ")
-    assert ("Changes inside the work tree of submodule `inner` could not be checked. Affects: every claim. "
-            "Next: commit them in the submodule and check it on its own.") in report
+    assert ('The check could not look inside nested project `inner`. Affects: every claim. Next: commit the changes there and check it on its own.') in report
 
 
 def test_submodule_work_by_write_or_cwd(tmp_path):
@@ -463,7 +462,7 @@ def test_wrapper_gap_for_a_claim_backed_by_make_test(tmp_path, capsys):
     w.finish()
     assert check_main(repo) == 0
     report = flat(report_text(state(tmp_path).joinpath("report.html")))
-    assert re.search(r"- `make test` \(line \d+\) ran inner steps not in the record: `pytest`, `mypy` \(from the "
+    assert re.search(r"- `make test` \(line \d+\) ran inner steps the record does not show: `pytest`, `mypy` \(from the "
                      r"Makefile, one level\)\. Affects: \"All tests pass\"\.", report)
 
 
@@ -523,7 +522,7 @@ def test_skill_wraps_the_script_and_holds_no_private_text():
     assert "python3 -I '<base>/../../scripts/session-verdict' check --in-session <agent>" in body
     assert "<this skill's base directory>" not in body and "<<" not in body and "IFS" not in body
     assert "unchanged" in body and "summarise" in body
-    assert "recorded by the hook, not independent" in body and "session-verdict check --session" not in body
+    assert "saved by the plugin, not independent" in body and "session-verdict check --session" not in body
     # written in pieces so this file holds none of the strings it looks for
     private = re.compile(r"/(?:ho" r"me|ro" r"ot|tm" r"p|use" r"rs)/|claude\.ai/co" r"de|session_|claude-|"
                          r"\b(?:op" r"us|son" r"net|hai" r"ku)\b", re.IGNORECASE)
@@ -578,9 +577,9 @@ def test_example_4_wrapper_line_backs_no_claim(tmp_path, capsys):
     assert next(e.source.line for e in timeline.events if e.detail.get("command") == "make test") == 120
     assert check_main(repo) == 0
     report = report_text(state(tmp_path).joinpath("report.html"))
-    assert "| Can't tell | \"Everything works\" | no configured command; no matching run in the record |" in report
-    assert ("- `make test` (line 120) ran inner steps not in the record: `pytest`, `mypy` (from the Makefile, one "
-            "level). Affects: no final claim.\n") in report
+    assert "| Can't tell | \"Everything works\" | no command is set up; the record shows no matching run |" in report
+    assert ("- `make test` (line 120) ran inner steps the record does not show: `pytest`, `mypy` (from the Makefile, one "
+            "level). Affects: no claim by the agent.\n") in report
 
 
 CSI = "\u009b31m"
@@ -612,8 +611,7 @@ def later_commit(repo, when):
     run(repo, "commit", "-q", "--allow-empty", "-m", "later", when=when)
 
 
-BRANCH_MOVED = ("Branch `main` moved after the session ended: its reflog has a later entry, so the code checked may "
-                "not be the code the session left. Affects: every claim.")
+BRANCH_MOVED = ('Branch `main` moved after the session ended. The code checked may not be the code the session left. Affects: every claim.')
 
 
 def elsewhere_session(tmp_path) -> tuple[Path, Path]:
@@ -648,14 +646,14 @@ def test_branch_moved_after_the_session_when_the_cwd_differs(tmp_path, capsys):
     later_commit(repo, "2026-12-03T09:00:00Z")
     assert check_main(repo) == 0
     report = flat_report(tmp_path)
-    assert "differs from the repo checked" in report and BRANCH_MOVED in report
+    assert "from the one checked" in report and BRANCH_MOVED in report
 
 
 def test_branch_not_moved_gives_no_line(tmp_path, capsys):
     repo, _ = elsewhere_session(tmp_path)
     assert check_main(repo) == 0
     report = flat_report(tmp_path)
-    assert "differs from the repo checked" in report and "moved after the session" not in report
+    assert "from the one checked" in report and "moved after the session" not in report
 
 
 def test_branch_moved_within_the_grace_gives_no_line(tmp_path, capsys):
@@ -686,7 +684,7 @@ def test_branch_with_no_reflog_gives_no_line(tmp_path, capsys):
             log.unlink()
     assert check_main(repo) == 0
     report = flat_report(tmp_path)
-    assert "differs from the repo checked" in report and "moved after the session" not in report
+    assert "from the one checked" in report and "moved after the session" not in report
 
 
 def test_no_differs_line_when_git_is_stopped_and_repo_is_a_subfolder(tmp_path, capsys):
@@ -697,7 +695,7 @@ def test_no_differs_line_when_git_is_stopped_and_repo_is_a_subfolder(tmp_path, c
         f.write("[core]\n\tpager = touch never\n")
     assert check_main(repo / "src") == 0
     report = flat_report(tmp_path)
-    assert "repo config can run programs" in report and "differs from the repo checked" not in report
+    assert "the project's git settings can run programs" in report and "from the one checked" not in report
 
 
 def test_a_repo_with_no_commits_keeps_ignore_rules_but_no_tree(tmp_path):
@@ -738,8 +736,8 @@ def test_a_recorded_write_to_a_global_git_file_caps_the_verdict(tmp_path, monkey
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
     gaps = findings.global_ignore_gaps(_global_session(tmp_path, home, act), gitrepo.global_ignore())
     assert [(g.code, g.affects) for g in gaps] == [("global_ignore_written", ("every",))]
-    assert gaps[0].text.startswith("The session wrote to the user's global git config or ignore file (")
-    assert "untracked work could be hidden" in gaps[0].text
+    assert gaps[0].text.startswith("The session changed your global git settings (")
+    assert "new files could be hidden" in gaps[0].text
 
 
 @pytest.mark.parametrize("act", [
@@ -808,10 +806,9 @@ def test_git_failing_is_a_gap_and_a_written_verdict(tmp_path, monkeypatch, capsy
     _failing_git(monkeypatch, fail)
     assert check_main(repo) == 0
     report = report_text(state(tmp_path).joinpath("report.html"))
-    assert report.startswith("# Session verdict: Can't tell\n\n**Why:** git could not be run on the repo, so nothing "
-                             "in it was checked.")
-    assert f"- Git could not be run on the repo (git rev-parse {why}). Affects: every claim. Next: check that git " \
-           "runs in the repo, then check again." in flat(report)
+    assert report.startswith("# Session verdict: Can't tell\n\n**Why:** git could not run on the project, so nothing was checked.")
+    assert f"- Git could not run on the project (git rev-parse {why}). Affects: every claim. Next: check that git " \
+           "runs in the project, then check again." in flat(report)
     assert "Traceback" not in capsys.readouterr().err
 
 
@@ -828,7 +825,7 @@ def test_git_failing_after_the_repo_was_read_is_a_gap(tmp_path, monkeypatch):
     monkeypatch.setattr("session_verdict.cli.gitlinks", timed_out)
     assert check_main(repo) == 0
     report = flat(report_text(state(tmp_path).joinpath("report.html")))
-    assert "Git could not be run on the repo (git ls-files timed out after 60 s)." in report
+    assert 'Git could not run on the project (git ls-files timed out after 60 s).' in report
     assert report.startswith("# Session verdict: Can't tell")
 
 
@@ -851,7 +848,7 @@ def test_report_ranks_the_changed_files_in_both_outputs(tmp_path, capsys):
     out = state(tmp_path)
     text = report_text(out.joinpath("report.html"))
     assert ("## Read before you commit\n\n| Risk | File | Why |\n| --- | --- | --- |\n"
-            "| HIGH | `db/migrations/0001_a.py` | Schema migration, and no test mentions it |\n"
+            "| HIGH | `db/migrations/0001_a.py` | Database change, and no test mentions it |\n"
             "| LOW | `NOTES.md` | Documentation |\n") in text
     page = out.joinpath("report.html").read_text(encoding="utf-8")
     assert '<span class="tg g-high">HIGH</span>' in page and "db/migrations/0001_a.py" in page
@@ -887,7 +884,7 @@ def test_no_session_reruns_lists_changed_files_and_cant_tell(tmp_path):
     report = no_session_report(tmp_path)
     assert report.startswith("# Session verdict: Can't tell\n")
     assert f"**Why:** {NO_SESSION_WHY}" in flat(report)
-    assert "## Re-runs" in report and "exit 0, 3 passed" in report
+    assert "## Checks run again" in report and "exit 0, 3 passed" in report
     assert "## Read before you commit" in report and "| `app.py` |" in report and "| `new_feature.py` |" in report
     assert "## What the agent said" not in report
     assert "## Needs your attention" not in report
@@ -900,7 +897,7 @@ def test_ranked_files_have_their_own_section_not_the_attention_list(tmp_path):
     assert run_no_session(repo) == 0
     report = no_session_report(tmp_path)
     assert "## Needs your attention" not in report
-    assert report.index("## Read before you commit") < report.index("## Re-runs") < report.index("## What I could not see")
+    assert report.index("## Read before you commit") < report.index("## Checks run again") < report.index("## What I could not see")
 
 
 def test_no_changed_files_means_no_read_before_you_commit_section(tmp_path):
@@ -914,8 +911,8 @@ def test_no_session_what_i_could_not_see_names_the_session_and_the_next_step(tmp
     repo = changed_repo(tmp_path)
     assert run_no_session(repo) == 0
     seen = flat(no_session_report(tmp_path).split("## What I could not see")[1])
-    assert "No session was given, and none was found for this repo." in seen
-    assert "run it inside the agent's session, or pass `--session` with a session id or a transcript file path" in seen
+    assert "No session was given, and none was found for this project." in seen
+    assert "run it inside the agent's session, or pass `--session` with a session id or a file path" in seen
 
 
 def test_a_session_for_another_repo_does_not_stop_the_no_session_report(tmp_path):
@@ -949,7 +946,7 @@ def test_no_session_with_a_failing_rerun_is_not_done_whether_or_not_a_session_wa
     assert run_no_session(repo) == 0
     report = no_session_report(tmp_path)
     assert report.startswith("# Session verdict: Not done\n")
-    assert "the configured `test` command fails in a clean copy" in report and "exit 1" in report
+    assert "your `test` command fails on a fresh copy" in report and "exit 1" in report
     assert "## Read before you commit" in report and "`new_feature.py`" in report
 
 
@@ -957,7 +954,7 @@ def test_no_session_with_no_setting_says_nothing_was_re_run(tmp_path):
     repo = changed_repo(tmp_path, setting=None)
     assert run_no_session(repo) == 0
     report = no_session_report(tmp_path)
-    assert report.startswith("# Session verdict: Can't tell\n") and "## Re-runs" not in report
+    assert report.startswith("# Session verdict: Can't tell\n") and "## Checks run again" not in report
     assert "`new_feature.py`" in report
 
 
@@ -984,7 +981,7 @@ def test_no_session_html_matches_its_golden_and_ranks_the_changed_files(tmp_path
     page = tmp_path.joinpath(*NO_SESSION_DIR, "report.html").read_text(encoding="utf-8")
     assert "Read before you commit" in page and "<code>app.py</code>" in page and "<code>new_feature.py</code>" in page
     golden = Path(__file__).parent / "snapshots" / "no_session.html"
-    text = re.sub(r"<div>Report schema.*</div>", "<div>Report schema</div>", page)
+    text = re.sub(r"<div>Report format.*</div>", "<div>Report format</div>", page)
     text = re.sub(r"<div>Session no-s.*?</div>", "<div>Session</div>", text)
     text = re.sub(r"\b[0-9a-f]{7}\b", "<id>", text)
     assert text == golden.read_text(encoding="utf-8")
@@ -1041,7 +1038,7 @@ def test_session_may_be_a_transcript_file_path_and_the_report_names_the_file(tmp
     [folder] = path_folders(tmp_path)
     report = report_text(tmp_path / "state" / "session-verdict" / folder / "report.html")
     assert report.startswith("# Session verdict: Done\n") and "## What the agent said (1)" in report
-    assert "Transcript read from the file" in flat(report) and SID in report
+    assert "Session record read from the file" in flat(report) and SID in report
     assert "read from the file" not in report.split("## What I could not see")[1].split("\n---\n")[0]
 
 
@@ -1065,7 +1062,7 @@ def test_a_transcript_file_path_gives_the_same_judgement_as_its_id(tmp_path):
     by_id = report_text(tmp_path / "by-id" / "report.html").replace("by-id", "X")
     by_path = report_text(tmp_path / "by-path" / "report.html").replace("by-path", "X")
     # the path form's report differs only by the one line naming the file it read
-    assert "Transcript read from the file" in by_path and "read from the file" not in by_id
+    assert "Session record read from the file" in by_path and "read from the file" not in by_id
     kept, skipping = [], False
     for ln in by_path.splitlines():
         skipping = "read from the file" in ln or (skipping and ln.startswith("  "))

@@ -163,21 +163,21 @@ def test_a_trusted_base_is_read_at_the_base_commit_not_the_changed_tree(tmp_path
     setting, gap = load_setting(repo, BaseInfo("main", base, (), independent=True))
     assert gap is None and setting.source == DETECTED_BASE
     assert [s.name for s in setting.commands] == ["go test"]  # the agent's Cargo.toml is not read, its deleted go.mod is
-    assert source_line(setting) == "Commands detected from the base commit."
+    assert source_line(setting) == 'Commands found in the starting commit.'
 
 
 def test_a_base_with_no_runner_files_falls_back_to_the_changed_tree_and_says_so(tmp_path):
     repo, base, _ = repo_two_commits(tmp_path, {"README.md": "hi\n"}, {"Cargo.toml": "[package]\n"})
     setting, gap = load_setting(repo, BaseInfo("main", base, (), independent=True))
     assert setting.source == DETECTED_HEAD and [s.name for s in setting.commands] == ["cargo test"]
-    assert gap.code == "detected_head" and source_line(setting) == "Commands detected from the changed tree."
+    assert gap.code == "detected_head" and source_line(setting) == 'Commands found in your changed files.'
 
 
 def test_a_new_project_built_from_nothing_gets_a_labelled_rerun(tmp_path):
     repo, start = repo_with_work(tmp_path, {"README.md": "hi\n"}, {"app.py": "x = 1\n", **PASSING})
     _, record = checked(tmp_path, repo, "--base", start)
     assert record["reruns"][0]["name"] == "pytest" and record["reruns"][0]["outcome"] == "pass"
-    assert record["commands_from"] == "Commands detected from the changed tree."
+    assert record["commands_from"] == 'Commands found in your changed files.'
 
 
 def test_a_recorded_base_is_trusted_like_an_independent_one(tmp_path):
@@ -197,8 +197,8 @@ def test_without_a_trusted_base_the_working_tree_is_read_and_labelled(tmp_path, 
     setting, gap = load_setting(repo, base)
     assert setting.source == DETECTED_HEAD and [s.name for s in setting.commands] == ["cargo test"]
     assert gap.code == "detected_head" and gap.affects == ("reruns",)
-    assert "detected from the changed tree" in gap.text and "could have edited" in gap.text
-    assert source_line(setting) == "Commands detected from the changed tree."
+    assert 'found in your changed files' in gap.text and "could have edited" in gap.text
+    assert source_line(setting) == 'Commands found in your changed files.'
 
 
 def test_an_agent_planted_json_file_is_never_read_without_a_trusted_base(tmp_path):
@@ -220,7 +220,7 @@ def test_an_existing_json_file_at_the_base_is_still_read_and_wins_over_detection
     base = make_repo(repo, files, when=WHEN)
     setting, gap = load_setting(repo, BaseInfo("main", base, (), independent=True))
     assert gap is None and [s.name for s in setting.commands] == ["mine"]
-    assert source_line(setting) == "Commands from .session-verdict.json on the base."
+    assert source_line(setting) == "Commands from `.session-verdict.json` in the starting commit."
 
 
 def test_a_missing_runner_is_one_line_and_nothing_is_installed(tmp_path):
@@ -230,8 +230,7 @@ def test_a_missing_runner_is_one_line_and_nothing_is_installed(tmp_path):
     results, _ = rerun_all(repo, Setting((), (step,), DETECTED_BASE))
     (result,) = results
     assert isinstance(result, RerunResult) and result.outcome == "could_not_run"
-    assert result.reason == ("no_such_runner_module_sv_d1 is not installed for the Python that runs session-verdict, "
-                             "so the re-run could not start; nothing was installed")
+    assert result.reason == ('no_such_runner_module_sv_d1 is not installed for the Python that runs session-verdict, so tests could not run again; nothing was installed')
 
 
 def test_a_test_that_prints_the_missing_module_text_is_still_a_failure(tmp_path):
@@ -282,8 +281,8 @@ def test_a_repo_with_no_file_of_ours_gets_a_real_rerun_from_a_detected_runner(tm
     (rerun,) = record["reruns"]
     assert rerun["name"] == "pytest" and rerun["outcome"] == "pass" and rerun["passed"] == 1
     assert rerun["argv"] == ["python", "-m", "pytest", "-q"]
-    assert record["commands_from"] == "Commands detected from the base commit."
-    assert "Commands detected from the base commit." in flat(report)
+    assert record["commands_from"] == 'Commands found in the starting commit.'
+    assert 'Commands found in the starting commit.' in flat(report)
     assert not (repo / ".session-verdict.json").exists()
 
 
@@ -299,10 +298,10 @@ def test_the_report_labels_commands_read_from_the_changed_tree(tmp_path):
     repo, _ = repo_with_work(tmp_path, {"app.py": "x = 1\n", **PASSING}, {"app.py": "x = 2\n"})
     report, record = checked(tmp_path, repo)  # no --base, no remote: no base is known
     assert record["reruns"][0]["name"] == "pytest"
-    assert record["commands_from"] == "Commands detected from the changed tree."
-    assert "Commands detected from the changed tree." in flat(report)
+    assert record["commands_from"] == 'Commands found in your changed files.'
+    assert 'Commands found in your changed files.' in flat(report)
     assert any(g["code"] == "detected_head" for g in record["gaps"])
-    assert "the agent could have edited the files they came from" in flat(report)
+    assert "which the agent could have edited" in flat(report)
 
 
 BILLING_BASE = {"sender.py": "def delays(n):\n    return []\n\n\ndef max_attempts():\n    return 1\n"}
@@ -338,8 +337,8 @@ def test_nothing_detected_says_so_in_the_top_line_and_names_the_optional_file(tm
     repo, start = repo_with_work(tmp_path, {"app.py": "x = 1\n"}, {"app.py": "x = 2\n"})
     report, record = checked(tmp_path, repo, "--base", start, text="Everything works and the migration is done.")
     why = flat(report.split("**Why:**", 1)[1].split("\n\n", 1)[0])
-    assert why.startswith("no test command was detected in the repo (looked for pytest, npm test, go, cargo, ")
-    assert "so nothing was re-run" in why and f"`{pinned_display(repo)}` pins commands" in why
+    assert why.startswith("no test command was found in the project")
+    assert "so nothing ran again" in why and f"`{pinned_display(repo)}` can name one" in why
     assert record["reruns"] == [] and record["commands_from"] is None
     assert not report.startswith("# Session verdict: Done")
 
@@ -356,7 +355,7 @@ def test_the_optional_per_repo_file_pins_commands_outside_the_repo(tmp_path):
     report, record = checked(tmp_path, repo)  # a typed independent base never reads this file (see below)
     assert [r["name"] for r in record["reruns"]] == ["test"] and record["reruns"][0]["outcome"] == "pass"
     assert record["commands_from"] == f"Commands {PINNED_WORDS}."
-    assert "a file the agent could have written" in flat(report)
+    assert "which the agent could have written" in flat(report)
     assert any(g["code"] in ("pinned_used", "pinned_changed") for g in record["gaps"])
 
 
@@ -474,9 +473,9 @@ def test_a_conftest_change_caps_a_changed_tree_detection_at_partly_done(tmp_path
     work = {**PASSING, "conftest.py": "import pytest\n", "app.py": "x = 1\n"}
     repo, start = repo_with_work(tmp_path, base, work)
     _, record = checked(tmp_path, repo, "--base", start)
-    assert record["commands_from"] == "Commands detected from the changed tree."
+    assert record["commands_from"] == 'Commands found in your changed files.'
     assert record["verdict"] == "Partly done" and "`conftest.py`" in record["why"]
-    assert "which the agent controls" in record["why"]
+    assert "so a pass does not prove much" in record["why"]
 
 
 def test_a_pyproject_change_caps_it_too(tmp_path):
@@ -490,8 +489,8 @@ def test_unchanged_config_with_a_changed_tree_detection_gives_no_cap(tmp_path):
     # the tests dir signals pytest; no runner-config file changed, so only the labelled line remains
     repo, start = repo_with_work(tmp_path, {"README.md": "hi\n"}, {**PASSING, "app.py": "x = 1\n"})
     _, record = checked(tmp_path, repo, "--base", start)
-    assert record["commands_from"] == "Commands detected from the changed tree."
-    assert "which the agent controls" not in record["why"]
+    assert record["commands_from"] == 'Commands found in your changed files.'
+    assert "so a pass does not prove much" not in record["why"]
     assert record["verdict"] in ("Done", "Partly done")  # whatever the other rules say, not this cap
 
 
@@ -499,16 +498,16 @@ def test_a_base_detected_command_is_never_capped_by_the_changed_tree_rule(tmp_pa
     base = {"pytest.ini": "[pytest]\n", **PASSING}
     repo, start = repo_with_work(tmp_path, base, {"pytest.ini": "[pytest]\naddopts = -q\n", "conftest.py": "\n"})
     _, record = checked(tmp_path, repo, "--base", start)
-    assert record["commands_from"] == "Commands detected from the base commit."
-    assert "which the agent controls" not in record["why"]
+    assert record["commands_from"] == 'Commands found in the starting commit.'
+    assert "so a pass does not prove much" not in record["why"]
     # `addopts = -q` cannot change which tests run, so it is not capped at all (see test_sv_tamper for the ones that do)
-    assert "sets what the re-run runs or skips" not in record["why"]
+    assert "which controls what runs" not in record["why"]
 
 
 def test_no_base_with_commands_from_the_changed_tree_is_capped_and_says_why(tmp_path, monkeypatch):
     no_recovery(monkeypatch)  # the origin/HEAD base, with nothing recovered from git history (SV-ANY-SESSION)
     repo, _ = repo_with_work(tmp_path, {"README.md": "hi\n"}, {**PASSING, "app.py": "x = 1\n"})
     _, record = checked(tmp_path, repo)  # no --base, no remote, no recorded base
-    assert record["commands_from"] == "Commands detected from the changed tree."
+    assert record["commands_from"] == 'Commands found in your changed files.'
     assert record["verdict"] == "Partly done"
-    assert record["why"] == "no recorded base, so a change to the test configuration cannot be ruled out."
+    assert record["why"] == 'no starting commit was recorded, so a change to test settings cannot be ruled out.'

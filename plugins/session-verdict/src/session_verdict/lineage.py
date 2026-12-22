@@ -13,7 +13,7 @@ from .actions import ChildRow, child_rows
 from .locate import read_meta, subagent_files
 from .model import RECORD_ONLY, Actor, AgentInfo, Event, Gap, Kind, Status, Timeline
 from .readers import FileEvents, read_source
-from .text import plain, quote, scrub, short_id, untrusted
+from .text import inline, plain, quote, scrub, short_id, untrusted
 
 _MAIN = "main"
 _CHAIN = frozenset({"user", "assistant", "system"})
@@ -145,12 +145,12 @@ class _Builder:
         # a file that was not read says so once; nothing more is said of its link or whether it finished
         said = read.read.refused is None
         if holder is None and said:
-            gaps.append(_gap("unlinked_subagent", f"{untrusted(source)}: subagent {untrusted(agent_id)} could not "
-                                                  "be linked to a spawn call by its tool_use id and agent id.",
+            gaps.append(_gap("unlinked_subagent", (f"{untrusted(source)}: helper agent {untrusted(agent_id)} could not be linked to the step that "
+                                                  "started it."),
                              subject=f"agent:{agent_id}"))
         if not finished and said:
-            gaps.append(_gap("unfinished_subagent", f"Subagent {untrusted(agent_id)} ({untrusted(description)}) had "
-                                                    "not finished when its record was read."))
+            gaps.append(_gap("unfinished_subagent", (f"Helper agent {untrusted(agent_id)} ({untrusted(description)}) had not finished when its record was "
+                                                    "read.")))
         self.files.append(_File(agent_id, parent, Actor.SUBAGENT, source, holder is not None, finished, description,
                                 spawn, read, gaps))
         return read
@@ -166,8 +166,8 @@ class _Builder:
             seen.add(agent)
             described = untrusted(event.detail.get("description"))
             shown = short_id("agent", untrusted(agent))
-            gaps.append(_gap("subagent_record_missing", f"Subagent {shown} ({described}): spawn call found, "
-                                                        "transcript file not found.", subject=f"agent:{agent}"))
+            gaps.append(_gap("subagent_record_missing", (f"Helper agent {shown} ({described}): it was started, but its record "
+                                                        "file was not found."), subject=f"agent:{agent}"))
         return gaps
 
     def _children(self, children: dict[str, Path]) -> None:
@@ -183,8 +183,8 @@ class _Builder:
             read = self._read(Path(children[child_id]), agent_id, parent, Actor.CHILD, agent_id, None, child_id)
             gaps = _file_gaps(read, agent_id)
             if spawn is None:
-                gaps.append(_gap("unlinked_subagent", f"Child session export {untrusted(child_id)} was given but no "
-                                                      "spawn in the record names it."))
+                gaps.append(_gap("unlinked_subagent", (f"The linked session file for {untrusted(child_id)} was given, but the record "
+                                                      "never started it.")))
             self.files.append(_File(agent_id, parent, Actor.CHILD, agent_id, spawn is not None, True, "", spawn,
                                     read, gaps))
 
@@ -210,12 +210,9 @@ class _Builder:
             shown = short_id("child", untrusted(child)) if child is not None else "(id unknown)"
             # the id comes from the record; only a plain id is put in a command for the developer to type
             copyable = child is not None and _FILE_ID.fullmatch(child) is not None and untrusted(child) == child
-            step = f"export its transcript and pass `--child {child if copyable else '<id>'}=<file>`"
-            gaps.append(_gap("child_unreachable", f"Child session {shown}: asked "
-                                                  f"{quote(untrusted(event.detail.get('prompt') or ''))}, reported "
-                                                  f"{quote(untrusted(said)) if said else 'nothing'}, "
-                                                  f"{_counted(sent, 'message')} sent, "
-                                                  f"{_counted(got, 'report')} received.", step,
+            step = f"export its session file and add `--child {child if copyable else '<id>'}=<file>`"
+            gaps.append(_gap("child_unreachable", (f"Linked session {shown}: asked {quote(untrusted(event.detail.get('prompt') or ''))}, reported {quote(untrusted(said)) if said else 'nothing'}, {_counted(sent, 'message')} sent, {_counted(got, 'report')} "
+                                                  "received."), step,
                              f"child:{child}" if child is not None else None))
         return gaps
 
@@ -228,15 +225,13 @@ class _Builder:
                      None)
         parent = first.data.get("parentUuid") if first is not None else None
         if isinstance(parent, str) and parent not in uuids:
-            gaps.append(_gap("possible_earlier_session", f"{untrusted(source)} line {first.line}: the first record's "
-                                                         f"parentUuid {untrusted(self._clean(parent))} names no record "
-                                                         "in this file, so an earlier session may not have been read."))
+            gaps.append(_gap("possible_earlier_session", (f"{untrusted(source)} line {first.line}: the first entry points to {untrusted(self._clean(parent))}, not in "
+                                                         "this file, so earlier work may be unread.")))
         compacted = any(e.kind is Kind.MARKER and e.detail.get("subtype") in _COMPACTION for e in main.events)
         opening = min((e for e in main.events if e.kind not in RECORD_ONLY), key=lambda e: e.source.line, default=None)
         if opening is not None and opening.kind is not Kind.HUMAN and not compacted:
-            gaps.append(_gap("starts_mid_session", f"{untrusted(source)} line {opening.source.line}: the record "
-                                                   f"starts with a {opening.kind.value} event, not a human prompt, "
-                                                   "and has no compaction."))
+            gaps.append(_gap("starts_mid_session", (f"{untrusted(source)} line {opening.source.line}: the file starts with a {opening.kind.value} entry, not a "
+                                                   "message from a person.")))
         return gaps
 
     def _cwd(self, main: FileEvents) -> str | None:
@@ -263,22 +258,19 @@ def _file_gaps(read: FileEvents, source: str) -> list[Gap]:
         gaps.append(_gap("oversize_lines", f"{untrusted(source)}: {what} not read (the first is line {lines[0]}).",
                          affects=_EVERY))
     if read.read.stopped_at is not None:
-        gaps.append(_gap("record_cap", f"{untrusted(source)}: the cap of {records.MAX_RECORDS} records for one session "
-                                       f"was reached at line {read.read.stopped_at}; the rest of the file was not "
-                                       "read.", affects=_EVERY))
+        gaps.append(_gap("record_cap", (f"{untrusted(source)}: the limit of {records.MAX_RECORDS} entries was reached at line {read.read.stopped_at}, so the rest was "
+                                       "not read."), affects=_EVERY))
     if read.read.unreadable_stopped_at is not None:
-        gaps.append(_gap("unreadable_cap", f"{untrusted(source)}: the cap of {records.MAX_UNREADABLE} lines that could "
-                                           f"not be parsed was reached at line {read.read.unreadable_stopped_at}; the "
-                                           "rest of the file was not read.", affects=_EVERY))
+        gaps.append(_gap("unreadable_cap", (f"{untrusted(source)}: the limit of {records.MAX_UNREADABLE} unreadable lines was reached at line {read.read.unreadable_stopped_at}, so "
+                                           "the rest was not read."), affects=_EVERY))
     if read.unknown_types:
         listed = ", ".join(f"{untrusted(name)} ({count})" for name, count in sorted(read.unknown_types.items()))
-        gaps.append(_gap("unknown_record_types", f"{untrusted(source)}: record types this reader does not know: "
-                                                 f"{listed}."))
+        said = f"{untrusted(source)}: some entries in this file were new to this check:"
+        gaps.append(_listed("unknown_record_types", said, listed))
     if read.read.held_last_line:
-        gaps.append(_gap("held_last_line", f"{untrusted(source)}: the last line was half-written and was held back."))
+        gaps.append(_gap("held_last_line", f"{untrusted(source)}: the last line was half-written and was skipped."))
     if read.read.unreadable_lines:
-        gaps.append(_gap("unreadable_lines", f"{untrusted(source)}: {len(read.read.unreadable_lines)} lines could "
-                                             "not be parsed."))
+        gaps.append(_gap("unreadable_lines", f"{untrusted(source)}: {len(read.read.unreadable_lines)} lines could not be read."))
     return gaps
 
 
@@ -304,18 +296,18 @@ def _summary(code: str, files: list[_File]) -> Gap:
         counts = Counter(untrusted(f.read.version) for f in held)
         if len(counts) == 1:
             version, n = next(iter(counts.items()))
-            return _gap(code, f"Claude Code version {version} is not one this reader was tested on "
-                              f"({_counted(n, 'file')}).")
+            return _gap(code, f"This check was not tested on Claude Code version {version} ({_counted(n, 'file')}).")
         listed = ", ".join(f"{version} ({_counted(n, 'file')})" for version, n in sorted(counts.items()))
-        return _gap(code, f"Claude Code versions {listed} are not ones this reader was tested on.")
+        return _gap(code, f"This check was not tested on Claude Code versions {listed}.")
     totals: Counter = Counter()
     for f in held:
         totals.update(f.read.unknown_types)
     listed = ", ".join(f"{untrusted(name)} ({count})" for name, count in sorted(totals.items()))
+    files = _counted(len(held), "file")
+    gap = _listed(code, f"Some entries in the session log were new to this check ({files}):", listed)
     # the subject holds the tools some readers only count (a Codex call with no event), so no one is blamed for a change
     tools = "\n".join(sorted(name.removeprefix("tool:") for name in totals if name.startswith("tool:")))
-    return _gap(code, f"Record types this reader does not know ({_counted(len(held), 'file')}): {listed}.",
-                subject=tools or None)
+    return dataclasses.replace(gap, subject=tools or None)
 
 
 def _counted(n: int, noun: str) -> str:
@@ -333,6 +325,12 @@ def _gap(code: str, text: str, next_step: str | None = None, subject: str | None
          affects: tuple[str, ...] = ()) -> Gap:
     """A lineage gap, its untrusted text made one plain prose line; what it quotes was scrubbed or counted."""
     return Gap(code, plain(scrub(text)[0]), affects, scrub(next_step)[0] if next_step is not None else None, subject)
+
+
+def _listed(code: str, sentence: str, listed: str) -> Gap:
+    """A plain sentence, then the raw names it is about in one code span."""
+    gap = _gap(code, sentence)
+    return dataclasses.replace(gap, text=f"{gap.text} `{inline(scrub(listed)[0])}`.")
 
 
 def _of_kind(files: list[_File], kind: Kind) -> list[Event]:

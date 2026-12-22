@@ -345,7 +345,7 @@ def test_collection_error_depends_on_setup():
     out = "ImportError while importing test module"
     assert classify(RawRun(2, None, False, out), is_setup=False, setup_configured=True)[0] == "failed"
     assert classify(RawRun(2, None, False, out), is_setup=False, setup_configured=False) == (
-        "could_not_run", "no setup configured; collection error")
+        "could_not_run", 'no set-up command is listed; the code did not load')
 
 
 def test_timeout_kills_the_process_group_and_stdin_is_closed(tmp_path):
@@ -412,7 +412,7 @@ def test_rerun_all_setup_failure_and_code_checked(tmp_path):
     )
     results, info = rerun_all(repo, setting)
     head = info.head[:7]
-    checked = f"working tree (head {head} + 2 uncommitted files)"
+    checked = f"your files (commit {head} + 2 uncommitted files)"
     setup = results[0]
     assert (setup.name, setup.argv, setup.outcome, setup.reason, setup.exit_code) == (
         "setup", (PY, "-c", "raise SystemExit(3)"), "could_not_run", "install exit 3", 3)
@@ -519,7 +519,7 @@ def test_overlay_is_capped(tmp_path, monkeypatch):
     with pytest.raises(rerun.CopyError):
         prepare_copy(repo, tmp_path / "copy")
     results, info = rerun_all(repo, Setting((), (Step("t", (PY, "-c", "pass"), 30),)))
-    assert info is None and results[0].reason == "could not copy the working tree: uncommitted files exceed 1 GiB"
+    assert info is None and results[0].reason == 'could not copy the working tree: files not yet committed add up to more than 1 GiB'
     monkeypatch.setattr(rerun, "_OVERLAY_CAP", total)
     assert prepare_copy(repo, tmp_path / "copy2").uncommitted == ("changed.py", "new.py")
 
@@ -529,7 +529,7 @@ def test_sparse_file_counts_by_size(tmp_path, monkeypatch):
     with open(repo / "huge.bin", "wb") as f:
         f.truncate(2 << 30)
     results, info = rerun_all(repo, Setting((), (Step("t", (PY, "-c", "pass"), 30),)))
-    assert info is None and results[0].reason == "could not copy the working tree: uncommitted files exceed 1 GiB"
+    assert info is None and results[0].reason == 'could not copy the working tree: files not yet committed add up to more than 1 GiB'
 
 
 @posix_only("Windows refuses to delete the folder a running step sits in")
@@ -539,7 +539,7 @@ def test_a_step_deleting_the_run_folder_does_not_crash_the_run(tmp_path):
     results, info = rerun_all(repo, Setting((Step("wipe", (PY, "-c", wipe), 30),), (Step("t", (PY, "-c", "pass"), 30),)))
     assert [r.name for r in results] == ["setup", "t"] and results[0].outcome == "pass"
     assert info is not None and (results[1].outcome, results[1].reason) == (
-        "could_not_run", "could not start: the copy of the working tree is gone")
+        "could_not_run", 'could not start: the copy of your files is gone')
 
 
 @posix_only("Windows refuses to delete the folder a running step sits in")
@@ -550,14 +550,14 @@ def test_a_step_deleting_the_tree_is_not_command_not_found(tmp_path):
     results, _ = rerun_all(repo, setting)
     assert results[0].outcome == "pass"
     assert (results[1].outcome, results[1].reason) == (
-        "could_not_run", "could not start: the copy of the working tree is gone")
+        "could_not_run", 'could not start: the copy of your files is gone')
 
 
 def test_missing_cwd_is_not_mapped_to_127(tmp_path):
     wd, rr = dirs(tmp_path)
     raw = run_step(Step("t", (PY, "-c", "pass"), 30), wd / "gone", rr)
     assert classify(raw, is_setup=False, setup_configured=True) == (
-        "could_not_run", "could not start: the copy of the working tree is gone")
+        "could_not_run", 'could not start: the copy of your files is gone')
 
 
 def test_a_read_only_run_folder_does_not_crash_the_run(tmp_path):

@@ -80,7 +80,7 @@ def test_the_variants_are_all_checked():
 
 
 def test_sections_in_a_fixed_order_and_omitted_when_empty():
-    order = ["Two questions", "What was completed", "Needs your attention", "A note for you", "Gaps that affect a claim", "Next", "What you asked",
+    order = ["In short", "What was completed", "Needs your attention", "A note for you", "Gaps that affect a claim", "Next", "What you asked",
              "What it said", "Files the agent edited", "Read before you commit", "Helper agents", "What passed",
              "Checks run again", "What failed", "Checks run again", "Helper agents", "What I could not see"]
     quiet = variants()["nothing-to-say"]
@@ -90,7 +90,7 @@ def test_sections_in_a_fixed_order_and_omitted_when_empty():
         for title in titles:
             at = order.index(title, at)  # ValueError: a heading out of its group's place
         assert titles[-1] == "What I could not see"
-    assert re.findall(r'<h2 class="th">(.*?)</h2>', render_html(quiet)) == ["Two questions", "What I could not see"]
+    assert re.findall(r'<h2 class="th">(.*?)</h2>', render_html(quiet)) == ["In short", "What I could not see"]
 
 
 def test_no_shortcuts_section_and_no_unbuilt_sections():

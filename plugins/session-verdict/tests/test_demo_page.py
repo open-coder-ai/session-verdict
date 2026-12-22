@@ -151,7 +151,7 @@ def test_a_hostile_fixture_string_cannot_inject_links_html_or_images():
     o = replace(EXAMPLES[1], decision=replace(EXAMPLES[1].decision, why=HOSTILE),
                 read_first=ReadFirst((Row("HIGH", HOSTILE, HOSTILE),)))
     parts = build_demo.md_parts(render_html(o))
-    assert [name for name, _ in parts][:3] == ["verdict", "Two questions", "What was completed"]
+    assert [name for name, _ in parts][:3] == ["verdict", "In short", "What was completed"]
     for _, piece in parts:
         text = piece if isinstance(piece, str) else "\n".join(piece)
         assert not re.search(r"(?<!\\)[<>\[\]@]", re.sub(r"`[^`]*`", "", text))

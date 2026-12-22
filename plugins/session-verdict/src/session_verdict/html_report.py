@@ -33,7 +33,7 @@ from .report import (
     tasks_of,
     unseen_lines,
 )
-from .text import controls, escape, plain, redact, scrub, untrusted
+from .text import controls, escape, plain, quote, redact, scrub, untrusted
 from .verdict import BAN_COMMIT_WHY, RERUN_REASONS, SAID_COMMITTED_WHY, _cap, claim_text
 
 _DATA = Path(__file__).with_name("data")
@@ -58,6 +58,7 @@ _MARKDOWN_ESCAPE = re.compile(r"\\([\\<\[\]*])")
 _GOLD_SHOWN = 3
 _EDITS_SHOWN = 200
 _SUMMARY_SHOWN = 5
+_ASKS_NAMED = 2
 _FAILS_NOW = re.compile(r"\*\*`(.+?)` fails now\.\*\*")
 # (words of an attention item, what to do about it)
 _TASKS = (
@@ -546,21 +547,42 @@ def _followed(outcome: Outcome) -> tuple[str, str]:
     if any(item.startswith("**A file you named was not changed.**") for item in outcome.decision.attention):
         return "no", "a file you named was not changed."
     rows = asks.rows if asks is not None else ()
-    unmet = sum(row.status == "Not met" for row in rows)
-    if unmet:
-        return "no", f"{unmet} of what you asked is not met."
+    if any(row.status == "Not met" for row in rows):
+        return "no", _asked_done(rows)
     if breaks:
         return "not sure", "something you may have ruled out happened; see Your rules."
     if found is not None and (found.failed or found.unsure or found.unrecognised):
         return "not sure", "not every rule of yours could be checked."
     if asks is not None and asks.request is not None and not (rows and all(row.status == "Met" for row in rows)):
-        return "not sure", "what you asked for was not checked."
+        if any(row.status == "Met" for row in rows):
+            return "not sure", _asked_done(rows)
+        return "not sure", f"what you asked for was not checked: {_why_unchecked(asks)}."
     rules = len(found.items) if found is not None else 0
     if not rules and not rows:
         return "not sure", "there was nothing of yours to check."
-    said = [f"{len(rows)} of what you asked met"] if rows else []
+    said = [_asked_done(rows).rstrip(".")] if rows else []
     said += [f"{rules} rule{'s' * (rules != 1)} of yours not broken"] if rules else []
-    return "yes", " and ".join(said) + "."
+    return "yes", "; ".join(said) + "."
+
+
+def _why_unchecked(asks) -> str:
+    """Why what was asked was not checked."""
+    named = any("no test cited" not in row.evidence for row in asks.rows)
+    return "no test shows it" if named else "no test names it"
+
+
+def _asked_done(rows) -> str:
+    """How much of what was asked was done, and which asks were not."""
+    done = sum(row.status == "Met" for row in rows)
+    if done == len(rows):
+        return f"what you asked for was done ({done} of {done})."
+    text = f"{done} of {len(rows)} thing{'s' * (len(rows) != 1)} you asked for {'was' if done == 1 else 'were'} done"
+    for label, wanted in (("not met", ("Not met",)), ("not shown", ("Not shown", "Can't tell"))):
+        names = [quote(row.ask, 60, words=True) for row in rows if row.status in wanted]
+        if names:
+            more = f" and {len(names) - _ASKS_NAMED} more" if len(names) > _ASKS_NAMED else ""
+            text += f"; {label}: {', '.join(names[:_ASKS_NAMED])}{more}"
+    return text + "."
 
 
 def _did_what_it_said(outcome: Outcome) -> tuple[str, str]:
@@ -593,7 +615,7 @@ def _marks(outcome: Outcome) -> str:
                     f"{_inline(why)}</p>"
                     for title, (answer, why) in (("Followed your instructions", _followed(outcome)),
                                                  ("Did what it said", _did_what_it_said(outcome))))
-    return _section("Two questions", lines, "marks")
+    return _section("In short", lines, "marks")
 
 
 def _start(outcome: Outcome, named: list[str]) -> View:
@@ -718,7 +740,7 @@ def _unchecked_line(outcome: Outcome) -> str:
         return ""
     if asks.rows and all(row.status == "Met" for row in asks.rows):
         return ""
-    return f'<p class="ruled">{_text("What you asked for was not checked.")}</p>'
+    return f'<p class="ruled">{_text(f"What you asked for was not checked: {_why_unchecked(asks)}.")}</p>'
 
 
 def _why_parts(decision) -> tuple[str, str]:

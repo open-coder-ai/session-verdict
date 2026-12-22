@@ -48,9 +48,9 @@ Fix these. Then run the checks again and report the exact result: (1) test fails
 >
 > **You.** Do it, or send the message to the agent. Then check again.
 
-### 3. Two questions
+### 3. In short
 
-not sure Followed your instructions: what you asked for was not checked.
+not sure Followed your instructions: what you asked for was not checked: no test shows it.
 
 no Did what it said: the record shows otherwise for 1 claim.
 

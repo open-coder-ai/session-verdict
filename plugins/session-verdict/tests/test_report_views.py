@@ -1,4 +1,5 @@
 """The report's layout: the header, the panel, one view at a time, and what each group holds."""
+import html
 import re
 import sys
 from collections import Counter
@@ -8,7 +9,7 @@ from pathlib import Path
 import pytest
 from test_report import EXAMPLES, claims, judgement, timeline
 
-from session_verdict.asks import Asks, _whole
+from session_verdict.asks import AskRow, Asks, _whole
 from session_verdict.export import record_json
 from session_verdict.html_report import render_html
 from session_verdict.model import Gap, Level
@@ -167,6 +168,19 @@ def test_done_and_partly_done_say_what_was_completed_and_whether_it_is_committed
     left = render_html(replace(EXAMPLES[1], uncommitted=("a.py", "b.py")))
     assert "Not committed yet: 2 files." in left and "Commit the work" not in left  # a Done asks for nothing
     assert "What was completed" not in render_html(EXAMPLES[2])
+
+
+@pytest.mark.parametrize(("statuses", "answer", "said"), [
+    (("Met",), "yes", "what you asked for was done (1 of 1)."),
+    (("Met", "Met", "Not shown"), "not sure", '2 of 3 things you asked for were done; not shown: "ask 3".'),
+    (("Met", "Not met"), "no", '1 of 2 things you asked for was done; not met: "ask 2".'),
+    (("Not shown",), "not sure", "what you asked for was not checked: no test names it."),
+])
+def test_following_the_instructions_is_said_in_plain_words(statuses, answer, said):
+    rows = tuple(AskRow(status, f"ask {n}", "no test cited") for n, status in enumerate(statuses, 1))
+    page = render_html(replace(EXAMPLES[1], asks=Asks(rows, (), "do it", (), "do it")))
+    line = re.search(r">([a-z ]+)</span> <span class=\"mt\">Followed your instructions:</span> (.*?)</p>", page)
+    assert (line[1], html.unescape(line[2])) == (answer, said)
 
 
 def test_the_sample_script_writes_one_page_per_verdict(tmp_path):

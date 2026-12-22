@@ -32,6 +32,13 @@ def git_effect(argv: tuple[str, ...], sub: str, cwd: str | None, root: str) -> s
     return "moves_head" if sub in _MOVES_HEAD else None
 
 
+def new_branch_here(argv: tuple[str, ...], sub: str) -> bool:
+    """Whether a switch or checkout only makes a new branch where HEAD already is: no start point, nothing forced."""
+    words = [a for a in argv[_subcommand_at(argv) + 1:] if a not in ("-q", "--quiet")]
+    flags = {"switch": ("-c", "--create"), "checkout": ("-b",)}.get(sub, ())
+    return len(words) == 2 and words[0] in flags and not words[1].startswith("-")
+
+
 def _linked_inside(place: str, root: str) -> bool:
     """Whether place is root or below it once links are followed on both sides (a repo reached through a link)."""
     real, real_root = os.path.realpath(native_path(place)), os.path.realpath(native_path(root))

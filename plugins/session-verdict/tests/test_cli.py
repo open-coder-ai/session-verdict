@@ -134,7 +134,7 @@ def test_repo_is_never_taken_from_transcript(tmp_path, capsys, monkeypatch):
     report = report_text(state(tmp_path).joinpath("report.html"))
     assert not marker.exists()
     assert f"The session ran in a different folder (`{other}`) from the one checked." in flat(report)
-    assert "Affects: every claim. Next: check from the session's folder, or pass `--repo`." in flat(report)
+    assert "Affects: every claim. Next: check that this is the project the session worked in." in flat(report)
     assert report.startswith("# Session verdict: Partly done\n")
     capsys.readouterr()
     monkeypatch.chdir(repo)

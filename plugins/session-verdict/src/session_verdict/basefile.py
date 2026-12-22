@@ -500,6 +500,7 @@ class RecordRead:
     mtime: float | None = None
     note: str | None = None  # the hook's `note` when the record holds no entry for this repo (a refused record)
     dirty: bool | None = None  # the repo held uncommitted changes when the hook recorded the session's start
+    unlisted: bool = False  # the record is sound and does not name this project
 
 
 def _no(reason: str, note: str | None = None) -> RecordRead:
@@ -661,8 +662,9 @@ def read_record(session_id: str, top: Path, repo: Path) -> RecordRead:
     if entry is None:
         seen = ", ".join(f"`{untrusted(t)[:200]}`" for t in tops[:3]) or "no repo"
         note = body.get("note")
-        return _no(f"no starting commit was recorded for `{untrusted(real)[:200]}`; the plugin recorded {seen}",
-                   untrusted(note)[:300] if isinstance(note, str) and note else None)
+        refused = _no(f"no starting commit was recorded for `{untrusted(real)[:200]}`; the plugin recorded {seen}",
+                      untrusted(note)[:300] if isinstance(note, str) and note else None)
+        return dataclasses.replace(refused, unlisted=True)
     head, count = entry["head"], entry.get("reflog_count")
     if not _HEX40.fullmatch(head):
         return _no("the recorded starting point is not a commit id")

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 
 from .attribution import SESSION_END_GRACE, Attribution
@@ -15,6 +16,7 @@ from .gitrepo import (
     commit_time,
     commits_after,
     epoch,
+    git,
     head_tree_at,
     hunks_since,
     is_ignored,
@@ -22,7 +24,8 @@ from .gitrepo import (
 )
 from .judge import RepoView
 from .model import Event, Gap, Judgement, Kind, Status, Timeline
-from .shell import SimpleCommand, git_subcommand, inside, is_absolute, native_path, parse
+from .records import read_repo_file
+from .shell import SimpleCommand, git_subcommand, inside, is_absolute, native_path, parse, runner_topic
 from .stale import git_place
 from .text import inline, untrusted
 from .verdict import lookup_failed_gap, repo_mismatch_gap, wrapper_gap
@@ -41,6 +44,36 @@ def _changed_since(top: Path, base: str | None) -> frozenset[str] | None:
         return None
 
 
+# the names the Python runners find tests in by default; a project that sets its own names is not judged by these
+_TEST_FILE = re.compile(r"(?:test[^/]*|[^/]*_test)\.py")
+_OWN_PATTERN = ("pytest.ini", "pyproject.toml", "setup.cfg", "tox.ini", ".pytest.ini")
+
+
+def _test_files(top: Path, base: str | None) -> frozenset[str] | None:
+    """Every Python test file in the work tree (ignored ones aside) and at the base, so a deleted one still counts;
+    None when git cannot say or the project names its test files itself."""
+    if base is None:
+        return None
+    if any(b"python_files" in (read_repo_file(top / name) or b"") for name in _OWN_PATTERN):
+        return None
+    try:
+        names = git(top, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
+        names += git(top, "ls-tree", "-r", "-z", "--name-only", base, "--").split("\0")
+    except (GitError, OSError):
+        return None
+    return frozenset(n for n in names if _TEST_FILE.fullmatch(n.rsplit("/", 1)[-1]))
+
+
+def _defined_before(top: Path, base: str | None, name: str) -> bool | None:
+    """Whether the base commit holds `def <name>` in a Python file; None when git cannot say."""
+    if base is None or not name.isidentifier():
+        return None
+    try:
+        return bool(git(top, "grep", "-l", "-w", "-F", f"def {name}", base, "--", "*.py", check=False).strip())
+    except (GitError, OSError):
+        return None
+
+
 def repo_view(top: Path, unsafe: GitError | None, has_commits: bool = True, base: str | None = None) -> RepoView:
     """The repo as the judge sees it; unsafe or failed git: no git, every answer None; no commits: no tree. `base` is
     the commit the changed paths are counted from."""
@@ -49,7 +82,8 @@ def repo_view(top: Path, unsafe: GitError | None, has_commits: bool = True, base
     if not has_commits:
         return RepoView(str(top), lambda rel: is_ignored(top, rel), lambda _when: None, readable=False)
     return RepoView(str(top), lambda rel: is_ignored(top, rel), lambda when: head_tree_at(top, when),
-                    changed=_changed_since(top, base))
+                    changed=_changed_since(top, base), test_files=lambda: _test_files(top, base),
+                    defined_before=lambda name: _defined_before(top, base, name))
 
 
 def _inside(path: str, root: str) -> bool:
@@ -68,10 +102,27 @@ def _resolved(path, cwd: str | None) -> str | None:
     return os.path.realpath(native_path(path))
 
 
-def cwd_differs(cwd: str | None, top: Path) -> bool:
-    """Whether the session's recorded cwd is outside the repo checked; an unrecorded cwd is not a difference."""
-    resolved = _resolved(cwd, None)
-    return resolved is not None and not _inside(resolved, os.path.realpath(top))
+def cwd_differs(cwd: str | None, top: Path, timeline: Timeline | None = None) -> bool:
+    """Whether the session's recorded cwd is outside the repo checked and it did not work in the repo from there; an
+    unrecorded cwd is not a difference."""
+    resolved, root = _resolved(cwd, None), os.path.realpath(top)
+    return resolved is not None and not _inside(resolved, root) \
+        and not (timeline is not None and _worked_in(timeline, root))
+
+
+def _worked_in(timeline: Timeline, root: str) -> bool:
+    """Whether an edit, a write, a commit or a test, lint or build run of the record happened inside root."""
+    for event in timeline.events:
+        if any(_inside(place, root) for _, place in _work(event, timeline)):
+            return True
+        if event.kind is Kind.SHELL:
+            for command in _commands(event, timeline):
+                places = [_resolved(w, command.cwd) for w in command.writes]
+                if runner_topic(command.argv) is not None:
+                    places.append(_resolved(command.cwd, None))
+                if any(p is not None and _inside(p, root) for p in places):
+                    return True
+    return False
 
 
 def _repo_top_of(path: str) -> str | None:

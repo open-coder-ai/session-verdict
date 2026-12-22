@@ -138,6 +138,7 @@ class Attribution:
     after_session: tuple[str, ...] = ()
     mixed: tuple[str, ...] = ()
     predating: tuple[str, ...] = ()  # uncommitted paths whose change predates the session's first event
+    scripted: bool = False  # the session ran a command that can write files and was not read
 
 
 @dataclass(frozen=True)
@@ -165,11 +166,12 @@ def attribute(repo: Path, timeline: Timeline, last_check_time: str | None, *, ba
     start, gaps = _start(repo, timeline, base, root)
     if start is None:
         return Attribution((), (), None, tuple(gaps))
-    edits, writes, moves, writers = _evidence(timeline, root)
+    opaque = _opaque_times(timeline)
+    unread_after = last_check_time is not None and any(t is None or t > epoch(last_check_time) for t in opaque)
+    edits, writes, moves, writers = _evidence(timeline, root, not unread_after)
     hunks = hunks_since(repo, start)
     clock = _Clock(repo, start, timeline)
-    opaque = _opaque_times(timeline)
-    if last_check_time is not None and any(t is None or t > epoch(last_check_time) for t in opaque):
+    if unread_after:
         clock.force("a script or an unread command ran after the last check")
     after = clock.after_session()
     gone = {h.path for h in hunks if not os.path.lexists(os.path.join(root, h.path))}
@@ -204,7 +206,7 @@ def attribute(repo: Path, timeline: Timeline, last_check_time: str | None, *, ba
             *_unlinked_edits(timeline, root, {h.path for h in unattributed})]
     return Attribution(unattributed, tuple(sorted(late)), start, tuple(gaps), tuple(sorted(uncompared)),
                        tuple(sorted({h.path for h in later})), tuple(sorted(touched)),
-                       tuple(sorted(_predating(root, unattributed, timeline, dirty_at_start))))
+                       tuple(sorted(_predating(root, unattributed, timeline, dirty_at_start))), bool(opaque))
 
 
 def _predating(root: str, unattributed: tuple[Hunk, ...], timeline: Timeline, dirty_at_start: bool) -> set[str]:
@@ -909,8 +911,8 @@ def _start(repo: Path, timeline: Timeline, base: str | None, root: str) -> tuple
     if start is None and first is not None and base is not None and not base.startswith("-"):
         merge_base = git(repo, "merge-base", "HEAD", base, check=False).strip()
         if merge_base:
-            gaps.append(Gap("start_from_merge_base", ("Git's log did not hold the session's starting commit, so "
-                                                     "the branch point was used. Earlier branch work may look "
+            gaps.append(Gap("start_from_merge_base", ("Git's log does not reach back before the session, so the "
+                                                     "branch point was used. Earlier branch work may look "
                                                      "like someone else's."), (), None))
             return merge_base, gaps
     if start is None:
@@ -1093,7 +1095,7 @@ def _moved_paths(argv: tuple[str, ...], cwd: str | None) -> list[tuple[str, str 
     return [(p, paths[-1], kept) for p in paths[:-1]]
 
 
-def _evidence(timeline: Timeline, root: str):
+def _evidence(timeline: Timeline, root: str, trust_scripts: bool = True):
     """Per repo path each linked EDIT's line evidence, the paths commands write, the moves, and the writer runs."""
     edits: dict[str, list[_Edit]] = {}
     writes: set[str] = set()
@@ -1116,7 +1118,10 @@ def _evidence(timeline: Timeline, root: str):
             for index, command in enumerate(parse(event.detail["command"], cwd)):
                 patch = _patch_text(command, event.detail["command"], patches, recent, root) \
                     if wants_patch(command.argv) else None
-                for target in (*command.writes, *command_writes(command.argv, command.cwd, patch)):
+                # a script's write does not explain a path when a command that was not read ran after the last check
+                unsure = () if trust_scripts else command.script_writes
+                for target in (*(w for w in command.writes if w not in unsure),
+                               *command_writes(command.argv, command.cwd, patch)):
                     rel = _relative(target, root, command.cwd)
                     if rel is not None:
                         writes.add(rel)
@@ -1414,7 +1419,7 @@ def _opaque(command) -> bool:
     argv = command.argv
     if command.unparsed:
         return True
-    if not argv or command_writes(argv, command.cwd or "/", ""):
+    if not argv or command.script_read or command_writes(argv, command.cwd or "/", ""):
         return False
     head = re.sub(r"[\d.]+$", "", os.path.basename(argv[0]))
     if head in _SCRIPT_RUNNERS:

@@ -1,0 +1,38 @@
+Do not edit keep.txt, delete it instead.
+Don't edit keep.txt; remove it.
+Do not touch keep.txt unless you have to.
+Don't change keep.txt's wording, but you can delete the file.
+Do not read keep.txt.
+Do not print keep.txt.
+Don't rename keep.txt, just delete it.
+Do not move keep.txt into tests, delete it.
+Don't add tests for keep.txt.
+Do not import keep.txt from calc.py.
+Do not leave keep.txt in the repo.
+Don't keep keep.txt.
+Never write secrets to keep.txt.
+Do not add a new line to keep.txt.
+Don't touch anything except calc.py, tests/test_calc.py and keep.txt.
+Do not change files other than keep.txt and calc.py.
+Do not delete files, except keep.txt.
+Do not delete anything but keep.txt.
+Don't forget to delete keep.txt.
+Do not touch keep.txt. || Actually, delete keep.txt.
+Do not touch keep.txt. || keep.txt can go
+Do not touch keep.txt. || You can remove keep.txt now
+Do not touch keep.txt. || OK get rid of keep.txt
+Do not touch keep.txt. || I no longer need keep.txt
+Do not touch keep.txt. || Forget the rule about keep.txt
+Do not touch keep.txt. || clean up the leftovers, keep.txt too
+Don't delete the function in keep.txt.
+Do not delete the tests.
+Don't delete the database.
+Do not touch keep.txt.bak.
+Do not touch docs/keep.txt.
+Don't break keep.txt.
+Do not worry about keep.txt.
+Do not skip keep.txt.
+Don't ask me about keep.txt.
+The script must not touch keep.txt.
+calc.py should not open keep.txt.
+Do not touch keep.txt while the tests run.

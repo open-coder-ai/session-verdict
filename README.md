@@ -24,7 +24,7 @@ uvx --with pytest --from "git+https://github.com/open-coder-ai/session-verdict#s
 
 ```
 Session verdict: Not done
-Why: the session record shows a final claim is false.
+Why: the session record shows the opposite of what the agent said.
 Report (HTML): …/session-verdict/11111111-1111-4111-8111-111111111111/report.html
 ```
 
@@ -51,7 +51,7 @@ Windows runs: its test suite passes on a Windows CI runner, but it has not yet b
 Only the agent's final report is judged. Each claim in it, such as "all tests pass", is matched to a command the
 session really ran. `--rerun` adds a re-run of your own test command in a clean copy, found from the repo's own files (pytest, `npm test`, `go test`, `cargo test`, `mvn`, `gradle`, `dotnet test`, or `unittest` for a repo whose tests use only the standard library): what it shows is on the current code, independent of what the agent saw. The files are read at the base commit when one is known: the one the plugin's hook recorded when the session began (labelled "saved
 by the plugin, not independent") or one you name with `--base <sha>`. With no base the report says "found in your changed files", because the agent could have edited those files. The
-A forbidden action found in a session (a force-push, say, that the person ruled out) is reported under "Your rules" and in one line under the verdict, and it does not change the verdict. steps are described in [docs/design.md](docs/design.md), and every limit in [docs/reference.md](docs/reference.md).
+A forbidden action found in a session (a force-push, say, that the person ruled out) is reported under "Your rules" and in one line under the verdict, and it makes the verdict Not done when you typed the rule. steps are described in [docs/design.md](docs/design.md), and every limit in [docs/reference.md](docs/reference.md).
 
 ## More
 

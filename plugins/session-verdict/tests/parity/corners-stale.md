@@ -30,16 +30,6 @@ Met means a named test passed and uses changed code. Such a test can still be fa
 | LOW | `tests/integration/test_delivery.py` | Test file |
 | LOW | `tests/test_sender.py` | Test file |
 
-## Your rules (0)
-
-Your rules: 0 found, 0 broken (0 actions), 0 can't tell. They do not change the verdict.
-
-Rules come only from your messages, the starting prompt and loaded instruction files. Nothing the agent read counts.
-
-1 sentence that may be a rule was not understood or checked.
-
-The check does not see actions by a script, another session or a person.
-
 ## Checks run again
 
 | Command | Result | Code checked |
@@ -49,6 +39,7 @@ The check does not see actions by a script, another session or a person.
 ## What I could not see
 
 - 3 asks were not checked (Not shown or Can't tell): "Retry with exponential backoff", "At most 5 attempts", "Never retry a 4xx". Affects: no claim by the agent.
+- 1 sentence that may be a rule was not understood or checked.
 
 ---
 Earlier claims: 0.

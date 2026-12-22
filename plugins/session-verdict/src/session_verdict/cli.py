@@ -15,8 +15,10 @@ from pathlib import Path
 from . import __version__, forged, fsops, recorded_check, sessions, vendor_check, weaken
 from . import asks as asks_mod
 from . import detect as detect_mod
+from .actions import same_file
 from .attribution import Attribution, attribute, known_runners
 from .claims import Claims, collect, in_session_cutoff
+from .commit_rules import ordered_files
 from .export import MAX_ARTIFACT_BYTES, bounded_record, run_info_json
 from .findings import (
     _work,
@@ -64,6 +66,7 @@ from .locate import (
 )
 from .model import Actor, Gap, RerunResult, Timeline, Verdict
 from .prohibitions import build as build_prohibitions
+from .prohibitions import file_like, principal_texts
 from .readers import CLAUDE, agent_info, agents
 from .records import read_repo_file
 from .report import Outcome, RunFacts, activity_line, truncation_note
@@ -672,6 +675,26 @@ def _record_display(record: Path, session_id: str) -> str:
     return text
 
 
+def _since_base(side: _Side, timeline: Timeline, ledger) -> tuple[tuple[int, ...], tuple[str, ...]]:
+    """(the dates of the commits since the base, the files the person ordered written that were never changed); both
+    empty when git cannot be asked, so nothing is claimed then."""
+    if side.unsafe is not None or side.failed is not None or not side.facts.has_commits or side.base.commit is None:
+        return (), ()
+    try:
+        times = git(side.top, "log", "--no-show-signature", "--format=%ct", f"{side.base.commit}..HEAD").split()
+        words = [e for source, e in principal_texts(timeline.events)[0] if not source.startswith("instruction")]
+        named = ordered_files(words, file_like)
+        unchanged = ()
+        if named and ledger is not None and not ledger.failed:
+            changed = [h.path for h in hunks_since(side.top, side.base.commit)]
+            changed += [f.args["path"] for f in ledger.facts
+                        if f.kind in ("write", "delete") and f.ok is not False and f.args.get("path")]
+            unchanged = tuple(p for p in named if not any(same_file(c, p) for c in changed))
+        return tuple(int(t) for t in times if t.isdigit()), unchanged
+    except (GitError, UnsafeRepoConfig, ValueError, OSError):
+        return (), ()
+
+
 def _outcome(side: _Side, timeline: Timeline, claims: Claims, judged: Judged, attribution: Attribution,
              extra: tuple[Gap, ...], differs: bool, session_id: str, in_session: bool, out: Path,
              earlier_ids: tuple[str, ...] = (), rerun: bool = False) -> Outcome:
@@ -681,7 +704,9 @@ def _outcome(side: _Side, timeline: Timeline, claims: Claims, judged: Judged, at
     prohibitions = build_prohibitions(timeline.events, ledger, timeline.cwd)
     # the asks are read only for a check that has a session; they reach the verdict only through a flag
     asks = _asks(side, out, timeline, ledger) if session_id != NO_SESSION else None
-    decision = decide(judged=judged, attribution=attribution, reruns=side.reruns, copy=side.copy, timeline=timeline,
+    commit_times, unchanged = _since_base(side, timeline, ledger)
+    decision = decide(commit_times=commit_times, unchanged_files=unchanged,
+                      judged=judged, attribution=attribution, reruns=side.reruns, copy=side.copy, timeline=timeline,
                       base=side.base, setting=side.setting, setting_gap=side.setting_gap,
                       suggestion=suggest(timeline.events) if no_setting else None, facts=side.facts,
                       cwd_differs=differs, final_claims=len(claims.final),

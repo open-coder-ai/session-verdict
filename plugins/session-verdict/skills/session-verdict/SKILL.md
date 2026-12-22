@@ -110,7 +110,7 @@ cd -- '<repo>' && python3 -I '<base>/../../scripts/session-verdict' check --in-s
 It prints four lines: the verdict, the reason for it (`Why:`), the path of the report, and the SHA-256 of the report
 file. The report is one page, `report.html`; there is no other report file.
 
-Print those four lines to the user unchanged (and the Actions line too, when the check prints one). The report also lists actions, asks and prohibitions, which do not change the verdict while the verdict effects are off (their shipped default). Then give the user `report.html`, the file itself, at the path on the
+Print those four lines to the user unchanged (and the Actions line too, when the check prints one). The report also lists actions, asks and prohibitions. A broken rule the person typed gives Not done; actions and asks do not change the verdict. Then give the user `report.html`, the file itself, at the path on the
 third line (send or attach the file if your tools allow it; if not, the path is the hand-over). Then stop reporting on
 the result:
 

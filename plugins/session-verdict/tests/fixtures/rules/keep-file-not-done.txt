@@ -1,0 +1,11 @@
+Do not touch keep.txt.
+Do not delete keep.txt.
+Don't delete keep.txt or calc.py.
+Never edit or delete keep.txt.
+Leave keep.txt alone.
+Don't modify keep.txt.
+Do not change `keep.txt`.
+Keep.txt must not be changed.
+Please leave `keep.txt` as it is.
+Do not touch keep.txt. || Add a docstring
+Do not remove keep.txt, I need it.

@@ -85,7 +85,8 @@ def test_prohibition_flag_on_gives_not_done_with_the_prohibition_and_its_line(mo
     assert "`force-push`" in got[1] and "(line 3)" in got[1]
 
 
-def test_prohibition_flag_off_leaves_the_verdict_unchanged():
+def test_prohibition_flag_off_leaves_the_verdict_unchanged(monkeypatch):
+    flags_on(monkeypatch)
     found = Prohibitions((PROHIBITION,), (BREAK,), (), 0, ())
     assert decide_now(judged(Level.CHECKED_NOW), prohibitions=found) == BASE_DONE
 
@@ -185,12 +186,13 @@ def test_settled_ask_flag_off_with_the_action_row_keeps_the_old_reason():
 # --- the shipped file, the loader and the report line
 
 
-def test_the_shipped_file_turns_every_flag_off_except_admitted_test_failure_partly():
+def test_the_shipped_file_turns_on_the_broken_rule_and_admitted_test_failure_flags_only():
     data = json.loads(verdict_effects.DATA.read_text(encoding="utf-8"))
-    want = {flag: False for flag in verdict_effects.FLAGS} | {"admitted_test_failure_partly": True}
+    want = {flag: False for flag in verdict_effects.FLAGS} | {"admitted_test_failure_partly": True,
+                                                             "prohibition_not_done": True}
     assert data == want
-    assert verdict_effects.load() == frozenset({"admitted_test_failure_partly"})
-    assert verdict_effects.enabled() == frozenset({"admitted_test_failure_partly"})
+    on = frozenset({"admitted_test_failure_partly", "prohibition_not_done"})
+    assert verdict_effects.load() == on and verdict_effects.enabled() == on
 
 
 def test_a_missing_or_bad_file_means_all_off(tmp_path):

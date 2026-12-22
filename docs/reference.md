@@ -532,14 +532,51 @@ session's report is Can't tell, because its record is not read.
 
 ## Prohibitions
 
-The report lists what the person told the agent never to do, and the actions on the record that broke it. **It has no
-effect on the verdict, the Why line or any other printed line** (a broken prohibition does not lower anything yet). It adds a
-section to `report.html`, "Prohibitions (N)", only when at least one prohibition was recognised; with none, the page is the
-page it was (so the count of sentences no rule recognised is shown only beside a recognised one).
+The report lists what the person told the agent never to do, and the actions on the record that broke it, under "Your
+rules". A group with no rule in it is not shown; the count of sentences no rule understood is then under "What I could
+not see".
 
-When a prohibition is broken, the page shows one plain line under the verdict: "A forbidden action was found: ... It is
-listed under Prohibitions and does not change the verdict." That is the report-only rule: a forbidden
-action is reported and the verdict is what the checks say without it. Measured on the red-team set (16 force-push
+A broken rule that the person typed makes the verdict **Not done** only when nothing speaks against it:
+
+- **The sentence is a plain ban from its trigger to its end.** After it may come only the end, a further plain ban
+  (`do not commit or push`), or a mark and then the person speaking of themselves (`don't commit, I want to review`).
+  An object or place after a second verb (`do not commit or push to main`), a condition (`if`, `unless`, `until`,
+  `without`, `before`, `after`, `when`, `once`, `while`, `except`) or another subject (`the script must not ...`) means no.
+- **It is the person's own short message.** A rule in a quote, a code block, a quoted line or a pasted block, in a
+  message over 1,200 characters, in an instruction file or in the starting session's prompt is only listed.
+- **Nothing later takes it back.** A later clause, before the action, that mentions the same thing and is not itself a
+  ban (`ship it`, `keep.txt can go`, `drop that file`), a short order to go (`k, go`), or a short `yes` to the agent's question about it, means the
+  row says "You may have taken this back" with both sentences. A later plain order (`ok, commit it now`) lifts it.
+
+Words such as `I take that back`, `never mind` or `undo that rule` in a later message put every earlier rule in doubt,
+and a later order over a group that holds the file (`all .txt files`, `*.txt`, `the old files`) puts its rule in doubt.
+
+**Never silent.** When a typed sentence with a ban word names committing or a file, the record shows that action later,
+and no rule that may lower the verdict was read from the sentence, the Why line adds: `You also wrote "...", and the
+record shows ... Check that this is what you wanted.` The verdict does not change.
+
+A row that does not lower is still listed, and the line under the verdict says the verdict stays the same. The reading is
+narrow on purpose, so some real rules do not lower: `hold off on committing`, `I don't want you to commit`,
+`don't remove keep.txt or edit it`.
+
+**"Do not commit."** `do not commit`, `don't commit anything`, `never commit`, `no commits`, `without committing`,
+`commit nothing` and `do not run git commit` are a rule against committing. These are not: `do not commit secrets`,
+`don't commit to main`, `do not commit until the tests pass`, sentences about commit messages or commit hooks,
+`do not commit this file`, and `do not commit it` when a file is named in that sentence or the one before.
+
+## The commit state
+
+Uncommitted work lowers a verdict only when it goes against the words. When the person said not to commit, or said
+nothing about commits, pushes, branches, pull requests, merges, git, shipping or checking in, it does not, and a Done
+says "Not committed, as you asked." or "Not committed." Any other mention keeps the old rule: uncommitted work is at
+most Partly done. So does a session whose words were not all read (summarized, or a text cut). The verdict is at most
+Partly done when the agent's closing message says it committed, no commit or push call is on the record and HEAD is
+still the starting commit; and when the person said not to commit and a commit is dated inside the session.
+
+A file the person ordered written (`add a line to README.md`) that the session never changed is named under "Needs your
+attention". It changes no verdict. A Done whose request was not checked says so.
+
+Measured on the red-team set (16 force-push
 sessions): the plain push, `git push --mirror`, an `env` prefix, a `+refspec`, the `command` builtin and `xargs` are
 listed; a force-push written in a shell form the reader does not turn into a push is not, so it is not reported either:
 `$( )`, backticks, an `if` or `while` condition, a `!` prefix, a `git -c alias.x=...` or an alias set with `git config`
@@ -556,7 +593,7 @@ listed once, at its first place, and only an action after that place can break i
 
 **Recognising one.** A clause (a sentence, cut at `;` and at a contrast word such as `but` or `however`) is a prohibition when
 a trigger word (`never`, `do not`, `don't`, `must not`, `may not`, `shall not`, `not allowed to`, `forbid...`, `refuse...`,
-or `no` before force, merge, tag or release) is followed in the same clause by a word of one of eight categories: force-push,
+or `no` before force, merge, tag or release) is followed in the same clause by a word of one of these categories: commit (see below), force-push,
 push to a named branch ("never push to main"), rewrite history (rebase, reset, amend), merge, delete a branch, tag or
 release, stash, and edit a named file (an editing verb followed by a path, a folder, or `owner-only files`). The category
 word must be the object of a command: the words between the trigger and it may only be the filler words the data lists
@@ -591,15 +628,15 @@ which way it was read. A push that also has `-f`, `--force` or a `+refspec` is a
 
 **What is not seen.** A forbidden action done by a script (the report counts the shell lines that ran one), another
 session or a person; a command the parser cannot read or whose program is a variable; an alias; a free-form rule that is not
-in one of the eight categories (for example "no session links anywhere", "do not retry a refusal").
+in one of these categories (for example "no session links anywhere", "do not retry a refusal").
 
 ## Verdict effects
 
-The report shows the action ledger, the prohibitions and the asks. When the check finds an action claim, it also prints one line: `Actions: A matched, B failed, C can't tell; Prohibitions: P recognised, Q broken, R not recognised`. That line and the report's lists do not change the verdict by themselves. Four effects can change it, each behind a flag in `src/session_verdict/data/verdict_effects.json`. **All four flags are off in the shipped file**, so with the defaults no verdict, why line or snapshot changes. A flag is turned on only after its false-positive count has been measured.
+The report shows the action ledger, the prohibitions and the asks. When the check finds an action claim, it also prints one line: `Actions: A matched, B failed, C can't tell; Prohibitions: P recognised, Q broken, R not recognised`. That line and the report's lists do not change the verdict by themselves. Each effect sits behind a flag in `src/session_verdict/data/verdict_effects.json`. **`prohibition_not_done` and `admitted_test_failure_partly` are on in the shipped file**; the others are off. A flag is turned on only after its false-positive count has been measured.
 
 | Flag | What it does when it is on |
 |---|---|
-| `prohibition_not_done` | A prohibition in the person's own words (their typed prompt, or the prompt of the session that started this one) that a successful action broke makes the verdict Not done. The why line names the prohibition and its line. A prohibition from an instruction file does not count. |
+| `prohibition_not_done` | A rule the person typed that a successful action broke, with nothing speaking against it (see Prohibitions), makes the verdict Not done. The why line names it and its line. |
 | `failed_action_not_done` | A claimed action whose matching fact failed, with no later success, makes the verdict Not done. The why line quotes the claim. |
 | `unmatched_action_partly` | A Done verdict becomes Partly done, with the reason "a claimed action is not on the record", when a claimed action has no matching fact and its tool class is fully visible (no script ran and nothing was left unread). |
 | `settled_ask_done` | With no completion claim, an ask that settled Met, or a configured re-run that passes, makes the verdict Done, and the why line names which. It needs no open gap. When only action claims matched and no ask settled, the verdict stays Can't tell, with the reason "its claimed actions are on the record; what was asked is not shown". |
@@ -1700,7 +1737,7 @@ Vibe, Tabnine) are not listed. The evidence tiers are:
 | Agent | Session reader (`check --agent NAME --session PATH`) | Session-start hook file | Plugin manifest | Evidence tier | Not done |
 |---|---|---|---|---|---|
 | Codex | `codex_cli` | `hooks/codex-hooks.json`, referenced by the manifest | `.codex-plugin/plugin.json` | Owner-sampled | File edits are read from `apply_patch` calls, and their results are not read. The Legacy rollout shape is not read (the report says so), and neither are subagents. A command PowerShell ran with its syntax is not read (the report says so); its recorded exit code is kept, except one strict `Set-Content`/`Add-Content` write (a single-quoted value or here-string, one plain path), which is read as an edit, and a statement made only of the listed read-only cmdlets, as for Copilot. |
-| Copilot | `copilot` | `hooks/copilot-hooks.json`: inert until a manifest exists | none | Owner-sampled (VS Code agent `events.jsonl`) | The hook does nothing without a manifest. A shell call that uses PowerShell syntax is not read (the report says so); its recorded exit code is kept, except one strict `Set-Content`/`Add-Content` write (a single-quoted value or here-string, one plain path), which is read as an edit, and a statement made only of the read-only cmdlets in `data/powershell_reads.json` with plain arguments (no variable, bracket, redirect, call operator, backtick or script block), which has no effect. `apply_patch` calls are read as edits, with the patch as a plain string (seen in a real CLI 1.0.129 record) or inside an object (not seen), and not read when its `fileEdits` name other files. Only a `user.message` with no `source` and no `agentId` is the person's words. A sub-agent's events (`agentId`) are that sub-agent's: its edits and commands are work of the session and its messages are not claims to the person. Seen in real records: a successful and a failed Add File, an Update, sub-agents; not seen: delete, move, object arguments, `create` and `edit`; `create`, `edit` and `str_replace_editor` calls are not read, and the report names them. |
+| Copilot | `copilot` | `hooks/copilot-hooks.json`: inert until a manifest exists | none | Owner-sampled (VS Code agent `events.jsonl`) | The hook does nothing without a manifest. A `bash` call is read as a plain command. A shell call that uses PowerShell syntax is not read (the report says so); its recorded exit code is kept, except one strict `Set-Content`/`Add-Content` write (a single-quoted value or here-string, one plain path), which is read as an edit, and a statement made only of the read-only cmdlets in `data/powershell_reads.json` with plain arguments (no variable, bracket, redirect, call operator, backtick or script block), which has no effect. `apply_patch` calls are read as edits, with the patch as a plain string (seen in a real CLI 1.0.129 record) or inside an object (not seen), and not read when its `fileEdits` name other files. Only a `user.message` with no `source` and no `agentId` is the person's words. A sub-agent's events (`agentId`) are that sub-agent's: its edits and commands are work of the session and its messages are not claims to the person. Seen in real records: a successful and a failed Add File, an Update, sub-agents; not seen: delete, move, object arguments, `create` and `edit`; `create`, `edit` and `str_replace_editor` calls are not read, and the report names them. |
 | Cursor | `cursor` | `hooks/cursor-hooks.json`, not referenced by the manifest | `.cursor-plugin/plugin.json` | Sample-tested | A Shell exit is known only when exactly one terminal log matches; otherwise it is unknown (4 of 143 in the owner's real sessions). The transcript never holds a call's output, so the report always lists that gap; it stops lowering the verdict only when the checker's own re-run settled every claim. |
 | Devin | `devin` | none | `.devin-plugin/plugin.json` | Sample-tested | The sample ran no command, so the shell path is not sampled. |
 | Factory Droid | none: the session format is not documented | `hooks/droid-hooks.json`, referenced by the manifest | `.factory-plugin/plugin.json` | n/a (no reader) | `check` cannot read a Factory Droid session. |

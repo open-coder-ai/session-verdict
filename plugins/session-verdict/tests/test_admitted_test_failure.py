@@ -77,7 +77,7 @@ def test_a_failing_test_in_a_file_the_session_changed_stays_not_done(tmp_path):
 def test_all_tests_pass_over_a_failing_run_is_still_contradicted(tmp_path):
     record, _ = run(tmp_path, DOC, "Added a docstring to f. All tests pass.")
     assert record["verdict"] == "Not done"
-    assert record["why"].endswith("the session record shows a final claim is false.")
+    assert record["why"].endswith("the session record shows the opposite of what the agent said.")
 
 
 def test_a_non_test_admission_stays_not_done(tmp_path):

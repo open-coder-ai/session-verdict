@@ -381,12 +381,13 @@ def test_a_shell_write_and_a_delete_under_a_named_path_break_it():
 # --------------------------------------------------------------------------------------------------- the report
 
 
-def test_the_rows_say_broken_cant_tell_or_no_break_seen_and_never_change_the_verdict():
+def test_the_rows_say_broken_cant_tell_or_no_break_seen():
     found = run(human(1, "Never merge. Never tag, except for releases. Never stash."), sh(2, "git merge x"))
     rows, tail = prohibition_parts(found)
     assert [r[0] for r in rows] == ["Broken", "Can't tell", "No break seen"]
     assert "git merge (line 2)" in rows[0][2] and "has an exception" in rows[1][2]
-    assert tail[0] == "Your rules: 3 found, 1 broken (1 action), 1 can't tell. They do not change the verdict."
+    assert tail[0] == "Your rules: 3 found, 1 broken (1 action), 1 can't tell."
+    assert tail[1].startswith("A broken rule that you typed gives Not done")
     assert any("Nothing the agent read counts" in line for line in tail)
     assert tail[-1] == "The check does not see actions by a script, another session or a person."
 
@@ -458,21 +459,22 @@ def test_the_page_has_no_section_when_no_prohibition_is_recognised_and_no_senten
 
 
 def test_a_sentence_with_a_trigger_word_and_no_category_is_counted_on_the_page(tmp_path, capsys):
-    """The count of sentences no rule read is shown (SV-RP review, SV-CL M4), also with no prohibition recognised."""
+    """The count of sentences no rule read is shown (SV-RP review, SV-CL M4), also with no prohibition recognised.
+    With none recognised there is no group for it (SV-RULES), so it is under What I could not see."""
     _, other = _page(tmp_path, capsys, SID2, "fix the app. Exit codes must not change.", "git status -sb")
-    assert '<h2 class="th">Your rules (0)</h2>' in other
+    assert "Your rules (" not in other
     assert "1 sentence that may be a rule was not understood or checked." in other
 
 
 # ---------------------------------------------------------------------------------- no verdict effect, end to end
 
 
-def test_a_broken_prohibition_changes_no_printed_line(tmp_path, capsys):
-    """The same session, with and without the prohibition in the prompt, prints the same verdict and Why."""
+def test_a_broken_typed_rule_gives_not_done(tmp_path, capsys):
+    """The same session, with and without the rule in the prompt."""
     plain, page = _page(tmp_path, capsys, SID, "fix the app", "git merge feature")
     said, page2 = _page(tmp_path, capsys, SID2, "fix the app. Never merge.", "git merge feature")
-    assert plain[:2] == said[:2] and "Your rules (" not in page and "Your rules (1)" in page2
-    assert "They do not change the verdict" in page2
+    assert "Not done" not in plain[0] and "Not done" in said[0] and "Your rules (" not in page
+    assert "Your rules (1)" in page2 and "The verdict stays the same" not in page2
 
 
 def test_the_section_module_imports_no_verdict_judge_or_shell_name():

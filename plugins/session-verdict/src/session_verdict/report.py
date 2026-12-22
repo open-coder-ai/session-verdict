@@ -283,14 +283,18 @@ def prohibition_parts(found: Prohibitions, limit: int = 60) -> tuple[list[tuple[
                 text = plain(untrusted(when[2]))
                 rows[-1] = (rows[-1][0], rows[-1][1],
                             f"{rows[-1][2]}. {note.capitalize()}, so later actions do not count: {text} (line {when[1]})")
+        if p.back is not None:
+            text = plain(untrusted(p.back[2]))
+            note = f"You may have taken this back: {said} Later: {text} (line {p.back[1]})"
+            rows[-1] = (rows[-1][0], rows[-1][1], f"{rows[-1][2]}. {note}")
         if p.reading:
             rows[-1] = (rows[-1][0], rows[-1][1], f"{rows[-1][2]}. {plain(untrusted(p.reading))}")
     more = len(found.items) - len(rows)
     count = len(found.breaks)
     broke = len({b.prohibition for b in found.breaks})
     tail = [(f"Your rules: {len(found.items)} found, {broke} broken ({count} action{'s' * (count != 1)}), {len(found.unsure)} can't tell.")]
-    tail.append("A broken rule that you typed gives Not done. A rule with a condition, or from a file, does not "
-                "change the verdict.")
+    tail.append("A broken rule that you typed gives Not done, when nothing you said speaks against it. A rule "
+                "that is quoted, pasted, long or from a file does not change the verdict.")
     tail.append("Rules come only from your messages, the starting prompt and loaded instruction files. Nothing "
                 "the agent read counts.")
     if more > 0:

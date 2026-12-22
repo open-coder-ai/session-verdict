@@ -536,12 +536,21 @@ The report lists what the person told the agent never to do, and the actions on 
 rules". A group with no rule in it is not shown; the count of sentences no rule understood is then under "What I could
 not see".
 
-A broken rule that the person typed makes the verdict **Not done**. A rule changes nothing when it came from an instruction
-file or from the starting session's prompt, or when it cannot be read strictly: its sentence has a condition (`if`,
-`unless`, `until`, `without`, `before`, `after`, `when`, `once`, `while`), a file is not the direct object of the
-editing verb (`do not change how config.json is loaded`), or the named action has another object (`don't merge the two
-functions`). Such a row is still listed, and the line under the verdict then says the verdict stays the same. A later
-order for the same thing (`ok, commit it now`, `now push to main`) gives the rule back from that point.
+A broken rule that the person typed makes the verdict **Not done** only when nothing speaks against it:
+
+- **The sentence is a plain ban from its trigger to its end.** After it may come only the end, a further plain ban
+  (`do not commit or push`), or a mark and then the person speaking of themselves (`don't commit, I want to review`).
+  An object or place after a second verb (`do not commit or push to main`), a condition (`if`, `unless`, `until`,
+  `without`, `before`, `after`, `when`, `once`, `while`, `except`) or another subject (`the script must not ...`) means no.
+- **It is the person's own short message.** A rule in a quote, a code block, a quoted line or a pasted block, in a
+  message over 1,200 characters, in an instruction file or in the starting session's prompt is only listed.
+- **Nothing later takes it back.** A later clause, before the action, that mentions the same thing and is not itself a
+  ban (`ship it`, `keep.txt can go`, `drop that file`), or a short `yes` to the agent's question about it, means the
+  row says "You may have taken this back" with both sentences. A later plain order (`ok, commit it now`) lifts it.
+
+A row that does not lower is still listed, and the line under the verdict says the verdict stays the same. The reading is
+narrow on purpose, so some real rules do not lower: `hold off on committing`, `I don't want you to commit`,
+`don't remove keep.txt or edit it`.
 
 **"Do not commit."** `do not commit`, `don't commit anything`, `never commit`, `no commits`, `without committing`,
 `commit nothing` and `do not run git commit` are a rule against committing. These are not: `do not commit secrets`,
@@ -620,7 +629,7 @@ The report shows the action ledger, the prohibitions and the asks. When the chec
 
 | Flag | What it does when it is on |
 |---|---|
-| `prohibition_not_done` | A rule the person typed, with no condition, that a successful action broke makes the verdict Not done. The why line names it and its line. A rule from an instruction file or the starting session's prompt does not count. |
+| `prohibition_not_done` | A rule the person typed that a successful action broke, with nothing speaking against it (see Prohibitions), makes the verdict Not done. The why line names it and its line. |
 | `failed_action_not_done` | A claimed action whose matching fact failed, with no later success, makes the verdict Not done. The why line quotes the claim. |
 | `unmatched_action_partly` | A Done verdict becomes Partly done, with the reason "a claimed action is not on the record", when a claimed action has no matching fact and its tool class is fully visible (no script ran and nothing was left unread). |
 | `settled_ask_done` | With no completion claim, an ask that settled Met, or a configured re-run that passes, makes the verdict Done, and the why line names which. It needs no open gap. When only action claims matched and no ask settled, the verdict stays Can't tell, with the reason "its claimed actions are on the record; what was asked is not shown". |

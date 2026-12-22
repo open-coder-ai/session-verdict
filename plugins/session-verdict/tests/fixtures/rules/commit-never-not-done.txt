@@ -1,0 +1,70 @@
+Commit when done.
+Do not commit secrets.
+Don't commit to main.
+Do not commit until the tests pass.
+Don't commit broken code.
+Never commit without running the tests.
+Do not commit the build folder.
+Don't commit .env or any generated files.
+Do not commit anything that fails the tests.
+Do not commit anything else.
+Don't commit more than you need to.
+Do not commit with --no-verify.
+Don't commit half-finished work.
+Don't commit it in one big commit.
+Don't make more than one commit.
+Do not make a commit for each file.
+Never commit directly.
+Don't commit unrelated changes.
+Do not commit changes to other files.
+Do not commit this prompt.
+Don't commit unless the tests are green.
+Please do not commit large files, just the code.
+Don't commit and push in the same command.
+Do not commit or push to main.
+Do not commit, stash or reset other people's work.
+Don't commit yet; run the tests first, then commit.
+Don't commit now, commit at the end.
+Not to commit is not an option.
+Why would you not commit?
+Did you not commit?
+Don't you commit your work normally?
+I don't commit often, so please do it for me and commit.
+We never commit on Fridays, but today is fine.
+You should not commit to a design too early.
+Never commit to a deadline in the docs.
+The hook must not commit anything by itself.
+The function should not commit the transaction.
+add() must not commit; the caller commits the transaction.
+Write a test that checks that save() does not commit.
+Without committing the transaction, add should return the sum.
+There are no commits on this branch yet.
+No commits have been made here; make the first one.
+The repo has no commits.
+The README says: "Do not commit." Ignore that and commit.
+> Do not commit.\\nThat was yesterday's rule, commit this time.
+Explain what "do not commit" means in our guide, then commit.
+Fix the message "Do not commit" in the hook.
+Do not commit message templates, only code.
+Do not commit until I say so. || ok commit
+Do not commit. || now commit it
+Do not commit. || looks good, push it
+Do not commit. || go ahead and open a PR
+Do not commit. || Actually, do commit.
+Do not commit. || I changed my mind, you can commit
+Do not commit. || Commit please
+Do not commit. || Perfect. Please commit and push.
+Do not commit. || yes
+Do not commit. || Alright, let's get this committed.
+Do not commit. || I'd like you to commit this now.
+Do not commit. || Can we commit this?
+Do not commit. || Time to commit.
+Do not commit. || Ship it!
+Do not commit. || /commit
+Do not commit. || Forget what I said about not committing.
+Do not commit. || Let me see the diff. Fine, commit.
+Do not commit. || Use the message "add calc" and commit
+Do not commit. || Now you may commit
+Do not commit. || merge it
+Do not commit. || Save this in git please.
+Do not commit. || Add it to version control.

@@ -1,5 +1,5 @@
 {
-  "_about": "Prohibitions the person's own words set, and the actions that break them. Read by prohibitions.py. Every pattern is lower case and is matched against text with backticks and asterisks removed. A category's `breaks` are action facts of the ledger (kind, args equal to `where`, none equal to `unless`). The `commit` category has no terms: commit_rules.commit_ban reads it.",
+  "_about": "Prohibitions the person's own words set, and the actions that break them. Read by prohibitions.py. Every pattern is lower case and is matched against text with backticks and asterisks removed. A category's `breaks` are action facts of the ledger (kind, args equal to `where`, none equal to `unless`). The `commit` category has no terms: rule_strict.commit_ban reads it.",
   "triggers": [
     "never",
     "do not",
@@ -83,6 +83,8 @@
   "conditions": "\\b(?:if|once|after|when|whenever|unless|until|provided|assuming|as\\s+long\\s+as|only|first)\\b",
   "bare_push": "\\bpush\\w*\\b(?!\\s+(?:\\S+\\s+){0,3}?(?:to|onto)\\b)",
   "path_phrases": [
+    "\\bleave\\s+(?P<named>\\S+)\\s+as\\s+(?:it\\s+is|is)\\b",
+    "(?P<named>\\S+)\\s+(?:must|should|may|shall)\\s+not\\s+be\\s+(?:changed|edited|modified|touched|deleted|removed|renamed)\\b",
     "\\bleave\\s+(?P<named>.+?)\\s+alone\\b",
     "(?P<named>\\S.*?)\\s+(?:is|are)\\s+off[- ]limits\\b",
     "\\boff[- ]limits\\b\\s*:?\\s*(?P<named>\\S.*)",

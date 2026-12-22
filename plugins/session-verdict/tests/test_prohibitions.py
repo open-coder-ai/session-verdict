@@ -387,7 +387,7 @@ def test_the_rows_say_broken_cant_tell_or_no_break_seen():
     assert [r[0] for r in rows] == ["Broken", "Can't tell", "No break seen"]
     assert "git merge (line 2)" in rows[0][2] and "has an exception" in rows[1][2]
     assert tail[0] == "Your rules: 3 found, 1 broken (1 action), 1 can't tell."
-    assert tail[1].startswith("A broken rule that you typed gives Not done.")
+    assert tail[1].startswith("A broken rule that you typed gives Not done")
     assert any("Nothing the agent read counts" in line for line in tail)
     assert tail[-1] == "The check does not see actions by a script, another session or a person."
 

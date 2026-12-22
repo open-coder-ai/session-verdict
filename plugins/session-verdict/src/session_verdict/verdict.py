@@ -197,9 +197,10 @@ def decide(*, judged: Judged, attribution: Attribution, reruns: tuple[RerunResul
 def _commits(timeline: Timeline, words: list, found: Prohibitions | None) -> CommitWords:
     """What the person's words say about committing; a rule is in force while nothing lifted or may have lifted it."""
     typed = {e.seq for e in words}
-    bans = [p.seq for p in (found.items if found is not None else ())
-            if p.category == "commit" and p.seq in typed and p.lifted is None and p.doubted is None]
-    return commit_words(timeline.events, words, bans)
+    rules = [p for p in (found.items if found is not None else ()) if p.category == "commit" and p.seq in typed
+             and not p.aside and p.lifted is None and p.doubted is None and p.back is None]
+    return commit_words(timeline.events, words, [p.seq for p in rules],
+                        [p.seq for p in rules if lowers_verdict(p)])
 
 
 def _against_words(commits: CommitWords, timeline: Timeline, ledger: Ledger | None, facts: RepoFacts,
@@ -211,8 +212,9 @@ def _against_words(commits: CommitWords, timeline: Timeline, ledger: Ledger | No
     """
     made = [f for f in (ledger.facts if ledger is not None else ())
             if f.kind in ("commit", "push") and f.ok is not False and not f.args.get("dry")]
-    if commits.ban_seq is not None and (any(f.kind == "commit" and f.seq > commits.ban_seq for f in made)
-                                        or committed_after(timeline.events, commits.ban_seq, commit_times)):
+    ban = commits.lowers_from
+    if ban is not None and (any(f.kind == "commit" and f.seq > ban for f in made)
+                            or committed_after(timeline.events, ban, commit_times)):
         return BAN_COMMIT_WHY
     unmoved = base.commit is not None and base.late is None and facts.head == base.commit
     unmoved = unmoved and not summarized(timeline.events)  # the call may be in the part that is gone

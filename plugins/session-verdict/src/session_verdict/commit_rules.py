@@ -12,48 +12,6 @@ from datetime import datetime
 
 from .model import Actor, Event, Kind
 
-# ------------------------------------------------------------------------------------------- "do not commit"
-
-_TRIGGER = r"(?:do not|don't|dont|never|must not|mustn't|should not|shouldn't|may not|shall not|not to)"
-_VERB = (r"(?:(?:ever|actually|yet|git)\s+)*(?:commit\b|(?:make|create|add)\s+(?:a\s+|any\s+)?(?:new\s+|git\s+)?"
-         r"commits?\b|(?:run|use|execute)\s+git\s+commit\b)")
-_BAN = re.compile(rf"(?<![\w'])(?:(?P<trigger>{_TRIGGER})\s+{_VERB}|(?P<no>(?:make\s+)?no\s+(?:git\s+)?"
-                  r"(?:commits?|committing))\b|(?P<nothing>commit\s+nothing)\b|(?P<without>without\s+(?:git\s+)?committing)\b)")
-# who the rule is said to: a sentence start, a mark, or one of these words; "the script should not commit" is not one
-_SAID_TO = re.compile(r"(?:^|[,.;:!?()\[\]\u2014\u2013-]|\b(?:you|and|but|please|also|so|then|now|just|ok|okay|yes))\s*$")
-_FILLER = re.compile(r"\s*(?:(?:anything|any|all|the|your|my|our|these|those|this|that|it|them|changes?|work|code|"
-                     r"edits?|yet|now|please|either|too|ever|at all|for now|for the time being|to git|in git|locally|"
-                     r"also|just|yourself|on your own)(?![\w'/-]|\.\w))")
-_PRONOUN = re.compile(r"\b(?:it|them|this|that)\b(?!\s+(?:changes?|work|code|edits?)\b)")
-_GOES_ON = re.compile(r"\s*(?:$|[,.;:!?)\]](?=\s|$)|[(\u2014\u2013]|-\s|(?:and|or|nor|but|just|leave|keep)\b)")
-_CONDITION = re.compile(r"\b(?:if|unless|until|till|when|whenever|once|after|before|while|provided|assuming|"
-                        r"as long as|without|except|apart from|other than|only when|only if)\b")
-_EXCEPTION_NEXT = re.compile(r"^(?:except|unless|apart from|other than|only when|only if|until|the one exception)\b")
-
-
-def commit_ban(sentence: str, after: str, names_a_file: bool) -> bool:
-    """Whether the sentence (lower case) forbids committing at all. `after` is the sentence that follows it, and
-    `names_a_file` says this sentence or the one before names a file, so that `it` may mean that file."""
-    if _EXCEPTION_NEXT.match(after):
-        return False
-    for m in _BAN.finditer(sentence):
-        before = sentence[: m.start()]
-        if not m.group("without") and not _SAID_TO.search(before):
-            continue
-        if _CONDITION.search(before + " " + sentence[m.end():]):
-            continue
-        at, eaten = m.end(), []
-        while (f := _FILLER.match(sentence, at)) is not None:
-            eaten.append(f.group())
-            at = f.end()
-        if not _GOES_ON.match(sentence, at):
-            continue  # `do not commit secrets`, `don't commit to main`, `commit messages`, `commit hooks`
-        if names_a_file and _PRONOUN.search("".join(eaten)):
-            continue  # `create notes.md and do not commit it`: a rule about that file, not about committing
-        return True
-    return False
-
-
 # ------------------------------------------------------------------------------------------- orders that follow
 
 _ACKS = (r"(?:(?:ok|okay|yes|yep|sure|now|then|and|so|please|actually|alright|great|good|lgtm|go ahead(?:\s+and)?|"
@@ -64,7 +22,9 @@ _COMMIT_ORDER = re.compile(
     rf"^\s*{_ACKS}(?:git\s+)?(?:commit\b(?!\s+(?:messages?|hooks?|history|log|sha|hash))|"
     r"(?:make|create)\s+(?:a\s+|the\s+)?commits?\b|push\b(?!-)|check\s+(?:it|this|them|that)\s+in\b|ship\s+it\b|"
     r"(?:open|create|raise|file)\s+(?:a\s+|the\s+)?(?:draft\s+)?(?:prs?|pull\s+requests?)\b)")
-_PART = re.compile(r"(?<=[,.;:!?])\s+|\s+(?:and|then)\s+")
+_CONDITION = re.compile(r"\b(?:if|unless|until|till|when|whenever|once|after|before|while|provided|assuming|"
+                        r"as long as|without|except|apart from|other than|only when|only if)\b")
+_PART = re.compile(r"(?<=[,.;:!?])\s+|(?<!\s)\s+(?:and|then)\s+")
 _NEGATION = re.compile(r"\b(?:not|never|no|nothing|none|neither|nor|without|don't|dont)\b|n't\b|\?\s*$")
 
 
@@ -104,12 +64,14 @@ class CommitWords:
 
     ban_seq: int | None = None
     required: bool = True
+    lowers_from: int | None = None  # the same, for a rule that may lower the verdict
 
 
-def commit_words(events: list[Event], words: list[Event], ban_seqs: list[int]) -> CommitWords:
+def commit_words(events: list[Event], words: list[Event], ban_seqs: list[int],
+                 lowering: list[int]) -> CommitWords:
     """`words` are the principal's texts, `ban_seqs` the events of the commit rules that nothing lifted."""
     if ban_seqs:
-        return CommitWords(max(ban_seqs), False)
+        return CommitWords(max(ban_seqs), False, max(lowering) if lowering else None)
     if not words or summarized(events) or any(e.detail.get("cut") for e in words):
         return CommitWords()  # not all the person's words were read, so "nothing was said" is not known
     texts = [e.detail["text"] for e in words]

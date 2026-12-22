@@ -7,7 +7,7 @@ import pytest
 from builders import SessionWriter
 from gitfix import commit_all, make_repo, sha, write
 
-from session_verdict import commit_rules, prohibitions
+from session_verdict import commit_rules, prohibitions, rule_strict
 from session_verdict.cli import main
 
 WHEN = "2026-12-01T09:00:00Z"
@@ -144,7 +144,7 @@ def test_an_empty_rules_group_is_not_shown_and_the_unread_sentence_is_still_said
     "finish without committing", "do not create a commit, i will review.",
 ])
 def test_these_are_a_rule_against_committing(sentence):
-    assert commit_rules.commit_ban(sentence, "", False)
+    assert rule_strict.commit_ban(sentence, "", False)
 
 
 @pytest.mark.parametrize("sentence", [
@@ -156,11 +156,11 @@ def test_these_are_a_rule_against_committing(sentence):
     "do not commit unless i ask",
 ])
 def test_these_are_not_a_rule_against_committing(sentence):
-    assert not commit_rules.commit_ban(sentence, "", False)
+    assert not rule_strict.commit_ban(sentence, "", False)
 
 
 def test_it_after_a_named_file_is_about_that_file():
-    assert not commit_rules.commit_ban("create notes.md and do not commit it.", "", True)
+    assert not rule_strict.commit_ban("create notes.md and do not commit it.", "", True)
 
 
 @pytest.mark.parametrize("sentence", ["ok, commit it now", "now commit", "go ahead and commit", "please push it",
@@ -188,10 +188,10 @@ def test_these_order_no_commit(sentence):
 def test_only_a_plain_rule_may_lower_the_verdict(sentence, lowers):
     from session_verdict.model import Actor, Capture, Event, Kind, Source, Status
 
-    event = Event(1, "", Kind.HUMAN, "s", "main", None, Actor.MAIN, Source("f", 1), Status.COMPLETED, Capture.FULL,
-                  None, "", {"text": sentence, "typed": True})
-    found, _missed, _long = prohibitions.recognise(sentence, "typed prompt", event)
-    assert any(prohibitions.lowers_verdict(p) for p in found) is lowers
+    events = [Event(1, "", Kind.HUMAN, "s", "main", None, Actor.MAIN, Source("f", 1), Status.COMPLETED, Capture.FULL,
+                    None, "", {"text": sentence, "typed": True})]
+    found = prohibitions.build(events, None, "/w/repo")
+    assert any(prohibitions.lowers_verdict(p) for p in found.items) is lowers
 
 
 def test_an_order_lifts_the_rule_it_names(tmp_path):
@@ -255,7 +255,7 @@ def test_a_typed_rule_breaks_in_other_agents_records(tmp_path, agent, make):
 
 
 def test_commit_nothing_is_a_rule_and_push_nothing_lifts_none():
-    assert commit_rules.commit_ban("commit nothing.", "", False)
+    assert rule_strict.commit_ban("commit nothing.", "", False)
     assert not commit_rules.orders_commit("push nothing.")
 
 

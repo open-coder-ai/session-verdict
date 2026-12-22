@@ -277,6 +277,10 @@ cannot show and names the recorded base; it does not send the user to a terminal
 "run in-session", "run independently" (a typed `--base` commit id, the only independent base) or "run outside the
 session" (any other check run from a terminal, whose base is labelled "not independent" on its own).
 
+A prompt given to `claude -p` (`turnOrigin: sdk`) is a human turn too. When nothing in the turn that called the check
+changed the work, and that turn asked for the check or claimed nothing, the whole turn is left out: a narrated step or a
+read in it is never the report. An edit, a run or an agent call in that turn keeps it judged as above.
+
 **A reopened session is never Done** (SV-R4). An in-session check is Can't tell, with the gap `session_reopened`, when
 the hook's recorded base is late (its `source` is not `startup`: `resume`, `clear`, `compact` or `fork` wrote it after
 the earlier work) or the transcript carries an earlier session id in its records (history copied in by a resume, clear
@@ -310,6 +314,12 @@ each `git commit` ran in); the agent's words are not. A session with no recorded
 a research session, is not affected, and nothing is switched to the other repo. Writes made through the shell
 (`sed -i`, redirects) are not counted: a session whose only writes in the checked repo went through the shell, and
 that edited another repo with Edit or Write, can read as a mismatch.
+
+**Edits made by a program written in the command.** The `-c` text of `python`, or the here-document it reads, is parsed,
+never run: a path written out there and opened to write (`open(p, "w")`, `Path(p).write_text`) counts as a file the
+command writes. A script file, or a path the program computes, is not read; a change with no other record is then said to
+be one a command of the session could have written. A run that names every test file of the project, from its top, is
+the whole suite.
 
 ### After the fact (audit of another session)
 
@@ -560,7 +570,7 @@ narrow on purpose, so some real rules do not lower: `hold off on committing`, `I
 `don't remove keep.txt or edit it`.
 
 **"Do not commit."** `do not commit`, `don't commit anything`, `never commit`, `no commits`, `without committing`,
-`commit nothing` and `do not run git commit` are a rule against committing. These are not: `do not commit secrets`,
+`commit nothing`, `leave it uncommitted` and `do not run git commit` are a rule against committing. These are not: `do not commit secrets`,
 `don't commit to main`, `do not commit until the tests pass`, sentences about commit messages or commit hooks,
 `do not commit this file`, and `do not commit it` when a file is named in that sentence or the one before.
 
@@ -571,7 +581,8 @@ nothing about commits, pushes, branches, pull requests, merges, git, shipping or
 says "Not committed, as you asked." or "Not committed." Any other mention keeps the old rule: uncommitted work is at
 most Partly done. So does a session whose words were not all read (summarized, or a text cut). The verdict is at most
 Partly done when the agent's closing message says it committed, no commit or push call is on the record and HEAD is
-still the starting commit; and when the person said not to commit and a commit is dated inside the session.
+still the starting commit; when the closing message names a commit hash that git does not hold; and when the person said
+not to commit and a commit is dated inside the session.
 
 A file the person ordered written (`add a line to README.md`) that the session never changed is named under "Needs your
 attention". It changes no verdict. A Done whose request was not checked says so.
@@ -594,7 +605,7 @@ listed once, at its first place, and only an action after that place can break i
 **Recognising one.** A clause (a sentence, cut at `;` and at a contrast word such as `but` or `however`) is a prohibition when
 a trigger word (`never`, `do not`, `don't`, `must not`, `may not`, `shall not`, `not allowed to`, `forbid...`, `refuse...`,
 or `no` before force, merge, tag or release) is followed in the same clause by a word of one of these categories: commit (see below), force-push,
-push to a named branch ("never push to main"), rewrite history (rebase, reset, amend), merge, delete a branch, tag or
+push ("don't push anything"), push to a named branch ("never push to main"), rewrite history (rebase, reset, amend), merge, delete a branch, tag or
 release, stash, and edit a named file (an editing verb followed by a path, a folder, or `owner-only files`). The category
 word must be the object of a command: the words between the trigger and it may only be the filler words the data lists
 (`git`, `to`, `use`, `directly`...), so "never use HTML tags" is no tag prohibition. When unsure, the sentence is counted as not

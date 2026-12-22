@@ -523,11 +523,19 @@ def _pr_at(low: list[str], start: int) -> tuple[int, int] | None:
     return None
 
 
+# `committed as 1a2b3c4`, `the commit hash is 1a2b3c4`: the hash needs a digit, so a word of a to f is not one
+_NAMED_COMMIT = re.compile(r"\bcommit(?:ted)?\b[^.;:]{0,60}?\b(?:as|is|in)\s+(?:commit\s+)?"
+                           r"(?P<sha>(?=[a-f]*[0-9])[0-9a-f]{7,40})\b", re.IGNORECASE)
+
+
 def _drafts(sentence: str) -> list[tuple[str, dict]]:
     """(kind, args) of each strict action claim in one sentence; none when it is not in the strict form."""
     if "?" in sentence or not sentence:
         return []
     low = [w.lower() for w in _words(sentence)]
+    named = _NAMED_COMMIT.search(sentence.replace("*", "").replace("`", ""))
+    if named and not any(w in _REJECT["negation"] or w in _FAILURE for w in low):
+        return [("commit", {"sha": named.group("sha").lower()})]
     measured = _MEASURED.match(" ".join(low[1:] if low and low[0] in _PHRASES["subjects"] else low))
     if measured and measured.group("noun") and (measured.group("verb") is None or measured.group("verb") in
                                                 _PHRASES["claims"]["measured"]["verbs"]):

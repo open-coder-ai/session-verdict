@@ -18,6 +18,7 @@ from . import detect as detect_mod
 from .actions import same_file
 from .attribution import Attribution, attribute, known_runners
 from .claims import Claims, collect, in_session_cutoff
+from .commit_rows import confirm
 from .commit_rules import ordered_files
 from .export import MAX_ARTIFACT_BYTES, bounded_record, run_info_json
 from .findings import (
@@ -38,6 +39,7 @@ from .gitrepo import (
     GitTooOld,
     RepoFacts,
     UnsafeRepoConfig,
+    commits_after,
     config_guard,
     epoch,
     git,
@@ -158,7 +160,7 @@ class _Clock:
 
 def check(*, session_id: str | None, repo: Path, base: str | None, children: dict[str, Path], out_dir: Path | None,
           config: Path, in_session: bool, agent: str = CLAUDE, source: Path | None = None,
-          rerun: bool = False) -> CheckResult:
+          rerun: bool = False, repo_named: bool = False) -> CheckResult:
     """Judge one session's work in repo and write report.html, record.json and run-info.json outside the repo.
 
     Claude Code's transcripts are located and read. A session with no Claude Code transcript but a recording (the
@@ -215,7 +217,7 @@ def check(*, session_id: str | None, repo: Path, base: str | None, children: dic
         # one byte budget for every untracked file this check reads
         with untracked_budget():
             return _check_in(root_fd, target, session_id, repo, base, children, session_file, in_session, clock,
-                             file_note, agent, recording, source, claim, rerun)
+                             file_note, agent, recording, source, claim, rerun, repo_named)
     finally:
         if root_fd is not None:
             os.close(root_fd)
@@ -223,7 +225,8 @@ def check(*, session_id: str | None, repo: Path, base: str | None, children: dic
 
 def _check_in(root_fd, target, session_id, repo, base, children, session_file, in_session, clock,
               file_note=None, agent: str = CLAUDE, recording: Path | None = None,
-              source: Path | None = None, claim: tuple | None = None, rerun: bool = False) -> CheckResult:
+              source: Path | None = None, claim: tuple | None = None, rerun: bool = False,
+              repo_named: bool = False) -> CheckResult:
     """The check proper; root_fd is the state root opened once, or None for an explicit --out. claim names the plain
     report folder this repo may own; it is recorded once the state root is vetted."""
     if root_fd is not None:
@@ -260,14 +263,14 @@ def _check_in(root_fd, target, session_id, repo, base, children, session_file, i
     # with no session no change has an agent record to be compared with, so none is attributed
     attribution = _attribution(side, timeline, judged) if has_events else Attribution((), (), None, ())
     # only a top folder git named is compared: the folder given may be a subfolder of it
-    differs = side.top_known and cwd_differs(timeline.cwd, side.top)
+    differs = side.top_known and cwd_differs(timeline.cwd, side.top, timeline)
     extra = _extra_gaps(side, timeline, judged, differs, attribution)
     clock.lap("judge")
     # a transcript that carries an earlier session id holds a reopened session's copied history; only an in-session
     # check reads it, since the earlier work it judges is then not covered by this session's base
     earlier = earlier_session_ids(session_file) if in_session and session_file is not None else ()
     outcome = _outcome(side, timeline, claims, judged, attribution, extra, differs, session_id, in_session, out,
-                       earlier, rerun)
+                       earlier, rerun, repo_named)
     if not has_events:
         missing, nxt = _no_session_text(agent)
         outcome = dataclasses.replace(outcome, decision=without_session(
@@ -675,6 +678,23 @@ def _record_display(record: Path, session_id: str) -> str:
     return text
 
 
+def _commits_judged(side: _Side, timeline: Timeline, ledger):
+    """(the ledger with commit claims judged on git, whether the report names a commit git does not hold); the
+    ledger as it was when git cannot be asked."""
+    if ledger is None or ledger.failed or side.unsafe is not None or side.failed is not None \
+            or not side.facts.has_commits or side.base.commit is None:
+        return ledger, False
+    try:
+        made = tuple(commits_after(side.top, side.base.commit))
+
+        def exists(sha: str) -> bool:
+            return bool(git(side.top, "rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}", check=False).strip())
+
+        return confirm(ledger, timeline.events, made, exists)
+    except (GitError, UnsafeRepoConfig, ValueError, OSError):
+        return ledger, False
+
+
 def _since_base(side: _Side, timeline: Timeline, ledger) -> tuple[tuple[int, ...], tuple[str, ...]]:
     """(the dates of the commits since the base, the files the person ordered written that were never changed); both
     empty when git cannot be asked, so nothing is claimed then."""
@@ -697,15 +717,15 @@ def _since_base(side: _Side, timeline: Timeline, ledger) -> tuple[tuple[int, ...
 
 def _outcome(side: _Side, timeline: Timeline, claims: Claims, judged: Judged, attribution: Attribution,
              extra: tuple[Gap, ...], differs: bool, session_id: str, in_session: bool, out: Path,
-             earlier_ids: tuple[str, ...] = (), rerun: bool = False) -> Outcome:
+             earlier_ids: tuple[str, ...] = (), rerun: bool = False, repo_named: bool = False) -> Outcome:
     """Decide the verdict and gather everything the report and the record show."""
     no_setting = side.setting_gap is not None and side.setting_gap.code == "no_setting"
-    ledger = claims.ledger
+    ledger, commit_missing = _commits_judged(side, timeline, claims.ledger)
     prohibitions = build_prohibitions(timeline.events, ledger, timeline.cwd)
     # the asks are read only for a check that has a session; they reach the verdict only through a flag
     asks = _asks(side, out, timeline, ledger) if session_id != NO_SESSION else None
     commit_times, unchanged = _since_base(side, timeline, ledger)
-    decision = decide(commit_times=commit_times, unchanged_files=unchanged,
+    decision = decide(commit_times=commit_times, unchanged_files=unchanged, commit_missing=commit_missing, repo_named=repo_named,
                       judged=judged, attribution=attribution, reruns=side.reruns, copy=side.copy, timeline=timeline,
                       base=side.base, setting=side.setting, setting_gap=side.setting_gap,
                       suggestion=suggest(timeline.events) if no_setting else None, facts=side.facts,
@@ -1192,7 +1212,7 @@ def _run_check(args: argparse.Namespace) -> int:
             # the format's witnessing: the report names what was read
             return _print_result(check(session_id=args.session, repo=repo, base=args.base, children=children,
                                        out_dir=out_dir, config=config, in_session=False, agent=args.agent,
-                                       source=source, rerun=args.rerun))
+                                       source=source, rerun=args.rerun, repo_named=args.repo is not None))
         if session_id is not None and not valid_session_id(session_id):
             raise UsageError("not a valid session id")
         if info["witnessed"]:
@@ -1202,7 +1222,7 @@ def _run_check(args: argparse.Namespace) -> int:
             raise UsageError(f"no {args.agent} session was recorded: the session-verdict plugin's hooks were not "
                              "running for it, so nothing was recorded")
         result = check(session_id=session_id, repo=repo, base=args.base, children=children, out_dir=out_dir,
-                       config=config, in_session=args.in_session, agent=args.agent, rerun=args.rerun)
+                       config=config, in_session=args.in_session, agent=args.agent, rerun=args.rerun, repo_named=args.repo is not None)
         return _print_result(result)
     if args.last or args.pick:
         return _run_chosen(args, config, repo, out_dir)
@@ -1211,7 +1231,7 @@ def _run_check(args: argparse.Namespace) -> int:
         print("No session was checked: pass one with --session <id>.")
         return 2
     result = check(session_id=session_id, repo=repo, base=args.base, children=children, out_dir=out_dir,
-                   config=config, in_session=args.in_session, rerun=args.rerun)
+                   config=config, in_session=args.in_session, rerun=args.rerun, repo_named=args.repo is not None)
     return _print_result(result)
 
 
@@ -1248,10 +1268,10 @@ def _run_chosen(args: argparse.Namespace, config: Path, repo: Path, out_dir: Pat
     print(f"Checking {_row_line(None, row)}")
     if row.agent == CLAUDE:
         result = check(session_id=row.session_id, repo=repo, base=args.base, children={}, out_dir=out_dir,
-                       config=config, in_session=False, rerun=args.rerun)
+                       config=config, in_session=False, rerun=args.rerun, repo_named=args.repo is not None)
     else:
         result = check(session_id=str(row.source), repo=repo, base=args.base, children={}, out_dir=out_dir,
-                       config=config, in_session=False, agent=row.agent, source=row.source, rerun=args.rerun)
+                       config=config, in_session=False, agent=row.agent, source=row.source, rerun=args.rerun, repo_named=args.repo is not None)
     return _print_result(result)
 
 
@@ -1282,7 +1302,7 @@ def _run_last(args: argparse.Namespace) -> int:
               "(`list` shows them).", flush=True)
     result = check(session_id=chosen.session_id, repo=repo, base=args.base, children={},
                    out_dir=Path(args.out) if args.out is not None else None, config=config, in_session=False,
-                   rerun=args.rerun)
+                   rerun=args.rerun, repo_named=args.repo is not None)
     print(f"Session verdict: {result.verdict.value}")
     print(f"Why: {_why_line(result.why)}")
     if result.activity is not None:

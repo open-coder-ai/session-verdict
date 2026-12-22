@@ -4,6 +4,7 @@ import os
 import posixpath
 from dataclasses import replace
 
+from .script_writes import script_writes
 from .shell_data import (
     _ASSIGN,
     _ENV_MAY_SET,
@@ -160,6 +161,11 @@ def _parse(command, cwd, groups=(), depth=0):
         targets = [r[2] for r in redirs if r[1] and r[2][0] not in _NO_WRITE] + _write_targets(words)
         paths = [_resolve(t, cur) for t in targets]
         writes = tuple(p for p in paths if p is not None)
+        stdin = next((r[3][0] for r in reversed(redirs) if len(r) > 3 and r[3]), None)
+        named, script_read = script_writes(tuple(w for w, _ in words), stdin)
+        scripted = tuple(p for p in (_resolve((n, False), cur) for n in named) if p is not None and p not in writes)
+        script_read = script_read and len(scripted) == len(named) and not any(d for _, d in words)
+        writes += scripted
         # a program-running variable (RIPGREP_CONFIG_PATH, GIT_EXTERNAL_DIFF, GIT_CONFIG_COUNT, ...) in front of git or
         # rg makes even a read run a program: counted as a write that cannot be resolved, so it is no read-only step
         runs_program = head in _PROGRAM_ENV_USERS and any(_PROGRAM_ENV.match(e.partition("=")[0]) for e in here_env)
@@ -175,6 +181,7 @@ def _parse(command, cwd, groups=(), depth=0):
                 SimpleCommand(
                     tuple(w[0] for w in words), cur, writes, len(paths) - len(writes) + runs_program, index, length,
                     link, bg, home, groups=here, env=here_env, subs=subs[: _LIMITS["max_subs"]],
+                    script_writes=scripted, script_read=script_read,
                 )
             )
         if words and words[0][0] in ("cd", "pushd", "popd") and solo:

@@ -16,6 +16,7 @@ from .model import Actor, Capture, Event, Kind
 from .readers import EXIT_EVIDENCE
 from .shell import (
     SimpleCommand,
+    assigned_only,
     command_sets,
     function_names,
     is_absolute,
@@ -31,6 +32,12 @@ from .text import inline, redact
 
 _TIMEOUT = re.compile(r"(?<![\w/.=-])timeout\s+(?:-\S+\s+)*\d")
 _KILL = re.compile(r"\s(?:-s|--signal|-k|--kill-after)\b")
+
+
+# a lower-case name, but for those package managers and network clients read; runners read upper-case ones
+_SHELL_LOCAL = re.compile(r"(?!npm_|yarn_|pnpm_|cargo_)(?!\w*_proxy$)[a-z][a-z0-9_]*")
+# what would pass a plain assignment on to a run
+_EXPORTS = re.compile(r"\b(?:export|declare|typeset|allexport)\b|\bset\s+-[a-zA-Z]*a")
 
 
 class _Exec:
@@ -54,12 +61,34 @@ class _Exec:
                 if _runs_no_test(argv):
                     continue
                 narrowed = next((n for t in targets if (n := _narrowed(argv, t)) is not None), None)
+                if narrowed and self._names_every_test(argv, command):
+                    narrowed = False
                 if narrowed is not None:
                     fn = self._function_named(event, command)
                     outside = event.actor is not Actor.CHILD and self._outside_repo(event, command, argv)
                     runs.append(_Run(event, index, narrowed or self._moved_into_folder(event, command), option, fn,
                                      outside))
         return runs
+
+    def _names_every_test(self, argv: tuple[str, ...], command: SimpleCommand) -> bool:
+        """Whether a unittest or pytest run from the repo's top names every test file of the project, so that naming
+        them left nothing out. Any option but plain verbosity, a test id or a folder keeps the run a part."""
+        words = runner_words(argv)
+        if words[:1] == ("pytest",):
+            rest, dotted = words[1:], False
+        elif words[1:3] in (("-m", "pytest"), ("-m", "unittest")):
+            rest, dotted = words[3:], words[2] == "unittest"
+        else:
+            return False
+        names = [w for w in rest if w not in ("-v", "-q", "-vv", "-b", "--verbose", "--quiet", "--buffer")]
+        cwd = command.cwd
+        if not names or cwd is None or not is_absolute(cwd) or not same_path(os.path.normpath(native_path(cwd)), self.root):
+            return False
+        if any(w.startswith("-") or not (w.endswith(".py") or dotted and "/" not in w) for w in names):
+            return False
+        named = {posixpath.normpath(w) if w.endswith(".py") else w.replace(".", "/") + ".py" for w in names}
+        every = self.repo.test_files()
+        return bool(every) and every <= named
 
     def _outside_repo(self, event: Event, command: SimpleCommand, argv: tuple[str, ...]) -> bool:
         """Whether the run is not known to be of this repo's tree: its folder (after `cd` or `pushd`) is outside the repo or
@@ -157,8 +186,10 @@ class _Exec:
         odd = []
         if _EXPANSION_ASSIGN.search(self.by_seq[run.event.seq].detail.get("command") or ""):
             odd.append("${NAME:=...}")
+        command = self.by_seq[run.event.seq].detail.get("command") or ""
+        kept = () if _EXPORTS.search(command) else assigned_only(command)
         for text in self._commands(run.event)[run.index].env:
-            if _odd_assignment(text):
+            if _odd_assignment(text) and not (text in kept and _SHELL_LOCAL.fullmatch(text.partition("=")[0])):
                 odd.append(text.partition("=")[0])
         return list(dict.fromkeys(odd))
 

@@ -19,6 +19,8 @@ class RepoView:
     head_tree_at: Callable[[str], str | None]
     readable: bool = True
     changed: frozenset[str] | None = None  # paths changed from the base to the working tree; None when not known
+    # every test file, now and at the base; None when not known
+    test_files: Callable[[], frozenset[str] | None] = lambda: None
 
 
 @dataclass(frozen=True)

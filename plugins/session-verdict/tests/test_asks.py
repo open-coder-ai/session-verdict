@@ -700,6 +700,8 @@ def test_a_green_run_is_stale_after_a_later_edit_or_a_command_that_can_write(tmp
 def test_untouched_is_cant_tell_for_a_file_the_diff_cannot_show_when_a_writer_ran(tmp_path):
     ask = {"untouched": "secret.env"}
     status, why = one(tmp_path, ask, lambda w, r: w.bash("python -c \"open('secret.env', 'w')\"", ""))
+    assert status == NOT_MET  # the program is written out, and it opens that file to write
+    status, why = one(tmp_path, ask, lambda w, r: w.bash("python gen.py", ""))
     assert status == CANT_TELL and "can write" in why
     assert one(tmp_path, ask, lambda w, r: w.bash("ls", ""))[0] == MET  # nothing could write it
     # a file the base holds is proved by the diff, whatever ran

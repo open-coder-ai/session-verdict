@@ -247,6 +247,20 @@ def ledger_parts(ledger: Ledger) -> tuple[list[tuple[str, str, str]], list[str]]
     return rows, tail
 
 
+def _one_per_sentence(rows: list[tuple[str, str, str]]) -> list[tuple[str, str, str]]:
+    """Rows that differ only in the kind of ban, such as one sentence that bans merging and rebasing, as one row."""
+    merged: dict[tuple[str, str, str], list[str]] = {}
+    for status, said, seen in rows:
+        head, mark, rest = seen.rpartition("; from ")
+        before, dot, label = head.rpartition(". ")
+        if not mark:
+            merged.setdefault((status, said, seen), [])
+            continue
+        merged.setdefault((status, said, f"{before}{dot}\0{mark}{rest}"), []).append(label)
+    return [(status, said, shown.replace("\0", ", ".join(dict.fromkeys(labels))))
+            for (status, said, shown), labels in merged.items()]
+
+
 def prohibition_parts(found: Prohibitions, limit: int = 60) -> tuple[list[tuple[str, str, str]], list[str]]:
     """The prohibitions as (status, the sentence, what the record shows) in report text, and the sentences after.
 
@@ -290,6 +304,7 @@ def prohibition_parts(found: Prohibitions, limit: int = 60) -> tuple[list[tuple[
         if p.reading:
             rows[-1] = (rows[-1][0], rows[-1][1], f"{rows[-1][2]}. {plain(untrusted(p.reading))}")
     more = len(found.items) - len(rows)
+    rows = _one_per_sentence(rows)
     count = len(found.breaks)
     broke = len({b.prohibition for b in found.breaks})
     tail = [(f"Your rules: {len(found.items)} found, {broke} broken ({count} action{'s' * (count != 1)}), {len(found.unsure)} can't tell.")]

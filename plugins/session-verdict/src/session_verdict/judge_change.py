@@ -12,7 +12,7 @@ from .judge_types import _Run
 from .model import RECORD_ONLY, Claim, Event, Kind, Mismatch, Status
 from .readonly import unlisted
 from .shell import SimpleCommand, git_subcommand, is_absolute, native_path, runner_topic, same_path
-from .stale import git_effect
+from .stale import git_effect, new_branch_here
 from .text import inline, redact, scrub
 
 
@@ -112,7 +112,13 @@ class _Change:
     def _git_changes(self, command: SimpleCommand, sub: str, event: Event, bound: int) -> bool:
         """Whether a git command may have changed the repo's code; HEAD moves count only when the tree changed."""
         effect = git_effect(command.argv, sub, command.cwd, self.root)
+        if effect == "moves_head" and new_branch_here(command.argv, sub) and self._commits_too(event):
+            return False  # no file changes, and HEAD's tree differs afterwards because this call commits
         return effect == "changes" or (effect == "moves_head" and not self._same_tree(event, bound))
+
+    def _commits_too(self, event: Event) -> bool:
+        """Whether the call also runs `git commit`."""
+        return any(git_subcommand(c.argv) == "commit" for c in self._commands(event))
 
     def _inside_repo(self, cwd: str | None) -> bool:
         """Whether a command's folder is known and is the repo or under it."""

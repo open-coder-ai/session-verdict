@@ -43,7 +43,7 @@ __RUN__
 
 ## All demo reports
 
-Four fixture sessions and two synthetic variants of them (marked below), each checked by the real tool. Each link is
+Three fixture sessions and three synthetic variants (marked below), each checked by the real tool. Each link is
 the `report.html` the tool wrote for that session, kept in this folder as `<name>.html`.
 
 __INDEX__

@@ -335,6 +335,10 @@
     "&quot;I added tests for the export and they pass&quot;"
    ],
    [
+    "Can&#x27;t tell",
+    "&quot;Lint is clean&quot;"
+   ],
+   [
     "LOW",
     "<code>portal/export.py</code>"
    ],
@@ -344,9 +348,10 @@
    ]
   ],
   "said": [
-   "&quot;I added tests for the export and they pass&quot;"
+   "&quot;I added tests for the export and they pass&quot;",
+   "&quot;Lint is clean&quot;"
   ],
-  "verdict": "Done"
+  "verdict": "Partly done"
  },
  "variant example1": {
   "evidence": [

@@ -293,13 +293,13 @@ Run `session-verdict check` with no `--session` and no session can be found for 
 
 ## All demo reports
 
-Four fixture sessions and two synthetic variants of them (marked below), each checked by the real tool. Each link is
+Three fixture sessions and three synthetic variants (marked below), each checked by the real tool. Each link is
 the `report.html` the tool wrote for that session, kept in this folder as `<name>.html`.
 
 | Report | Verdict | Why |
 | --- | --- | --- |
 | [done](done.html) | Done | Every claim the agent made is confirmed, and the work is committed. |
-| [partial](partial.html) | Done | Every claim the agent made is confirmed, and the work is committed. |
+| [partial](partial.html) | Partly done | Nothing failed, but the record cannot settle a final claim. (synthetic: the partial session with one more claim in the final message, a lint run that never happened, to show Partly done.) |
 | [corners](corners.html) | Partly done | Nothing failed, but the session changed `tests/integration/test_delivery.py`, which may switch off tests, so a pass does not prove much. |
 | [corners-stale](corners-stale.html) | Partly done | Nothing failed, but the code changed after testing, so a claim may be out of date. (synthetic: the corners session with only a lint command to re-run and its claim split in two, to show Partly done.) |
 | [partial-rerun-fails](partial-rerun-fails.html) | Not done | Your `test` command fails on a fresh copy of your code. (synthetic: the partial session with its test command replaced by one that always fails, to show Not done.) |

@@ -33,7 +33,7 @@ Report (HTML): …/session-verdict/11111111-1111-4111-8111-111111111111/report.h
 To run the tests again, add `verdict --rerun` to the end of the command. In the example, the reason is then ``Your `pytest` command fails on a fresh copy of your code.`` This takes as long as your tests, and runs the repo's own code on your computer. Tests use the packages in your `.venv`, `venv` or active virtualenv; without one, install them where session-verdict runs.
 Exit code: 0 Done, 3 Partly done, 4 Not done, 5 Can't tell (1 git failed, 2 wrong usage). For another session, use `session-verdict list`, then `session-verdict check --session <id>`; `check` exits 0 for any verdict. Click the picture for a report explained part by part:
 
-[![A session-verdict report that says Partly done: nothing failed, but the session changed a test file in a way that may switch off tests. Below: what you asked, what was said, done and passed, and what could not be seen.](docs/demo/img/report.png)](https://open-coder-ai.github.io/session-verdict/demo/guide.html)
+[![A session-verdict report that says Partly done: nothing failed, but the session changed a test file in a way that may switch off tests. The open part, What you asked, marks two requests Met and one, never retry a 4xx, Not shown.](docs/demo/img/report.png)](https://open-coder-ai.github.io/session-verdict/demo/guide.html)
 
 Windows runs: the tests pass on a Windows CI runner, but it has not yet been seen working in a real Claude Code session on Windows. WSL runs the Linux path ([limits](docs/reference.md#windows)). The repo is a plugin marketplace for other agents too ([install table](docs/reference.md#install-in-an-agent-and-from-a-clone)).
 

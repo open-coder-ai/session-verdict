@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>Session verdict: Done</title>
+<title>Session verdict: Partly done</title>
 <style>
 :root{
   --page:#f3f6fc; --ink:#0d1626; --muted:#475777; --line:#dce3ef; --accent:#2b4a80; --card:#ffffff; --code:#eef2fa;
@@ -181,47 +181,51 @@ th{font-size:12px;font-weight:bold;letter-spacing:.04em;text-transform:uppercase
 .two:has(.v3:target) .n3>a,
 .two:has(.v4:target) .n4>a,
 .two:has(.v5:target) .n5>a,
-.two:has(.v6:target) .n6>a{background:var(--accent);color:var(--card)}
+.two:has(.v6:target) .n6>a,
+.two:has(.v7:target) .n7>a{background:var(--accent);color:var(--card)}
 .two:has(.v1:target) .n1>a::after,
 .two:has(.v2:target) .n2>a::after,
 .two:has(.v3:target) .n3>a::after,
 .two:has(.v4:target) .n4>a::after,
 .two:has(.v5:target) .n5>a::after,
-.two:has(.v6:target) .n6>a::after{content:", current";position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.two:has(.v6:target) .n6>a::after,
+.two:has(.v7:target) .n7>a::after{content:", current";position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .two:has(.v1:target) .h1,
 .two:has(.v2:target) .h2,
 .two:has(.v3:target) .h3,
 .two:has(.v4:target) .h4,
 .two:has(.v5:target) .h5,
-.two:has(.v6:target) .h6{display:inline}
+.two:has(.v6:target) .h6,
+.two:has(.v7:target) .h7{display:inline}
 }
 </style>
 </head>
 <body>
 <main>
-<header class="sky v-done">
+<header class="sky v-part">
 <div class="word"><span class="brand">Session verdict</span> <span class="kind">report</span></div>
 <div class="answer" role="status">
-<div class="verdict"><span class="vmark v-done" aria-hidden="true">✓</span><span class="vtag v-done">Done</span><span class="vline">Every claim the agent made is confirmed, and the work is committed.</span></div>
+<div class="verdict"><span class="vmark v-part" aria-hidden="true">!</span><span class="vtag v-part">Partly done</span><span class="vline">Nothing failed, but the record cannot settle a final claim.</span></div>
 </div>
 </header>
 <div class="two">
-<nav class="side card" aria-label="Contents"><details class="menu"><summary><span class="here h0">Contents</span><span class="here h1">1 · Start here</span><span class="here h2">2 · What you asked</span><span class="here h3">3.1 · Claim 1</span><span class="here h4">4 · What was done</span><span class="here h5">5 · What passed</span><span class="here h6">6 · What I could not see</span></summary>
+<nav class="side card" aria-label="Contents"><details class="menu"><summary><span class="here h0">Contents</span><span class="here h1">1 · Start here</span><span class="here h2">2 · What you asked</span><span class="here h3">3.1 · Claim 1</span><span class="here h4">3.2 · Claim 2</span><span class="here h5">4 · What was done</span><span class="here h6">5 · What passed</span><span class="here h7">6 · What I could not see</span></summary>
 <ul class="toc">
 <li class="n1"><a href="#v1"><span class="num">1</span><span class="nt">Start here</span><span class="ct">3</span></a></li>
 <li class="n2"><a href="#v2"><span class="num">2</span><span class="nt">What you asked</span><span class="ct">3</span></a></li>
-<li class="fh"><span class="num">3</span><span class="nt">What it said</span><span class="ct">1</span></li>
+<li class="fh"><span class="num">3</span><span class="nt">What it said</span><span class="ct">2</span></li>
 <li class="sub n3"><a href="#v3"><span class="num">3.1</span><span class="nt">&quot;I added tests for the export and they pass&quot;<span class="words"><span class="nw g-now">Checked now</span></span></span></a></li>
-<li class="n4"><a href="#v4"><span class="num">4</span><span class="nt">What was done</span><span class="ct">4</span></a></li>
-<li class="n5"><a href="#v5"><span class="num">5</span><span class="nt">What passed</span><span class="ct">2</span></a></li>
-<li class="n6"><a href="#v6"><span class="num">6</span><span class="nt">What I could not see</span><span class="ct">1</span></a></li>
+<li class="sub n4"><a href="#v4"><span class="num">3.2</span><span class="nt">&quot;Lint is clean&quot;<span class="words"><span class="nw g-none">Can&#x27;t tell</span></span></span></a></li>
+<li class="n5"><a href="#v5"><span class="num">4</span><span class="nt">What was done</span><span class="ct">4</span></a></li>
+<li class="n6"><a href="#v6"><span class="num">5</span><span class="nt">What passed</span><span class="ct">2</span></a></li>
+<li class="n7"><a href="#v7"><span class="num">6</span><span class="nt">What I could not see</span><span class="ct">1</span></a></li>
 <li class="all"><a href="#all">Show everything on one page</a></li>
 </ul></details>
 </nav>
 <article class="main card" id="all">
 <section class="view v1" id="v1" tabindex="-1" aria-label="Start here">
-<div class="tsec" data-kind="marks"><h2 class="th">In short</h2><p><span class="tg a-yes">yes</span> <span class="mt">Followed your instructions:</span> nothing you typed was broken or left open.</p><p><span class="tg a-yes">yes</span> <span class="mt">Did what it said:</span> the record backs what it claimed.</p></div>
-<p>There is nothing you need to do.</p>
+<section class="gold"><h2 class="gh">Do this next</h2><p class="step">Ask the agent to run the tests, then check again.</p></section>
+<div class="tsec" data-kind="marks"><h2 class="th">In short</h2><p><span class="tg a-yes">yes</span> <span class="mt">Followed your instructions:</span> nothing you typed was broken or left open.</p><p><span class="tg a-open">not sure</span> <span class="mt">Did what it said:</span> the record cannot settle a final claim.</p></div>
 <div class="tsec"><h2 class="th">What was completed</h2><ul><li>&quot;I added tests for the export and they pass&quot;: the run passed when the check ran it again just now.</li><li>Files the agent edited: <code>portal/export.py</code>, <code>tests/test_export.py</code>.</li><li>Committed: nothing is left to commit.</li></ul></div>
 <details class="key"><summary>How strong is the evidence</summary><div><span class="badge g-now">Checked now</span><span>The check ran this just now, on your current code.</span></div><div><span class="badge g-session">Seen in the session</span><span>The agent ran it on the current code. Only the agent&#x27;s own record shows it.</span></div><div><span class="badge g-stale">Stale</span><span>The agent ran it, then changed the code.</span></div><div><span class="badge g-failed">Failed</span><span>It ran and did not pass.</span></div><div><span class="badge g-none">Not backed</span><span>Nothing ran it.</span></div><div><span class="badge g-none">Can&#x27;t tell</span><span>A record needed to judge it could not be read.</span></div><div><span class="badge g-failed">Mismatch</span><span>A helper agent&#x27;s report disagrees with its own record.</span></div></details>
 <p class="pn"><span></span><a class="nx" href="#v2">Next: What you asked</a></p>
@@ -231,22 +235,26 @@ th{font-size:12px;font-weight:bold;letter-spacing:.04em;text-transform:uppercase
 <p class="pn"><a class="bk" href="#v1">Back: Start here</a><a class="nx" href="#v3">Next: Claim 1</a></p>
 </section>
 <section class="view v3" id="v3" tabindex="-1" aria-label="Claim 1">
-<div class="tsec" data-kind="claim"><h2 class="th">What it said (1 of 1)</h2><div class="trow"><span class="tg g-now">Checked now</span><span class="what">&quot;I added tests for the export and they pass&quot;</span><span class="ev"><code>test</code> exit 0 on a fresh copy · main agent</span></div><ul class="facts"><li>A fresh check: the tool ran it again.</li></ul><p class="lv">Checked now: The check ran this just now, on your current code.</p></div>
-<p class="pn"><a class="bk" href="#v2">Back: What you asked</a><a class="nx" href="#v4">Next: What was done</a></p>
+<div class="tsec" data-kind="claim"><h2 class="th">What it said (1 of 2)</h2><div class="trow"><span class="tg g-now">Checked now</span><span class="what">&quot;I added tests for the export and they pass&quot;</span><span class="ev"><code>test</code> exit 0 on a fresh copy · main agent</span></div><ul class="facts"><li>A fresh check: the tool ran it again.</li></ul><p class="lv">Checked now: The check ran this just now, on your current code.</p></div>
+<p class="pn"><a class="bk" href="#v2">Back: What you asked</a><a class="nx" href="#v4">Next: Claim 2</a></p>
 </section>
-<section class="view v4" id="v4" tabindex="-1" aria-label="What was done">
+<section class="view v4" id="v4" tabindex="-1" aria-label="Claim 2">
+<div class="tsec" data-kind="claim"><h2 class="th">What it said (2 of 2)</h2><div class="trow"><span class="tg g-none">Can&#x27;t tell</span><span class="what">&quot;Lint is clean&quot;</span><span class="ev">no command is set up; the record shows no matching run · main agent</span></div><ul class="facts"><li>From the record of the session. The tool did not run it again.</li></ul><p class="lv">Can&#x27;t tell: A record needed to judge it could not be read.</p></div>
+<p class="pn"><a class="bk" href="#v3">Back: Claim 1</a><a class="nx" href="#v5">Next: What was done</a></p>
+</section>
+<section class="view v5" id="v5" tabindex="-1" aria-label="What was done">
 <div class="tsec"><h2 class="th">Files the agent edited</h2><ul><li>Edited once<span class="ccode">portal/export.py</span></li><li>Edited once<span class="ccode">tests/test_export.py</span></li></ul></div>
 <div class="tsec" data-kind="files"><h2 class="th">Read before you commit</h2><div class="trow"><span class="tg g-low">LOW</span><span class="what"><code>portal/export.py</code></span><span class="ev">A test mentions it: tests/test_export.py</span></div><div class="trow"><span class="tg g-low">LOW</span><span class="what"><code>tests/test_export.py</code></span><span class="ev">Test file</span></div></div>
-<p class="pn"><a class="bk" href="#v3">Back: Claim 1</a><a class="nx" href="#v5">Next: What passed</a></p>
+<p class="pn"><a class="bk" href="#v4">Back: Claim 2</a><a class="nx" href="#v6">Next: What passed</a></p>
 </section>
-<section class="view v5" id="v5" tabindex="-1" aria-label="What passed">
+<section class="view v6" id="v6" tabindex="-1" aria-label="What passed">
 <div class="tsec"><h2 class="th">What passed</h2><ul><li>&quot;I added tests for the export and they pass&quot; (checked now)</li></ul></div>
 <div class="tsec"><h2 class="th">Checks run again</h2><table><thead><tr><th>Command</th><th>Result</th><th>Code checked</th></tr></thead><tbody><tr><td>test</td><td>exit 0, 3 passed</td><td>head be6a757</td></tr></tbody></table></div>
-<p class="pn"><a class="bk" href="#v4">Back: What was done</a><a class="nx" href="#v6">Next: What I could not see</a></p>
+<p class="pn"><a class="bk" href="#v5">Back: What was done</a><a class="nx" href="#v7">Next: What I could not see</a></p>
 </section>
-<section class="view v6" id="v6" tabindex="-1" aria-label="What I could not see">
+<section class="view v7" id="v7" tabindex="-1" aria-label="What I could not see">
 <div class="tsec"><h2 class="th">What I could not see</h2><ul><li>1 ask was not checked (Not shown or Can&#x27;t tell): &quot;Export only rows matching the &#x27;filters&#x27;&quot;. Affects: no claim by the agent.</li></ul></div>
-<p class="pn"><a class="bk" href="#v5">Back: What passed</a><a class="nx" href="#all">Show everything on one page</a></p>
+<p class="pn"><a class="bk" href="#v6">Back: What passed</a><a class="nx" href="#all">Show everything on one page</a></p>
 </section>
 </article>
 </div>

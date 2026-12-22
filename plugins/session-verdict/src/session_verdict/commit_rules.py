@@ -65,6 +65,7 @@ class CommitWords:
     ban_seq: int | None = None
     required: bool = True
     lowers_from: int | None = None  # the same, for a rule that may lower the verdict
+    mentioned: bool = False  # a typed text does speak of committing, for the page's own words
 
 
 def commit_words(events: list[Event], words: list[Event], ban_seqs: list[int],
@@ -77,7 +78,8 @@ def commit_words(events: list[Event], words: list[Event], ban_seqs: list[int],
     texts = [e.detail["text"] for e in words]
     texts += [name for e in events if e.actor is Actor.MAIN and isinstance(e.detail.get("text"), str)
               and e.kind in (Kind.HUMAN, Kind.PROMPT) for name in _COMMAND.findall(e.detail["text"])]
-    return CommitWords(None, any(_MENTION.search(t.replace("\u2019", "'")) for t in texts))
+    spoken = any(_MENTION.search(t.replace("\u2019", "'")) for t in texts)
+    return CommitWords(None, spoken, mentioned=spoken)
 
 
 # ------------------------------------------------------------------------------------------- what the agent said

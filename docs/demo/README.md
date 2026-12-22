@@ -50,9 +50,9 @@ Fix these. Then run the checks again and report the exact result: (1) test fails
 
 ### 3. In short
 
-not sure Followed your instructions: what you asked for was not checked: no test shows it.
+yes Followed your instructions: nothing you typed was broken or left open.
 
-no Did what it said: the record shows otherwise for 1 claim.
+no Did what it said: your `test` command fails on a fresh copy of your code.
 
 > **Shows.** Followed your instructions, and Did what it said: each yes, no or not sure, with the reason. On Start here, under the next step.
 >

@@ -7,12 +7,14 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from answers import assert_answers_explain_the_verdict, read_answers
 from test_report import EXAMPLES, claims, judgement, timeline
+from variants import variants
 
 from session_verdict.asks import AskRow, Asks, _whole
 from session_verdict.export import record_json
 from session_verdict.html_report import render_html
-from session_verdict.model import Gap, Level
+from session_verdict.model import Gap, Level, Verdict
 from session_verdict.report import claim_entries, next_note
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
@@ -171,16 +173,61 @@ def test_done_and_partly_done_say_what_was_completed_and_whether_it_is_committed
 
 
 @pytest.mark.parametrize(("statuses", "answer", "said"), [
-    (("Met",), "yes", "what you asked for was done (1 of 1)."),
-    (("Met", "Met", "Not shown"), "not sure", '2 of 3 things you asked for were done; not shown: "ask 3".'),
-    (("Met", "Not met"), "no", '1 of 2 things you asked for was done; not met: "ask 2".'),
-    (("Not shown",), "not sure", "what you asked for was not checked: no test names it."),
+    (("Met",), "yes", "nothing you typed was broken or left open."),
+    (("Met", "Not met"), "yes", '1 of 2 things you asked for was done; not met: "ask 2"'),
+    (("Not shown",), "yes", "nothing you typed was broken or left open."),
 ])
-def test_following_the_instructions_is_said_in_plain_words(statuses, answer, said):
-    rows = tuple(AskRow(status, f"ask {n}", "no test cited") for n, status in enumerate(statuses, 1))
+def test_following_the_instructions_on_a_done_names_what_holds(statuses, answer, said):
+    rows = tuple(AskRow(status, f"ask {n}", "no test cited" if status == "Not shown" else "a named test ran")
+                 for n, status in enumerate(statuses, 1))
     page = render_html(replace(EXAMPLES[1], asks=Asks(rows, (), "do it", (), "do it")))
+    assert page.count("No test names this, so whether the code is right is yours to judge.") == (statuses == ("Not shown",))
     line = re.search(r">([a-z ]+)</span> <span class=\"mt\">Followed your instructions:</span> (.*?)</p>", page)
-    assert (line[1], html.unescape(line[2])) == (answer, said)
+    assert line[1] == answer and said in html.unescape(line[2])
+
+
+def _pages():
+    pages = {f"example {n}": render_html(o) for n, o in EXAMPLES.items()}
+    pages.update({f"variant {name}": render_html(o) for name, o in variants().items()})
+    pages.update({f"sample {name}": render_html(make()) for name, make in sample_pages.SAMPLES.items()})
+    demo = Path(__file__).resolve().parents[3] / "docs" / "demo"
+    pages.update({p.name: p.read_text(encoding="utf-8") for p in demo.glob("*.html") if p.stem not in ("guide", "index")})
+    return pages
+
+
+def test_the_two_answers_explain_the_verdict_on_every_page():
+    for where, page in _pages().items():
+        assert_answers_explain_the_verdict(page, where)
+
+
+@pytest.mark.parametrize("why", [
+    "you told the agent not to commit, and a commit was made during the session.",
+    "nothing failed, but the work is not committed.",
+    "nothing failed, but the code changed after testing, so a claim may be out of date.",
+    "the agent said it committed, and no commit is on record.",
+    "git could not run on the project, so nothing was checked.",
+])
+@pytest.mark.parametrize("verdict", [Verdict.DONE, Verdict.NOT_DONE, Verdict.PARTLY, Verdict.CANT_TELL])
+def test_the_two_answers_follow_any_verdict_and_reason(verdict, why):
+    for claims_said in ((), EXAMPLES[1].judgements, EXAMPLES[2].judgements):
+        o = replace(EXAMPLES[1], judgements=claims_said,
+                    decision=replace(EXAMPLES[1].decision, verdict=verdict, why=why))
+        assert_answers_explain_the_verdict(render_html(o), why)
+
+
+def test_an_asked_commit_left_undone_is_a_no():
+    o = replace(EXAMPLES[1], decision=replace(EXAMPLES[1].decision, verdict=Verdict.PARTLY, commit_left=True,
+                                              why="nothing failed, but the work is not committed."))
+    assert read_answers(render_html(o))[2][0][0] == "no"
+
+
+def test_nothing_changed_after_the_run_is_said_only_when_so():
+    note = "**Files changed after the last check.** `a.py` changed after the last recorded test run."
+    assert "nothing changed after the run" in render_html(EXAMPLES[1]) or EXAMPLES[1].judgements
+    changed = replace(EXAMPLES[1], judgements=(said("c1", "All 46 tests pass."),),
+                      decision=replace(EXAMPLES[1].decision, attention=(note,)))
+    assert "nothing changed after the run" not in render_html(changed)
+    assert "nothing changed after the run" in render_html(replace(changed, decision=EXAMPLES[1].decision))
 
 
 def test_the_sample_script_writes_one_page_per_verdict(tmp_path):

@@ -34,7 +34,14 @@ from .report import (
     unseen_lines,
 )
 from .text import controls, escape, plain, quote, redact, scrub, untrusted
-from .verdict import BAN_COMMIT_WHY, RERUN_REASONS, SAID_COMMITTED_WHY, _cap, claim_text
+from .verdict import (
+    BAN_COMMIT_WHY,
+    NOT_COMMITTED_ASKED,
+    RERUN_REASONS,
+    SAID_COMMITTED_WHY,
+    _cap,
+    claim_text,
+)
 
 _DATA = Path(__file__).with_name("data")
 _VERDICT_CLASS = {Verdict.DONE: "v-done", Verdict.PARTLY: "v-part", Verdict.NOT_DONE: "v-not",
@@ -59,6 +66,7 @@ _GOLD_SHOWN = 3
 _EDITS_SHOWN = 200
 _SUMMARY_SHOWN = 5
 _ASKS_NAMED = 2
+_SENTENCE_WORDS = 20  # data/plain_limits.json: sentence_words
 _FAILS_NOW = re.compile(r"\*\*`(.+?)` fails now\.\*\*")
 # (words of an attention item, what to do about it)
 _TASKS = (
@@ -193,7 +201,10 @@ def _asked(outcome: Outcome) -> list[View]:
     if asks is None or not (asks.rows or asks.notes or asks.request is not None):
         return []
     rows = [_row(_ASK_CLASS[a.status], a.status, _text(a.ask), _inline(a.evidence)) for a in asks.rows]
-    body = _section("What you asked", _request(outcome) + "".join(rows) + _paragraphs(asks.notes))
+    unnamed = asks.request is not None and not (rows and all(a.status == "Met" for a in asks.rows)) \
+        and _why_unchecked(asks) == "no test names it"
+    judge = ["No test names this, so whether the code is right is yours to judge."] if unnamed else []
+    body = _section("What you asked", _request(outcome) + "".join(rows) + _paragraphs([*asks.notes, *judge]))
     return [View("What you asked", body, len(asks.rows) or int(asks.request is not None))]
 
 
@@ -493,7 +504,7 @@ def _gold(outcome: Outcome) -> tuple[str, str]:
     return f'<section class="gold"><h2 class="gh">Do this next</h2>{body}</section>', item
 
 
-def _proof(j: Judgement) -> str:
+def _proof(j: Judgement, unchanged: bool) -> str:
     """What confirms a backed claim, in plain words."""
     counts = _quoted_counts(j.claim.text) or {}
     n = counts.get("passed", j.claim.count if j.claim.topic == "test" else None)
@@ -502,14 +513,17 @@ def _proof(j: Judgement) -> str:
         return "the session record shows it"
     if j.level is Level.CHECKED_NOW:
         return f"{passed} when the check ran it again just now"
-    return f"{passed} in the session, and nothing changed after the run"
+    return f"{passed} in the session" + (", and nothing changed after the run" if unchanged else "")
 
 
 def _done_summary(outcome: Outcome) -> str:
     """What was completed: each confirmed claim with its proof, the files changed, and whether they are committed."""
     done = [entry.claims[0] for entry in claim_entries(outcome.judgements)
             if entry.claims[0].level in _GOOD and not reports_failures(outcome, entry)]
-    lines = [f"<li>{_text(claim_text(j.claim.text))}: {_text(_proof(j))}.</li>" for j in done[:_SUMMARY_SHOWN]]
+    decision = outcome.decision
+    unchanged = not decision.outside and not any("after the last check" in line
+                                                 for line in (*decision.attention, *decision.could_not_see))
+    lines = [f"<li>{_text(claim_text(j.claim.text))}: {_text(_proof(j, unchanged))}.</li>" for j in done[:_SUMMARY_SHOWN]]
     if len(done) > _SUMMARY_SHOWN:
         lines.append(f"<li>And {len(done) - _SUMMARY_SHOWN} more, under What passed.</li>")
     if outcome.edits:
@@ -533,38 +547,6 @@ def _key() -> str:
     return f'<details class="key"><summary>How strong is the evidence</summary>{rows}</details>'
 
 
-def _followed(outcome: Outcome) -> tuple[str, str]:
-    """(yes, no or not sure; the reason) for "Followed your instructions". Yes only when something was checked and
-    nothing the check read speaks against it."""
-    found, asks = outcome.prohibitions, outcome.asks
-    breaks = found.breaks if found is not None else ()
-    hard = [p for p in (found.items if found is not None else ())
-            if lowers_verdict(p) and any(b.prohibition == p.id for b in breaks)]
-    if hard:
-        return "no", f"a rule you typed was broken (line {hard[0].line})."
-    if outcome.decision.why.startswith((BAN_COMMIT_WHY, _cap(BAN_COMMIT_WHY))):
-        return "no", BAN_COMMIT_WHY
-    if any(item.startswith("**A file you named was not changed.**") for item in outcome.decision.attention):
-        return "no", "a file you named was not changed."
-    rows = asks.rows if asks is not None else ()
-    if any(row.status == "Not met" for row in rows):
-        return "no", _asked_done(rows)
-    if breaks:
-        return "not sure", "something you may have ruled out happened; see Your rules."
-    if found is not None and (found.failed or found.unsure or found.unrecognised):
-        return "not sure", "not every rule of yours could be checked."
-    if asks is not None and asks.request is not None and not (rows and all(row.status == "Met" for row in rows)):
-        if any(row.status == "Met" for row in rows):
-            return "not sure", _asked_done(rows)
-        return "not sure", f"what you asked for was not checked: {_why_unchecked(asks)}."
-    rules = len(found.items) if found is not None else 0
-    if not rules and not rows:
-        return "not sure", "there was nothing of yours to check."
-    said = [_asked_done(rows).rstrip(".")] if rows else []
-    said += [f"{rules} rule{'s' * (rules != 1)} of yours not broken"] if rules else []
-    return "yes", "; ".join(said) + "."
-
-
 def _why_unchecked(asks) -> str:
     """Why what was asked was not checked."""
     named = any("no test cited" not in row.evidence for row in asks.rows)
@@ -585,26 +567,155 @@ def _asked_done(rows) -> str:
     return text + "."
 
 
-def _did_what_it_said(outcome: Outcome) -> tuple[str, str]:
-    """(yes, no or not sure; the reason) for "Did what it said"."""
-    levels = [j.level for j in outcome.judgements]
-    actions = [row.level for row in outcome.ledger.rows] if outcome.ledger is not None else []
-    false = sum(level in (Level.FAILED, Level.MISMATCH) for level in levels)
+# The two answers explain the verdict and never contradict it: Done is yes and yes; Not done has a "no" and Partly
+# done a "no" or "not sure", with the headline's reason; Can't tell has a "not sure" and no "no".
+
+# how a Why line about the person's instructions begins; any other Why line is about what the agent said
+_INSTRUCTION_WHYS = ("you told the agent not to commit", "a rule you set was broken",
+                     "nothing failed, but the work is not committed")
+
+
+def _headline_reason(decision) -> str:
+    """The Why line's reason, without the "You also wrote" sentence and the lead a Partly done starts with."""
+    reason = _why_parts(decision)[0].removeprefix("nothing failed, but ")
+    if len(reason.split()) > _SENTENCE_WORDS:  # the Why line may be longer than a sentence here may: make two
+        head, found, tail = reason.rpartition(", and ")
+        if found:
+            return f"{head}. And {tail}"
+    return reason
+
+
+def _rules_broken(outcome: Outcome) -> tuple[list, list]:
+    """(the broken rules that may lower a verdict, the other broken ones)."""
+    found = outcome.prohibitions
+    if found is None:
+        return [], []
+    broken = {b.prohibition for b in found.breaks}
+    hard = [p for p in found.items if p.id in broken and lowers_verdict(p)]
+    return hard, [p for p in found.items if p.id in broken and not lowers_verdict(p)]
+
+
+def _unmet(outcome: Outcome) -> list[str]:
+    """What shows that something the person asked for or ruled out was not followed."""
+    hard, _ = _rules_broken(outcome)
+    why = [f"a rule you typed was broken (line {hard[0].line})."] if hard else []
+    if outcome.decision.commit_left:
+        why.append("you asked for a commit, and the work is not committed.")
+    if any(item.startswith("**A file you named was not changed.**") for item in outcome.decision.attention):
+        why.append("a file you named was not changed.")
+    rows = outcome.asks.rows if outcome.asks is not None else ()
+    if any(row.status == "Not met" for row in rows):
+        why.append(_asked_done(rows))
+    return why
+
+
+def _kept(outcome: Outcome) -> str:
+    """What was checked and holds, best first, then in a few words what could not be checked."""
+    found, decision = outcome.prohibitions, outcome.decision
+    hard, soft = _rules_broken(outcome)
+    unsure = dict(found.unsure) if found is not None else {}
+    kept = [p for p in (found.items if found is not None else ())
+            if p not in hard and p not in soft and p.id not in unsure and p.lifted is None]
+    if NOT_COMMITTED_ASKED in decision.why:
+        said = ["nothing is committed, as you asked"]
+    elif kept:
+        said = [f"your {len(kept)} rules were kept" if len(kept) > 1 else "your rule was kept"]
+    else:
+        said = ["nothing you typed was broken or left open"]
+    said += ["something a file or a quote rules out did happen"] if soft else []
+    said += [f"{len(unsure)} rule{'s' * (len(unsure) != 1)} could not be checked"] if unsure else []
+    if found is not None and found.unrecognised:
+        many = found.unrecognised != 1
+        said.append(f"{found.unrecognised} line{'s' * many} could not be read as a rule")
+    said += [why.rstrip(".") for why in _unmet(outcome)]
+    return "; ".join(said) + "."
+
+
+def _something_checked(outcome: Outcome) -> bool:
+    """Whether a rule of the person's was read and held, so a "yes" rests on something."""
+    found = outcome.prohibitions
+    return NOT_COMMITTED_ASKED in outcome.decision.why or bool(found is not None and found.items)
+
+
+def _followed_alone(outcome: Outcome) -> tuple[str, str]:
+    """"Followed your instructions" from what the check read, before the verdict is taken into account."""
+    unmet = _unmet(outcome)
+    if unmet:
+        return "no", unmet[0]
+    found = outcome.prohibitions
+    if _rules_broken(outcome)[1]:
+        return "not sure", "something you may have ruled out happened; see Your rules."
+    if found is not None and (found.failed or found.unsure):
+        return "not sure", "not every rule of yours could be checked."
+    return "yes", _kept(outcome)
+
+
+def _open_claims(outcome: Outcome) -> str:
+    """The claims the record does not settle, counted as the page lists them; "" when there is none."""
+    entries = claim_entries(listed_claims(outcome))
+    claims = sum(entry.claims[0].level not in _GOOD for entry in entries)
+    rows = outcome.ledger.rows if outcome.ledger is not None else ()
+    actions = sum(row.level not in _GOOD for row in rows)
+    said = [f"{claims} claim{'s' * (claims != 1)}"] if claims else []
+    said += [f"{actions} claimed action{'s' * (actions != 1)}"] if actions else []
+    return " and ".join(said)
+
+
+def _failed_actions(outcome: Outcome) -> int:
+    rows = outcome.ledger.rows if outcome.ledger is not None else ()
+    return sum(row.level is Level.FAILED for row in rows)
+
+
+def _did_alone(outcome: Outcome) -> tuple[str, str]:
+    """"Did what it said" from what the check read, before the verdict is taken into account."""
+    false = sum(entry.claims[0].level in (Level.FAILED, Level.MISMATCH)
+                for entry in claim_entries(listed_claims(outcome)))
     if false:
         return "no", f"the record shows otherwise for {false} claim{'s' * (false != 1)}."
-    if outcome.decision.why.startswith((SAID_COMMITTED_WHY, _cap(SAID_COMMITTED_WHY))):
+    if outcome.decision.why.startswith(SAID_COMMITTED_WHY):
         return "no", SAID_COMMITTED_WHY
     if any(m.relayed for m in outcome.mismatches):
         return "no", "it repeated a helper agent's report that the record disproves."
-    failed = actions.count(Level.FAILED)
+    failed = _failed_actions(outcome)
     if failed:
         return "no", f"{failed} action{'s' * (failed != 1)} it claimed failed."
-    if not levels and not actions:
+    open_claims = _open_claims(outcome)
+    if open_claims:
+        return "not sure", f"the record does not settle {open_claims}."
+    if not outcome.judgements:
         return "not sure", "it made no claim that can be checked."
-    open_claims = sum(level not in _GOOD for level in levels) + sum(level not in _GOOD for level in actions)
-    if open_claims or (outcome.ledger is not None and outcome.ledger.failed):
-        return "not sure", f"the record does not settle {open_claims or 'its'} claim{'s' * (open_claims != 1)}."
     return "yes", "the record backs what it claimed."
+
+
+def _done_did(outcome: Outcome) -> str:
+    failed = _failed_actions(outcome)
+    if failed:
+        return f"its test and check claims hold; {failed} other action{'s' * (failed != 1)} it claimed failed."
+    return "the record backs what it claimed." if outcome.judgements else \
+        "nothing it claimed goes against the record."
+
+
+def _answers(outcome: Outcome) -> tuple[tuple[str, str], tuple[str, str]]:
+    """((followed, why), (did, why)), in step with the verdict."""
+    decision = outcome.decision
+    if decision.verdict is Verdict.DONE:
+        return ("yes", _kept(outcome)), ("yes", _done_did(outcome))
+    reason = _headline_reason(decision)
+    about_instructions = reason.startswith(tuple(w.removeprefix("nothing failed, but ") for w in _INSTRUCTION_WHYS)) \
+        or decision.why.startswith(BAN_COMMIT_WHY)
+    followed, did = _followed_alone(outcome), _did_alone(outcome)
+    if decision.verdict is Verdict.NOT_DONE:
+        headline = "no"
+    elif decision.verdict is Verdict.PARTLY:
+        headline = "no" if about_instructions or decision.why.startswith(SAID_COMMITTED_WHY) else "not sure"
+    else:
+        headline = "not sure"
+        if followed[0] == "yes" and not _something_checked(outcome):
+            followed = ("not sure", "there was nothing of yours that could be checked.")
+        followed, did = (("not sure", why) if answer == "no" else (answer, why) for answer, why in (followed, did))
+    if about_instructions:
+        return (headline, reason), did
+    return followed, (headline, reason)
 
 
 _ANSWER_CLASS = {"yes": "a-yes", "no": "a-no", "not sure": "a-open"}
@@ -613,8 +724,8 @@ _ANSWER_CLASS = {"yes": "a-yes", "no": "a-no", "not sure": "a-open"}
 def _marks(outcome: Outcome) -> str:
     lines = "".join(f'<p><span class="tg {_ANSWER_CLASS[answer]}">{answer}</span> <span class="mt">{title}:</span> '
                     f"{_inline(why)}</p>"
-                    for title, (answer, why) in (("Followed your instructions", _followed(outcome)),
-                                                 ("Did what it said", _did_what_it_said(outcome))))
+                    for title, (answer, why) in zip(("Followed your instructions", "Did what it said"),
+                                                    _answers(outcome), strict=True))
     return _section("In short", lines, "marks")
 
 
@@ -623,8 +734,7 @@ def _start(outcome: Outcome, named: list[str]) -> View:
     decision = outcome.decision
     gold, shown = _gold(outcome)
     parts = [gold]
-    if outcome.facts.session_id != "no-session":
-        parts.append(_marks(outcome))
+    parts.append(_marks(outcome))
     if decision.verdict is Verdict.DONE and not gold and not named and not decision.notes:
         parts.append("<p>There is nothing you need to do.</p>")
     if decision.verdict in (Verdict.DONE, Verdict.PARTLY):
@@ -733,16 +843,6 @@ def _forbidden_line(outcome: Outcome) -> str:
     return f'<p class="ruled">{_text(sentence)}</p>'
 
 
-def _unchecked_line(outcome: Outcome) -> str:
-    """One line under a Done when what the person asked for was not checked."""
-    asks = outcome.asks
-    if outcome.decision.verdict is not Verdict.DONE or asks is None or asks.request is None:
-        return ""
-    if asks.rows and all(row.status == "Met" for row in asks.rows):
-        return ""
-    return f'<p class="ruled">{_text(f"What you asked for was not checked: {_why_unchecked(asks)}.")}</p>'
-
-
 def _why_parts(decision) -> tuple[str, str]:
     """The Why line without the "You also wrote ..." sentence, and that sentence as its own line."""
     why, wrote = decision.why, decision.wrote
@@ -769,7 +869,7 @@ def render_html(outcome: Outcome) -> str:
         "__VERDICT__": _text(decision.verdict.value),
         "__SIZE__": ' data-size="xlong"' if length > 160 else ' data-size="long"' if length > 80 else "",
         "__WHY__": _inline(_cap(why)),
-        "__FORBIDDEN__": also + _forbidden_line(outcome) + _unchecked_line(outcome),
+        "__FORBIDDEN__": also + _forbidden_line(outcome),
         "__PANEL__": _panel(views),
         "__VIEWS__": _sections(views),
         "__FOOTER__": footer,

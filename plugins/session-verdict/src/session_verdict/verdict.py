@@ -79,6 +79,7 @@ class Decision:
     notes: tuple[str, ...] = ()
     outside_lines: tuple[str, ...] = ()
     wrote: str = ""  # the "You also wrote ..." sentence inside why, which the page puts on its own line
+    commit_left: bool = False  # the person spoke of committing and the work is not committed, for the page only
 
 
 @dataclass(frozen=True)
@@ -207,7 +208,8 @@ def decide(*, judged: Judged, attribution: Attribution, reruns: tuple[RerunResul
                        "was found." for p in unchanged_files)
     outside, notes = _file_items(attribution, unread)
     return Decision(verdict, why, attention, lines, tuple(dict.fromkeys(gaps)), outside, notes,
-                    tuple(dict.fromkeys(_line(s, claims) for s in seen if s.gap.code in _OUTSIDE_CODES)), wrote or "")
+                    tuple(dict.fromkeys(_line(s, claims) for s in seen if s.gap.code in _OUTSIDE_CODES)), wrote or "",
+                    commits.mentioned and left)
 
 
 _BAN_WORD = re.compile(r"\b(?:not|never|no|without|avoid|stop|refrain|hold off|hands off|off[- ]limits|leave)\b|n't\b")

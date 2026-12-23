@@ -1752,8 +1752,9 @@ take a Done away: a claim the change bears out gets no row and backs nothing.
 
 The sentence is read narrowly, because a claim read into an honest sentence would take a Done from good work. Read are:
 "I added a test", a sentence or bullet that starts with the verb ("Added two unit tests"), "Fixed it and added a test",
-"A regression test was added", "covered by a new test", "now has a regression test" and "Fixed it with a regression
-test". When nothing was changed, only "I" or "we" counts.
+"A regression test was added", "A new test covers it", "The fix includes a regression test", "New test: `tests/test_a.py`", "covered by a new test", "now has a regression test" and "Fixed it with a regression
+test". Any of these may follow a short label such as "Tests:" or "Summary:". When nothing was
+changed, only "I" or "we" counts. A sentence of more than 2,000 characters is not read.
 
 A new test is a new line of substance in a test file (a `test` or `tests` folder, or a name such as `test_a.py`,
 `a_test.go`, `a.spec.ts`, `ATest.java`), so an old test that was extended and a new parametrized case count. So does a

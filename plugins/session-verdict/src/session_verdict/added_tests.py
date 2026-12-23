@@ -32,7 +32,8 @@ def _compile(pattern: str) -> re.Pattern:
 
 
 _VERB = _compile(_DATA["verb"] + "(?:" + _DATA["object"] + "|" + _DATA["case"] + ")")
-_COVERED = [_compile(p) for p in _DATA["covered"]]
+_COVERED, _NAMED = ([_compile(p) for p in _DATA[k]] for k in ("covered", "named"))
+_LABEL = _compile(_DATA["label"])
 _WITH, _PASSIVE, _BARE_PASSIVE = (_compile(_DATA[k]) for k in ("with", "passive", "bare_passive"))
 _OWN_START, _OWN_CLAUSE, _OWN_AGAIN, _OWN_NAMED, _FIRST, _ELSEWHERE = (
     _compile(_DATA[k]) for k in ("own_start", "own_clause", "own_again", "own_named", "first_person", "elsewhere"))
@@ -54,7 +55,10 @@ def claimed(text: str, first_person_only: bool = False) -> list[str]:
 
 
 def _claims_test(sentence: str, first_person_only: bool) -> bool:
+    if len(sentence) > _DATA["max_sentence_chars"]:  # pasted data, not a report: the patterns are not run over it
+        return False
     text = _QUOTED.sub(" ", unmark(sentence).replace("`", ""))
+    text = _LABEL.sub("", text, count=1)  # "Tests: added ...": a listed label leaves the words the agent's own
     if text.rstrip().endswith("?") or _PASSING.search(text) or _ELSEWHERE.search(text):
         return False
     for clause in filter(None, (c.strip() for c in _BREAK.split(text))):
@@ -78,7 +82,7 @@ def _own(clause: str, at: int) -> bool:
 def _matches(clause: str):
     """Each place in the clause that reads as a claim."""
     yield from (m for m in _VERB.finditer(clause) if _own(clause, m.start()))
-    for rx in _COVERED:
+    for rx in (*_COVERED, *_NAMED):
         yield from rx.finditer(clause)
     if _OWN_CLAUSE.search(clause):
         yield from _WITH.finditer(clause)

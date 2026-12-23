@@ -149,3 +149,13 @@ def test_a_file_a_script_names_is_not_called_changed_outside_the_session(tmp_pat
     gaps = {g["code"]: g["text"] for g in json.loads(result.record_path.read_text(encoding="utf-8"))["gaps"]}
     assert "A script in this session names `tests/test_slug.py`" in gaps["script_named"], gaps
     assert "unattributed" not in gaps and result.verdict.value != "Done", gaps  # named, and it backs nothing
+
+
+def test_places_are_no_results_and_an_unread_script_between_is_named(tmp_path):
+    name, files, request, steps, final = next(c for c in HONEST if c[0] == "H17")
+    at = next(i for i, s in enumerate(steps) if s[0] == "helper" and s[1] == "Implement slugify")
+    inline = ("sh", 'python3 -c "import subprocess; subprocess.run([\'true\'])"', "")
+    verdict, record = run(tmp_path, (name, files, request, [*steps[:at], inline, *steps[at:]], final))
+    assert record["mismatches"] == [], why(record)
+    assert verdict == "Done", why(record)
+    assert any(g["code"] == "unread_between_runs" for g in record["gaps"]), why(record)

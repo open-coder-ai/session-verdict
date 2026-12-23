@@ -36,7 +36,8 @@ class _Clear:
                     and _holds(argv, self._argv(p[1]))]
             free, why, detail = None, None, ""
             for candidate in same:
-                if (problem := self._tests_changed(run, candidate)) is not None:
+                if (problem := self._tests_changed(run, candidate)) is not None \
+                        and not self._answered_by_names(run, candidate, bound):
                     why, detail = why or "tests", detail or problem
                 elif (problem := self._background_before(candidate)) is not None:
                     why, detail = why or "background", detail or problem

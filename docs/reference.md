@@ -1727,7 +1727,12 @@ purpose.
 - **A helper's red run that was meant** is not listed as a disagreement with its report when the report calls the
   failure expected and claims no "all pass", code was edited after it, and a whole run of the project then passed with
   no test or setting changed in between. The words alone clear nothing.
-- **A sentence about the method** ("what a passing run can't show") claims nothing.
+- **A red run answered test by test.** When a later whole run of the project names every failed test as passed, each
+  of them new since the starting commit or in a file unchanged since it, and the record shows no write between the two
+  to anything but code, what else ran in between does not matter. A script the check cannot read there is named under
+  "What I could not see". **Limit:** such a script could have weakened a new test unseen.
+- **A sentence about the method** ("what a passing run can't show", "the tests are able to fail") claims nothing and
+  admits nothing. A word inside a path (`/work/`) is no result.
 - **A choice picked in the question tool** is not listed as a request of its own, unless it forbids something. Words
   typed there instead of a choice stay a request.
 - **Still a gap:** tests added or changed after a red run and before the first green one read Can't tell, because the

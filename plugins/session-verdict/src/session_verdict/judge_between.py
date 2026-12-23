@@ -105,7 +105,8 @@ class _Between:
             return None if option is None else f"`{inline(redact(option))}` is not a known option of the test tool in {text}"
         if clearing and _listed_form(argv):
             return None
-        if bad in (head, argv[1] if head == "git" and len(argv) > 1 else head):
+        # a program listed only in exact forms (`python3`) answers with all its words: they are a script's, not options
+        if bad in (head, " ".join(argv[1:]), argv[1] if head == "git" and len(argv) > 1 else head):
             return f"{text} may change files"
         return f"`{inline(redact(bad))}` is not a known option of `{inline(redact(head))}` in {text}"
 

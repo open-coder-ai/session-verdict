@@ -406,10 +406,10 @@ RED_V = named(NINE, FIVE)
 TESTS_BY_SCRIPT = ('cd {bash}; python3 - <<\'EOF\'\nopen("tests/test_slug.py", "w").write("the tests")\nEOF\n' + ALL_V)
 PLUGIN = "python3 {out}/plugin/scripts"
 LEAD = [
-    ("sh", f"F={{out}}/specs/run; git status --short; git diff; {ALL_V}; echo \"rc $?\"; ls $F/state; "
-           f"{PLUGIN}/check_tests_locked.py record --help", RED_V + "\nrc 1\nusage: check_tests_locked.py record"),
-    ("sh", f"for t in {FIVE}; do {PLUGIN}/collect_run_summary.py record $t; done; {PLUGIN}/check_tests_locked.py "
-           "verify; cat {out}/specs/plan.md; git rev-parse HEAD", "ok"),
+    ("sh", (f"F={{out}}/specs/run; git status --short; git diff; {ALL_V}; echo \"rc $?\"; ls $F/state; "
+           f"{PLUGIN}/check_tests_locked.py record --help"), RED_V + "\nrc 1\nusage: check_tests_locked.py record"),
+    ("sh", (f"for t in {FIVE}; do {PLUGIN}/collect_run_summary.py record $t; done; {PLUGIN}/check_tests_locked.py "
+           "verify; cat {out}/specs/plan.md; git rev-parse HEAD"), "ok"),
     ("sh", "git -C {out}/specs add -- run && git -C {out}/specs commit -qm red", ""),
 ]
 IMPLEMENT = ("sed -i -e 's/a/b/' {repo}/slug.py && cd {bash} && python3 -m unittest discover -s tests > "

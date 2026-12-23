@@ -40,7 +40,8 @@ pytestmark = pytest.mark.skipif(BASH is None, reason="the skill's commands are P
 
 
 def _text():
-    return (SKILL / "SKILL.md").read_text(encoding="utf-8")
+    """SKILL.md first, then the files its steps say to read."""
+    return "".join(p.read_text(encoding="utf-8") for p in [SKILL / "SKILL.md", *sorted(SKILL.glob("references/*.md"))])
 
 
 def _commands():

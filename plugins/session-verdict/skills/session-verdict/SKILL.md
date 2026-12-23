@@ -6,62 +6,47 @@ description: Gives a verdict on whether this session's work was really done (Don
 
 # Session verdict
 
+Use it when the user asks whether a session's work was really done: this session's, or one they name.
+It gives a verdict from the session's own record; it is not a code review and it fixes nothing.
+
+## Always
+
+- Print the check's four lines to the user unchanged (and the Actions line too, when the check prints one).
+- Do not summarise, restate, explain or soften the report, and do not read it back. The `Why:` line is the check's own
+  sentence: do not add to it, rephrase it or explain it. The user reads `report.html`; the SHA-256 lets them see that it
+  is the file the check wrote.
+- If the command fails, print its output unchanged and say that it failed.
+- If a command did not start the script (the shell said the command was not found, or the output is the one line
+  `session-verdict: needs Python 3.10 or later`), then before you run anything again read
+  `<base>/references/failed-start.md`. Never run a check twice for any other reason, and never stop it early.
+- If the command prints a line that starts `session-verdict:` and no report path (the script is not in this shell, the
+  Python is too old, or no session of this client could be found), print that line unchanged, say the check did not
+  run, and stop: do not search for the plugin, copy it or try another path.
+- The check runs nothing of the repo's unless it has `--rerun`. Add `--rerun` only when the user asks for the tests to
+  be re-run, never on your own. Before you run a check with it, read `<base>/references/rerun.md`.
+- Never guess which session the user means.
+
+After a shortened conversation, read this file again before you go on; files you had read are gone too.
+
+## Before the first command
+
+1. **Not in Claude Code?** Read `<base>/references/other-clients.md`: it gives your `<agent>` flag and what the check
+   cannot do there. The in-session check cannot judge any other client's session: say so plainly.
+2. **The user names another session** (a session id, the path of a transcript file, "the previous session" or "the last
+   session")? Read `<base>/references/earlier-session.md` and follow it in place of "What you asked" and "The check".
+   Never use `--in-session` for it. `/session-verdict` with no argument is not this case: it checks the running session.
+
 ## How to run the commands
 
-Every command below is one line. Fill in four things, and nothing else:
+Every command is one line. Fill in four things, and nothing else:
 
-- `<base>`: this skill's base directory, as the client gives it.
+- `<base>`: this skill's base directory, as the client gives it. The `references/` files named here are in it.
 - `<repo>`: the top folder of the repo (each command says which).
-- `<agent>`: the agent flag for the client you are running in (the table below).
-- the interpreter: `python3`. Use `py -3` in its place when the shell has no `python3`, then `python` when it has no
-  `py`. Run the command again with another interpreter only when the first one did not start the script: the shell said
-  the command was not found, or the output is the one line `session-verdict: needs Python 3.10 or later`. Never run a
-  check twice for any other reason.
+- `<agent>`: nothing in Claude Code; in another client, the flag from step 1 above.
+- the interpreter: `python3`.
 
 **Quote every path with single quotes.** Write the path as it is, between `'` and `'`. If the path itself holds a `'`,
-write that one as `'\''`. Never use double quotes for a path and never leave one bare: a `$`, a backtick or a space in a
-folder name then stays plain text and no shell runs it.
-
-**The agent flag.** The check needs to know which client's session it judges. Pass the flag in the row for your client
-on every command below that has `<agent>`. Claude Code is the default: pass nothing there.
-
-| You are running in | Pass |
-|---|---|
-| Claude Code | nothing |
-| Codex | `--agent codex_cli` |
-| Cursor | `--agent cursor` |
-| Devin | `--agent devin` |
-| Factory Droid | `--agent factory_droid` |
-| Kimi Code | `--agent kimi_code` |
-
-For any other client, pass `--agent` with its name from the `agents.json` file in the plugin's `data` folder. Never
-guess one.
-
-**What the in-session check can do outside Claude Code.** Only Claude Code gets a verdict on the running session from
-`--in-session`: it is the one client whose session the check reads. In every other client in the table, `--in-session`
-does not read the session (not even Kimi Code's, when the session-id variable its check names is set). It re-runs the
-repo's own tests and prints `Can't tell`, because it has no record of what the agent asked or said. The report and the
-`asks.json` you wrote are in the session's own folder, but the asks are not judged. For those clients the check also has
-to find the running session among the bases recorded for this repo: it takes only one written by that same client, and
-never one another client recorded. When it cannot find exactly one, it prints one `session-verdict:` line and checks
-nothing. Either way, say plainly that the in-session check cannot judge this client's session. A verdict on it needs the
-terminal command, which works in every client that has a reader (see "Checking an earlier session"):
-`check --agent <agent> --session <the session's id or its file>`.
-
-**Time.** The check reads the session's record only and is quick. With `--rerun` it also runs the repo's own tests in
-a clean copy, so it lasts as long as they do: run it with the Bash tool's timeout set to
-the most that tool allows (Claude Code: 600000 ms). When the tests may take longer than that, or you do not know,
-start it in the background with the tool's background option, wait until it has ended, then read its output. Never stop
-it early and never start it a second time while it runs.
-
-**`--rerun`.** By default the check judges from the session's own record and runs nothing. Add `--rerun` when the user
-asks for the tests to be re-run: the configured commands then run once in a clean copy of the tree, and what they show
-is independent of what the agent saw — the cost is the time the tests take, the environment they need, and that the
-clean copy executes the repository's own code. Never add it on your own.
-
-If the command prints a line that starts `session-verdict:` and no report path (the script is not in this shell, the
-Python is too old, or no session of this client could be found), print that line unchanged, say the check did not
-run, and stop: do not search for the plugin, copy it or try another path.
+write that one as `'\''`. Never use double quotes for a path and never leave one bare.
 
 ## What you asked
 
@@ -70,8 +55,8 @@ has no "What you asked" section, and the verdict is the same as with a list, bec
 re-run can mark an ask Met; with another runner every ask shows Not shown. When the user asked for things a test can
 show, list them.
 
-Write `asks.json` in the folder the check writes to, named by this
-session's id (it reads the file from there). The script prints that folder (and makes it, private to you, when it is missing), so no shell computes it.
+Write `asks.json` in the folder the check writes to, named by this session's
+id. The script prints that folder, and makes it when it is missing.
 Run this one command with the Bash tool. It prints one line, the folder's path. Put the repo this session changed
 (its top folder) where `<repo>` is:
 
@@ -81,8 +66,8 @@ cd -- '<repo>' && python3 -I '<base>/../../scripts/session-verdict' asks-path <a
 
 Then write the file with the Write tool, to `asks.json` in the folder that line printed (the path as printed, with
 `asks.json` added). Do not build the folder's path yourself, and do not make the folder or write the file with a
-shell command. If the command printed a line that starts `session-verdict:` instead of a path, print it unchanged, say
-the check did not run, and stop. The file holds only this:
+shell command.
+The file holds only this:
 
 ```
 {"asks": [{"ask": "<one thing the user asked, in their words>", "test": "<test id>"}]}
@@ -110,42 +95,9 @@ cd -- '<repo>' && python3 -I '<base>/../../scripts/session-verdict' check --in-s
 It prints four lines: the verdict, the reason for it (`Why:`), the path of the report, and the SHA-256 of the report
 file. The report is one page, `report.html`; there is no other report file.
 
-Print those four lines to the user unchanged (and the Actions line too, when the check prints one). The report also lists actions, asks and prohibitions. A broken rule the person typed gives Not done; actions and asks do not change the verdict. Then give the user `report.html`, the file itself, at the path on the
+Print the lines as under "Always". The report also lists actions, asks and prohibitions. A broken rule the person typed gives Not done; actions and asks do not change the verdict. Then give the user `report.html`, the file itself, at the path on the
 third line (send or attach the file if your tools allow it; if not, the path is the hand-over). Then stop reporting on
-the result:
-
-- Do not summarise, restate, explain or soften the report, and do not read it back. The `Why:` line is the check's own
-  sentence: do not add to it, rephrase it or explain it. The user reads `report.html`; the SHA-256 lets them see that it
-  is the file the check wrote.
-- If the command fails, print its output unchanged and say that it failed.
-
-## Checking an earlier session
-
-This section applies only when the user names another session: a session id, or the path of a transcript file
-(`<id>.jsonl`). `/session-verdict` with no argument is not this case: it checks the running session, as above.
-
-- **The user names an id or a transcript path.** Skip "What you asked": write no `asks.json` for the running session,
-  and do not make its folder. Run this one command from the top of the repo that session worked in (that is `<repo>`), with the id or path
-  as the user gave it between the single quotes, and no other option unless the user typed one (for example `--base <sha>`) besides the agent flag. Never use
-  `--in-session` for it:
-
-  ```
-  cd -- '<repo>' && python3 -I '<base>/../../scripts/session-verdict' check --session '<id or path>' <agent>
-  ```
-
-  Print the four lines and give the user `report.html`, as under "The check". If the command fails, print its output
-  unchanged and say that it failed.
-- **The user says "the previous session" or "the last session" with no id.** Do not guess which one. Run `list` from the
-  top of the repo, show the candidates it prints, and ask the user which one to check. Run `check --session` only after
-  the user names one. `list` reads Claude Code's sessions only, and takes no agent flag: in any other client do not run
-  it; ask the user for the session's id or the path of its file, and run `check --session` with that.
-
-  ```
-  cd -- '<repo>' && python3 -I '<base>/../../scripts/session-verdict' list
-  ```
-
-- A reopened cloud session comes back under a new id, and the old session's record may be gone. If the check says it
-  cannot find the session or its base, print that and stop; do not pick another session.
+the result, as under "Always".
 
 ## Next step
 

@@ -12,8 +12,7 @@ def flat(path):
 
 
 def section():
-    text = SKILL.read_text(encoding="utf-8")
-    return " ".join(text[text.index("## Checking an earlier session"):text.index("## Next step")].split())
+    return flat(SKILL.parent / "references" / "earlier-session.md")
 
 
 def test_a_named_session_is_checked_with_session_from_its_repo_and_writes_no_asks():
@@ -32,11 +31,11 @@ def test_the_previous_session_with_no_id_runs_list_and_asks_without_guessing():
 
 
 def test_the_bare_command_still_checks_the_running_session():
-    s = section()
-    assert "`/session-verdict` with no argument is not this case: it checks the running session" in s
     text = flat(SKILL)
+    assert "`/session-verdict` with no argument is not this case: it checks the running session" in text
+    assert "Read `<base>/references/earlier-session.md` and follow it" in text
     assert text.count("check --in-session") == 1
-    assert text.index("## What you asked") < text.index("## Checking an earlier session")
+    assert "check --in-session" not in section()
     assert "Write `asks.json` in the folder the check writes to, named by this session's id" in text
 
 

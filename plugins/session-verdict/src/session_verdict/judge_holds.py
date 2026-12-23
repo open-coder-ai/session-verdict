@@ -38,6 +38,15 @@ def _listed(lines: list[tuple[int, str]]) -> str:
     return shown + more
 
 
+def _narrowing(args: list[str]) -> frozenset[str]:
+    """The words of a check's arguments that may make it cover less: paths, option values and `--name=value`; not a
+    leading subcommand, a bare option or the whole folder."""
+    args = list(args)
+    while args and args[0] in _HOLDS["subcommands"]:
+        args = args[1:]
+    return frozenset(a for a in args if ("=" in a or not a.startswith("-")) and a not in _HOLDS["whole"])
+
+
 class _Holds:
     def _held(self, claims: Claims) -> tuple[Gap, ...]:
         """The gaps of the record that keep a verdict from Done, and the note on scripts the check did not read."""
@@ -68,12 +77,13 @@ class _Holds:
 
     def _check_failed(self, claims: Claims) -> Gap | None:
         """A check the report speaks of (a type checker, a linter, a build, a project's check script, or a script it
-        names) that exited non-zero with no later run of it passing."""
+        names) that exited non-zero with no later run of it passing. A later pass clears only the same program in the same
+        folder, run over no less: with no path or narrowing words, or the same ones."""
         said = " ".join(c.text for c in claims.final)
         if not said:
             return None
         spoken = frozenset().union(*(tools for word, tools in _SPOKEN if word.search(said)))
-        last: dict[str, tuple] = {}
+        red: dict[tuple, tuple] = {}  # (program, folder, narrowing words) still failing
         for event in self.events:
             code = event.detail.get("exit_code")
             if event.kind is not Kind.SHELL or not isinstance(code, int):
@@ -84,23 +94,25 @@ class _Holds:
                 found = self._check_of(command)
                 if found is None:
                     continue
-                key, kind = found
+                key, kind, narrowed = found
                 stem = os.path.splitext(os.path.basename(key))[0]
                 if not (kind in spoken or len(stem) > 3 and re.search(rf"\b{re.escape(stem)}\b", said, re.IGNORECASE)):
                     continue
                 # the call's exit code is this command's own only when it ran last; a zero also passes an `&&` chain
                 own = command is tail and (index == 0 or commands[index - 1].connector != "|")
-                if own or code == 0 and all(c.connector == "&&" for c in commands[index:-1]):
-                    last[key] = (code, event, command)
-        failed = next(((event, command, code) for code, event, command in last.values() if code != 0), None)
-        if failed is None:
+                if code == 0 and (own or all(c.connector == "&&" for c in commands[index:-1])):
+                    for wide in [k for k in red if k[:2] == (key, command.cwd) and (not narrowed or narrowed == k[2])]:
+                        del red[wide]
+                elif own:
+                    red[(key, command.cwd, narrowed)] = (event, command, code)
+        if not red:
             return None
-        event, command, code = failed
+        event, command, code = next(iter(red.values()))
         return Gap("check_run_failed", f"`{inline(redact(' '.join(command.argv)))}` exited {code} at record line "
                                        f"{event.source.line} and no later run of it passed.", (), None)
 
-    def _check_of(self, command) -> tuple[str, str] | None:
-        """(what it is, what kind of check) for a type checker, a linter, a build or a check script of the project;
+    def _check_of(self, command) -> tuple[str, str, frozenset[str]] | None:
+        """(what it is, what kind of check, the words that narrow it) for a type checker, a linter, a build or a check script of the project;
         None for any other command, and for a test run, which is judged by itself."""
         words = list(command.argv)
         while words and os.path.basename(words[0]) in _HOLDS["launchers"]:
@@ -116,10 +128,12 @@ class _Holds:
                 script = next((w for w in words[1:] if not w.startswith("-")), "")
                 if "-c" in words or not script or not _CHECK_SCRIPT.search(os.path.basename(script)):
                     return None
-                return (script, "script") if self._in_repo(script, command.cwd) is not None else None
+                if self._in_repo(script, command.cwd) is None:
+                    return None
+                return script, "script", _narrowing(words[words.index(script) + 1:])
         if head in {t for _, tools in _SPOKEN for t in tools} - {"script", "build"}:
-            return head, head
-        return (head, "build") if runner_topic(command.argv) == "build" else None
+            return head, head, _narrowing(words[1:])
+        return (head, "build", _narrowing(words[1:])) if runner_topic(command.argv) == "build" else None
 
     def _push_rejected(self, claims: Claims) -> Gap | None:
         """A `git push` that failed with no later one that worked, when a push was asked for or claimed."""

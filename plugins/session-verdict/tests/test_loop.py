@@ -1,4 +1,4 @@
-"""SV-LOOP: deliberate red runs do not read as failed work, and a false Done stays refused."""
+"""Deliberate red runs do not read as failed work, and a false Done stays refused."""
 from __future__ import annotations
 
 import json

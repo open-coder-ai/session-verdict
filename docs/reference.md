@@ -1705,7 +1705,7 @@ Each rule has its wrong case and its correct case in `tests/test_fix_judge2.py`.
 - **A run's evidence** ends "no later change recorded" where it said "same tree" (SV-J N2): the record shows no write
   after the run; a write by a script or a tool is not seen there, and attribution still covers it.
 
-## Red runs made on purpose (SV-LOOP, 2026-12-23)
+## Red runs made on purpose (2026-12-23)
 
 Tests written before the code, and copies of the code broken on purpose to see whether the tests notice, fail on
 purpose.
@@ -1744,7 +1744,7 @@ purpose.
 - **Still a gap:** tests added or changed after a red run and before the first green one read Can't tell, because the
   record cannot show that the failing test stayed as it was.
 
-## What takes a Done away, though the report never mentions it (SV-LOOP)
+## What takes a Done away, though the report never mentions it
 
 `judge_holds.py`, `data/holds.json`. Each names the run or line.
 
@@ -1752,7 +1752,8 @@ purpose.
   final report speaks of no test: Partly done.
 - **A check that stayed red.** A type checker, linter, build or a project's check script (or a script the report
   names) exited non-zero, no later run of it passed, and the report speaks of it ("all checks", "types", "lint",
-  "build", or its name): Partly done.
+  "build", or its name): Partly done. A later pass clears it only when it is the same program in the same folder
+  run over no less: with no path or narrowing word, or the same ones.
 - **No test ran.** A claim that tests pass, over a pytest or unittest output that ran none (`Ran 0 tests`, all
   skipped), is Not backed.
 - **A rejected push.** A `git push` failed with no later one that worked, and a push was asked for or claimed: Partly
@@ -1761,7 +1762,7 @@ purpose.
 A script given to `python -c`, `node -e` and the like, or a PowerShell call, after the last test run is named under
 "What I could not see": the check does not read what it did. The verdict is not changed.
 
-## Limits of a Done (SV-LOOP)
+## Limits of a Done
 
 Done can still be read over each of these:
 

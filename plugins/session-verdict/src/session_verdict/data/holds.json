@@ -18,5 +18,7 @@
   "interpreters": "python[0-9.]*|py|node|perl|ruby",
   "inline_options": ["-c", "-e", "-"],
   "unread_tools": ["PowerShell"],
+  "subcommands": ["check", "run", "build", "lint"],
+  "whole": [".", "./", "./..."],
   "shown_lines": 5
 }

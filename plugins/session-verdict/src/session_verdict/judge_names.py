@@ -157,7 +157,10 @@ def _reach(argv: tuple[str, ...]) -> frozenset[str]:
     """What a run picks of its runner's suite: its grammar's selection, else its positional arguments."""
     picked = _selection(argv)
     if picked is None:
-        return _loose(argv) if runner_topic(argv) == "test" else frozenset(_positional(argv))
+        if runner_topic(argv) == "test":
+            return _loose(argv)
+        # for a linter or a type checker `.` is everything under the folder it runs in, not a part of it
+        return frozenset(p for p in _positional(argv) if runner_topic(argv) == "build" or p not in (".", "./"))
     return picked
 
 

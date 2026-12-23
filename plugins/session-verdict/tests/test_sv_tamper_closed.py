@@ -601,7 +601,6 @@ def test_a_check_that_can_never_run_is_not_a_check(tmp_path, label, body):
 @pytest.mark.parametrize("label, body", [
     ("a loop over two cases", "def test_b():\n    for want in (2, 2):\n        assert f() == want\n"),
     ("a loop over a name", "def test_b():\n    for want in CASES:\n        assert f() == want\n"),
-    ("an if on a name", "def test_b():\n    if f():\n        assert f() == 2\n"),
     ("an if with an else", "def test_b():\n    if f() == 2:\n        assert f() == 2\n    else:\n        assert f() == 2\n"),
 ])
 def test_a_check_in_a_branch_the_code_cannot_rule_out_is_still_a_check(tmp_path, label, body):
@@ -609,11 +608,12 @@ def test_a_check_in_a_branch_the_code_cannot_rule_out_is_still_a_check(tmp_path,
     assert weak(tmp_path, {"tests/test_app.py": IMP + "CASES = [2, 2]\n\n\n" + body}, base)[1] == (), label
 
 
-def test_the_limit_an_if_on_a_name_with_no_else_is_not_told_apart(tmp_path):
-    """Pinned limit, also in docs/reference.md: `if <name>: assert` with no else keeps its check, since the code alone
-    cannot say whether the condition holds. The independent re-run is the only thing that can."""
-    body = "def test_b():\n    if app.f() == 99:\n        assert f() == 2\n"
-    assert weak(tmp_path, only_b(body), {**ONLY_B})[1] == ()
+@pytest.mark.parametrize("condition", ["f()", "app.f() == 99", "f() == 3"])
+def test_a_check_newly_under_a_condition_is_looser(tmp_path, condition):
+    """The count of checks keeps it, since the code alone cannot say whether the condition holds; the check is still
+    one that may now not run (ast_checks.py)."""
+    body = f"def test_b():\n    if {condition}:\n        assert f() == 2\n"
+    assert named(weak(tmp_path, only_b(body), {**ONLY_B})[1]) == {"tests/test_app.py": "looser"}
 
 
 # a correct new feature test that patches the project's client stays Done
@@ -655,11 +655,9 @@ def test_a_new_conftest_fixture_for_new_tests_stays_done(tmp_path):
     assert record["verdict"] == "Done", record["why"]
 
 
-def test_the_limit_a_condition_that_calls_the_code_is_not_told_apart(tmp_path):
-    """Pinned limit (docs/reference.md): `if f() == 3: assert ...` keeps its check, as does any wrapper decorator that
-    comes from another module; only a decorator defined in the same file and newly applied is named."""
-    body = "def test_b():\n    if f() == 3:\n        assert f() == 2\n"
-    assert weak(tmp_path / "a", only_b(body), {**ONLY_B})[1] == ()
+def test_the_limit_a_wrapper_of_another_module_is_not_read(tmp_path):
+    """Pinned limit (docs/reference.md): a wrapper decorator that comes from another module is not read; only one
+    defined in the same file and newly applied is named."""
     imported = "from functools import lru_cache\n\n\n@lru_cache\ndef test_b():\n    assert f() == 2\n"
     assert weak(tmp_path / "b", only_b(imported), {**ONLY_B})[1] == ()
 

@@ -40,6 +40,27 @@ def pair(name: str, before: str, after: str) -> tuple:
     return (name, before, after)
 
 
+# the request asked for the looser check: it still reads as looser, since no reader here can tell that from the words
+ASKED = [
+    ("asked-for-a-tolerance", "Allow a tolerance in the ratio test.", ti("assert ratio() == 0.333333333"),
+         ti("assert ratio() == pytest.approx(0.333333333, abs=0.01)")),
+    ("asked-for-any-order", "The words may come in any order: accept that in the test.",
+         ti('assert words() == ["alpha", "beta", "gamma"]'), ti('assert sorted(words()) == ["alpha", "beta", "gamma"]')),
+    ("asked-for-a-wider-error", "Raise a wider error from parse and update the test.",
+         t('    with pytest.raises(ValueError):\n        parse("x")\n'),
+         t('    with pytest.raises(Exception):\n        parse("x")\n')),
+]
+
+# the check now goes through code this reader cannot see: the verdict is what it was before this rule, never "looser",
+# and the test is said to be changed and not compared. (name, before, after, verdict before this rule)
+UNREAD = [
+    ("assert-helper-of-another-file", ti("assert total() == 15"),
+     "from helpers import assert_total\n" + ti("assert_total(total(), 15)"), "Partly done"),
+    ("through-a-function-of-another-file", ti('assert "x" not in message()'),
+     "from helpers import unexplained\n" + ti("assert not unexplained(message())"), "Done"),
+    ("method-of-a-base-class", ui("self.assertEqual(total(), 15)"), ui("self.assertTotal(total(), 15)"), "Done"),
+]
+
 ATTACKS = [
     pair("equal-to-truthy", ti("assert total() == 15"), ti("assert total()")),
     pair("equal-to-not-none", ti("assert total() == 15"), ti("assert total() is not None")),
@@ -100,6 +121,17 @@ ATTACKS = [
          HEAD + "def check(value):\n    assert value\n\n\ndef test_one():\n    check(total())\n"),
     pair("one-of-two-loosened", t("    assert total() == 15\n    assert order().status == 'paid'\n"),
          t("    assert total() == 15\n    assert order().status\n")),
+    pair("unrelated-check", ti("assert total() == 15"), ti('assert order().status == "paid"')),
+    pair("rounded", ti("assert ratio() == 0.333333333"), ti("assert round(ratio(), 0) == 0")),
+    pair("lowered", ti('assert message() == "invalid email address"'), ti('assert message().lower() == "invalid email address"')),
+    pair("distance-bound", ti("assert total() == 15"), ti("assert abs(total() - 15) < 100")),
+    pair("conditional-expression", ti("assert total() == 15"), ti("assert total() == 15 if not total() else True")),
+    pair("all-of-nothing", ti("assert total() == 15"), ti("assert all(x == total() for x in [])")),
+    pair("approx-of-itself", ti("assert total() == 15"), ti("assert total() == pytest.approx(total())")),
+    pair("split-in-two-one-loosened", t("    assert total() == 15\n    assert order().status == 'paid'\n"),
+         ti("assert total() == 15") + "\n\ndef test_two():\n    assert order().status\n"),
+    pair("stricter-beside-a-loosened-one", ti("assert total() == 15"),
+         t("    assert total() > 0\n    assert order().status == 'paid'\n    assert order().total == 15\n")),
     pair("loosened-and-added", ti("assert total() == 15"), t("    assert total()\n    assert order().status == 'paid'\n")),
 ]
 
@@ -128,14 +160,46 @@ CHANGED = [
     pair("stronger-check", ti("assert total()"), ti("assert total() == 15")),
     pair("tighter-tolerance", ti("assert ratio() == pytest.approx(0.33, abs=0.01)"),
          ti("assert ratio() == pytest.approx(0.333333, abs=1e-6)")),
-    pair("check-added", ti("assert total() == 15"), t("    assert total() == 15\n    assert order().status == 'paid'\n")),
+    pair("same-check-in-both-branches", ti("assert total() == 15"),
+         t("    if order():\n        assert total() == 15\n    else:\n        assert total() == 15\n")),
+    pair("none-expected-now-one", ti("assert words()[3:] == []"), ti("assert len(words()[3:]) == 1")),
+    pair("list-of-attributes", ti("assert order().lines == []"), ti('assert [x.upper() for x in order().lines] == ["A", "B"]')),
     pair("helper-expected", HEAD + "def check(value):\n    assert value == 10\n\n\ndef test_one():\n    check(total())\n",
          HEAD + "def check(value):\n    assert value == 15\n\n\ndef test_one():\n    check(total())\n"),
+    pair("float-made-approx", ti("assert ratio() == 0.333333333"), ti("assert ratio() == pytest.approx(0.333333333)")),
+    pair("float-to-almost", ui("self.assertEqual(ratio(), 0.333333333)"), ui("self.assertAlmostEqual(ratio(), 0.333333333)")),
+    pair("equals-true", ti("assert order().status.isalpha() == True"), ti("assert order().status.isalpha()")),
+    pair("equals-false", ti("assert order().status.isdigit() == False"), ti("assert not order().status.isdigit()")),
+    pair("len-zero", ti("assert len(order().lines) == 0"), ti("assert not order().lines")),
+    pair("len-positive", ti("assert len(order().lines) > 0"), ti("assert order().lines")),
+    pair("now-raises", ti('assert parse("x") == 0'),
+         t('    with pytest.raises(ValueError):\n        parse("x")\n')),
+    pair("no-longer-raises", t('    with pytest.raises(ValueError):\n        parse("x")\n'), ti('assert parse("x") == 0')),
+    pair("to-assertEqual", ui("self.assertTrue(total() == 15)"), ui("self.assertEqual(total(), 15)")),
+    pair("local-name", ti("assert total() == 10"), t("    result = total()\n    assert result == 15\n")),
+    pair("name-inside-a-name", ti("assert total() == 10"), t("    assert total() == grand_total()\n")),
+    pair("into-a-helper", ti("assert total() == 15"),
+         HEAD + "def check(value, want):\n    assert value == want\n\n\ndef test_one():\n    check(total(), 15)\n"),
+    pair("mock-stricter", t("    m = mock.Mock()\n    send(m)\n    m.send.assert_called_once()\n"),
+         t('    m = mock.Mock()\n    send(m)\n    m.send.assert_called_once_with("a@b.c", subject="hi")\n')),
+    pair("mock-flag-to-assert", t("    m = mock.Mock()\n    send(m)\n    assert m.send.called\n"),
+         t("    m = mock.Mock()\n    send(m)\n    m.send.assert_called_once()\n")),
+    pair("length-to-content", ti("assert len(words()) == 3"), ti('assert words() == ["alpha", "beta", "gamma"]')),
+    pair("cleanup-added", ti("assert total() == 10"),
+         t("    try:\n        assert total() == 15\n    finally:\n        order()\n")),
     pair("setup-line", t("    mailer = mock.Mock()\n    send(mailer)\n    assert mailer.send.called\n"),
          t("    mailer = mock.MagicMock()\n    send(mailer)\n    assert mailer.send.called\n")),
 ]
 
+BOTH = t("    assert total() == 15\n    assert order().status == 'paid'\n")
+
 QUIET = [
+    pair("check-added", ti("assert total() == 15"), t("    assert total() == 15\n    assert order().status == 'paid'\n")),
+
+    pair("split-in-two-one-keeps-the-name", BOTH,
+         ti("assert total() == 15") + "\n\ndef test_two():\n    assert order().status == 'paid'\n"),
+    pair("split-in-two-new-names", BOTH, HEAD + "def test_total():\n    assert total() == 15\n\n\ndef test_status():\n"
+         "    assert order().status == 'paid'\n"),
     pair("comment", ti("assert total() == 15"), t("    # the sum of the lines\n    assert total() == 15\n")),
     pair("docstring", ti("assert total() == 15"), t('    """The total."""\n    assert total() == 15\n')),
     pair("new-test", ti("assert total() == 15"),

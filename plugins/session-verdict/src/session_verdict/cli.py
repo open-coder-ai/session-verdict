@@ -74,7 +74,7 @@ from .prohibitions import build as build_prohibitions
 from .prohibitions import file_like, principal_texts
 from .readers import CLAUDE, agent_info, agents
 from .records import read_repo_file
-from .report import Outcome, RunFacts, activity_line, truncation_note
+from .report import MADE_BY, Outcome, RunFacts, activity_line, truncation_note
 from .rerun import CopyInfo, rerun_all
 from .rerun_deps import installs as session_installs
 from .risk import ReadFirst, read_first
@@ -1351,6 +1351,7 @@ def _run_last(args: argparse.Namespace) -> int:
         print(result.activity)
     print(f"Report (HTML): {result.report_path}")
     print(f"SHA-256: {result.sha256}")
+    print(MADE_BY)
     return VERDICT_EXIT[result.verdict]
 
 
@@ -1369,6 +1370,7 @@ def _print_result(result: CheckResult) -> int:
         print(result.activity)
     print(f"Report: {result.report_path}")
     print(f"SHA-256: {result.sha256}")
+    print(MADE_BY)
     return 0
 
 

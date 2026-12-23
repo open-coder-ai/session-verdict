@@ -18,6 +18,7 @@ from session_verdict.cli import check, main
 from session_verdict.judge import judge
 from session_verdict.lineage import build_timeline
 from session_verdict.model import Verdict
+from session_verdict.report import MADE_BY
 from session_verdict.shell import bash_path
 
 SID = "7b1e5a6f-0000-4000-8000-000000000015"
@@ -99,7 +100,7 @@ def test_no_session_lists_candidates_and_stops(tmp_path, capsys):
     assert not (tmp_path / "state").exists()
 
 
-def test_in_session_prints_four_lines(tmp_path, capsys, monkeypatch):
+def test_in_session_prints_five_lines(tmp_path, capsys, monkeypatch):
     repo = repo_with(tmp_path)
     w = session(tmp_path, repo)
     w.say("All 3 tests pass.")
@@ -112,7 +113,7 @@ def test_in_session_prints_four_lines(tmp_path, capsys, monkeypatch):
     rc = main(["check", "--in-session", "--base", sha(repo)])
     out = capsys.readouterr().out
     lines = out.splitlines()
-    assert rc == 0 and len(lines) == 4
+    assert rc == 0 and len(lines) == 5 and lines[4] == MADE_BY
     assert lines[0] == "Session verdict: Done" and lines[1].startswith("Why: ") and lines[2].startswith("Report: ")
     assert lines[2].endswith("report.html")
     assert re.fullmatch(r"SHA-256: [0-9a-f]{64}", lines[3])
@@ -233,11 +234,11 @@ def test_report_path_display_and_independent_output(tmp_path, capsys, monkeypatc
     folder = root / "session-verdict" / SID
     report = report_text(folder / "report.html")
     digest = hashlib.sha256((folder / "report.html").read_bytes()).hexdigest()
-    # four lines, and the same four in or out of a session: the verdict, its reason, the page and its hash
+    # five lines, the same in or out of a session: the verdict, its reason, the page, its hash and the version
     why = report.split("\n")[2].removeprefix("**Why:** ")
-    assert out == f"Session verdict: Done\nWhy: {why}\nReport: {folder / 'report.html'}\nSHA-256: {digest}\n"
+    assert out == f"Session verdict: Done\nWhy: {why}\nReport: {folder / 'report.html'}\nSHA-256: {digest}\n{MADE_BY}\n"
     assert why and "\n" not in why
-    assert report.endswith(f"Report format 1 | record: {shown}\n")
+    assert report.endswith(f"Report format 1 | record: {shown}\n{MADE_BY}\n")
     assert "| setup | exit 0 | head " in report and "| test | exit 0, 3 passed | head " in report
     assert "run independently" in report
 
@@ -983,6 +984,7 @@ def test_no_session_html_matches_its_golden_and_ranks_the_changed_files(tmp_path
     golden = Path(__file__).parent / "snapshots" / "no_session.html"
     text = re.sub(r"<div>Report format.*</div>", "<div>Report format</div>", page)
     text = re.sub(r"<div>Session no-s.*?</div>", "<div>Session</div>", text)
+    text = text.replace(f"<div>{MADE_BY}</div>", "<div>Made by Session verdict</div>")
     text = re.sub(r"\b[0-9a-f]{7}\b", "<id>", text)
     assert text == golden.read_text(encoding="utf-8")
 

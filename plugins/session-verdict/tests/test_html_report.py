@@ -12,6 +12,7 @@ from variants import variants
 
 from session_verdict.html_report import render_html
 from session_verdict.model import Level, Mismatch, Verdict
+from session_verdict.report import MADE_BY
 from session_verdict.risk import ReadFirst, Row
 
 SNAP = Path(__file__).parent / "snapshots"
@@ -20,7 +21,10 @@ HOSTILE = "<script>alert(1)</script> \"quoted\" 'single' & \u202eevil\u202c \u20
 
 @pytest.mark.parametrize("n", [1, 2, 3, 4])
 def test_golden_examples_byte_for_byte(n):
-    assert render_html(EXAMPLES[n]) == (SNAP / f"example{n}.html").read_text(encoding="utf-8")
+    page = render_html(EXAMPLES[n])
+    assert page.count(f"<div>{MADE_BY}</div>") == 1
+    page = page.replace(f"<div>{MADE_BY}</div>", "<div>Made by Session verdict</div>")
+    assert page == (SNAP / f"example{n}.html").read_text(encoding="utf-8")
 
 
 def test_same_input_same_bytes():

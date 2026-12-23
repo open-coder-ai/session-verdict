@@ -255,7 +255,8 @@ The shape of the per-repo file and of a `.session-verdict.json` at the base:
 Run `/session-verdict` in the session itself. The model does not start it on its own (`disable-model-invocation`). The
 skill runs `check --in-session`, passing `--agent <name>` for any client but Claude Code (the skill holds the table: one
 name per client, each in `data/agents.json`), under the Bash tool's longest timeout or in the background; it prints the four lines
-(`Session verdict: <verdict>`, `Why: <reason>`, `Report: <path of report.html>` and `SHA-256: <hash of report.html>`).
+(`Session verdict: <verdict>`, `Why: <reason>`, `Report: <path of report.html>` and `SHA-256: <hash of report.html>`),
+and then `Made by Session verdict <version>`. The report's foot ends with the same line.
 The final report judged is the agent's last run of text before the request. The request is the last human turn before the
 call when no work (a run, an edit, a tool or agent call) lies between it and the skill load or the call, whatever it says:
 `/session-verdict` or words ("execute the session verdict and give me the report"), so the agent's one-line preamble is
@@ -1900,7 +1901,7 @@ python3 plugins/session-verdict/scripts/session-verdict check --session "$SID" -
   --base "$BASE" --config-dir "$DEMO/config" --out "$DEMO/out"
 ```
 
-The output is four lines: the verdict, why, the path of the report and its SHA-256. I shortened the demo folder's
+The output is four lines: the verdict, why, the path of the report and its SHA-256, then the line naming the version. I shortened the demo folder's
 real path to `…` by hand in the third line. The temporary folder and the SHA-256 differ on each run (the commit and
 tree ids in the report are in its hash):
 
@@ -1909,6 +1910,7 @@ Session verdict: Done
 Why: The session record backs every final claim; the tests did not run again.
 Report: …/out/report.html
 SHA-256: d007329592c0ffb35bc2f7d2f21e2b943b3e4d72570b52658ce0ac112d09ce43
+Made by Session verdict <version>
 ```
 
 With `--rerun` added to the last command (this needs `pytest`), the demo repo's test runs in a clean copy and the second

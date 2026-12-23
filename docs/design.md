@@ -1186,7 +1186,8 @@ Report schema 1 | record: ~/.local/state/session-verdict/8d3c.../record.json
   `Why: <reason>`, `Report: <path of report.html>` and `SHA-256: <hash of report.html>`. Changed 2026-12-11 (SV-D10):
   the reason is printed, since the skill forbids explaining and a Can't tell was otherwise unexplained; it is the
   decision's reason sentence through the same scrub, redaction and control-character handling as the report's
-  untrusted text.
+  untrusted text. Since 0.2.87 a last line follows them, `Made by Session verdict <version>`; the report's foot ends
+  with the same line, and `record.json` holds the number in `version`.
 - "Needs your attention" holds only items that lower the verdict or are always shown; good work produces none.
 - "Said by" separates the main agent's own claims from relayed ones.
 - No clock times or durations; those go to `run-info.json`.

@@ -29,6 +29,7 @@ sys.path.insert(0, str(HERE.parent / "src"))
 import demo_text
 from gitfix import commit_all, make_repo, sha, write
 
+from session_verdict import __version__
 from session_verdict.cli import check
 
 SRC = HERE.parent / "src" / "session_verdict"
@@ -98,6 +99,8 @@ def _shorten(text: str, tmp: Path, raw: Path | None = None) -> str:
             text = re.sub(start + piece + "*?" + re.escape(name), "\u2026", text, flags=re.IGNORECASE | re.MULTILINE)
         # what follows the dropped folder is a path too; print it with `/` as POSIX does, so the pages are the same bytes
         text = re.sub("\u2026(" + piece + "*)", lambda m: "\u2026" + re.sub(r"\\+", "/", m.group(1)), text)
+    # a release number would make every committed page stale, or red in CI, at each release
+    text = text.replace(f"Made by Session verdict {__version__}", "Made by Session verdict (demo build)")
     for form in (tmp.name, html.escape(tmp.name)):
         if form in text:
             at = text.index(form)

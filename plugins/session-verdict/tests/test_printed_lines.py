@@ -9,6 +9,7 @@ from test_cli import SID, check_main, done_session, isolated, repo_with, state  
 
 from session_verdict.cli import _why_line, check, main
 from session_verdict.model import Verdict
+from session_verdict.report import MADE_BY
 
 SECRET = "ghp_" + "s" * 36
 
@@ -17,12 +18,12 @@ def lines_of(capsys):
     return capsys.readouterr().out.split("\n")[:-1]
 
 
-def test_a_check_prints_four_lines_and_writes_no_markdown_report(tmp_path, capsys):
+def test_a_check_prints_five_lines_and_writes_no_markdown_report(tmp_path, capsys):
     repo = repo_with(tmp_path)
     done_session(tmp_path, repo)
     assert check_main(repo) == 0
     lines = lines_of(capsys)
-    assert [line.split(":")[0] for line in lines] == ["Session verdict", "Why", "Report", "SHA-256"]
+    assert [line.split(":")[0] for line in lines] == ["Session verdict", "Why", "Report", "SHA-256", MADE_BY]
     assert lines[0] == "Session verdict: Done"
     assert lines[2] == f"Report: {state(tmp_path) / 'report.html'}"
     assert lines[3] == "SHA-256: " + hashlib.sha256((state(tmp_path) / "report.html").read_bytes()).hexdigest()
@@ -45,7 +46,7 @@ def test_a_cant_tell_prints_its_reason(tmp_path, capsys):
     lines = lines_of(capsys)
     assert lines[0] == "Session verdict: Can't tell"
     assert lines[1] == "Why: Without the agent's session I can't check what you asked"
-    assert len(lines) == 4
+    assert len(lines) == 5 and lines[4] == MADE_BY
 
 
 def test_check_result_names_the_page_and_its_hash(tmp_path):

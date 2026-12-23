@@ -14,7 +14,7 @@ same walkthrough in Markdown. The styled pages are published on GitHub Pages:
 
 After a coding session, `session-verdict` writes one report that says whether the agent's work was really done: the
 page `report.html` (the styled page in the picture). It prints four lines (five when the session claimed an action: the Actions line): the verdict, why, the report's path and its
-SHA-256. This walkthrough shows one whole report as text and explains every part of it: what it shows, where its
+SHA-256; a last line names the version. This walkthrough shows one whole report as text and explains every part of it: what it shows, where its
 evidence comes from, and what you do with it.
 
 > **This is a fixture, not your session.** It is a small recorded-shape session built for this demo (`partial-rerun-fails`),
@@ -156,7 +156,8 @@ Failed: It ran and did not pass.
 Running tests again runs your project's own code on this computer. Clean-up afterwards may be incomplete.\
 Commands from `.session-verdict.json` in the starting commit.\
 Session e1a1... | project branch main | head 696b191 | tree 7f29c1b | base c178823 (from `--base`) | run independently\
-Report format 1 | record: …/state/session-verdict/e1a1.../record.json
+Report format 1 | record: …/state/session-verdict/e1a1.../record.json\
+Made by Session verdict (demo build)
 
 > **Shows.** The count of earlier claims not judged, a note when the re-run ran, then the session id, branch, head, tree, base and run mode (independently, or in-session), the report schema and the path of the record file. When you give `check` a transcript file, a "Transcript read from the file" line is added. The command also prints the report's SHA-256 beside its path; the hash is not inside the report.
 >
@@ -281,7 +282,7 @@ The agent lists what you asked for, with the test that shows each. The tool trea
 
 **2. Check it from a terminal**
 
-`session-verdict check --session <id> --base <sha>` reads the session and writes one report, the page `report.html`, outside the repo (`record.json` and `run-info.json` are data beside it). `<sha>` is a commit id taken before the session, and only a `--base` you type is independent. Add `--rerun` to run your test commands again in a clean copy; without it nothing is run again, and the report says so. It prints four lines (five when the session claimed an action: the Actions line): the verdict, why, the report's path and its SHA-256. You can pass the path of a transcript file named `<id>.jsonl` instead of an id.
+`session-verdict check --session <id> --base <sha>` reads the session and writes one report, the page `report.html`, outside the repo (`record.json` and `run-info.json` are data beside it). `<sha>` is a commit id taken before the session, and only a `--base` you type is independent. Add `--rerun` to run your test commands again in a clean copy; without it nothing is run again, and the report says so. It prints four lines (five when the session claimed an action: the Actions line): the verdict, why, the report's path and its SHA-256, and a last line names the version. You can pass the path of a transcript file named `<id>.jsonl` instead of an id.
 
 **3. Check from inside the session**
 

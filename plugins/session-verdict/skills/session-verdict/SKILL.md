@@ -108,9 +108,10 @@ cd -- '<repo>' && python3 -I '<base>/../../scripts/session-verdict' check --in-s
 ```
 
 It prints four lines: the verdict, the reason for it (`Why:`), the path of the report, and the SHA-256 of the report
-file. The report is one page, `report.html`; there is no other report file.
+file; and then a last line that names the version that made the report (`Made by Session verdict ...`). The report is
+one page, `report.html`; there is no other report file.
 
-Print those four lines to the user unchanged (and the Actions line too, when the check prints one). The report also lists actions, asks and prohibitions. A broken rule the person typed gives Not done; actions and asks do not change the verdict. Then give the user `report.html`, the file itself, at the path on the
+Print those lines to the user unchanged, the version line with them (and the Actions line too, when the check prints one). The report also lists actions, asks and prohibitions. A broken rule the person typed gives Not done; actions and asks do not change the verdict. Then give the user `report.html`, the file itself, at the path on the
 third line (send or attach the file if your tools allow it; if not, the path is the hand-over). Then stop reporting on
 the result:
 
@@ -133,7 +134,7 @@ This section applies only when the user names another session: a session id, or 
   cd -- '<repo>' && python3 -I '<base>/../../scripts/session-verdict' check --session '<id or path>' <agent>
   ```
 
-  Print the four lines and give the user `report.html`, as under "The check". If the command fails, print its output
+  Print the lines and give the user `report.html`, as under "The check". If the command fails, print its output
   unchanged and say that it failed.
 - **The user says "the previous session" or "the last session" with no id.** Do not guess which one. Run `list` from the
   top of the repo, show the candidates it prints, and ask the user which one to check. Run `check --session` only after

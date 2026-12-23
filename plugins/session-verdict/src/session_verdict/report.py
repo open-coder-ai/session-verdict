@@ -7,6 +7,7 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import __version__
 from .actions import Ledger
 from .asks import Asks
 from .judge import Admitted
@@ -18,6 +19,7 @@ from .text import inline, plain, redact, scrub, short_id, unmark, untrusted
 from .verdict import Decision, claim_text
 
 SCHEMA = 1
+MADE_BY = f"Made by Session verdict {__version__}"  # the report's foot and the last printed line
 _NEXT = json.loads((Path(__file__).with_name("data") / "next.json").read_text(encoding="utf-8"))
 _TEST_GROUPS = tuple(json.loads((Path(__file__).with_name("data") / "scopes.json").read_text(encoding="utf-8"))["words"])
 
@@ -460,7 +462,7 @@ def _footer(outcome: Outcome) -> str:
         run += "\nTests did not run again. Add `--rerun` to run them on a copy of your project."
     source = f"\nSession record read from the file {_value(f.read_from)}." if f.read_from is not None else ""
     head_lines = f"{earlier}{run.lstrip(chr(10))}\n" if run else earlier
-    return f"{head_lines}{facts}{source}\nReport format {SCHEMA} | record: {_value(f.record_path_display)}{f.record_note}"
+    return f"{head_lines}{facts}{source}\nReport format {SCHEMA} | record: {_value(f.record_path_display)}{f.record_note}\n{MADE_BY}"
 
 
 def _chosen(how: str, refused: bool = False, ref: str | None = None, at: str | None = None,

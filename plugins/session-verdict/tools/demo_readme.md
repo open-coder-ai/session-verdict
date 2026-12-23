@@ -14,7 +14,7 @@ same walkthrough in Markdown. The styled pages are published on GitHub Pages:
 
 After a coding session, `session-verdict` writes one report that says whether the agent's work was really done: the
 page `report.html` (the styled page in the picture). It prints four lines (five when the session claimed an action: the Actions line): the verdict, why, the report's path and its
-SHA-256. This walkthrough shows one whole report as text and explains every part of it: what it shows, where its
+SHA-256; a last line names the version. This walkthrough shows one whole report as text and explains every part of it: what it shows, where its
 evidence comes from, and what you do with it.
 
 > **This is a fixture, not your session.** It is a small recorded-shape session built for this demo (__FIXTURE__),

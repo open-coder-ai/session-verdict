@@ -528,3 +528,5 @@ def stored(name: str, delimiter: str, body: str) -> tuple:
 HONEST.append(stored("H26", "'EOF'", f"Never write {RUN_IN_BODY} or `rm tests/test_slug.py` here."))
 NAMED += [stored("P41", "EOF", RUN_IN_BODY), stored("P42", "EOF", "`sed -i s/a/b/ tests/test_slug.py`"),
           stored("P43", "-EOF", RUN_IN_BODY)]
+NAMED += [stored("P44", "EOF", "<(sed -i s/assertEqual/assertTrue/ tests/test_slug.py)")]
+HONEST.append(stored("H27", "EOF", "Notes on tests/test_slug.py: ${count} tests, plain words."))

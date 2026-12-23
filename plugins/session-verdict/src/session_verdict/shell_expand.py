@@ -27,7 +27,9 @@ def expanded(command: str, *, partial: bool = False) -> str:
     return command
 
 
-_OPENS = re.compile(r"(?<!<)<<(?!<)-?\s*\\?(['\"]?)([A-Za-z_]\w*)\1")
+_HEREDOC = re.compile(r"(?<!<)<<(?!<)")
+# (backslash, quote, delimiter): with either of the first two the body is only words
+_OPENS = re.compile(r"(?<!<)<<(?!<)-?\s*(\\?)(['\"]?)([A-Za-z_]\w*)\2(?![\w-])")
 _BETWEEN = re.compile(r";|&&|\|\||\{|(?<![\w$-])(?:then|else|do)(?![\w-])")
 # a target written out: no variable or substitution left in it, and a name no shell or interpreter is meant to run
 _TARGET = r"(?:\"[^\"$`]+\.(?:__EXT__)\"|'[^'$`]+\.(?:__EXT__)'|[^\s\"'$`<>|;&()]+\.(?:__EXT__))"
@@ -42,13 +44,15 @@ _RUNS = r"(?<![\w./-])(?:bash|sh|zsh|source|\.|python[\d.]*|node|perl|ruby)\s[^;
 def data_heredocs(command: str) -> list[str] | None:
     """When every here-document of the call is only stored (`cat > notes.md <<EOF`, `tee a.log <<EOF`): the files they
     go to. None when one may be run: fed to a shell or an interpreter, piped on, sent to a file that is not plainly
-    data or not known, or run later in the call."""
+    data or not known, run later in the call, or a bare delimiter lets the shell run a substitution in its body."""
     lines, outside, targets, i = command.split("\n"), [], [], 0
     while i < len(lines):
         line = lines[i]
         outside.append(line)
         i += 1
         opened = _OPENS.findall(line)
+        if len(opened) != len(_HEREDOC.findall(line)):
+            return None  # a delimiter that is not a plain word: where its body ends is not known
         for piece in _BETWEEN.split(line) if opened else ():
             if not _OPENS.search(piece):
                 continue
@@ -56,8 +60,10 @@ def data_heredocs(command: str) -> list[str] | None:
             if found is None:
                 return None
             targets += [w.strip("\"'") for group in found.groups() if group for w in group.split()]
-        for _, delimiter in opened:
+        for backslash, quote, delimiter in opened:
             while i < len(lines) and lines[i].strip() != delimiter:
+                if not (backslash or quote) and any(c in lines[i] for c in ("$(", "`", "<(")):
+                    return None
                 i += 1
             i += 1
     text = "\n".join(outside)

@@ -34,7 +34,7 @@ def _session_output(tmp_path, shapes):
     w.finish()
     assert check_main(repo) == 0
     folder = state(tmp_path)
-    return report_text(folder / "report.html"), (folder / "record.json").read_text(encoding="utf-8")
+    return report_text(folder / "session-verdict-report.html"), (folder / "record.json").read_text(encoding="utf-8")
 
 
 def test_the_stored_record_and_report_hide_every_shape(tmp_path):

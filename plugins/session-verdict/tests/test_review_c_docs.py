@@ -5,12 +5,12 @@ from review_c import (
     ROOT,
 )
 
-# item 13: the docs say the agent can fake the four printed lines, and how to check the hash of report.html
+# item 13: the docs say the agent can fake the four printed lines, and how to check the hash of session-verdict-report.html
 
 def test_readme_and_skill_say_the_lines_can_be_faked_and_give_the_hash_command():
     for path in (ROOT / "docs" / "reference.md", PLUGIN / "skills" / "session-verdict" / "SKILL.md"):
         text = " ".join(path.read_text(encoding="utf-8").split())
-        assert "sha256sum <path to report.html>" in text and "shasum -a 256 <path to report.html>" in text, path
+        assert "sha256sum <path to session-verdict-report.html>" in text and "shasum -a 256 <path to session-verdict-report.html>" in text, path
         assert "can fake" in text and "four lines" in text, path
 
 

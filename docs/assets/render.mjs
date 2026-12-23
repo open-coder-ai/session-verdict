@@ -115,7 +115,8 @@ const flow = () => {
         out += text(n.x + 42, y, l, { size: 20, weight: 700, fill: C[tones[l]] });
         y += 36;
       } else if (n.id === 'record' && /\.(html|json)$/.test(l)) {
-        out += text(n.x + 16, y, l, { size: 18, mono: true, fill: C.ink }); y += 26;
+        // a long file name is set smaller, so that it stays inside its box
+        out += text(n.x + 16, y, l, { size: l.length > 19 ? 12 : 18, mono: true, fill: C.ink }); y += 26;
       } else { out += text(n.x + 16, y, l, { size: 19, fill: C.soft }); y += 25; }
     }
   }

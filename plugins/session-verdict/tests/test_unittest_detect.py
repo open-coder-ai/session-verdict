@@ -229,7 +229,7 @@ def checked(tmp_path, repo, claim, *extra):
     w.finish()
     out = tmp_path / "state" / "session-verdict" / SID
     assert main(["check", "--session", SID, "--repo", str(repo), "--rerun", *extra]) == 0
-    return report_text(out / "report.html"), json.loads((out / "record.json").read_text(encoding="utf-8"))
+    return report_text(out / "session-verdict-report.html"), json.loads((out / "record.json").read_text(encoding="utf-8"))
 
 
 @pytest.fixture(autouse=True)

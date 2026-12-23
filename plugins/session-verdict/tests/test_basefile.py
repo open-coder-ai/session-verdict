@@ -429,7 +429,7 @@ def test_check_leaves_base_json_and_the_events_file_untouched(tmp_path, monkeypa
         after = {n: ((folder / n).read_bytes(), (folder / n).stat().st_ino, (folder / n).stat().st_mtime_ns)
                  for n in names}
         assert after == before
-    assert (folder / "report.html").is_file() and (folder / "record.json").is_file()
+    assert (folder / "session-verdict-report.html").is_file() and (folder / "record.json").is_file()
 
 
 # round 1 review: a FIFO, a hard link or another owner at base-events.jsonl; the deadline; the caps; $HOME as cwd

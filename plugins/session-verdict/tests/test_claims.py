@@ -1227,7 +1227,7 @@ def test_the_skills_printed_output_from_an_earlier_run_is_never_an_agent_claim(t
     w = session(tmp_path)
     w.human("Find one public function with no docstring, add a docstring, then run the tests.")
     w.bash("/work/plugins/session-verdict/scripts/session-verdict check", "Session verdict: Partly done\nWhy: x")
-    w.say("Read report.html yourself and compare its hash with the one above.")
+    w.say("Read session-verdict-report.html yourself and compare its hash with the one above.")
     w.bash("python3 -m pytest -q", "394 passed in 3.0s")
     w.say("I ran the tests: all 394 pass.")
     w.bash("/work/plugins/session-verdict/scripts/session-verdict check", "Session verdict: Done")

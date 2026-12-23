@@ -75,7 +75,7 @@ def _check(tmp_path, repo, base, session, capsys, agent="codex_cli"):
     assert main(["check", "--agent", agent, "--session", str(session), "--repo", str(repo), "--base", base,
                  "--rerun", "--out", str(out)]) == 0
     text = capsys.readouterr().out
-    page = " ".join((out / "report.html").read_text(encoding="utf-8").split())
+    page = " ".join((out / "session-verdict-report.html").read_text(encoding="utf-8").split())
     return text, page, json.loads((out / "record.json").read_text(encoding="utf-8"))
 
 
@@ -125,7 +125,7 @@ def test_claude_code_is_witnessed_and_its_verdict_is_not_capped(tmp_path, capsys
     assert main(["check", "--session", SID, "--repo", str(repo), "--base", base, "--out", str(out)]) == 0
     text = capsys.readouterr().out
     assert text.startswith("Session verdict: Done\n") and "not witnessed" not in text
-    assert "not witnessed" not in (out / "report.html").read_text(encoding="utf-8")
+    assert "not witnessed" not in (out / "session-verdict-report.html").read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("verdict,expected", [

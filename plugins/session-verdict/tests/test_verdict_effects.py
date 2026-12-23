@@ -240,7 +240,7 @@ def test_the_activity_line_appears_only_with_an_action_row():
 
 
 def test_the_printed_result_has_the_line_only_when_it_is_set(capsys):
-    result = cli.CheckResult(Verdict.DONE, "why", Path("report.html"), Path("record.json"), "abc")
+    result = cli.CheckResult(Verdict.DONE, "why", Path("session-verdict-report.html"), Path("record.json"), "abc")
     assert cli._print_result(result) == 0
     assert len(capsys.readouterr().out.splitlines()) == 4
     cli._print_result(replace(result, activity="Actions: 0 matched, 0 failed, 0 can't tell; Your rules: 0 "

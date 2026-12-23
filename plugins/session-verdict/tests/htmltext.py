@@ -1,4 +1,4 @@
-"""The text of a written report.html, laid out like the Markdown report main used to write, for tests that read what
+"""The text of a written session-verdict-report.html, laid out like the Markdown report main used to write, for tests that read what
 the report says.
 
 The page is read back into the same line layout: `# Session verdict: <verdict>`, `**Why:** <reason>`, a `## <heading>`
@@ -110,5 +110,5 @@ def html_text(page: str) -> str:
 
 
 def report_text(path: Path) -> str:
-    """The text of the report.html file at path."""
+    """The text of the session-verdict-report.html file at path."""
     return html_text(Path(path).read_text(encoding="utf-8"))

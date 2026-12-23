@@ -1,4 +1,4 @@
-"""The report: the example outcomes the tests share, and the rules the page keeps (report.html is the only report)."""
+"""The report: the example outcomes the tests share, and the rules the page keeps (session-verdict-report.html is the only report)."""
 import copy
 import re
 from dataclasses import replace

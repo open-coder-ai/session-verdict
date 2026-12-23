@@ -95,7 +95,7 @@ def test_no_arguments_prints_the_same_verdict_as_check_session_and_exits_for_it(
     assert short["Why"] == full["Why"]
     assert VERDICT_EXIT[Verdict(short["Session verdict"])] == code
     assert short["Session"].startswith(NEW)
-    assert Path(short["Report (HTML)"]).name == "report.html" and Path(short["Report (HTML)"]).is_file()
+    assert Path(short["Report (HTML)"]).name == "session-verdict-report.html" and Path(short["Report (HTML)"]).is_file()
 
 
 def test_a_failing_rerun_never_exits_zero(tmp_path, monkeypatch, capsys):

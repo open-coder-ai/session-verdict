@@ -67,7 +67,7 @@ def checked(tmp_path, repo, *extra, text="All 1 tests pass.", actions=(), sid=SI
     w.finish()
     out = tmp_path / "state" / "session-verdict" / sid
     assert main(["check", "--session", sid, "--repo", str(repo_arg or repo), "--rerun", *extra]) == 0
-    return report_text(out / "report.html"), json.loads((out / "record.json").read_text(encoding="utf-8"))
+    return report_text(out / "session-verdict-report.html"), json.loads((out / "record.json").read_text(encoding="utf-8"))
 
 
 def flat(text) -> str:
@@ -449,18 +449,18 @@ def test_a_second_repo_checked_under_the_same_session_keeps_the_first_report(tmp
     work = {"app.py": "def f():\n    return 2\n", "tests/test_app.py": TEST_APP.replace("assert f() == 1", "assert f() == 2")}
     repo, start = worked(tmp_path, BASE, work)
     checked(tmp_path, repo, "--base", start, text="All tests pass.", writes=work)
-    first = (tmp_path / "state" / "session-verdict" / SID / "report.html").read_bytes()
+    first = (tmp_path / "state" / "session-verdict" / SID / "session-verdict-report.html").read_bytes()
     capsys.readouterr()
     plain = tmp_path / "plain"
     make_repo(plain, {"README.md": "x\n"}, when=WHEN)
     assert main(["check", "--session", SID, "--repo", str(plain)]) == 0
-    second = tmp_path / "state" / "session-verdict" / _report_folder(SID, plain) / "report.html"
+    second = tmp_path / "state" / "session-verdict" / _report_folder(SID, plain) / "session-verdict-report.html"
     assert second.is_file()
-    assert (tmp_path / "state" / "session-verdict" / SID / "report.html").read_bytes() == first
+    assert (tmp_path / "state" / "session-verdict" / SID / "session-verdict-report.html").read_bytes() == first
 
 
 def test_a_real_repo_never_takes_the_not_a_repo_path(tmp_path):
     repo, start = worked(tmp_path, BASE, {"app.py": "def f():\n    return 2\n"})
     _, record = checked(tmp_path, repo, "--base", start, text="All tests pass.")
     assert "not a git repository" not in record["why"]
-    assert (tmp_path / "state" / "session-verdict" / SID / "report.html").exists()
+    assert (tmp_path / "state" / "session-verdict" / SID / "session-verdict-report.html").exists()

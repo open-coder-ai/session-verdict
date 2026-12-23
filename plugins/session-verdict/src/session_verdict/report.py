@@ -1,4 +1,4 @@
-"""What the report shows: the outcome of a run, the Next line, the footer and the cell texts report.html is made of."""
+"""What the report shows: the outcome of a run, the Next line, the footer and the cell texts the page is made of."""
 from __future__ import annotations
 
 import json

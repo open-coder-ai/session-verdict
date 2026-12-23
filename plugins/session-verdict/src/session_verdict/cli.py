@@ -95,6 +95,9 @@ from .verdict import (
 )
 from .verdict import _paths as _shown_paths
 
+# the report's file name, with the tool's name first: other tools write a report.html too
+REPORT_PAGE = "session-verdict-report.html"
+
 # the state folder and the report's session id when no session was read
 NO_SESSION = "no-session"
 NO_SESSION_WHY = "without the agent's session I can't check what you asked"
@@ -115,7 +118,7 @@ class UsageError(Exception):
 
 @dataclass(frozen=True)
 class CheckResult:
-    """What a check wrote: the verdict, its reason, the paths of report.html and record.json, and report.html's SHA-256.
+    """What a check wrote: the verdict, its reason, the paths of the report and record.json, and the report's SHA-256.
 
     why is the decision's reason sentence as the decision wrote it; the printed line cleans it first (_why_line).
     """
@@ -166,7 +169,7 @@ class _Clock:
 def check(*, session_id: str | None, repo: Path, base: str | None, children: dict[str, Path], out_dir: Path | None,
           config: Path, in_session: bool, agent: str = CLAUDE, source: Path | None = None,
           rerun: bool = False, repo_named: bool = False) -> CheckResult:
-    """Judge one session's work in repo and write report.html, record.json and run-info.json outside the repo.
+    """Judge one session's work in repo and write REPORT_PAGE, record.json and run-info.json outside the repo.
 
     Claude Code's transcripts are located and read. A session with no Claude Code transcript but a recording (the
     events.jsonl record-event wrote in its state folder) is judged from that recording. Any other session is the
@@ -296,13 +299,13 @@ def _check_in(root_fd, target, session_id, repo, base, children, session_file, i
     # redirect them
     folder = _open_out(out) if root_fd is None else _open_state(root_fd, *_state_split(target))
     try:
-        _write(folder, "report.html", page)
+        _write(folder, REPORT_PAGE, page)
         _write(folder, "record.json", record)
         clock.lap("write")
         _write(folder, "run-info.json", run_info_json(clock.durations, clock.started).encode("utf-8"))
     finally:
         os.close(folder)
-    return CheckResult(outcome.decision.verdict, outcome.decision.why, out / "report.html", out / "record.json",
+    return CheckResult(outcome.decision.verdict, outcome.decision.why, out / REPORT_PAGE, out / "record.json",
                        hashlib.sha256(page).hexdigest(), activity_line(outcome.ledger, outcome.prohibitions))
 
 

@@ -23,7 +23,7 @@ def in_session(tmp_path, monkeypatch, capsys, repo):
     assert main(["check", "--in-session", "--rerun"]) == 0
     printed = capsys.readouterr().out
     record = json.loads(state(tmp_path).joinpath("record.json").read_text(encoding="utf-8"))
-    return printed, record, " ".join(report_text(state(tmp_path).joinpath("report.html")).split())
+    return printed, record, " ".join(report_text(state(tmp_path).joinpath("session-verdict-report.html")).split())
 
 
 def carry_earlier_id(path, earlier=EARLIER):
@@ -176,7 +176,7 @@ def test_a_typed_commit_id_keeps_run_independently(tmp_path):
     repo, base, _ = work(tmp_path)
     done_session(tmp_path, repo)
     assert main(["check", "--session", SID, "--repo", str(repo), "--base", base, "--rerun"]) == 0
-    text = " ".join(report_text(state(tmp_path).joinpath("report.html")).split())
+    text = " ".join(report_text(state(tmp_path).joinpath("session-verdict-report.html")).split())
     assert f"| base {base[:7]} (from `--base`) | run independently" in text
 
 
@@ -195,7 +195,7 @@ def test_the_no_session_line_carries_the_worktree_and_cleanup_advice(tmp_path, c
     repo = repo_with(tmp_path)
     assert main(["check", "--repo", str(repo), "--base", sha(repo)]) == 0
     capsys.readouterr()
-    report = " ".join(report_text(tmp_path.joinpath("state", "session-verdict", "no-session", "report.html")).split())
+    report = " ".join(report_text(tmp_path.joinpath("state", "session-verdict", "no-session", "session-verdict-report.html")).split())
     line = re.search(r"No session was given, and none was found for this project\..*?Affects: every claim", report).group()
     assert "`--repo <worktree path>`" in line and "session file path" in line
     assert "deletes session files after 30 days" in line and "cleanupPeriodDays" in line

@@ -128,7 +128,7 @@ def with_remote(tmp_path, when=T1):
 
 def report_of(tmp_path):
     """The report the last check wrote."""
-    return report_text(state(tmp_path).joinpath("report.html"))
+    return report_text(state(tmp_path).joinpath("session-verdict-report.html"))
 
 
 def test_the_report_says_how_the_base_was_chosen_by_base(tmp_path):

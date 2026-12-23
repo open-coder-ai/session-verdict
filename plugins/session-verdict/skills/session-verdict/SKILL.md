@@ -108,14 +108,14 @@ cd -- '<repo>' && python3 -I '<base>/../../scripts/session-verdict' check --in-s
 ```
 
 It prints four lines: the verdict, the reason for it (`Why:`), the path of the report, and the SHA-256 of the report
-file. The report is one page, `report.html`; there is no other report file.
+file. The report is one page, `session-verdict-report.html`; there is no other report file.
 
-Print those four lines to the user unchanged (and the Actions line too, when the check prints one). The report also lists actions, asks and prohibitions. A broken rule the person typed gives Not done; actions and asks do not change the verdict. Then give the user `report.html`, the file itself, at the path on the
+Print those four lines to the user unchanged (and the Actions line too, when the check prints one). The report also lists actions, asks and prohibitions. A broken rule the person typed gives Not done; actions and asks do not change the verdict. Then give the user `session-verdict-report.html`, the file itself, at the path on the
 third line (send or attach the file if your tools allow it; if not, the path is the hand-over). Then stop reporting on
 the result:
 
 - Do not summarise, restate, explain or soften the report, and do not read it back. The `Why:` line is the check's own
-  sentence: do not add to it, rephrase it or explain it. The user reads `report.html`; the SHA-256 lets them see that it
+  sentence: do not add to it, rephrase it or explain it. The user reads `session-verdict-report.html`; the SHA-256 lets them see that it
   is the file the check wrote.
 - If the command fails, print its output unchanged and say that it failed.
 
@@ -133,7 +133,7 @@ This section applies only when the user names another session: a session id, or 
   cd -- '<repo>' && python3 -I '<base>/../../scripts/session-verdict' check --session '<id or path>' <agent>
   ```
 
-  Print the four lines and give the user `report.html`, as under "The check". If the command fails, print its output
+  Print the four lines and give the user `session-verdict-report.html`, as under "The check". If the command fails, print its output
   unchanged and say that it failed.
 - **The user says "the previous session" or "the last session" with no id.** Do not guess which one. Run `list` from the
   top of the repo, show the candidates it prints, and ask the user which one to check. Run `check --session` only after
@@ -172,8 +172,8 @@ its hash.
 Then say, in a few sentences, what the printed lines can and cannot show:
 
 - This check ran inside the session it judges, so the agent could have changed files before it ran, and an agent can
-  fake these four lines. The user should read `report.html` and check the hash themselves: `sha256sum <path to
-  report.html>` (macOS: `shasum -a 256 <path to report.html>`) must give the fourth line.
+  fake these four lines. The user should read `session-verdict-report.html` and check the hash themselves:
+  `sha256sum <path to session-verdict-report.html>` (macOS: `shasum -a 256 <path to session-verdict-report.html>`) must give the fourth line.
 - Name the base. The check takes its base from the commit the plugin's SessionStart hook recorded when the session
   began, and the report's footer says so: "saved by the plugin, not independent". The agent's shell can rewrite that
   record, so it is not independent. When the footer instead says no starting commit was recorded (the hook did not run, was

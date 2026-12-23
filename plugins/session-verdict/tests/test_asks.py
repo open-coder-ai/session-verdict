@@ -91,10 +91,10 @@ def scenario(tmp_path, base, work, prompt, asks=None, raw=None, prompts=()):
 
 
 def run_check(repo, start) -> tuple[str, str]:
-    """Check the session; return the text of report.html and the page itself."""
+    """Check the session; return the text of session-verdict-report.html and the page itself."""
     assert main(["check", "--session", SID, "--repo", str(repo), "--base", start, "--rerun"]) == 0
     out = state(repo.parent)
-    return report_text(out / "report.html"), (out / "report.html").read_text(encoding="utf-8")
+    return report_text(out / "session-verdict-report.html"), (out / "session-verdict-report.html").read_text(encoding="utf-8")
 
 
 def rows(report: str) -> list[list[str]]:
@@ -207,7 +207,7 @@ def test_the_section_is_absent_with_no_session(tmp_path):
     make_repo(repo, BILLING_BASE, when=WHEN)
     write(repo, BILLING_WORK)
     assert main(["check", "--repo", str(repo), "--base", sha(repo)]) == 0
-    assert "What you asked" not in report_text(tmp_path / "state" / "session-verdict" / "no-session" / "report.html")
+    assert "What you asked" not in report_text(tmp_path / "state" / "session-verdict" / "no-session" / "session-verdict-report.html")
 
 
 # -- the unit-level rules -------------------------------------------------------------------------------------------
@@ -302,8 +302,8 @@ def run_shaped(repo, start):
     """Check the session; return the rows of the What you asked table, its whole text and the page."""
     sid = sid_of(repo)
     assert main(["check", "--session", sid, "--repo", str(repo), "--base", start, "--rerun"]) == 0
-    page = (repo.parent / "state" / "session-verdict" / sid / "report.html").read_text(encoding="utf-8")
-    text = report_text(repo.parent / "state" / "session-verdict" / sid / "report.html")
+    page = (repo.parent / "state" / "session-verdict" / sid / "session-verdict-report.html").read_text(encoding="utf-8")
+    text = report_text(repo.parent / "state" / "session-verdict" / sid / "session-verdict-report.html")
     return (rows(text) if "## What you asked" in text else []), text, page
 
 

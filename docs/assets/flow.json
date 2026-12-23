@@ -157,7 +157,7 @@
    "h": 192,
    "name": "Report",
    "lines": [
-    "report.html",
+    "session-verdict-report.html",
     "record.json",
     "run-info.json",
     "Its SHA-256",

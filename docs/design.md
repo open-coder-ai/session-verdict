@@ -107,17 +107,17 @@ One script is the authority; it writes the report. Two ways in:
   `--child`, `--out`, `--config-dir` and `list` keep working and are marked "for auditing another session" in `--help`;
   nothing was removed. A terminal run is not independent by itself: only a typed `--base` is.
 - **In session (the way to run it):** the `/session-verdict` skill wraps the same script. The wrapper prints four lines
-  (changed 2026-12-11, SV-D10; was three): the verdict line, the reason, the path of `report.html` and its SHA-256, so a
-  paraphrase can be caught. The skill gives the user `report.html` itself. The
+  (changed 2026-12-11, SV-D10; was three): the verdict line, the reason, the path of `session-verdict-report.html` and its SHA-256, so a
+  paraphrase can be caught. The skill gives the user `session-verdict-report.html` itself. The
   skill tells the agent not to summarise the report. The report records that it was run in-session; the judged agent
   could have changed files before the call. Changed 2026-12-11 (SV-D13e): this is now the documented way to run it,
   with the plugin installed (`/plugin install` first in the README). The skill's last paragraph no longer sends the user
-  to a terminal: it says what the printed lines can and cannot show (the agent can fake them; read `report.html` and
+  to a terminal: it says what the printed lines can and cannot show (the agent can fake them; read `session-verdict-report.html` and
   check the hash) and names the recorded base ("saved by the plugin, not independent"). The footer's "run
   independently" means only that the check ran outside the session; the base carries its own label.
   Changed 2026-12-05 (review, group C): the printed lines can be faked by the judged agent, which can print any
-  verdict, reason, path and hash; the docs say so and give `sha256sum <path to report.html>` (macOS:
-  `shasum -a 256 <path to report.html>`) to compare with the fourth line and the report.
+  verdict, reason, path and hash; the docs say so and give `sha256sum <path to session-verdict-report.html>` (macOS:
+  `shasum -a 256 <path to session-verdict-report.html>`) to compare with the fourth line and the report.
 
 **Finding the session.** Never by modification time. In-session, the id is the running session's
 (`CLAUDE_CODE_SESSION_ID`, confirmed present on 2.1.337). From a terminal, the developer names it. With no id, the
@@ -925,13 +925,13 @@ One line per gap found, with the claims it affects. A gap only moves a claim dow
 
 ### 5.11 Outputs
 
-- **The report** is one page, `report.html`, in a fixed layout, schema-versioned from day one (`Report schema 1`, in
+- **The report** is one page, `session-verdict-report.html`, in a fixed layout, schema-versioned from day one (`Report schema 1`, in
   its footer). The layout below was settled on 2026-12-05 for a Markdown report, `report.md`. Changed 2026-12-11
   (SV-D10): the page is the only report and `report.md` is no longer written; every heading, line and table row
   `report.md` carried is on the page (tests/test_report_parity.py checks each against the `report.md` files main
   wrote). No colour in meaning (levels are words), no emoji, no clock times (ac08). The same order every time; empty
   sections are omitted, except "What I could not see", which always appears.
-- **`report.html`** is one self-contained file with its CSS inline, no script and nothing fetched (a policy meta tag forbids both), the
+- **`session-verdict-report.html`** is one self-contained file with its CSS inline, no script and nothing fetched (a policy meta tag forbids both), the
   levels as tag words, a light page around a dark panel (dark theme by `prefers-color-scheme`), and a side rail
   explaining the evidence levels. Every untrusted value is scrubbed, redacted and HTML-escaped. Its template and
   stylesheet are data files with `__TOKEN__` placeholders. Sections not built yet are left out.
@@ -994,7 +994,7 @@ Levels are written as words in a fixed column, never as symbols: `Checked now`, 
 `Not backed`, `Can't tell`, `Mismatch`. Claim text is quoted, cut at 80 characters with `...`, control characters
 removed, Markdown emphasis marks (`**` and `__`) taken off so the quote shows the words, not the marks.
 
-The examples are the content of the page `report.html` for four outcomes, written out as text in the layout the
+The examples are the content of the page `session-verdict-report.html` for four outcomes, written out as text in the layout the
 Markdown report had (the page's claims section is headed "What the agent said (N)", where `report.md` said "Final
 claims (N)").
 
@@ -1183,7 +1183,7 @@ Report schema 1 | record: ~/.local/state/session-verdict/8d3c.../record.json
 #### Rules the layout keeps
 
 - The verdict comes first. `check` prints four lines, in and out of a session: `Session verdict: <verdict>`,
-  `Why: <reason>`, `Report: <path of report.html>` and `SHA-256: <hash of report.html>`. Changed 2026-12-11 (SV-D10):
+  `Why: <reason>`, `Report: <path of session-verdict-report.html>` and `SHA-256: <hash of session-verdict-report.html>`. Changed 2026-12-11 (SV-D10):
   the reason is printed, since the skill forbids explaining and a Can't tell was otherwise unexplained; it is the
   decision's reason sentence through the same scrub, redaction and control-character handling as the report's
   untrusted text.
@@ -1238,7 +1238,7 @@ Report schema 1 | record: ~/.local/state/session-verdict/8d3c.../record.json
   not stop a judged agent, which runs as the same user, so the rule rests on the link and repo checks, and the
   owner and mode checks guard against another user.
   An explicit `--out` keeps its rules (its real path, refused inside the repo) and is written the same way.
-  Every file name and path shown in `report.html` and every string in `record.json` has invisible, direction-control
+  Every file name and path shown in `session-verdict-report.html` and every string in `record.json` has invisible, direction-control
   characters removed (`scrub`) as well as secrets redacted.
 
 ## 6. Record formats: what was confirmed

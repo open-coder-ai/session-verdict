@@ -72,7 +72,7 @@ def checked(tmp_path, repo, *extra):
     code = main(["check", "--session", SID, "--repo", str(repo), "--rerun", *extra])
     assert code == 0
     record = json.loads((out / "record.json").read_text(encoding="utf-8"))
-    return record["verdict"], report_text(out / "report.html"), record
+    return record["verdict"], report_text(out / "session-verdict-report.html"), record
 
 
 # -- SV-G I1 and SV-CLI I1: a ref named like the typed id ------------------------------------------------------------

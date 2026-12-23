@@ -93,7 +93,7 @@ def test_a_recording_of_another_agent_is_refused_for_a_different_agent_flag(isol
     err = capsys.readouterr().err
     assert err == "session-verdict: the recording for session " + SID + " is cursor's, not codex_cli's; nothing was " \
                   "checked\n"
-    assert not state(isolated, SID).joinpath("report.html").exists()
+    assert not state(isolated, SID).joinpath("session-verdict-report.html").exists()
 
 
 def test_no_recording_for_another_agent_stops_in_one_line(isolated, capsys):
@@ -143,4 +143,4 @@ def test_a_recording_link_is_refused_by_the_reader_and_said_so(isolated, capsys)
     os.symlink(target, folder / "events.jsonl")
     assert main(["check", "--session", SID, "--repo", str(repo), "--base", sha(repo)]) == 0
     assert "The recorded events file was not read: it is a link." in flat(
-        (folder / "report.html").read_text(encoding="utf-8"))
+        (folder / "session-verdict-report.html").read_text(encoding="utf-8"))

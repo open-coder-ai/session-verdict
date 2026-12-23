@@ -66,7 +66,7 @@ class Session:
         main(["check", "--session", SID, "--repo", str(self.repo), *extra])
         state = self.tmp / "state" / "session-verdict" / SID
         record = json.loads((state / "record.json").read_text(encoding="utf-8"))
-        record["page"] = report_text(state / "report.html")
+        record["page"] = report_text(state / "session-verdict-report.html")
         return record
 
 

@@ -18,7 +18,7 @@ import build_demo
 
 @functools.cache
 def partial_page() -> str:
-    """report.html of the `partial` fixture as it is, built by the demo builder."""
+    """session-verdict-report.html of the `partial` fixture as it is, built by the demo builder."""
     fixture, commands, _ = build_demo.SCENARIOS["partial"]
     saved = build_demo.SCENARIOS["partial"]
     build_demo.SCENARIOS["partial"] = (fixture, commands, None)

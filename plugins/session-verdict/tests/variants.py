@@ -2,7 +2,7 @@
 
 Their report.md, as main's renderer wrote it, is kept in tests/parity/variants/<name>.md (written once from main by
 `PYTHONPATH=<main>/src:tests python tests/variants.py <main>/plugins/session-verdict/tests/parity/variants`); the
-parity test checks that report.html keeps every detail of it.
+parity test checks that session-verdict-report.html keeps every detail of it.
 """
 from dataclasses import replace
 

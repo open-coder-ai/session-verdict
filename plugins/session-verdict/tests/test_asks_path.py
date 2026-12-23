@@ -105,7 +105,7 @@ def test_an_asks_json_written_to_that_path_is_read_by_check(tmp_path, capsys, mo
     folder = asks_path(capsys)
     (folder / "asks.json").write_text(json.dumps(ASKS), encoding="utf-8", newline="\n")
     assert main(["check", "--in-session", "--base", start]) == 0
-    assert "retry three times" in report_text(folder / "report.html")
+    assert "retry three times" in report_text(folder / "session-verdict-report.html")
 
 
 def test_asks_path_from_a_subfolder_of_the_repo_names_the_same_folder(tmp_path, capsys, monkeypatch):
@@ -116,7 +116,7 @@ def test_asks_path_from_a_subfolder_of_the_repo_names_the_same_folder(tmp_path, 
     monkeypatch.chdir(repo / "src")
     assert asks_path(capsys) == top
     assert main(["check", "--in-session", "--base", start]) == 0
-    assert (top / "report.html").is_file()
+    assert (top / "session-verdict-report.html").is_file()
 
 
 @posix_only
@@ -195,7 +195,7 @@ def test_windows_asks_path_is_the_localappdata_folder_check_reads_and_it_is_priv
         os.close(root)
     (folder / "asks.json").write_text(json.dumps(ASKS), encoding="utf-8", newline="\n")
     assert main(["check", "--in-session", "--base", start]) == 0
-    assert "retry three times" in report_text(folder / "report.html")
+    assert "retry three times" in report_text(folder / "session-verdict-report.html")
 
 
 @windows_only

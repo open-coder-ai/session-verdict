@@ -117,9 +117,10 @@ def adds_test(hunks: Sequence[Hunk]) -> bool:
         rust = hunk.path.endswith(".rs")
         for line in hunk.added:
             bare = line.strip()
-            if not (_DECLARES.search(line) or rust and _RUST_DECLARES.search(line)):
-                if not in_tests or not any(c.isalnum() for c in bare) or _COMMENT.match(bare) or _IMPORT.match(bare):
-                    continue
+            declares = _DECLARES.search(line) or rust and _RUST_DECLARES.search(line)
+            substance = any(c.isalnum() for c in bare) and not (_COMMENT.match(bare) or _IMPORT.match(bare))
+            if not declares and not (in_tests and substance):
+                continue
             if _shape(bare) not in gone:
                 return True
     return False

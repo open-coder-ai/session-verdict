@@ -85,8 +85,17 @@ class _Judge(_Between, _Exec, _Place, _Clear, _After, _Claimed, _Change, _Holds,
         return Judged(tuple(judgements), self._mismatches(claims.reports, relayed), gaps, self._last_check(),
                       self._as_asked(tuple(self._admitted(a, claims.final_text, judgements)
                                            for a in admissions(claims.final_text)), judgements),
-                      ci_unchecked=tuple(unchecked), touched=frozenset(r.name for r in self.reruns.values()
+                      ci_unchecked=tuple(unchecked), tested_at=self._tested_at(claims), touched=frozenset(r.name for r in self.reruns.values()
                                                           if r.fails_at_base and self._touched(r)))
+
+    def _tested_at(self, claims: Claims) -> int:
+        """The seq of the last passing whole run of the project's tests; -1 when there is none or a final claim is about
+        something else, which such a run does not cover."""
+        if not self.events or any(c.topic not in ("test", "all") for c in claims.final):
+            return -1
+        end = self.events[-1].seq + 1
+        return max((r.event.seq for r in self._runs(self._targets("test"), end)
+                    if not r.narrowed and not r.outside and self._outcome(r, end)[0] == "pass"), default=-1)
 
     def _admitted(self, admission: Admission, report: str = "", judgements: list | tuple = ()) -> Admitted:
         """The admission with what answers it: its topic's configured re-runs passing now, and nothing else. A test the

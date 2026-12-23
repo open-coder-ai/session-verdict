@@ -620,7 +620,7 @@ def _attribution(side: _Side, timeline: Timeline, judged: Judged) -> Attribution
         return Attribution((), (), None, ())
     try:
         return attribute(side.top, timeline, judged.last_check_time, base=side.base.commit,
-                         runners=known_runners(r.name for r in side.reruns),
+                         runners=known_runners(r.name for r in side.reruns), tested_at=judged.tested_at,
                          dirty_at_start=side.base.dirty_at_start, dirty_unknown=side.base.dirty_unknown)
     except UnsafeRepoConfig as exc:
         side.unsafe = exc

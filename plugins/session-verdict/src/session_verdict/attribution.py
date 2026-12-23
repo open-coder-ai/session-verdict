@@ -157,7 +157,7 @@ class _Writer:
 
 def attribute(repo: Path, timeline: Timeline, last_check_time: str | None, *, base: str | None = None,
               runners: tuple[str, ...] | None = None, dirty_at_start: bool = False,
-              dirty_unknown: bool = False) -> Attribution:
+              dirty_unknown: bool = False, tested_at: int = -1) -> Attribution:
     """Find the hunks since the session start that no linked agent's edit or command explains."""
     try:
         top = Path(git(repo, "rev-parse", "--show-toplevel").rstrip("\n"))
@@ -193,6 +193,8 @@ def attribute(repo: Path, timeline: Timeline, last_check_time: str | None, *, ba
     # a file that decides what the check runs or how it is read still counts when changed after the session
     own = {h.path for h in unattributed if not after.touches(h) or defines_check(h.path, runners)}
     late = _late_paths(repo, start, last_check_time, own, clock, opaque, runners)
+    named = _script_named({h.path for h in unattributed}, timeline)
+    late -= _tested_after(named, timeline, root, tested_at)
     touched = {h.path for h in later if _session_touched(h, edits, writes, moves, gone, unindexed, clock, repo)}
     if clock.forged and any(clock.when(c) > clock.real_end for c in clock.commits):
         gaps.append(Gap("commits_may_be_the_sessions", (f"{clock.forged[0].upper()}{clock.forged[1:]}, so a commit made later is not called someone "
@@ -211,18 +213,34 @@ def attribute(repo: Path, timeline: Timeline, last_check_time: str | None, *, ba
                        tuple(sorted({h.path for h in later})), tuple(sorted(touched)),
                        tuple(sorted(_predating(root, unattributed, timeline, dirty_at_start))), bool(opaque),
                        maybe_predating=tuple(sorted(_maybe_predating(root, unattributed, timeline, dirty_unknown))),
-                       named=tuple(sorted(_script_named({h.path for h in unattributed}, timeline))))
+                       named=tuple(sorted(named)))
 
 
-def _script_named(paths: set[str], timeline: Timeline) -> set[str]:
-    """The paths a linked call that runs a Python script names as a quoted string in its own text."""
-    found: set[str] = set()
+def _tested_after(named: dict[str, int], timeline: Timeline, root: str, tested_at: int) -> set[str]:
+    """The named paths whose naming script ran before a passing whole run of the tests, when nothing after that run
+    could have changed them unseen: no inline program and no script but one installed outside the repo."""
     for event in timeline.events:
+        text = event.detail.get("command")
+        if event.seq <= tested_at or event.kind is not Kind.SHELL or not isinstance(text, str):
+            continue
+        for c in parse(text, event.detail.get("cwd") or timeline.cwd or "/"):
+            script = next((w for w in c.argv[1:] if not w.startswith("-")), "")
+            installed = is_absolute(script) and not inside(native_path(script), root) and "-c" not in c.argv
+            if _opaque(c) and not installed:
+                return set()
+    return {path for path, seq in named.items() if seq < tested_at}
+
+
+def _script_named(paths: set[str], timeline: Timeline) -> dict[str, int]:
+    """The paths a linked call that runs a Python script names as a quoted string in its own text, each with the seq of
+    the last such call."""
+    found: dict[str, int] = {}
+    for event in sorted(timeline.events, key=lambda e: e.seq):
         text = event.detail.get("command")
         if event.kind is Kind.SHELL and isinstance(text, str) and _linked(timeline, event) \
                 and any(c.argv and _PYTHON.match(os.path.basename(c.argv[0]))
                         for c in parse(text, event.detail.get("cwd") or timeline.cwd or "/")):
-            found |= {p for p in paths if f'"{p}"' in text or f"'{p}'" in text}
+            found |= {p: event.seq for p in paths if f'"{p}"' in text or f"'{p}'" in text}
     return found
 
 

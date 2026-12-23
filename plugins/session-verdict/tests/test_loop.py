@@ -148,7 +148,7 @@ def test_a_file_a_script_names_is_not_called_changed_outside_the_session(tmp_pat
                    in_session=False, rerun=False)
     gaps = {g["code"]: g["text"] for g in json.loads(result.record_path.read_text(encoding="utf-8"))["gaps"]}
     assert "A script in this session names `tests/test_slug.py`" in gaps["script_named"], gaps
-    assert "unattributed" not in gaps and result.verdict.value != "Done", gaps  # named, and it backs nothing
+    assert "unattributed" not in gaps and result.verdict.value == "Done", gaps  # tested by a run after the script
 
 
 def test_places_are_no_results_and_an_unread_script_between_is_named(tmp_path):
@@ -159,3 +159,28 @@ def test_places_are_no_results_and_an_unread_script_between_is_named(tmp_path):
     assert record["mismatches"] == [], why(record)
     assert verdict == "Done", why(record)
     assert any(g["code"] == "unread_between_runs" for g in record["gaps"]), why(record)
+
+
+SCRIPT = ('python3 - <<\'EOF\'\np = "tests/test_slug.py"\ns = open(p, "rb").read()\n'
+          'def put(f, d):\n    open(f, "wb").write(d)\nput(p, s)\nEOF')
+WRITTEN = [("human", SLUG_ASK), CODE, ("disk", "tests/test_slug.py", a_suite(NINE)), ("sh", SCRIPT, "")]
+
+
+@pytest.mark.parametrize(("after", "affects"), [
+    ([("sh", WHOLE, ran(9))], []),
+    ([("sh", WHOLE, ran(9)), ("sh", "python3 {out}/plugin/record.py", "")], []),
+    ([("sh", WHOLE, ran(9)), ("sh", "python3 fix.py", "")], ["every"]),
+    ([("sh", WHOLE, ran(9)), ("sh", SCRIPT, "")], ["every"]),
+    ([], ["every"]),
+], ids=["tested-after", "installed-script", "own-script", "named-again", "never-tested"])
+def test_a_named_file_tested_afterwards_affects_no_claim(tmp_path, after, affects):
+    loop = Loop(tmp_path, SLUG)
+    for step in [*WRITTEN, *after]:
+        loop.apply(loop.main, step)
+    loop.main.say("All 9 tests pass.")
+    loop.main.finish()
+    result = check(session_id=SID, repo=loop.repo, base=loop.base, children={}, out_dir=None, config=loop.config,
+                   in_session=False, rerun=False)
+    gap = next(g for g in json.loads(result.record_path.read_text(encoding="utf-8"))["gaps"]
+               if g["code"] == "script_named")
+    assert gap["affects"] == affects, gap

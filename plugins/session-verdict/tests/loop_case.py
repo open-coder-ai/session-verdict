@@ -94,6 +94,15 @@ class Loop:
                 self.apply(helper, inner)
             helper.say(self.text(report))
             helper.finish()
+        elif kind == "helper":  # a helper in the background that hands its report back with SubagentHandback
+            description, steps, report = args
+            helper = writer.spawn_subagent(description, description, background=True)
+            for inner in steps:
+                self.apply(helper, inner)
+            helper.handback(self.text(report))
+            helper.finish()
+        elif kind == "compact":
+            writer.compact(args[0])
         elif kind == "commit":
             writer.bash(f"git add -A && git commit -q -m '{args[0]}'", "")
             commit_all(self.repo, args[0], LATER)

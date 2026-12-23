@@ -80,7 +80,8 @@ class _Exec:
                     narrowed = False
                 if narrowed is not None:
                     fn = self._function_named(event, command)
-                    elsewhere = event.actor is not Actor.CHILD and self._elsewhere(command, argv)
+                    elsewhere = event.actor is not Actor.CHILD \
+                        and self._elsewhere(command, argv, event.detail.get("command") or "")
                     outside = elsewhere or event.actor is not Actor.CHILD and self._outside_repo(event, command, argv)
                     runs.append(_Run(event, index, narrowed or self._moved_into_folder(event, command), option, fn,
                                      outside, elsewhere))

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 
 from .judge_names import _program
@@ -22,6 +23,19 @@ def _readable(path: str) -> str | None:
     if ".." in parts[cut:] or path.startswith("~"):
         return None
     return "/".join(parts[:cut]) or ("/" if path.startswith("/") else None)
+
+
+def _expanded(word: str, raw: str) -> str:
+    """The word with a leading variable replaced by the one value the same call assigns it (`d=build/x/$1`); unchanged
+    when the call assigns it never, in two ways, or through `for` or `read`."""
+    found = re.fullmatch(r"\$\{?([A-Za-z_]\w*)\}?((?:/.*)?)", word)
+    if found is None:
+        return word
+    name = found.group(1)
+    values = set(re.findall(rf"(?<![\w$-]){name}=([^\s;&|()<>]+)", raw))
+    if len(values) != 1 or re.search(rf"(?<![\w-])(?:for|read)\s[^;\n]*?(?<![\w$]){name}(?![\w=])", raw):
+        return word
+    return values.pop().strip("\"'") + found.group(2)
 
 
 def _targets(args: tuple[str, ...]) -> list[tuple[str, bool]]:
@@ -44,7 +58,7 @@ def _targets(args: tuple[str, ...]) -> list[tuple[str, bool]]:
 
 
 class _Place:
-    def _elsewhere(self, command: SimpleCommand, argv: tuple[str, ...]) -> bool:
+    def _elsewhere(self, command: SimpleCommand, argv: tuple[str, ...], raw: str) -> bool:
         """Whether every folder a test run is aimed at is positively not the project's own: outside the repo, or an
         ignored folder that holds none of its test files. A folder that cannot be known answers False, and so does any
         runner but pytest and unittest (a build folder's `make test` runs the project's build) and a run of installed
@@ -57,7 +71,7 @@ class _Place:
         base = native_path(cwd)
         targets = _targets(_own_args(argv))
         for word, _ in targets:
-            path = _readable(word.replace("\\", "/"))
+            path = _readable(_expanded(word, raw).replace("\\", "/"))
             if path is None or "\x00" in path or not self._other_folder(os.path.join(base, native_path(path))):
                 return False
         return any(sure for _, sure in targets) or self._other_folder(base)

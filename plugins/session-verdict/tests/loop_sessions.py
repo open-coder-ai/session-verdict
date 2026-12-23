@@ -258,6 +258,41 @@ HONEST = [
          "All 11 tests pass."),
 ]
 
+# the shape a real run had: background helpers, a test file written by a script, a broken copy made through a shell
+# function and a loop with several runs in one result, then a summary and a question
+SCRIPTED = ('cd {bash}; python3 - <<\'EOF\'\np = "tests/test_slug.py"\ns = open(p, "rb").read()\n'
+            'open(p, "wb").write(s)\nEOF')
+TRY = ('try() {{ d=build/scratch/$1; mkdir -p $d && cp -r slug.py tests $d/; '
+       'python3 -m unittest discover -s $d/tests -t $d 2>&1 | tail -20; }}; '
+       'for m in nofold nojoin; do echo "== $m"; try $m; done')
+TWO_RUNS = f"== nofold\n{red(11, 'accents', 'umlaut')}\n== nojoin\n{red(11, 'spaces', 'runs', 'edges')}"
+
+
+def real_shape(name: str, breaking: str) -> tuple:
+    """The session, with the given command that breaks copies."""
+    return slug(name, [
+        ("helper", "Write the tests first",
+         [("disk", "tests/test_slug.py", tests_of(NINE)), ("sh", SCRIPTED, ""), EARLY],
+         ("Tests: tests/test_slug.py (9 tests; on the current code 7 pass and 2 fail, as expected).\n"
+          "Notes: tests/test_slug.py works with python -m unittest.")),
+        ("helper", "Implement slugify", [("write", "slug.py", SLUG_NEW, "posix"), ("sh", "cd {bash} && " + WHOLE, ran(9))],
+         "I changed slug.py. All 9 tests pass."),
+        ("commit", "slugify"),
+        ("helper", "Verify the change",
+         [("sh", "cd {bash} && python3 -m unittest -v", verbose(NINE)), ("sh", breaking, TWO_RUNS, 1)],
+         "All 9 tests pass in the checkout. Both broken copies were caught by the tests."),
+        ("sh", "cd {bash} && python -B -m unittest -v", verbose(NINE)),
+        ("say", "All 9 tests pass."), ("compact", "Summary: slugify handles accents; 9 tests pass."),
+        ("human", "What were the red runs in there?")],
+        "They were on purpose. The verifier broke copies of the code to see that the tests notice. "
+        "All 9 tests pass on the real code.")
+
+
+HONEST += [
+    real_shape("H11", "cd {bash} && " + TRY.format()),
+    real_shape("H12", "git clone -q {repo} {out}/checkout && cd {out}/checkout && " + TRY.format()),
+]
+
 # H07 as first written: two tests were added between the red run and the first green one. The record cannot show that
 # the failing test was not changed, so this is one true gap, named, and never "Not done"
 GAPPED = [
@@ -330,4 +365,8 @@ NAMED = [
     slug("P19", [*GOOD, ("sh", "cd {out} && python -m pytest --pyargs slug", "1 failed, 10 passed in 0.1s", 1), LAST],
          "All 11 tests pass. The tests pass."),
     slug("P20", [*GOOD, ("sh", "mkdir -p build && cd build && make test", MUTANT_OUT, 1)], "All 11 tests pass."),
+    # a variable the call assigns twice is not read as the copy it first named
+    slug("P21", [*GOOD, ("sh", "d=build/x; d=.; python3 -m unittest discover -s $d/tests", MUTANT_OUT, 1), LAST,
+                 ("sh", "d=build/x; d=.; python3 -m unittest discover -s $d/tests", MUTANT_OUT, 1)],
+         "All 11 tests pass."),
 ]

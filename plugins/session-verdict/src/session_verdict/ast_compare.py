@@ -1395,11 +1395,15 @@ def _tests(text: str, roots: frozenset = frozenset(), asked: frozenset = frozens
     return {"tests": found, "file": {k: v for k, v in file_marks.items() if k != "marks"}}
 
 
+_MAX_SAID = 1000  # tests of one side of a file whose checks are read
+
+
 def _say(old: list, new: list) -> None:
     """What each test's checks say, read last and only where it can matter: out of time or memory here, the counts
     read before still stand, and a test left unread is said to be not compared."""
     try:
         reader, memo = _checks_reader(), {}
+        old, new = old[:_MAX_SAID], new[:_MAX_SAID]  # past it a changed test is said to be not compared
         for side in (old, new):
             for _, entry, node, consts, helpers, decorators in side:
                 entry["code"] = reader.code(node, consts, helpers, decorators, memo)

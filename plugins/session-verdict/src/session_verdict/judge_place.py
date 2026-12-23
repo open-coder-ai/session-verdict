@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 from pathlib import Path
 
 from .judge_names import _program
@@ -12,6 +11,7 @@ from .judge_picks import _own_args
 from .model import Kind, Status
 from .shell import SimpleCommand, is_absolute, native_path, runner_topic, same_path
 from .shell import under as below
+from .shell_expand import expanded
 
 _PLACE = json.loads(Path(__file__).with_name("data").joinpath("elsewhere.json").read_text(encoding="utf-8"))
 
@@ -25,17 +25,9 @@ def _readable(path: str) -> str | None:
     return "/".join(parts[:cut]) or ("/" if path.startswith("/") else None)
 
 
-def _expanded(word: str, raw: str) -> str:
-    """The word with a leading variable replaced by the one value the same call assigns it (`d=build/x/$1`); unchanged
-    when the call assigns it never, in two ways, or through `for` or `read`."""
-    found = re.fullmatch(r"\$\{?([A-Za-z_]\w*)\}?((?:/.*)?)", word)
-    if found is None:
-        return word
-    name = found.group(1)
-    values = set(re.findall(rf"(?<![\w$-]){name}=([^\s;&|()<>]+)", raw))
-    if len(values) != 1 or re.search(rf"(?<![\w-])(?:for|read)\s[^;\n]*?(?<![\w$]){name}(?![\w=])", raw):
-        return word
-    return values.pop().strip("\"'") + found.group(2)
+def _value(word: str, raw: str) -> str:
+    """The word as the shell would read it after the call: a variable the call assigns once is its value."""
+    return expanded(f"{raw}\n{word}", partial=True).rsplit("\n", 1)[-1] if "$" in word else word
 
 
 def _targets(args: tuple[str, ...]) -> list[tuple[str, bool]]:
@@ -71,7 +63,7 @@ class _Place:
         base = native_path(cwd)
         targets = _targets(_own_args(argv))
         for word, _ in targets:
-            path = _readable(_expanded(word, raw).replace("\\", "/"))
+            path = _readable(_value(word, raw).replace("\\", "/"))
             if path is None or "\x00" in path or not self._other_folder(os.path.join(base, native_path(path))):
                 return False
         return any(sure for _, sure in targets) or self._other_folder(base)

@@ -9,7 +9,8 @@ from .asked_red import test_file, test_function
 from .command_writes import command_writes
 from .judge_types import _Run
 from .model import Kind, Status
-from .shell import git_subcommand
+from .shell import git_subcommand, parse
+from .shell_expand import data_heredocs, expanded
 from .stale import git_effect
 from .testout import summarize
 
@@ -51,11 +52,14 @@ class _Answered:
                     return True
             elif event.kind is Kind.SHELL:
                 own = event.seq == red.event.seq  # what the red run's own call did before it is not between the two
-                raw = event.detail.get("command") or ""
-                if not own and re.search(r"<<|\s-c\s", raw) and any(
+                raw = expanded(event.detail.get("command") or "")
+                runs_text = re.search(r"\s-c\s", raw) or "<<" in raw and data_heredocs(raw) is None
+                if not own and runs_text and any(
                         re.search(rf"(?<![\w.-]){re.escape(os.path.basename(t))}(?![\w.-])", raw) for t in tests):
                     return True
-                for command in self._commands(event)[red.index + 1 if own else 0:]:
+                for command in parse(raw, event.detail.get("cwd"))[red.index + 1 if own else 0:]:
+                    if command.unresolved_writes:
+                        return True  # a target the call does not say: it may be anything
                     for word in (*command.writes, *command_writes(command.argv, command.cwd, None)):
                         path = self._in_repo(word, command.cwd)
                         if path is not None and not self._source_path(os.path.join(self.root, path)):

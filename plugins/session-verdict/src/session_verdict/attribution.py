@@ -1,6 +1,7 @@
 """Changes in the repo that no linked agent's edit or recorded command explains, and which come after the last check."""
 from __future__ import annotations
 
+import ast
 import fnmatch
 import hashlib
 import json
@@ -40,6 +41,7 @@ from .risk import _TEST_DIRS, is_test
 from .setting import FILE as SETTING_FILE
 from .setting import RESERVED as SETUP
 from .shell import bash_path, git_subcommand, inside, is_absolute, native_path, parse, path_key, under
+from .shell_expand import expanded
 from .stale import git_place
 from .text import inline, untrusted
 from .wrappers import inner_steps
@@ -194,7 +196,7 @@ def attribute(repo: Path, timeline: Timeline, last_check_time: str | None, *, ba
     own = {h.path for h in unattributed if not after.touches(h) or defines_check(h.path, runners)}
     late = _late_paths(repo, start, last_check_time, own, clock, opaque, runners)
     named = _script_named({h.path for h in unattributed}, timeline)
-    late -= _tested_after(named, timeline, root, tested_at)
+    late -= {p for p in _tested_after(named, timeline, root, tested_at) if _kept_tests(repo, start, root, p, runners)}
     touched = {h.path for h in later if _session_touched(h, edits, writes, moves, gone, unindexed, clock, repo)}
     if clock.forged and any(clock.when(c) > clock.real_end for c in clock.commits):
         gaps.append(Gap("commits_may_be_the_sessions", (f"{clock.forged[0].upper()}{clock.forged[1:]}, so a commit made later is not called someone "
@@ -223,12 +225,56 @@ def _tested_after(named: dict[str, int], timeline: Timeline, root: str, tested_a
         text = event.detail.get("command")
         if event.seq <= tested_at or event.kind is not Kind.SHELL or not isinstance(text, str):
             continue
-        for c in parse(text, event.detail.get("cwd") or timeline.cwd or "/"):
+        for c in parse(expanded(text), event.detail.get("cwd") or timeline.cwd or "/"):
             script = next((w for w in c.argv[1:] if not w.startswith("-")), "")
-            installed = is_absolute(script) and not inside(native_path(script), root) and "-c" not in c.argv
-            if _opaque(c) and not installed:
+            if _opaque(c) and not ("-c" not in c.argv and _installed(script, root)):
                 return set()
     return {path for path, seq in named.items() if seq < tested_at}
+
+
+def _kept_tests(repo: Path, start: str, root: str, path: str, runners: tuple[str, ...] | None) -> bool:
+    """Whether a change nobody is seen to have written cannot have weakened a check: an ordinary file, a new test file,
+    or a Python test file where all that stood at the start stands unchanged and only test functions were added. Any
+    other file that says what the check runs is not."""
+    if not (is_test(path) or defines_check(path, runners)):
+        return True
+    if not re.fullmatch(r"test_\w+\.py|\w+_test\.py", os.path.basename(path)):
+        return False
+    before, now = show_file(repo, start, path), _text_strict(root, path)
+    if before is None:
+        return True
+    try:
+        old = _statements(before.decode("utf-8"))
+        new = _statements(now) if now is not None else None
+    except (SyntaxError, UnicodeDecodeError, ValueError, RecursionError, MemoryError):
+        return False
+    if new is None or old - new:
+        return False
+    return all(name.startswith("test_") and name not in {n for _, n, _ in old} for _, name, _ in new - old)
+
+
+def _statements(source: str) -> Counter:
+    """(class, function name or "", syntax) of every statement of a module and of its classes' bodies."""
+    found: Counter = Counter()
+    todo = [("", node) for node in ast.parse(source).body]
+    while todo:
+        owner, node = todo.pop()
+        if isinstance(node, ast.ClassDef):
+            found[(owner, "class", ast.dump(ast.ClassDef(node.name, node.bases, node.keywords, [],
+                                                          node.decorator_list)))] += 1
+            todo += [(node.name, inner) for inner in node.body]
+        else:
+            name = node.name if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) else ""
+            found[(owner, name, ast.dump(node))] += 1
+    return found
+
+
+def _installed(script: str, root: str) -> bool:
+    """Whether a script's path is written out and lies outside the repo, as written and with links followed."""
+    if not is_absolute(script) or "$" in script or "`" in script:
+        return False
+    path = native_path(script)
+    return not inside(os.path.normpath(path), root) and not inside(os.path.realpath(path), os.path.realpath(root))
 
 
 def _script_named(paths: set[str], timeline: Timeline) -> dict[str, int]:

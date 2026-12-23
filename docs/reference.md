@@ -1730,7 +1730,13 @@ purpose.
 - **A red run answered test by test.** When a later whole run of the project names every failed test as passed, each
   of them new since the starting commit or in a file unchanged since it, and the record shows no write between the two
   to anything but code, what else ran in between does not matter. A script the check cannot read there is named under
-  "What I could not see". **Limit:** such a script could have weakened a new test unseen.
+  "What I could not see". A here-document that `cat` or `tee` only stores in a data file (`.md`, `.log`, `.json` and
+  the like) that nothing runs is no script. A variable the same call assigns once, in plain and before its use, is
+  read; any other stays unknown, and a write to an unknown target stops the rule. **Limit:** such a script could have
+  weakened a new test unseen.
+- **A file a script names** is said to be so. It touches no claim when a whole run of the project passed afterwards,
+  nothing unread ran since but scripts installed outside the repo, and, for a test file, every test and line that
+  stood at the start stands unchanged.
 - **A sentence about the method** ("what a passing run can't show", "the tests are able to fail") claims nothing and
   admits nothing. A word inside a path (`/work/`) is no result.
 - **A choice picked in the question tool** is not listed as a request of its own, unless it forbids something. Words

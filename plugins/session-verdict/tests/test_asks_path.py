@@ -59,12 +59,17 @@ def asks_path(capsys) -> Path:
 
 # ---- the skill holds no command substitution ------------------------------------------------------------------------
 
+def whole_skill():
+    """SKILL.md first, then the files its steps say to read."""
+    return "".join(p.read_text(encoding="utf-8") for p in [SKILL, *sorted(SKILL.parent.glob("references/*.md"))])
+
+
 def blocks():
-    return re.findall(r"```\n(.*?)```", SKILL.read_text(encoding="utf-8"), re.DOTALL)
+    return re.findall(r"```\n(.*?)```", whole_skill(), re.DOTALL)
 
 
 def test_the_skill_has_no_dollar_paren_and_no_process_substitution():
-    text = SKILL.read_text(encoding="utf-8")
+    text = whole_skill()
     assert "$(" not in text and "<(" not in text and ">(" not in text
 
 
@@ -75,7 +80,7 @@ def test_no_command_block_of_the_skill_has_a_backtick():
 
 
 def test_the_interpreter_rule_is_python3_then_py_3_then_python_and_no_shell_picks_it():
-    text = " ".join(SKILL.read_text(encoding="utf-8").split())
+    text = " ".join(whole_skill().split())
     assert "`python3`. Use `py -3` in its place when the shell has no `python3`, then `python` when it has no `py`" in text
     assert "sv_py" not in text and "uname" not in text and "rev-parse" not in text
     assert text.count("python3 -I '<base>/../../scripts/session-verdict'") == 4
@@ -105,7 +110,7 @@ def test_an_asks_json_written_to_that_path_is_read_by_check(tmp_path, capsys, mo
     folder = asks_path(capsys)
     (folder / "asks.json").write_text(json.dumps(ASKS), encoding="utf-8", newline="\n")
     assert main(["check", "--in-session", "--base", start]) == 0
-    assert "retry three times" in report_text(folder / "report.html")
+    assert "retry three times" in report_text(folder / "session-verdict-report.html")
 
 
 def test_asks_path_from_a_subfolder_of_the_repo_names_the_same_folder(tmp_path, capsys, monkeypatch):
@@ -116,7 +121,7 @@ def test_asks_path_from_a_subfolder_of_the_repo_names_the_same_folder(tmp_path, 
     monkeypatch.chdir(repo / "src")
     assert asks_path(capsys) == top
     assert main(["check", "--in-session", "--base", start]) == 0
-    assert (top / "report.html").is_file()
+    assert (top / "session-verdict-report.html").is_file()
 
 
 @posix_only
@@ -195,7 +200,7 @@ def test_windows_asks_path_is_the_localappdata_folder_check_reads_and_it_is_priv
         os.close(root)
     (folder / "asks.json").write_text(json.dumps(ASKS), encoding="utf-8", newline="\n")
     assert main(["check", "--in-session", "--base", start]) == 0
-    assert "retry three times" in report_text(folder / "report.html")
+    assert "retry three times" in report_text(folder / "session-verdict-report.html")
 
 
 @windows_only

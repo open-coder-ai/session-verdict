@@ -428,7 +428,7 @@ def _page(tmp_path, capsys, sid, prompt, command):
     w.finish()
     from gitfix import sha  # local: the helper module is a test module of this folder
     assert main(["check", "--session", sid, "--repo", str(repo), "--base", sha(repo)]) == 0
-    return capsys.readouterr().out.splitlines(), (state(tmp_path, sid) / "report.html").read_text(encoding="utf-8")
+    return capsys.readouterr().out.splitlines(), (state(tmp_path, sid) / "session-verdict-report.html").read_text(encoding="utf-8")
 
 
 def test_a_hostile_prompt_and_command_are_escaped_in_the_page(tmp_path, capsys):

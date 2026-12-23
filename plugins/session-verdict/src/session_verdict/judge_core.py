@@ -6,6 +6,8 @@ import dataclasses
 import os
 import re
 
+from .added_tests import EVIDENCE as NO_TEST
+from .added_tests import TOPIC as NEW_TEST
 from .asked_red import asks_red, test_file, test_function
 from .claims import Admission, Claims, admissions, not_english
 from .judge_after import _After
@@ -19,9 +21,9 @@ from .judge_names_answer import _Answered
 from .judge_place import _Place
 from .judge_scope import _covers_admission
 from .judge_target import _Claimed
-from .judge_text import PRE_EXISTING, _quoted_counts, _run_matches
+from .judge_text import PRE_EXISTING, _quoted_counts, _run_matches, _said_by
 from .judge_types import Admitted, Judged, RepoView, _Target
-from .model import Actor, Gap, Kind, Level, RerunResult, Timeline
+from .model import Actor, Gap, Judgement, Kind, Level, RerunResult, Timeline
 from .setting import Setting
 from .shell import TOPICS, SimpleCommand
 from .testout import summarize
@@ -62,6 +64,9 @@ class _Judge(_Between, _Exec, _Place, _Clear, _After, _Claimed, _Change, _Holds,
         judgements, relayed = [], set()
         unchecked = []
         for claim in claims.final:
+            if claim.topic == NEW_TEST:
+                judgements.append(Judgement(claim, Level.NOT_BACKED, NO_TEST, _said_by(None), None, "no new test", ()))
+                continue
             if claim.topic == "ci":
                 if (found := self._ci(claim)) is None:
                     unchecked.append(claim)  # noted in the attention list, never judged

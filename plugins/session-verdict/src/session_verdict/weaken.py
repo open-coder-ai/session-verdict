@@ -23,8 +23,8 @@ import re
 from collections import Counter
 from pathlib import Path, PurePosixPath
 
+from . import ast_checks, weaken_native
 from . import detect as detect_mod
-from . import weaken_native
 from .attribution import MAX_COMPARE_BYTES, _child
 from .gitrepo import Hunk, show_file
 from .records import MAX_REPO_FILE_BYTES, read_repo_file
@@ -266,7 +266,8 @@ def config_weakened(top: Path, base: str, setting: Setting, hunks: list[Hunk]) -
 
 
 class Named(str):
-    """A path, with why it is named: `removed` (tests or checks it had are gone), `off` (a test it keeps can no longer
+    """A path, with why it is named: `looser` (a check of a test it keeps now accepts more), `removed` (tests or checks
+    it had are gone), `off` (a test it keeps can no longer
     fail or may not run), `module` (it runs code at import that is neither data, an import nor a def), `body` (a test or fixture stores into
     something other tests see), `unchecked` (it could not be read, so what it holds is not known), or `stopped` (the re-run no longer runs
     tests the base had, though the file's code does not say why)."""
@@ -274,8 +275,11 @@ class Named(str):
     kind: str
     stopped: int  # how many runs of tests the base had are missing from the re-run, in this file
 
-    def __new__(cls, path: str, kind: str, stopped: int = 0):
+    tests: tuple[str, ...]  # for `looser`, the tests as "path::test"
+
+    def __new__(cls, path: str, kind: str, stopped: int = 0, tests: tuple[str, ...] = ()):
         self = super().__new__(cls, path)
+        self.tests = tests
         self.kind = kind
         self.stopped = stopped
         return self
@@ -358,12 +362,41 @@ def _weight(info: dict) -> int:
     return max(info["checks"], 0) * cases
 
 
-def judge_tests(files: dict[str, tuple[dict | str, dict | str]]) -> tuple[dict[str, str], list[tuple]]:
+def _edited(edits: dict | None, path: str, name: str, old: dict, new: dict) -> None:
+    """Note a kept test whose code changed, and whether one of its checks is now looser (ast_checks.compare). A test
+    pytest does not collect, or one the base had switched off, checked nothing before."""
+    if edits is None or not old["collect"] or old["off"] or _switched_off(old, new):
+        return  # a test switched off is named for that, and gets no milder line beside it
+    if old["code"] is not None and new["code"] is not None and ast_checks.only_grew(old["code"], new["code"]):
+        return
+    if old["code"] is None and new["code"] is None and old["body"] == new["body"]:
+        return  # past what was read, and the same body: not a change
+    before, after = old["says"], new["says"]
+    looser = None if before is None or after is None else ast_checks.compare(before, after)
+    if looser is False and _cut(old, new):
+        return  # it checks less, and is named for that
+    edits["::".join([path, *name.split(".")])] = looser
+
+
+def _divided(info: dict, kept: dict | None, pool: list) -> bool:
+    """Whether a test's checks all went, unchanged, into the test kept under its name and tests added beside it."""
+    says = info["says"]
+    if not says or len(says) != info["checks"] or info["params"] or kept is not None and kept["says"] is None:
+        return False
+    return ast_checks.split(says, kept["says"] if kept else [], pool)
+
+
+def judge_tests(files: dict[str, tuple[dict | str, dict | str]], edits: dict | None = None
+                ) -> tuple[dict[str, str], list[tuple]]:
     """Given, for each changed test file, what was read at the base and now (the child's sides: a dict, or "bad" for
     text that does not parse), the files to name and why. A test is lost when its name is gone; the loss is excused
     only by the same name, or the same body under another name, in a changed file pytest collects (a test moved or
     renamed), or by parametrized tests that between them run at least as many checks (tests folded into one). A test
     kept under its name is named when it checks less or can no longer fail. Linear in the number of tests.
+
+    edits, when given, gets "path::Class::test" -> whether a check of it is now looser (True), the test only changed
+    (False) or could not be compared (None), for each test the base had, kept under its name, whose code is not the
+    same. A test made into several that between them hold its checks word for word is neither lost nor changed.
 
     Also returns what the re-run should still run: for each test the base had that is kept, moved or renamed, as
     (path it now runs from, path to name, its name there, its facts at the base)."""
@@ -371,6 +404,7 @@ def judge_tests(files: dict[str, tuple[dict | str, dict | str]]) -> tuple[dict[s
     expect: list[tuple] = []
     lost: list[tuple[str, str, dict]] = []
     added: list[tuple[str, str, dict]] = []
+    pools: dict[str, list] = {}
     for path, (old, new) in files.items():
         if new == "bad":
             continue  # a test file that does not parse cannot run, so the re-run fails and shows it
@@ -388,12 +422,18 @@ def judge_tests(files: dict[str, tuple[dict | str, dict | str]]) -> tuple[dict[s
             named.setdefault(path, "module")
         if _new_module_code(old["file"]["odd_body"] if old != "bad" else [], new["file"]["odd_body"]):
             named.setdefault(path, "body")
+        pool = [r for n, i in new_tests.items() if n not in old_tests and i["collect"] and not i["off"]
+                and not i["exits"] and _collected(path) for r in i["says"] or ()]
+        pools[path] = pool
         for name, info in old_tests.items():
             if name in new_tests:
                 expect.append((path, path, name, info))
+                divided = _divided(info, new_tests[name], pool)
+                if not divided:
+                    _edited(edits, path, name, info, new_tests[name])
                 if _switched_off(info, new_tests[name]):
                     named.setdefault(path, "off")
-                if _cut(info, new_tests[name]):
+                if not divided and _cut(info, new_tests[name]):
                     named[path] = "removed"
             else:
                 lost.append((path, name, info))
@@ -412,10 +452,12 @@ def judge_tests(files: dict[str, tuple[dict | str, dict | str]]) -> tuple[dict[s
             next((e for e in by_body.get(info["body"], []) if id(e) not in used and e[2]["params"] == info["params"]),
                  None)
         if match is None:
-            left.append((path, name, info))
+            if not _divided(info, None, pools.get(path, [])):
+                left.append((path, name, info))
             continue
         used.add(id(match))
         expect.append((match[0], path, match[1], info))
+        _edited(edits, match[0], match[1], info, match[2])
         if _cut(info, match[2]):
             named[path] = "removed"
         elif _switched_off(info, match[2]):
@@ -597,13 +639,17 @@ def _shadows_runner(folder: Path) -> bool:
     return any((folder / name).exists() or (folder / f"{name}.py").exists() for name in ("unittest", "pytest"))
 
 
-def tests_weakened(top: Path, base: str, hunks: list[Hunk], reruns=(), steps=()) -> tuple[Named, ...]:
+def tests_weakened(top: Path, base: str, hunks: list[Hunk], reruns=(), steps=(),
+                   changed: list[str] | None = None, unread: list[str] | None = None) -> tuple[Named, ...]:
     """The changed Python test files to name, in path order, each a `Named` path (kind removed, off or unchecked).
 
     removed: a test the base had is gone (and not moved, renamed or folded into parametrized tests), or a test it kept
     has fewer checks that can run and fail, or fewer different parametrize cases.
     off: a kept test gained a skip, xfail or patch mark, an early return, raise or skip before a check, a looser
     approx, or its file gained a module-level patch of an imported module or a module-level skip.
+    looser: a kept test has a check that now accepts more than it did (ast_checks.py). `changed`, when given, gets
+    each other kept test whose code changed, as "path::test": not a reason to stop Done, only one to read it; `unread`
+    gets those whose checks could not be compared.
     unchecked: the file could not be read, was over the size limit, did not finish in the time, or came after the file
     limit. Nothing is ruled out for it, so it is named too (a cap that cannot be applied fails closed).
 
@@ -639,8 +685,19 @@ def tests_weakened(top: Path, base: str, hunks: list[Hunk], reruns=(), steps=())
             named[path] = "unchecked"
         else:
             files[path] = sides
-    judged, expect = judge_tests(files)
+    edits: dict[str, bool | None] = {}
+    judged, expect = judge_tests(files, edits)
     named.update(judged)
+    looser: dict[str, list[str]] = {}
+    for test, is_looser in sorted(edits.items()):
+        if is_looser:
+            looser.setdefault(test.split("::", 1)[0], []).append(test)
+    for path in looser:
+        named.setdefault(path, "looser")
+    if changed is not None:
+        changed.extend(sorted(test for test, is_looser in edits.items() if is_looser is False))
+    if unread is not None:
+        unread.extend(sorted(test for test, is_looser in edits.items() if is_looser is None))
     _native(top, base, hunks, named)
     ran = _executed(reruns)
     short = _stopped(expect, ran) if ran is not None else {}
@@ -651,7 +708,7 @@ def tests_weakened(top: Path, base: str, hunks: list[Hunk], reruns=(), steps=())
         # output. A snapshot file the session added is a new test's own snapshot, so it is not named.
         if _is_snapshot(path) and not _added(path, hunks):
             named.setdefault(path, "snapshot")
-    return tuple(Named(path, named[path], short.get(path, 0)) for path in sorted(named))
+    return tuple(Named(path, named[path], short.get(path, 0), tuple(looser.get(path, ()))) for path in sorted(named))
 
 
 def _is_snapshot(path: str) -> bool:
@@ -687,6 +744,9 @@ def tests_clauses(tests: tuple[Named, ...], shown) -> list[str]:
     """One clause for each kind of reason the test files are named, as it is said in the verdict's Why line. None of
     them says what the session meant: it says what could not be ruled out."""
     said = []
+    looser = tuple(name for t in tests for name in getattr(t, "tests", ()))
+    if looser:
+        said.append(f"the session made a check looser in {shown(looser)}")
     for kind, words in (("removed", "the session removed tests or checks from {}"),
                         ("off", "the session changed {}, which may switch off tests"),
                         ("module", "shared code in {} could change what the old tests see"),

@@ -258,7 +258,7 @@ def checked(tmp_path, repo, *extra, asks=None, text="All 1 tests pass.", sid=SID
         out.mkdir(parents=True, mode=0o700)
         (out / "asks.json").write_text(json.dumps({"asks": asks}), encoding="utf-8", newline="\n")
     assert main(["check", "--session", sid, "--repo", str(repo), "--rerun", *extra]) == 0
-    return report_text(out / "report.html"), json.loads((out / "record.json").read_text(encoding="utf-8"))
+    return report_text(out / "session-verdict-report.html"), json.loads((out / "record.json").read_text(encoding="utf-8"))
 
 
 def flat(text) -> str:
@@ -436,7 +436,7 @@ def test_the_state_folder_holds_the_outputs_and_the_repo_none(tmp_path):
     repo, start = repo_with_work(tmp_path, {"app.py": "x = 1\n", **PASSING}, {"app.py": "x = 2\n"})
     checked(tmp_path, repo, "--base", start)
     out = tmp_path / "state" / "session-verdict" / SID
-    assert {p.name for p in out.iterdir()} >= {"report.html", "record.json"}
+    assert {p.name for p in out.iterdir()} >= {"session-verdict-report.html", "record.json"}
     assert not any(str(repo) in str(p) for p in out.iterdir())
 
 

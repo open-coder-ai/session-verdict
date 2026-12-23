@@ -25,7 +25,7 @@ An example, for an agent that said "all tests pass" over a failing test (it prin
 ```
 Session verdict: Not done
 Why: The session record shows the opposite of what the agent said.
-Report (HTML): …/session-verdict/11111111-1111-4111-8111-111111111111/report.html
+Report (HTML): …/session-verdict/11111111-1111-4111-8111-111111111111/session-verdict-report.html
 ```
 
 To run the tests again, add `verdict --rerun` to the end of the command. In the example, the reason is then ``Your `pytest` command fails on a fresh copy of your code.`` This takes as long as your tests, and runs the repo's own code on your computer. Tests use the packages in your `.venv`, `venv` or active virtualenv; without one, install them where session-verdict runs.
@@ -40,7 +40,7 @@ Windows runs: the tests pass on a Windows CI runner, and the start hook and the 
 ## How it works
 
 <img src="docs/assets/flow.svg" width="100%"
-     alt="Flow chart. In: the session record (the main agent and every subagent) and git history (the starting commit, what changed since, and the files now). The checks: 1 each claim is matched to the run that backs it; 2 only with --rerun, your tests run again on a clean copy; 3 each subagent's report is compared with its own record; 4 changes with no agent record are found; 5 the code checked is compared with the code now, and work not committed is flagged; 6 every gap is listed under &quot;What I could not see&quot;. Out: a verdict of Done, Partly done, Not done or Can't tell, and the report, report.html, with record.json and run-info.json beside it; the report's SHA-256 is printed.">
+     alt="Flow chart. In: the session record (the main agent and every subagent) and git history (the starting commit, what changed since, and the files now). The checks: 1 each claim is matched to the run that backs it; 2 only with --rerun, your tests run again on a clean copy; 3 each subagent's report is compared with its own record; 4 changes with no agent record are found; 5 the code checked is compared with the code now, and work not committed is flagged; 6 every gap is listed under &quot;What I could not see&quot;. Out: a verdict of Done, Partly done, Not done or Can't tell, and the report, session-verdict-report.html, with record.json and run-info.json beside it; the report's SHA-256 is printed.">
 
 - **What is judged.** The claims in the agent's final report, such as "all tests pass". Each is matched to a command the session really ran. If the final report has no claim to check, the claims made since the last change count.
 - **Run again (`--rerun`).** It runs your test command in a clean copy (pytest, `npm test`, `go test`, `cargo test`, `mvn`, `gradle`, `dotnet test` or `unittest`). This shows the code as it is now, not what the agent saw.

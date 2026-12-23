@@ -29,7 +29,7 @@ def test_maxrss_is_converted_to_mib_for_both_units():
 
 def first_line(tmp_path):
     """The first line of the last report."""
-    return report_text(state(tmp_path).joinpath("report.html")).splitlines()[0]
+    return report_text(state(tmp_path).joinpath("session-verdict-report.html")).splitlines()[0]
 
 
 def test_lines_that_are_not_objects_are_dropped_and_their_numbers_capped(tmp_path, monkeypatch):
@@ -86,5 +86,5 @@ def test_an_unparseable_line_cap_before_a_correction_stops_the_verdict(tmp_path,
     monkeypatch.setattr(records, "MAX_UNREADABLE", 3)
     assert check_main(repo) == 0
     assert first_line(tmp_path) == "# Session verdict: Can't tell"
-    report = " ".join(report_text(state(tmp_path).joinpath("report.html")).split())
+    report = " ".join(report_text(state(tmp_path).joinpath("session-verdict-report.html")).split())
     assert "the limit of 3 unreadable lines was reached at line" in report

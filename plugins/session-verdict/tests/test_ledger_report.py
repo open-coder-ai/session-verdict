@@ -1,4 +1,4 @@
-"""The ledger section of report.html: shown only when there are claim rows, and nothing else on the page changes."""
+"""The ledger section of session-verdict-report.html: shown only when there are claim rows, and nothing else on the page changes."""
 import re
 from dataclasses import replace
 

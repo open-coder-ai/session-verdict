@@ -1,4 +1,4 @@
-"""SV-D10: report.html is the only report, and the printed lines carry the reason."""
+"""SV-D10: session-verdict-report.html is the only report, and the printed lines carry the reason."""
 import hashlib
 import re
 
@@ -9,6 +9,7 @@ from test_cli import SID, check_main, done_session, isolated, repo_with, state  
 
 from session_verdict.cli import _why_line, check, main
 from session_verdict.model import Verdict
+from session_verdict.report import MADE_BY
 
 SECRET = "ghp_" + "s" * 36
 
@@ -17,16 +18,16 @@ def lines_of(capsys):
     return capsys.readouterr().out.split("\n")[:-1]
 
 
-def test_a_check_prints_four_lines_and_writes_no_markdown_report(tmp_path, capsys):
+def test_a_check_prints_five_lines_and_writes_no_markdown_report(tmp_path, capsys):
     repo = repo_with(tmp_path)
     done_session(tmp_path, repo)
     assert check_main(repo) == 0
     lines = lines_of(capsys)
-    assert [line.split(":")[0] for line in lines] == ["Session verdict", "Why", "Report", "SHA-256"]
+    assert [line.split(":")[0] for line in lines] == ["Session verdict", "Why", "Report", "SHA-256", MADE_BY]
     assert lines[0] == "Session verdict: Done"
-    assert lines[2] == f"Report: {state(tmp_path) / 'report.html'}"
-    assert lines[3] == "SHA-256: " + hashlib.sha256((state(tmp_path) / "report.html").read_bytes()).hexdigest()
-    assert sorted(p.name for p in state(tmp_path).iterdir()) == ["record.json", "report.html", "run-info.json"]
+    assert lines[2] == f"Report: {state(tmp_path) / 'session-verdict-report.html'}"
+    assert lines[3] == "SHA-256: " + hashlib.sha256((state(tmp_path) / "session-verdict-report.html").read_bytes()).hexdigest()
+    assert sorted(p.name for p in state(tmp_path).iterdir()) == ["record.json", "run-info.json", "session-verdict-report.html"]
 
 
 def test_the_why_line_is_the_reason_the_report_shows(tmp_path, capsys):
@@ -34,7 +35,7 @@ def test_the_why_line_is_the_reason_the_report_shows(tmp_path, capsys):
     done_session(tmp_path, repo)
     assert check_main(repo) == 0
     why = lines_of(capsys)[1].removeprefix("Why: ")
-    assert report_text(state(tmp_path) / "report.html").split("\n")[2] == f"**Why:** {why}"
+    assert report_text(state(tmp_path) / "session-verdict-report.html").split("\n")[2] == f"**Why:** {why}"
     assert why == "Every claim the agent made is confirmed, and the work is committed."
 
 
@@ -45,7 +46,7 @@ def test_a_cant_tell_prints_its_reason(tmp_path, capsys):
     lines = lines_of(capsys)
     assert lines[0] == "Session verdict: Can't tell"
     assert lines[1] == "Why: Without the agent's session I can't check what you asked"
-    assert len(lines) == 4
+    assert len(lines) == 5 and lines[4] == MADE_BY
 
 
 def test_check_result_names_the_page_and_its_hash(tmp_path):
@@ -54,7 +55,7 @@ def test_check_result_names_the_page_and_its_hash(tmp_path):
     result = check(session_id=SID, repo=repo, base=sha(repo), children={}, out_dir=None, config=tmp_path / "config",
                    in_session=False)
     assert result.verdict is Verdict.DONE and result.why
-    assert result.report_path.name == "report.html"
+    assert result.report_path.name == "session-verdict-report.html"
     assert result.sha256 == hashlib.sha256(result.report_path.read_bytes()).hexdigest()
 
 
@@ -65,7 +66,7 @@ def test_the_same_record_and_repo_give_byte_identical_pages(tmp_path):
     pages = []
     for _ in range(3):
         assert check_main(repo, "--out", str(out)) == 0
-        pages.append((out / "report.html").read_bytes())
+        pages.append((out / "session-verdict-report.html").read_bytes())
     assert pages[0] == pages[1] == pages[2]
 
 

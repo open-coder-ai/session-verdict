@@ -1,4 +1,4 @@
-"""report.html carries every detail report.md carried (SV-D10).
+"""session-verdict-report.html carries every detail report.md carried (SV-D10).
 
 The expected content is read from report.md files that main's `check` wrote: tests/parity/*.md are the six demo
 pages' report.md as main wrote them, and tests/snapshots/example*.md and no_session.md are main's report.md for the

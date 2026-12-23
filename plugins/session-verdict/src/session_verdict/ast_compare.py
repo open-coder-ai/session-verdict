@@ -1337,8 +1337,23 @@ def fixture_names(text: str, roots: tuple = ()) -> str:
     return json.dumps({"patch": sorted(found), "hand": sorted(hand)})
 
 
+def _checks_reader():
+    """ast_checks.py, loaded by its path: this file is run alone, outside the package."""
+    global _READER
+    if _READER is None:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("checks_for_compare",
+                                                      os.path.join(os.path.dirname(__file__), "ast_checks.py"))
+        _READER = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_READER)
+    return _READER
+
+
+_READER = None
+
+
 def _tests(text: str, roots: frozenset = frozenset(), asked: frozenset = frozenset(),
-           handed: frozenset = frozenset(), guard_ok: bool = False) -> dict | None:
+           handed: frozenset = frozenset(), guard_ok: bool = False, wanted: list | None = None) -> dict | None:
     """The test functions of a text (test*, at the top or in a class) by qualified name, each with its reachable
     checks, its early exits that precede a check, its off marks, its parametrize cases, its loose approx tolerances and
     an id of its body; and the file's own facts. None when the text does not parse."""
@@ -1351,6 +1366,7 @@ def _tests(text: str, roots: frozenset = frozenset(), asked: frozenset = frozens
     module_off, named_off = _switched_by_name(tree)
     patching = {**_patching_fixtures(tree, imported, roots), **dict.fromkeys(asked, 1)}
     found: dict[str, dict] = {}
+    wanted = [] if wanted is None else wanted
     memo: dict[str, tuple[int, int]] = {}
 
     def visit(body, prefix: str, helpers: dict, above: list[ast.expr], collected: bool) -> None:
@@ -1368,13 +1384,38 @@ def _tests(text: str, roots: frozenset = frozenset(), asked: frozenset = frozens
                                   + [ast.dump(d) for d in node.decorator_list if _name(d) in funcs]),
                     "ppatch": _project_patches(node, imported, roots)
                     + sum(patching.get(a.arg, 0) for a in node.args.args + node.args.kwonlyargs),
-                    "params": _params(decorators, consts), "body": _body_id(node)}
+                    "params": _params(decorators, consts), "body": _body_id(node), "says": None, "code": None}
+                wanted.append((prefix + node.name, found[prefix + node.name], node, consts, {**helpers, **methods},
+                               decorators))
             elif isinstance(node, ast.ClassDef):
                 visit(node.body, f"{prefix}{node.name}.", helpers, [*above, *node.decorator_list],
                       collected and _class_collected(node))
 
     visit(tree.body, "", funcs, [], True)
     return {"tests": found, "file": {k: v for k, v in file_marks.items() if k != "marks"}}
+
+
+_MAX_SAID = 1000  # tests of one side of a file whose checks are read
+
+
+def _say(old: list, new: list) -> None:
+    """What each test's checks say, read last and only where it can matter: out of time or memory here, the counts
+    read before still stand, and a test left unread is said to be not compared."""
+    try:
+        reader, memo = _checks_reader(), {}
+        old, new = old[:_MAX_SAID], new[:_MAX_SAID]  # past it a changed test is said to be not compared
+        for side in (old, new):
+            for _, entry, node, consts, helpers, decorators in side:
+                entry["code"] = reader.code(node, consts, helpers, decorators, memo)
+        kept = {name: entry["code"] for name, entry, *_ in old}
+        for side, other in ((old, {name: entry["code"] for name, entry, *_ in new}), (new, kept)):
+            spent = [0]
+            for name, entry, node, consts, helpers, _ in side:
+                if other.get(name) != entry["code"]:
+                    entry["says"] = reader.says(node, consts, helpers, spent)
+    except (_Late, RecursionError, MemoryError, ValueError, TypeError, KeyError, AttributeError, IndexError,
+            SyntaxError, OSError):
+        pass
 
 
 def count_tests(before: str, after: str, roots: tuple = (), asked: tuple = (), handed: tuple = (),
@@ -1384,12 +1425,14 @@ def count_tests(before: str, after: str, roots: tuple = (), asked: tuple = (), h
     caller then does not know what the file holds, and says so)."""
     try:
         known, fixtures, hand = frozenset(roots), frozenset(asked), frozenset(handed)
-        out = {"old": _tests(before, known, fixtures, hand, guard_ok),
-               "new": _tests(after, known, fixtures, hand, guard_ok)}
+        wanted: tuple[list, list] = ([], [])
+        out = {"old": _tests(before, known, fixtures, hand, guard_ok, wanted[0]),
+               "new": _tests(after, known, fixtures, hand, guard_ok, wanted[1])}
     except (RecursionError, MemoryError, _Late):
         return "skip"
     except (SyntaxError, ValueError):
         return "skip"
+    _say(*wanted)
     return json.dumps({k: (v if v is not None else "bad") for k, v in out.items()}, sort_keys=True)
 
 

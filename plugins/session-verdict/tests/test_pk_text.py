@@ -11,7 +11,9 @@ from builders import SessionWriter
 from gitfix import make_repo
 
 PLUGIN = Path(__file__).resolve().parent.parent
-SKILL = (PLUGIN / "skills" / "session-verdict" / "SKILL.md").read_text(encoding="utf-8")
+_DIR = PLUGIN / "skills" / "session-verdict"
+# SKILL.md first, then the files its steps say to read
+SKILL = "".join(p.read_text(encoding="utf-8") for p in [_DIR / "SKILL.md", *sorted(_DIR.glob("references/*.md"))])
 README = (PLUGIN.parent.parent / "docs" / "reference.md").read_text(encoding="utf-8")  # the install section moved here
 BIN = PLUGIN / "scripts" / "session-verdict"
 PATH = os.pathsep.join([str(Path(sys.executable).parent), str(Path(shutil.which("git")).parent)])

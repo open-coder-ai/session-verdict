@@ -13,10 +13,8 @@ SKILL = ROOT / "skills" / "session-verdict" / "SKILL.md"
 
 
 def _rule():
-    """The interpreter rule of SKILL.md, flattened, read from the file so the test checks the text the agent gets."""
-    text = " ".join(SKILL.read_text(encoding="utf-8").split())
-    start = text.index("- the interpreter:")
-    return text[start:text.index("**Quote every path", start)]
+    """The interpreter rule, flattened, read from the file SKILL.md says to read when the script did not start."""
+    return " ".join((SKILL.parent / "references" / "failed-start.md").read_text(encoding="utf-8").split())
 
 
 def test_the_interpreter_rule_names_python3_then_py_3_then_python_in_that_order():
@@ -26,7 +24,8 @@ def test_the_interpreter_rule_names_python3_then_py_3_then_python_in_that_order(
 
 
 def test_the_skill_commands_start_with_the_literal_python3_so_a_rule_can_match_them():
-    commands = [ln.strip() for ln in SKILL.read_text(encoding="utf-8").splitlines()
+    commands = [ln.strip() for path in (SKILL, *SKILL.parent.glob("references/*.md"))
+                for ln in path.read_text(encoding="utf-8").splitlines()
                 if "scripts/session-verdict'" in ln]
     assert len(commands) == 4
     assert all(c.startswith("cd -- '<repo>' && python3 -I '<base>/../../scripts/session-verdict' ") for c in commands)

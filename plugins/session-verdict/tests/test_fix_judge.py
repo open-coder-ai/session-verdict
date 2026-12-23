@@ -9,8 +9,10 @@ from session_verdict import claims, risk
 from session_verdict.stale import git_effect
 
 PASS1 = "1 passed in 0.10s"
-DONE_WHY = "every claim the agent made is confirmed, and the work is committed."
-CI_WHY = ('every test and check claim is confirmed, and the work is committed (1 CI claim not checked).')
+DONE_WHY = ("every claim the agent made is confirmed, and the work is committed. 1 old test was changed: read it "
+            "(`tests/test_app.py::test_a`).")
+CI_WHY = ("every test and check claim is confirmed, and the work is committed (1 CI claim not checked). 1 old test was "
+          "changed: read it (`tests/test_app.py::test_a`).")
 FAIL_ONE = "F.\n1 failed, 1 passed in 0.10s"
 LINT_OK = "All checks passed!"
 

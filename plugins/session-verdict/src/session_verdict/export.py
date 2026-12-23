@@ -5,6 +5,7 @@ import json
 from bisect import bisect_right
 from pathlib import Path
 
+from . import __version__
 from .claims import Claims
 from .model import Claim, Event, Gap, Judgement, Mismatch, RerunResult, Timeline
 from .report import Outcome
@@ -81,6 +82,7 @@ def _record(outcome: Outcome, timeline: Timeline, claims: Claims) -> dict:
     """The record as a dict: every event, every claim, each label and gap, the hashes and the tree; no clock time."""
     return {
         "record_schema": RECORD_SCHEMA,
+        "version": __version__,
         "session_id": outcome.facts.session_id,
         "tree": outcome.facts.tree,
         "head": outcome.facts.head,
@@ -181,6 +183,7 @@ def bounded_record(outcome: Outcome, timeline: Timeline, claims: Claims, cap: in
         return text, keep, len(events)
     names = ["events", "gaps", "claims", "judgements", "reruns", "mismatches"]
     minimal = {"record_schema": record["record_schema"], "verdict": record["verdict"],
+               **{k: record[k] for k in ("version",) if k in record},
                "truncated": {**base, "events_kept": 0, "sections_cut": names, "sections_dropped": _dropped(record),
                              "gaps_total": len(record.get("gaps", [])), "gaps_kept": 0, "gaps_dropped": len(record.get("gaps", []))}}
     return _dump(minimal), 0, len(events)

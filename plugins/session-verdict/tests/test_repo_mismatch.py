@@ -50,7 +50,7 @@ def worked_in(tmp_path, repo, *, commit=True, edit=True, cwd=None) -> Path:
 def check_in(repo, tmp_path) -> tuple[int, str]:
     """An independent check of repo for the session; the exit code and the report."""
     rc = main(["check", "--session", SID, "--repo", str(repo), "--base", sha(repo), "--rerun"])
-    return rc, report_text(state(tmp_path).joinpath("report.html"))
+    return rc, report_text(state(tmp_path).joinpath("session-verdict-report.html"))
 
 
 def test_edits_in_one_repo_checked_in_another_is_cant_tell_with_the_reason(tmp_path):
@@ -159,11 +159,11 @@ def test_in_session_from_the_wrong_folder_is_capped_and_from_the_right_one_is_no
     monkeypatch.chdir(b)
     assert main(["check", "--in-session", "--base", sha(b)]) == 0
     assert capsys.readouterr().out.splitlines()[0] == "Session verdict: Can't tell"
-    assert "run it from there" in flat(report_text(state(tmp_path).joinpath("report.html")))
+    assert "run it from there" in flat(report_text(state(tmp_path).joinpath("session-verdict-report.html")))
     monkeypatch.chdir(a)
     assert main(["check", "--in-session", "--base", sha(a)]) == 0
     # the right repo's report is in its own folder now: a second repo never overwrites the first one's report
-    right = state(tmp_path).parent / _report_folder(SID, a) / "report.html"
+    right = state(tmp_path).parent / _report_folder(SID, a) / "session-verdict-report.html"
     assert "run it from there" not in report_text(right)
 
 

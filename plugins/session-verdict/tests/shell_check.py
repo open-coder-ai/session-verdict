@@ -55,7 +55,7 @@ def check(tmp_path, monkeypatch, steps, text="All tests pass.", prompt="make tes
     folder = tmp_path / "state" / "session-verdict" / SID
     record = json.loads((folder / "record.json").read_text())
     record["_stdout"] = out.getvalue()
-    record["_report"] = "\n".join(p.read_text(errors="replace") for p in sorted(folder.glob("report.*")))
+    record["_report"] = "\n".join(p.read_text(errors="replace") for p in sorted(folder.glob("session-verdict-report.*")))
     return record
 
 

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from . import records, verdict_effects
 from .actions import same_file
+from .added_tests import TOPIC as NEW_TEST
 from .attribution import Attribution
 from .claims import _stateless
 from .commit_rules import CommitWords, commit_words, committed_after, said_committed, summarized
@@ -171,7 +172,8 @@ def decide(*, judged: Judged, attribution: Attribution, reruns: tuple[RerunResul
            prohibitions: Prohibitions | None = None, ask_result: AskResult | None = None,
            cap: str | None = None, rerun_asked: bool = True, uncommitted: tuple[str, ...] = (),
            commit_times: tuple[int, ...] = (), unchanged_files: tuple[str, ...] = (),
-           commit_missing: bool = False, repo_named: bool = False) -> Decision:
+           commit_missing: bool = False, repo_named: bool = False,
+           edited_tests: tuple[str, ...] = (), unread_tests: tuple[str, ...] = ()) -> Decision:
     """The verdict by design 5.8, its why line, the attention items in order, and one line per gap.
 
     The ledger, the prohibitions and the ask result move the verdict only where a flag in data/verdict_effects.json
@@ -202,6 +204,10 @@ def decide(*, judged: Judged, attribution: Attribution, reruns: tuple[RerunResul
         verdict, why = Verdict.PARTLY, f"nothing failed, but {held.text[:1].lower()}{held.text[1:]}"
     if verdict is Verdict.DONE:
         why = _done_lines(why, left, commits)
+        if edited_tests:
+            why = f"{why} {_edited_line(edited_tests)}"
+    if unread_tests:
+        why = f"{why} {_edited_line(unread_tests, ' and not compared')}"
     wrote = _also_wrote(timeline, prohibitions, ledger, commit_times)
     if wrote is not None:
         why = f"{why} {wrote}"
@@ -218,6 +224,16 @@ def decide(*, judged: Judged, attribution: Attribution, reruns: tuple[RerunResul
     attention += tuple(f"**A file you named was not changed.** You asked for a change to `{_plain(p)}`. No change to it "
                        "was found." for p in unchanged_files)
     outside, notes = _file_items(attribution, unread)
+    if edited_tests:
+        item = (f"**Old tests changed.** {_paths(edited_tests)} changed since the start. No check in "
+                f"{'it' if len(edited_tests) == 1 else 'them'} was read as looser. That is not proof: check that the new "
+                "expectation is what you asked for.")
+        attention, notes = (*attention, item), (*notes, item)
+    if unread_tests:
+        item = (f"**Old tests changed.** {_paths(unread_tests)} changed since the start, and what "
+                f"{'it checks' if len(unread_tests) == 1 else 'they check'} could not be compared with before: read the "
+                "change.")
+        attention, notes = (*attention, item), (*notes, item)
     return Decision(verdict, why, attention, lines, tuple(dict.fromkeys(gaps)), outside, notes,
                     tuple(dict.fromkeys(_line(s, claims) for s in seen if s.gap.code in _OUTSIDE_CODES)), wrote or "",
                     commits.mentioned and left)
@@ -296,6 +312,12 @@ def _done_lines(why: str, left: bool, commits: CommitWords) -> str:
         why = why.replace(", and the work is committed", "").replace(", the work is committed, and", ", and")
         why = f"{why} {NOT_COMMITTED_ASKED if commits.ban_seq is not None else NOT_COMMITTED}"
     return why
+
+
+def _edited_line(tests: tuple[str, ...], how: str = "") -> str:
+    """The Why line's sentence over a Done with old tests that changed."""
+    one = len(tests) == 1
+    return f"{len(tests)} old test{' was' if one else 's were'} changed{how}: read {'it' if one else 'them'} ({_paths(tests)})."
 
 
 def _environment_why(verdict: Verdict, why: str, reruns: tuple[RerunResult, ...]) -> str:
@@ -1017,6 +1039,8 @@ def _partly_reason(judgements: tuple[Judgement, ...], reruns: tuple[RerunResult,
     ids = {j.claim.id for j in judgements}
     if any(j.level is Level.CANT_TELL and j.reason == "child record not read" for j in judgements):
         return "a claim depends on a linked session whose record was not read"
+    if any(j.claim.topic == NEW_TEST for j in judgements):
+        return "the final report says a test was added, and the change adds none"
     if levels & {Level.NOT_BACKED, Level.MISMATCH}:
         return "no run backs a final claim"
     if Level.STALE in levels:
@@ -1057,6 +1081,8 @@ def _attention(judged: Judged, reruns: tuple[RerunResult, ...], attribution: Att
     items += [f"**The agent reports a failure:** {claim_text(a.admission.text)}."
               + (" It says this failed before the change too; no second run confirmed that." if a.said_old else "")
               for a in judged.admitted if not a.answered]
+    items += [f"**The report says a test was added, and the change adds none:** {claim_text(j.claim.text)}."
+              for j in judged.judgements if j.claim.topic == NEW_TEST]
     items += [_claimed_over_failed(j) for j in judged.judgements if "claimed_pass_over_failed_run" in j.notes]
     items += [_count_item(j, n.removeprefix(_SHORT_COUNT)) for j in judged.judgements for n in j.notes
               if n.startswith(_SHORT_COUNT)]

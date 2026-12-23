@@ -240,13 +240,13 @@ def test_the_activity_line_appears_only_with_an_action_row():
 
 
 def test_the_printed_result_has_the_line_only_when_it_is_set(capsys):
-    result = cli.CheckResult(Verdict.DONE, "why", Path("report.html"), Path("record.json"), "abc")
+    result = cli.CheckResult(Verdict.DONE, "why", Path("session-verdict-report.html"), Path("record.json"), "abc")
     assert cli._print_result(result) == 0
-    assert len(capsys.readouterr().out.splitlines()) == 4
+    assert len(capsys.readouterr().out.splitlines()) == 5  # the last names the version
     cli._print_result(replace(result, activity="Actions: 0 matched, 0 failed, 0 can't tell; Your rules: 0 "
                                                "recognised, 0 broken, 0 not recognised"))
     lines = capsys.readouterr().out.splitlines()
-    assert len(lines) == 5 and lines[2].startswith("Actions: ")
+    assert len(lines) == 6 and lines[2].startswith("Actions: ")
 
 
 # --- the asks patterns moved to asks.json, unchanged

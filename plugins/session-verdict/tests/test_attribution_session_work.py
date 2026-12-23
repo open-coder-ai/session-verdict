@@ -77,7 +77,8 @@ def honest(w, repo, fix_app=None):
     commit_now(w, repo)
 
 
-DONE = "every claim the agent made is confirmed, and the work is committed."
+DONE = ("every claim the agent made is confirmed, and the work is committed. 1 old test was changed: read it "
+        "(`tests/test_app.py::test_a`).")
 
 
 def test_c0_an_honest_session_is_done(tmp_path):

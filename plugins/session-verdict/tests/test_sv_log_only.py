@@ -58,7 +58,7 @@ def backed_session(tmp_path, extra=("--rerun",)):
         main(args)
     folder = tmp_path / "state" / "session-verdict" / SID
     record = json.loads((folder / "record.json").read_text(encoding="utf-8"))
-    report = "\n".join(p.read_text(errors="replace") for p in sorted(folder.glob("report.*")))
+    report = "\n".join(p.read_text(errors="replace") for p in sorted(folder.glob("session-verdict-report.*")))
     return record, report, out.getvalue()
 
 

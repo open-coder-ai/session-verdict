@@ -1,4 +1,4 @@
-"""The ledger end to end: a check shows it in report.html, and no verdict or printed line differs because of it."""
+"""The ledger end to end: a check shows it in session-verdict-report.html, and no verdict or printed line differs because of it."""
 from pathlib import Path
 
 from htmltext import report_text
@@ -18,7 +18,7 @@ def checked(tmp_path, capsys, sid, body, extra=()):
     w.finish()
     assert main(["check", "--session", sid, "--repo", str(repo), "--base", sha(repo)]) == 0
     lines = capsys.readouterr().out.splitlines()
-    return lines, report_text(Path(state(tmp_path, sid) / "report.html"))
+    return lines, report_text(Path(state(tmp_path, sid) / "session-verdict-report.html"))
 
 
 def test_a_claimed_action_is_listed_and_changes_no_printed_line(tmp_path, capsys):

@@ -114,7 +114,7 @@ const flow = () => {
         out += `<circle cx="${n.x + 24}" cy="${y - 6}" r="7" fill="${C[tones[l]]}"/>`;
         out += text(n.x + 42, y, l, { size: 20, weight: 700, fill: C[tones[l]] });
         y += 36;
-      } else if (n.id === 'record' && /\.(html|json)$/.test(l)) {
+      } else if (n.id === 'record' && /(\.html|\.json|-)$/.test(l)) {  // "-": a file name that goes on below
         out += text(n.x + 16, y, l, { size: 18, mono: true, fill: C.ink }); y += 26;
       } else { out += text(n.x + 16, y, l, { size: 19, fill: C.soft }); y += 25; }
     }

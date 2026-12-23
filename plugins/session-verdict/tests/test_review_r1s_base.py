@@ -34,7 +34,7 @@ def check_report(tmp_path, work):
     """Run a default-base check of work and return its report."""
     done_session(tmp_path, work)
     assert main(["check", "--session", SID, "--repo", str(work)]) == 0
-    return report_text(state(tmp_path).joinpath("report.html"))
+    return report_text(state(tmp_path).joinpath("session-verdict-report.html"))
 
 
 def test_update_ref_then_reflog_delete_of_the_base_ref_reads_no_setting_runs_nothing_and_gives_partly_done(tmp_path):

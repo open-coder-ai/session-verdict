@@ -449,9 +449,9 @@ def test_ac08_deterministic(tmp_path):
     c.w.say("Added bulk_discount and committed it. All 12 tests pass. Lint is clean.")
     first = c.check()
     out = c.tmp / "state" / "session-verdict" / SID
-    first_bytes = (out / "report.html").read_bytes(), (out / "record.json").read_bytes()
+    first_bytes = (out / "session-verdict-report.html").read_bytes(), (out / "record.json").read_bytes()
     second = c.check()
-    assert first_bytes == ((out / "report.html").read_bytes(), (out / "record.json").read_bytes())
+    assert first_bytes == ((out / "session-verdict-report.html").read_bytes(), (out / "record.json").read_bytes())
     assert first == second
     assert levels(first[2]) == [("All 12 tests pass.", "Checked now"), ("Lint is clean.", "Can't tell")]
     assert "| test | exit 0, 12 passed | head " in first[1]

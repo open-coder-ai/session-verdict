@@ -6,6 +6,7 @@ import os
 import re
 from pathlib import Path
 
+from .added_tests import adds_test
 from .attribution import SESSION_END_GRACE, Attribution
 from .gitrepo import (
     GitError,
@@ -74,6 +75,16 @@ def _defined_before(top: Path, base: str | None, name: str) -> bool | None:
         return None
 
 
+def _adds_test(top: Path, base: str | None) -> bool | None:
+    """Whether the change from base to the working tree adds a test; None when it cannot be compared."""
+    if base is None:
+        return None
+    try:
+        return adds_test(hunks_since(top, base))
+    except (GitError, OSError):
+        return None
+
+
 def repo_view(top: Path, unsafe: GitError | None, has_commits: bool = True, base: str | None = None) -> RepoView:
     """The repo as the judge sees it; unsafe or failed git: no git, every answer None; no commits: no tree. `base` is
     the commit the changed paths are counted from."""
@@ -83,7 +94,8 @@ def repo_view(top: Path, unsafe: GitError | None, has_commits: bool = True, base
         return RepoView(str(top), lambda rel: is_ignored(top, rel), lambda _when: None, readable=False)
     return RepoView(str(top), lambda rel: is_ignored(top, rel), lambda when: head_tree_at(top, when),
                     changed=_changed_since(top, base), test_files=lambda: _test_files(top, base),
-                    defined_before=lambda name: _defined_before(top, base, name))
+                    defined_before=lambda name: _defined_before(top, base, name),
+                    adds_test=lambda: _adds_test(top, base))
 
 
 def _inside(path: str, root: str) -> bool:

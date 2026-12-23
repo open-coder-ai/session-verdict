@@ -5,13 +5,14 @@ from pathlib import Path
 
 from test_report import EXAMPLES, SECRET, claims, timeline
 
+from session_verdict import __version__
 from session_verdict.claims import Claims
 from session_verdict.export import record_json, run_info_json
 from session_verdict.model import Claim, Gap, Mismatch
 
 SNAP = Path(__file__).parent / "snapshots"
 KEYS = {"record_schema", "session_id", "tree", "head", "transcript_hashes", "events", "claims", "judgements", "reruns",
-        "commands_from", "gaps", "mismatches", "verdict", "why"}
+        "commands_from", "gaps", "mismatches", "verdict", "why", "version"}
 GAP = Gap("child_unreachable", "Linked session 01KX...: asked \"run the deploy dry-run\".", ("c2",), "export it",
           "child:session_01KXABCD")
 
@@ -31,7 +32,10 @@ def all_claims(o):
 
 def test_record_snapshot():
     o = outcome()
-    assert record_json(o, timeline(o), all_claims(o)) == (SNAP / "record1.json").read_text(encoding="utf-8")
+    text = record_json(o, timeline(o), all_claims(o))
+    number = f'"version": "{__version__}"'
+    assert text.count(number) == 1  # the golden file holds no number, so a release does not turn it red
+    assert text.replace(number, '"version": ""') == (SNAP / "record1.json").read_text(encoding="utf-8")
 
 
 def test_record_shape():

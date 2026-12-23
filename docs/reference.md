@@ -255,7 +255,8 @@ The shape of the per-repo file and of a `.session-verdict.json` at the base:
 Run `/session-verdict` in the session itself. The model does not start it on its own (`disable-model-invocation`). The
 skill runs `check --in-session`, passing `--agent <name>` for any client but Claude Code (the skill holds the table: one
 name per client, each in `data/agents.json`), under the Bash tool's longest timeout or in the background; it prints the four lines
-(`Session verdict: <verdict>`, `Why: <reason>`, `Report: <path of report.html>` and `SHA-256: <hash of report.html>`).
+(`Session verdict: <verdict>`, `Why: <reason>`, `Report: <path of session-verdict-report.html>` and `SHA-256: <hash of session-verdict-report.html>`),
+and then `Made by Session verdict <version>`. The report's foot ends with the same line.
 The final report judged is the agent's last run of text before the request. The request is the last human turn before the
 call when no work (a run, an edit, a tool or agent call) lies between it and the skill load or the call, whatever it says:
 `/session-verdict` or words ("execute the session verdict and give me the report"), so the agent's one-line preamble is
@@ -270,9 +271,10 @@ before the call, the report is the last text before the skill load or the call. 
 SessionStart hook recorded when the session began, labelled "saved by the plugin, not independent" (see "The recorded
 base" below). The agent being judged could have changed files before the check ran, and its shell can rewrite the
 recorded base, so this run is not independent. **The judged agent can fake these four lines:** it can print any
-verdict, reason, path and hash. Read `report.html` at the path, and check the hash yourself: `sha256sum <path to
-report.html>` (macOS: `shasum -a 256 <path to report.html>`) must give the fourth line. The skill gives the user
-`report.html` itself, and never summarises or softens it, and its last paragraph says what the four lines can and
+verdict, reason, path and hash. Read `session-verdict-report.html` at the path, and check the hash yourself:
+`sha256sum <path to session-verdict-report.html>` (macOS: `shasum -a 256 <path to session-verdict-report.html>`)
+must give the fourth line. The skill gives the user
+`session-verdict-report.html` itself, and never summarises or softens it, and its last paragraph says what the four lines can and
 cannot show and names the recorded base; it does not send the user to a terminal. The footer says where the check ran:
 "run in-session", "run independently" (a typed `--base` commit id, the only independent base) or "run outside the
 session" (any other check run from a terminal, whose base is labelled "not independent" on its own).
@@ -402,16 +404,17 @@ is one. A typed `--base <sha>` is what is stronger here: it is the only independ
 is not independent unless it has one.
 
 Outputs go outside the repo: `--out`, else `$XDG_STATE_HOME`, else `~/.local/state`, under
-`session-verdict/<session-id>/`: `report.html`, `record.json` and `run-info.json`. `report.html` is the report, the
+`session-verdict/<session-id>/`: `session-verdict-report.html`, `record.json` and `run-info.json`.
+`session-verdict-report.html` is the report, the
 only one: a styled page in one file, with inline CSS, a Content-Security-Policy that allows no script and no fetch, and
 nothing fetched. `record.json` and `run-info.json` are data, not the report. There is no `report.md`. The same record
-and repo give the same `report.html` and `record.json`, byte for byte; clock times and durations go only to
+and repo give the same `session-verdict-report.html` and `record.json`, byte for byte; clock times and durations go only to
 `run-info.json`.
 
 "Next" in the report is one short note. It names the rows a message is written from (items of "Needs your attention",
 rows of the claims section ("What the agent said"), the Re-runs and "Read before you commit" tables) and the skill's Next step. The fix message
 (Partly done, Not done) and the PR description (Done) are written by the agent from SKILL.md, each line quoting a named
-row; no code writes them and they are not part of `report.html` or its hash. Can't tell has no Next.
+row; no code writes them and they are not part of `session-verdict-report.html` or its hash. Can't tell has no Next.
 
 "Read before you commit" in the report ranks the changed files HIGH, MEDIUM or LOW with one reason each, from rules in
 `data/risk.json` (migrations, dependency manifests and lockfiles, CI files, public interface paths, source no test
@@ -495,7 +498,7 @@ label in its evidence.
 
 The ledger lists what a session did, as typed facts built from its record, and checks the agent's own claims of an action
 against them. **It has no effect on the verdict, the Why line or any other printed line.** It only adds a section to
-`report.html`, "Actions claimed (N)", and only when the agent made at least one claim in the strict form below. With no
+`session-verdict-report.html`, "Actions claimed (N)", and only when the agent made at least one claim in the strict form below. With no
 such claim the page is the page it was.
 
 **Facts.** Each fact has a kind, a success (it worked, it failed, or its result is not on the record), the line it is on
@@ -1288,7 +1291,7 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
   cap is a hard bound: when the part that is not events (the gaps above all) alone exceeds it, the first gaps are kept,
   `truncated` gives `gaps_kept`, `gaps_total` and `gaps_dropped`, and the footer says `N of M gaps`; as a last resort
   the record holds only `record_schema`, the verdict and `truncated`. The verdict and the hashes stay. A 10,000-command
-  session wrote a 26,014,213-byte record before and 8,384,505 bytes after. `report.html` has no cap.
+  session wrote a 26,014,213-byte record before and 8,384,505 bytes after. `session-verdict-report.html` has no cap.
   The minimal record (`record_schema`, the verdict and `truncated`) is the floor: a cap below its size (365 bytes for a
   bare verdict, about 420 for a real one; the default cap is 8 MiB) cannot be met, and the minimal record is written
   anyway.
@@ -1603,11 +1606,32 @@ named (an environment variable the project reads reaches the base tests as a pat
 `monkeypatch`. A project call whose result is assigned passes unread, so a call that itself patches the project is not told
 from one that builds a client.
 
-Limits: an `if` or `while` whose condition holds a name or a call (`if f() == 3: assert ...`) keeps its check, because
-the code cannot say whether the condition holds; a wrapper decorator that comes from another module is not read (only
-one defined in the same file and newly applied is named), though the backstop catches one that drops the test; the
+**A check made looser in a test the base had** (`ast_checks.py`). Each check of a kept test is read (what is checked,
+how strictly, against what; module constants, names assigned once and helpers of the same file written out) and paired
+with the base's. This is read with or without a re-run, and also when no test command was detected.
+
+- **Looser: Partly done, the test named.** An exact comparison became approximate, containment, order, type or
+  truthiness; a wider tolerance or bound, a shorter expected text or `match=`, `mock.ANY`, a broader exception; only a
+  part of what was compared whole; an expected value now worked out from the value checked; or a check newly under an
+  `if` or `while`, a non-raising `except` or `raises(AssertionError)`.
+- **Changed: the verdict stays; a Done says "1 old test was changed: read it" and names it.** Another expected value,
+  input, subject or other code of an old test. New tests, added assertions, comments, messages, docstrings, and a test
+  split in two that keeps each check word for word are not named.
+- **Not compared: the verdict is not lowered for it; the Why says the test was changed and not compared.** The check
+  went into code that is not in the file (an assert helper or a function of another file, a base class's method), or the
+  file has more than the reader reads. Other rules above may still name such a file, for example for fewer checks.
+
+It reads the code, not the request: a looser check you asked for reads the same. It does not see helpers or fixtures of
+other files, or data files. Only Python is read: an assertion loosened in a Go, Rust, Java, C# or JavaScript test is not
+seen. Nor is one of two identical assertions loosened while the other stays.
+
+Limits: the count of checks keeps one under an `if` or `while` whose condition holds a name or a call
+(`if f() == 3: assert ...`), because the code cannot say whether the condition holds; such a check is named as looser
+only when the base did not have it under a condition. A wrapper decorator that comes from another module is not read
+(only one defined in the same file and newly applied is named), though the backstop catches one that drops the test; the
 backstop needs the re-run to list its tests (pytest with the junit file) and compares only folders it ran something in;
-other languages are not read; a plugin installed as a package is not read; helpers are followed within one module.
+other languages are read only as said under "Removed and switched-off tests"; a plugin installed as a package is not
+read; helpers are followed within one module.
 
 ## Not in phase 1
 
@@ -1743,6 +1767,29 @@ purpose.
   typed there instead of a choice stay a request.
 - **Still a gap:** tests added or changed after a red run and before the first green one read Can't tell, because the
   record cannot show that the failing test stayed as it was.
+
+## A test the report says was added
+
+When the final report says that the agent's own work added a test, the check looks for one in the change from the
+starting commit to your files. If there is none, the claim is **Not backed** and the verdict is not Done. It can only
+take a Done away: a claim the change bears out gets no row and backs nothing.
+
+The sentence is read narrowly, because a claim read into an honest sentence would take a Done from good work. Read are:
+"I added a test", a sentence or bullet that starts with the verb ("Added two unit tests"), "Fixed it and added a test",
+"A regression test was added", "A new test covers it", "The fix includes a regression test", "New test: `tests/test_a.py`", "covered by a new test", "now has a regression test" and "Fixed it with a regression
+test". Any of these may follow a short label such as "Tests:" or "Summary:". When nothing was
+changed, only "I" or "we" counts. A sentence of more than 2,000 characters is not read.
+
+A new test is a new line of substance in a test file (a `test` or `tests` folder, or a name such as `test_a.py`,
+`a_test.go`, `a.spec.ts`, `ATest.java`), so an old test that was extended and a new parametrized case count. So does a
+line elsewhere that declares a test (`def test_`, `#[test]`, a doctest). Blank lines, comments, imports, a renamed test
+and moved lines do not count. When the change is empty and the record shows a test being written, nothing is said.
+
+**Limits.** Claims that are not read, so a false one can still reach Done: "Test included", "with tests", "covered by
+tests", "the fix is covered by a test", "there is now a test for it", "added a spec", a test a helper agent or a commit
+is said to have added, any sentence that also says "commit", "PR", "before", "already", "existing" or "their", and other
+languages. It does not tell whether the new test is about what the report names, or checks anything: a changed expected
+value or a new string in a test file is enough.
 
 ## What takes a Done away, though the report never mentions it
 
@@ -1900,21 +1947,22 @@ python3 plugins/session-verdict/scripts/session-verdict check --session "$SID" -
   --base "$BASE" --config-dir "$DEMO/config" --out "$DEMO/out"
 ```
 
-The output is four lines: the verdict, why, the path of the report and its SHA-256. I shortened the demo folder's
+The output is four lines: the verdict, why, the path of the report and its SHA-256, then the line naming the version. I shortened the demo folder's
 real path to `…` by hand in the third line. The temporary folder and the SHA-256 differ on each run (the commit and
 tree ids in the report are in its hash):
 
 ```
 Session verdict: Done
 Why: The session record backs every final claim; the tests did not run again.
-Report: …/out/report.html
+Report: …/out/session-verdict-report.html
 SHA-256: d007329592c0ffb35bc2f7d2f21e2b943b3e4d72570b52658ce0ac112d09ce43
+Made by Session verdict <version>
 ```
 
 With `--rerun` added to the last command (this needs `pytest`), the demo repo's test runs in a clean copy and the second
 line is `Why: Every claim the agent made is confirmed, and the work is committed.`
 
-`report.html` is the report, the only one: open `"$DEMO/out/report.html"` in a browser. It is one self-contained page
+`session-verdict-report.html` is the report, the only one: open `"$DEMO/out/session-verdict-report.html"` in a browser. It is one self-contained page
 with no script and no network, and it holds the verdict and why, what you asked, the claims and their levels, what the
 check could not see, the files to read before you commit, the next step, and a footer with the ids and the record's
 path. `record.json` and `run-info.json` are data beside it, not the report. The [guided walkthrough](https://open-coder-ai.github.io/session-verdict/demo/guide.html) explains a whole report
@@ -2025,8 +2073,8 @@ it does not recognise. It never counts as a failure, and the report names the re
 writes its report outside the repo: under `--out`, else `$XDG_STATE_HOME`, else `~/.local/state`.
 
 **Can the judged agent fool the in-session check?** Yes: the judged agent can fake the four lines it prints (the
-verdict, why, the report's path and the report's SHA-256). Read `report.html` at the printed path, and check its hash
-with `sha256sum <path to report.html>` (macOS: `shasum -a 256 <path to report.html>`).
+verdict, why, the report's path and the report's SHA-256). Read `session-verdict-report.html` at the printed path, and check its hash
+with `sha256sum <path to session-verdict-report.html>` (macOS: `shasum -a 256 <path to session-verdict-report.html>`).
 
 **Why is a typed `--base <sha>` the only independent base?** A branch name or a ref can be forged by the judged agent,
 and so can the file the hook records, which the agent's shell can rewrite. A commit id you type, taken before the

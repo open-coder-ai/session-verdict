@@ -1,4 +1,4 @@
-"""The report: the example outcomes the tests share, and the rules the page keeps (report.html is the only report)."""
+"""The report: the example outcomes the tests share, and the rules the page keeps (session-verdict-report.html is the only report)."""
 import copy
 import re
 from dataclasses import replace
@@ -26,7 +26,7 @@ from session_verdict.model import (
     Timeline,
     Verdict,
 )
-from session_verdict.report import Outcome, RunFacts
+from session_verdict.report import MADE_BY, Outcome, RunFacts
 from session_verdict.risk import ReadFirst, Row
 from session_verdict.verdict import DONE_WHY, Decision
 
@@ -199,7 +199,7 @@ def test_footer_with_missing_facts():
     facts = RunFacts("7b1e5a6f", None, None, None, None, None, "in-session", "r.json", "origin/HEAD")
     o = replace(EXAMPLES[1], facts=facts, earlier_claims=1)
     footer = render(o).split("\n---\n")[1]
-    assert footer == ("Earlier claims: 1, not checked. The record file lists them.\nRunning tests again runs your project's own code on this computer. Clean-up afterwards may be incomplete.\nSession 7b1e... | project not on a branch | head none | tree none | base none (from `origin/HEAD`, not independent) | run in-session\nReport format 1 | record: r.json\n")
+    assert footer == ("Earlier claims: 1, not checked. The record file lists them.\nRunning tests again runs your project's own code on this computer. Clean-up afterwards may be incomplete.\nSession 7b1e... | project not on a branch | head none | tree none | base none (from `origin/HEAD`, not independent) | run in-session\nReport format 1 | record: r.json\n" + MADE_BY + "\n")
 
 
 def test_how_the_base_was_chosen_cannot_be_left_out_of_the_facts():

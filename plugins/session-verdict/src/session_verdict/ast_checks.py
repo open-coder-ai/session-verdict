@@ -629,7 +629,7 @@ def compare(old: list, new: list) -> bool | None:
     then nothing is claimed."""
     left: list = []
     for rec in old:
-        if _live(rec) and rec not in left:
+        if _live(rec) and rec["k"] != "nothing" and rec not in left:  # `== ANY` checked nothing: nothing to keep
             left.append(rec)
     spare = [r for r in new if _live(r) and r["k"] != "nothing"]
     for rec in list(left):

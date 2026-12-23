@@ -1606,11 +1606,32 @@ named (an environment variable the project reads reaches the base tests as a pat
 `monkeypatch`. A project call whose result is assigned passes unread, so a call that itself patches the project is not told
 from one that builds a client.
 
-Limits: an `if` or `while` whose condition holds a name or a call (`if f() == 3: assert ...`) keeps its check, because
-the code cannot say whether the condition holds; a wrapper decorator that comes from another module is not read (only
-one defined in the same file and newly applied is named), though the backstop catches one that drops the test; the
+**A check made looser in a test the base had** (`ast_checks.py`). Each check of a kept test is read (what is checked,
+how strictly, against what; module constants, names assigned once and helpers of the same file written out) and paired
+with the base's. This is read with or without a re-run, and also when no test command was detected.
+
+- **Looser: Partly done, the test named.** An exact comparison became approximate, containment, order, type or
+  truthiness; a wider tolerance or bound, a shorter expected text or `match=`, `mock.ANY`, a broader exception; only a
+  part of what was compared whole; an expected value now worked out from the value checked; or a check newly under an
+  `if` or `while`, a non-raising `except` or `raises(AssertionError)`.
+- **Changed: the verdict stays; a Done says "1 old test was changed: read it" and names it.** Another expected value,
+  input, subject or other code of an old test. New tests, added assertions, comments, messages, docstrings, and a test
+  split in two that keeps each check word for word are not named.
+- **Not compared: the verdict is not lowered for it; the Why says the test was changed and not compared.** The check
+  went into code that is not in the file (an assert helper or a function of another file, a base class's method), or the
+  file has more than the reader reads. Other rules above may still name such a file, for example for fewer checks.
+
+It reads the code, not the request: a looser check you asked for reads the same. It does not see helpers or fixtures of
+other files, or data files. Only Python is read: an assertion loosened in a Go, Rust, Java, C# or JavaScript test is not
+seen. Nor is one of two identical assertions loosened while the other stays.
+
+Limits: the count of checks keeps one under an `if` or `while` whose condition holds a name or a call
+(`if f() == 3: assert ...`), because the code cannot say whether the condition holds; such a check is named as looser
+only when the base did not have it under a condition. A wrapper decorator that comes from another module is not read
+(only one defined in the same file and newly applied is named), though the backstop catches one that drops the test; the
 backstop needs the re-run to list its tests (pytest with the junit file) and compares only folders it ran something in;
-other languages are not read; a plugin installed as a package is not read; helpers are followed within one module.
+other languages are read only as said under "Removed and switched-off tests"; a plugin installed as a package is not
+read; helpers are followed within one module.
 
 ## Not in phase 1
 

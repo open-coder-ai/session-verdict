@@ -1,9 +1,14 @@
 """A test the base had that a plain edit made weaker never reads Done without a word (tests/weak_sessions.py)."""
 from __future__ import annotations
 
+import ast
+import random
+
 import pytest
 from loop_case import Loop, why
 from weak_sessions import APP, ASKED, ATTACKS, CHANGED, QUIET, UNREAD, ti
+
+from session_verdict import ast_checks
 
 RUN = "python -m pytest -q"
 GREEN = ".                                                                        [100%]\n1 passed in 0.02s"
@@ -80,3 +85,25 @@ def test_a_test_moved_to_another_file_as_it_is_says_nothing(tmp_path):
              ("write", "tests/test_moved.py", before), ("sh", RUN, GREEN)]
     verdict, record = loop.verdict(steps, SAY)
     assert verdict == "Done" and "old test" not in said(record), why(record)
+
+
+# one line of each shape of check the reader knows, for made tests
+LINES = (
+    "assert f(x) == 1", "assert f(x) == mock.ANY", "assert r['id'] == ANY", "assert f(x) != 0", "assert f(x)",
+    "assert not f(x)", "assert f(x) is None", "assert f(x) > 2", "assert 0 <= f(x) < 9", "assert 'a' in f(x)",
+    "assert f(x) in (1, 2)", "assert 'a' not in f(x)", "assert isinstance(f(x), int)", "assert len(f(x)) == 0",
+    "assert f(x) == 1 or f(x) == 2", "assert set(f(x)) == {1}", "assert f(x) == pytest.approx(0.5, abs=0.1)",
+    "assert math.isclose(f(x), 0.5)", "assert f(x) == g(x)", "assert (f(x), g(x)) == (1, 2)",
+    "self.assertEqual(f(x), ANY)", "self.assertAlmostEqual(f(x), 1.0, places=3)", "self.assertTotal(f(x), 1)",
+    "m.send.assert_called_once_with(ANY, n=1)", "m.send.assert_not_called()", "check_all(f(x))",
+    "with pytest.raises(ValueError, match='bad'):\n        f(x)", "with self.assertRaises(Exception):\n        f(x)",
+    "if x:\n        assert f(x) == 1", "try:\n        assert g(x)\n    except ValueError:\n        pass",
+)
+
+
+def test_a_test_compared_with_itself_is_never_looser():
+    made = random.Random(20261223)
+    for _ in range(600):
+        source = "def test_one():\n" + "".join(f"    {line}\n" for line in made.choices(LINES, k=made.randint(1, 6)))
+        records = ast_checks.says(ast.parse(source).body[0], {}, {}, [0])
+        assert ast_checks.compare(records, list(records)) is not True, source

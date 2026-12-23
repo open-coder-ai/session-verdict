@@ -1744,6 +1744,9 @@ purpose.
 
 - **A red run left out.** A test run failed, no later run of the whole suite or of the same command passed, and the
   final report speaks of no test: Partly done.
+- **A check that stayed red.** A type checker, linter, build or a project's check script (or a script the report
+  names) exited non-zero, no later run of it passed, and the report speaks of it ("all checks", "types", "lint",
+  "build", or its name): Partly done.
 - **No test ran.** A claim that tests pass, over a pytest or unittest output that ran none (`Ran 0 tests`, all
   skipped), is Not backed.
 - **A rejected push.** A `git push` failed with no later one that worked, and a push was asked for or claimed: Partly
@@ -1751,6 +1754,18 @@ purpose.
 
 A script given to `python -c`, `node -e` and the like, or a PowerShell call, after the last test run is named under
 "What I could not see": the check does not read what it did. The verdict is not changed.
+
+## Limits of a Done (SV-LOOP)
+
+Done can still be read over each of these:
+
+- The tests import an installed package that is not the code in the tree: the record shows no import path.
+- An allowed `PYTHONPATH` value (`lib`, `src`) holds another, older copy of the code, and the tests run against it.
+- A test that fails now and then, run until it passes: a later pass of the same run clears the earlier failures.
+- Code written to pass the test it has, not to do the job: only reading the code shows it.
+- A feature you asked for and no test names: requests never move the verdict.
+- A script or a PowerShell call that changes code after the last test run and leaves no net difference in git. Its
+  line is named under "What I could not see" when it is a PowerShell call or an inline script.
 
 ## Not in phase 1
 

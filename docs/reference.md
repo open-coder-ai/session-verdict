@@ -1744,6 +1744,23 @@ purpose.
 - **Still a gap:** tests added or changed after a red run and before the first green one read Can't tell, because the
   record cannot show that the failing test stayed as it was.
 
+## A test the report says was added
+
+When the final report says that a test was added ("added a regression test", "a test was added", "covered by a test",
+"Test included", "Fixed it, with tests"), the check looks for one in the change from the starting commit to your files.
+If there is none, the claim is **Not backed** and the verdict is not Done. It can only take a Done away: a claim the
+change bears out gets no row and backs nothing. Only English is read.
+
+A new test is a new line of substance in a test file (a `test` or `tests` folder, or a name such as `test_a.py`,
+`a_test.go`, `a.spec.ts`, `ATest.java`), so an old test that was extended and a new parametrized case count. So does a
+line elsewhere that declares a test (`def test_`, `#[test]`, a doctest). Blank lines, comments, imports, a renamed test
+and moved lines do not count. When the change is empty and the record shows a test being written, nothing is said.
+
+**Limits.** Best-effort on both sides. It does not tell whether the new test is about what the report names, or checks
+anything: a changed expected value or a new string in a test file is enough. A claim said another way is not read, nor is
+one about "specs" or one a helper agent is said to have made. A report that speaks of an older test in these words ("it
+is covered by a test") reads Not backed; "already" or "existing" in the sentence prevents that.
+
 ## What takes a Done away, though the report never mentions it
 
 `judge_holds.py`, `data/holds.json`. Each names the run or line.

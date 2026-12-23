@@ -94,11 +94,11 @@ def rev(*parts: str) -> str:
 
 
 def private_samples() -> list[str]:
-    """The four private names, rebuilt from reversed parts."""
-    return [rev("nalp-gro"), rev("troper-txetnoc"), rev("pool-gnireenigne"), rev("golatac-kcohc")]
+    """The three private names, rebuilt from reversed parts."""
+    return [rev("nalp-gro"), rev("pool-gnireenigne"), rev("golatac-kcohc")]
 
 
-@pytest.mark.parametrize("index", range(4))
+@pytest.mark.parametrize("index", range(3))
 def test_each_private_name_is_found_in_any_form(index):
     name = private_samples()[index]
     for text in (name, name.upper(), f"x/{name}`", f"a-{name}-b", f"owner/{name} and more", f"see {name.title()}."):

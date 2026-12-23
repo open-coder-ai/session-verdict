@@ -88,19 +88,25 @@ def expected_command(root, agent=None):
 
 def hook_command(agent):
     if agent == "claude":
-        (entry,) = [h for item in load("hooks.json")["hooks"]["SessionStart"] for h in item["hooks"]]
+        (entry,) = [h for item in load("claude-hooks.json")["hooks"]["SessionStart"] for h in item["hooks"]]
     else:
         (entry,) = entries(agent)
     return entry.get("command") or entry["bash"]
 
 
+def sh_command(agent):
+    """What a POSIX shell runs: all of the command, or for Cursor the line between the PowerShell comment's marks."""
+    command = hook_command(agent)
+    return command.split("\n")[1] if agent == "cursor" else command
+
+
 @pytest.mark.parametrize("agent", ROOTS)
 def test_the_hook_command_moves_into_the_plugin_folder_then_tries_each_python_with_the_agents_root_variable(agent):
-    assert hook_command(agent) == expected_command(ROOTS[agent], AGENT[agent])
+    assert sh_command(agent) == expected_command(ROOTS[agent], AGENT[agent])
 
 
 def test_the_claude_hook_names_the_claude_root_variable_and_runs_only_record_base():
-    top = load("hooks.json")["hooks"]
+    top = load("claude-hooks.json")["hooks"]
     assert list(top) == ["SessionStart"]
     (entry,) = [h for item in top["SessionStart"] for h in item["hooks"]]
     assert entry["command"] == expected_command("${CLAUDE_PLUGIN_ROOT}")
@@ -464,7 +470,7 @@ def test_the_old_command_ran_the_planted_python3_though_the_plugin_folder_was_in
 
 @pytest.mark.parametrize("agent", ROOTS)
 def test_every_interpreter_is_in_the_last_and_operand_so_cmd_exe_that_stops_the_chain_runs_none(agent):
-    command = hook_command(agent)
+    command = sh_command(agent)
     head, _, tail = command.partition(" && (")
     assert "||" not in head and "python" not in head.replace("SV_HOOK_NEEDS_GIT_BASH_OR_WSL_NOT_CMD", "")
     assert tail.endswith(")") and tail.count("||") == len(NAMES)
@@ -515,15 +521,24 @@ def test_a_python3_too_old_for_the_launcher_falls_through_to_a_newer_named_pytho
 
 @pytest.mark.parametrize(("manifest", "file"), [(".codex-plugin", "codex-hooks.json"),
                                                 (".factory-plugin", "droid-hooks.json"),
-                                                (".cursor-plugin", "cursor-hooks.json")])
+                                                (".cursor-plugin", "cursor-hooks.json"),
+                                                (".claude-plugin", "claude-hooks.json"),
+                                                (".devin-plugin", "claude-hooks.json")])
 def test_the_manifest_names_its_agents_hook_file(manifest, file):
     data = json.loads((PLUGIN / manifest / "plugin.json").read_text(encoding="utf-8"))
     assert data["hooks"] == f"./hooks/{file}"
 
 
-@pytest.mark.parametrize("manifest", [".devin-plugin"])
+@pytest.mark.parametrize("manifest", ["kimi.plugin.json"])
 def test_the_manifests_without_a_documented_hooks_field_do_not_name_one(manifest):
-    assert "hooks" not in json.loads((PLUGIN / manifest / "plugin.json").read_text(encoding="utf-8"))
+    assert "hooks" not in json.loads((PLUGIN / manifest).read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("default", ["hooks/hooks.json", "hooks.json"])
+def test_no_hook_file_lies_where_an_agent_loads_it_beside_the_one_its_manifest_names(default):
+    """Factory Droid and Devin load these two paths and the manifest's `hooks` field, so a file there runs as a second
+    hook."""
+    assert not (PLUGIN / default).exists()
 
 
 # each agent's own session-start payload is recorded by `record-base`

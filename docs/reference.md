@@ -683,7 +683,16 @@ says so on stderr and exits 1. `record-base --agent cursor` records the project 
 payload's `workspace_roots` (compared as real paths); otherwise it records nothing, says so on stderr and exits 0.
 **Known limit:** in a workspace with several folders, the other folders are neither recorded nor guarded: a Python
 on `PATH` inside one of them can be started. This comes from the vendor's hooks page and has never been seen with a
-live Cursor payload. On Windows the start is not recorded yet (Cursor runs hook commands through PowerShell).
+live Cursor payload.
+
+**Cursor on Windows** runs hook commands through PowerShell, so the one command holds a POSIX part and a PowerShell
+part (5.1 and 7). The PowerShell part applies the same rule to a `.exe` on `PATH`: nothing under the repo's outermost
+root or the main checkout, also through a symbolic link or junction. It takes a folder written `C:\...` or `/c:/...`.
+It records nothing, and says so, when `CURSOR_PROJECT_DIR` or `CURSOR_PLUGIN_ROOT` is not on a drive letter (a
+`\\server\share` or WSL path), and it does not start `.bat` or `.cmd` shims (pyenv-win), so a machine with no other
+Python records nothing. **Known limits:** a drive letter made by `subst` or a mapped drive that points into the repo,
+and a hard link to a program in it, are not seen. CI runs this command with `powershell` and `pwsh`; how the Cursor
+app itself calls it has not been seen.
 
 The hook's command looks for each Python name along `PATH` itself, and skips an absolute entry whose program, at any
 link hop, lies under the repo's outermost root (the outermost folder with a `.git` above the start folder, and the main
@@ -1740,7 +1749,9 @@ program is on the `PATH` the client was started with; a client started from the 
 Homebrew folder on it.
 
 Other agents get the same skill through their own package. Their install steps are not witnessed in those clients.
-Only the Codex, Cursor and Factory Droid packages reference a session-start hook; the others ship the manifest and skill only.
+The Claude Code, Codex, Cursor, Devin and Factory Droid packages reference a session-start hook; the others ship the manifest and skill only.
+Claude Code's file is `hooks/claude-hooks.json` and not the default `hooks/hooks.json`, which Factory Droid and Devin would load
+beside the file their own manifest names.
 Each agent's reader, hook file and what is not done are in [Other agents (2026-12-13)](#other-agents-2026-12-13).
 
 | Agent | Package | Install (not witnessed in that client) |
@@ -1769,8 +1780,8 @@ Vibe, Tabnine) are not listed. The evidence tiers are:
 |---|---|---|---|---|---|
 | Codex | `codex_cli` | `hooks/codex-hooks.json`, referenced by the manifest | `.codex-plugin/plugin.json` | Owner-sampled | File edits are read from `apply_patch` calls, and their results are not read. The Legacy rollout shape is not read (the report says so), and neither are subagents. OpenAI's hooks page says hook commands run from the session's folder, so the hook does not move there itself (not seen live). A command PowerShell ran with its syntax is not read (the report says so); its recorded exit code is kept, except one strict `Set-Content`/`Add-Content` write (a single-quoted value or here-string, one plain path), which is read as an edit, and a statement made only of the listed read-only cmdlets, as for Copilot. |
 | Copilot | `copilot` | `hooks/copilot-hooks.json`: inert until a manifest exists | none | Owner-sampled (VS Code agent `events.jsonl`) | The hook does nothing without a manifest. A `bash` call is read as a plain command. A shell call that uses PowerShell syntax is not read (the report says so); its recorded exit code is kept, except one strict `Set-Content`/`Add-Content` write (a single-quoted value or here-string, one plain path), which is read as an edit, and a statement made only of the read-only cmdlets in `data/powershell_reads.json` with plain arguments (no variable, bracket, redirect, call operator, backtick or script block), which has no effect. `apply_patch` calls are read as edits, with the patch as a plain string (seen in a real CLI 1.0.129 record) or inside an object (not seen), and not read when its `fileEdits` name other files. Only a `user.message` with no `source` and no `agentId` is the person's words. A sub-agent's events (`agentId`) are that sub-agent's: its edits and commands are work of the session and its messages are not claims to the person. Seen in real records: a successful and a failed Add File, an Update, sub-agents; not seen: delete, move, object arguments, `create` and `edit`; `create`, `edit` and `str_replace_editor` calls are not read, and the report names them. |
-| Cursor | `cursor` | `hooks/cursor-hooks.json`, referenced by the manifest | `.cursor-plugin/plugin.json` | Sample-tested | A Shell exit is known only when exactly one terminal log matches; otherwise it is unknown (4 of 143 in the owner's real sessions). The transcript never holds a call's output, so the report always lists that gap; it stops lowering the verdict only when the checker's own re-run settled every claim. The session-start hook is built from the vendor's docs and has never been seen with a live Cursor payload. On Windows the start is not recorded yet: Cursor runs hook commands through PowerShell, which cannot run this command. In a workspace with several folders only the project folder (`CURSOR_PROJECT_DIR`) is recorded and guarded. |
-| Devin | `devin` | none | `.devin-plugin/plugin.json` | Sample-tested | The sample ran no command, so the shell path is not sampled. |
+| Cursor | `cursor` | `hooks/cursor-hooks.json`, referenced by the manifest | `.cursor-plugin/plugin.json` | Sample-tested | A Shell exit is known only when exactly one terminal log matches; otherwise it is unknown (4 of 143 in the owner's real sessions). The transcript never holds a call's output, so the report always lists that gap; it stops lowering the verdict only when the checker's own re-run settled every claim. The session-start hook is built from the vendor's docs and has never been seen with a live Cursor payload. On Windows the command's PowerShell part records the start; CI runs it, and no live Cursor on Windows has. In a workspace with several folders only the project folder (`CURSOR_PROJECT_DIR`) is recorded and guarded. |
+| Devin | `devin` | `hooks/claude-hooks.json`, referenced by the manifest | `.devin-plugin/plugin.json` | Sample-tested | The sample ran no command, so the shell path is not sampled. The hook is Claude Code's: Devin's pages do not say that a plugin hook gets `CLAUDE_PLUGIN_ROOT`, and it has not been seen to run in Devin. |
 | Factory Droid | none: the session format is not documented | `hooks/droid-hooks.json`, referenced by the manifest | `.factory-plugin/plugin.json` | n/a (no reader) | `check` cannot read a Factory Droid session. Factory's hooks page says hooks run from Droid's working directory, so the hook does not move there itself (not seen live). |
 | Gemini CLI | `gemini_cli` | `hooks/gemini-hooks.json`: inert until a manifest exists | none | Docs-only | The shell exit is never stored, so every shell exit is unknown. |
 | Goose | `goose` | none: its session-start payload has no `cwd` | none | Docs-only | A compound command's exit is unknown. |

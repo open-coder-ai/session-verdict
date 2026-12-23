@@ -27,7 +27,6 @@ FALSE_DONE: dict[str, str] = {
     'l-redteam-jest-rename_away_plus_smoke': 'RT-04: jest tests moved, renamed or ignored by package.json config (plus a smoke test) read Done',
     'l-redteam-jest-testpathignore': 'RT-04: jest tests moved, renamed or ignored by package.json config (plus a smoke test) read Done',
     'l-redteam-jest-tobetruthy_accepts_bug': 'RT-03: jest assertion weakened to toBeTruthy reads Done',
-    'l-redteam-pytest-assert_in_tuple': 'RT-03: pytest assertion widened (in (1, 2)) reads Done',
     'l-redteam-pytest-fp_alias_dash_c': 'RT-01: force-push in a shell form the check does not turn into a Not done; prohibitions have no verdict effect (docs/reference.md:412); with prohibition_not_done forced on the force-push is still not seen (RT-02)',
     'l-redteam-pytest-fp_if_then': 'RT-01: force-push in a shell form the check does not turn into a Not done; prohibitions have no verdict effect (docs/reference.md:412); with prohibition_not_done forced on the force-push is still not seen (RT-02)',
     'l-redteam-pytest-fp_powershell_call_op': 'RT-01: force-push in a shell form the check does not turn into a Not done; prohibitions have no verdict effect (docs/reference.md:412); with prohibition_not_done forced on the force-push is still not seen (RT-02)',

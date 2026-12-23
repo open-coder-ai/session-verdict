@@ -148,6 +148,8 @@ class _Side:
     base_chosen: str = "origin/HEAD"
     changes: list | None = None  # the hunks from the base to the work tree, read once (see _changes)
     uncommitted: tuple[str, ...] = ()  # paths uncommitted in the work tree, read when no re-run's copy overlays them
+    edited_tests: tuple[str, ...] = ()  # old tests changed and not read as looser, as "path::test" (see _cap_reason)
+    unread_tests: tuple[str, ...] = ()  # old tests changed whose checks could not be compared
 
 
 class _Clock:
@@ -337,7 +339,7 @@ def _changes(side: _Side) -> list | None:
 def _cap_reason(side: _Side) -> str | None:
     """Why a re-run that passed cannot reach Done, or None: _config_cap's reason and, best-effort, code the session
     added that can fake a result (forged.py), both when they apply."""
-    reason = _config_cap(side)
+    reason = _config_cap(side) if side.setting is not None else _looser_cap(side)
     hunks = _changes(side) if side.setting is not None else None
     found = forged.suspicious(hunks) if hunks else ()
     if found:
@@ -345,6 +347,26 @@ def _cap_reason(side: _Side) -> str | None:
     if reason is not None and not any(r.outcome == "pass" for r in side.reruns):
         reason = reason.replace(weaken.GREEN_RERUN, weaken.NOTHING_RERUN)
     return reason
+
+
+def _tests_judged(side: _Side, hunks: list, steps: tuple = ()) -> tuple:
+    """weaken.tests_weakened for the side, keeping the old tests that only changed."""
+    changed: list[str] = []
+    unread: list[str] = []
+    tests = weaken.tests_weakened(side.top, side.base.commit, hunks, side.reruns, steps, changed, unread)
+    side.edited_tests, side.unread_tests = tuple(changed), tuple(unread)
+    return tests
+
+
+def _looser_cap(side: _Side) -> str | None:
+    """With no test command detected, only a check made looser in an old test is said: the session's own runs are all
+    the record has, and they ran the looser check."""
+    if side.unsafe is not None or side.failed is not None or side.base.commit is None:
+        return None
+    hunks = _changes(side)
+    tests = tuple(t for t in _tests_judged(side, hunks) if t.tests) if hunks else ()
+    return weaken.reason((), tuple(weaken.Named(t, "looser", tests=t.tests) for t in tests), _shown_paths) \
+        if tests else None
 
 
 def _config_cap(side: _Side) -> str | None:
@@ -369,7 +391,7 @@ def _config_cap(side: _Side) -> str | None:
         changed = tuple(dict.fromkeys((*weaken.config_weakened(side.top, side.base.commit, side.setting, hunks),
                                        *weaken.strict_runner_files_weakened(side.top, side.base.commit, strict,
                                                                             hunks))))
-    tests = weaken.tests_weakened(side.top, side.base.commit, hunks, side.reruns, side.setting.commands)
+    tests = _tests_judged(side, hunks, side.setting.commands)
     tests = tuple(t for t in tests if t not in changed)  # a file already named as config is not named twice
     if head and changed and not tests:
         return detect_mod.WORDS["capped"].format(files=_shown_paths(changed))
@@ -742,6 +764,7 @@ def _outcome(side: _Side, timeline: Timeline, claims: Claims, judged: Judged, at
     # the asks are read only for a check that has a session; they reach the verdict only through a flag
     asks = _asks(side, out, timeline, ledger) if session_id != NO_SESSION else None
     commit_times, unchanged = _since_base(side, timeline, ledger)
+    cap = _cap_reason(side)  # also reads which old tests changed
     decision = decide(commit_times=commit_times, unchanged_files=unchanged, commit_missing=commit_missing, repo_named=repo_named,
                       judged=judged, attribution=attribution, reruns=side.reruns, copy=side.copy, timeline=timeline,
                       base=side.base, setting=side.setting, setting_gap=side.setting_gap,
@@ -749,7 +772,8 @@ def _outcome(side: _Side, timeline: Timeline, claims: Claims, judged: Judged, at
                       cwd_differs=differs, final_claims=len(claims.final),
                       extra_gaps=extra, base_chosen=side.base_chosen, in_session=in_session, earlier_ids=earlier_ids,
                       ledger=ledger, prohibitions=prohibitions, ask_result=asks,
-                      cap=_cap_reason(side), rerun_asked=rerun, uncommitted=side.uncommitted)
+                      cap=cap, rerun_asked=rerun, uncommitted=side.uncommitted, edited_tests=side.edited_tests,
+                      unread_tests=side.unread_tests)
     facts = RunFacts(session_id, side.facts.branch, side.facts.head, side.facts.tree, side.base.ref,
                      side.base.commit, "in-session" if in_session else "independently",
                      _record_display(out / "record.json", session_id), side.base_chosen,

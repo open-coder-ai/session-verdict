@@ -33,7 +33,7 @@ To run the tests again, add `verdict --rerun` to the end of the command. In the 
 Exit code: 0 Done, 3 Partly done, 4 Not done, 5 Can't tell (1 git failed, 2 wrong usage).\
 For another session, use `session-verdict list`, then `session-verdict check --session <id>`; `check` exits 0 for any verdict. Click the picture for a report explained part by part:
 
-[![A session-verdict report that says Partly done: nothing failed, but the session changed a test file in a way that may switch off tests. The open part, What you asked, marks two requests Met and one, never retry a 4xx, Not shown.](docs/demo/img/report.png)](https://open-coder-ai.github.io/session-verdict/demo/guide.html)
+<a href="https://open-coder-ai.github.io/session-verdict/demo/guide.html"><picture><source media="(max-width: 600px)" srcset="docs/demo/img/report-narrow.svg"><img src="docs/demo/img/report.svg" width="100%" alt="A session-verdict report, shortened, that says Partly done: nothing failed, but the session changed a test file in a way that may switch off tests. The open part, What you asked, marks two requests Met and one, never retry a 4xx, Not shown."></picture></a>
 
 Windows runs: the tests pass on a Windows CI runner, and the start hook and the check have been seen working once in a real Claude Code desktop app session on native Windows (2026-12-23, session-verdict 0.2.85, Claude Code 2.1.355). WSL runs the Linux path ([limits](docs/reference.md#windows)). The repo is a plugin marketplace for other agents too ([install table](docs/reference.md#install-in-an-agent-and-from-a-clone)).
 
@@ -74,12 +74,13 @@ Layout:
 - `plugins/session-verdict/scripts/session-verdict`: the command-line launcher
 - `plugins/session-verdict/skills/session-verdict/SKILL.md`: the `/session-verdict` skill
 - `plugins/session-verdict/tests/`: the tests, helpers and fixture sessions
-- `plugins/session-verdict/tools/`: the demo builder (`build_demo.py`), its page text and the screenshot script
+- `plugins/session-verdict/tools/`: the demo builder (`build_demo.py`), its page text, the README picture script (`report_picture.py`) and the screenshot script
 - `docs/`: `reference.md`, `design.md`, `action.md`, `plan.md`, the demo in `docs/demo/` and drawn pictures in `docs/assets/`
 
 To rebuild the demo, run `python3 plugins/session-verdict/tools/build_demo.py` from the repo root. It writes the pages in
-`docs/demo/`, and a test fails if they differ from a fresh run. `tools/screenshot_demo.py` (needs Playwright) then
-draws the pictures in `docs/demo/img/`.
+`docs/demo/`, and a test fails if they differ from a fresh run. Then `tools/report_picture.py` draws the README's report
+picture (a test fails if it is stale) and `tools/screenshot_demo.py` (needs Playwright) the guide pictures, both in
+`docs/demo/img/`.
 
 ## Contributing
 

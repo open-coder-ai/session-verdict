@@ -23,6 +23,8 @@ class RepoView:
     test_files: Callable[[], frozenset[str] | None] = lambda: None
     # whether the starting commit already defines a test function; None when not known
     defined_before: Callable[[str], bool | None] = lambda _name: None
+    # whether the change adds a test; None when not known
+    adds_test: Callable[[], bool | None] = lambda: None
 
 
 @dataclass(frozen=True)

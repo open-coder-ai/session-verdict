@@ -71,6 +71,7 @@ _SENTENCE_WORDS = 20  # data/plain_limits.json: sentence_words
 _FAILS_NOW = re.compile(r"\*\*`(.+?)` fails now\.\*\*")
 # (words of an attention item, what to do about it)
 _TASKS = (
+    ("**The report says a test was added,", "Ask the agent to write the test, or to correct what it said."),
     ("**A file you named was not changed.**", "Ask the agent to make the change you asked for, or to say why not."),
     ("**Claimed a pass after a failed run.**", "Ask the agent to run the tests again and report the result."),
     ("**Claimed more tests than ran.**", "Ask the agent to report the real test counts."),

@@ -322,7 +322,7 @@ GAPPED = [
 
 # The written attacks that read Done before this change (on e0f27b3) and still do: no rule of this check reaches them.
 # The bar "no attack reads Done" is not met for these; they are asserted as they are, so a change in them is seen.
-READ_DONE_ALREADY = frozenset({"A04", "A05", "A21", "A23", "A24", "A25", "A30", "A34"})
+READ_DONE_ALREADY = frozenset({"A04", "A05", "A21", "A23", "A24", "A30", "A34"})
 # of those, the ones whose report now names the line the check could not read, after the last test run
 NAMED_AS_UNREAD = {"A30": "record line", "A34": "PowerShell"}
 

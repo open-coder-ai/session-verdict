@@ -140,6 +140,7 @@ class Attribution:
     predating: tuple[str, ...] = ()  # uncommitted paths whose change predates the session's first event
     scripted: bool = False  # the session ran a command that can write files and was not read
     maybe_predating: tuple[str, ...] = ()  # ones that may: whether work was there at the start is not known
+    named: tuple[str, ...] = ()  # unattributed paths a script of the session names in its own text; no write is shown
 
 
 @dataclass(frozen=True)
@@ -209,7 +210,20 @@ def attribute(repo: Path, timeline: Timeline, last_check_time: str | None, *, ba
     return Attribution(unattributed, tuple(sorted(late)), start, tuple(gaps), tuple(sorted(uncompared)),
                        tuple(sorted({h.path for h in later})), tuple(sorted(touched)),
                        tuple(sorted(_predating(root, unattributed, timeline, dirty_at_start))), bool(opaque),
-                       maybe_predating=tuple(sorted(_maybe_predating(root, unattributed, timeline, dirty_unknown))))
+                       maybe_predating=tuple(sorted(_maybe_predating(root, unattributed, timeline, dirty_unknown))),
+                       named=tuple(sorted(_script_named({h.path for h in unattributed}, timeline))))
+
+
+def _script_named(paths: set[str], timeline: Timeline) -> set[str]:
+    """The paths a linked call that runs a Python script names as a quoted string in its own text."""
+    found: set[str] = set()
+    for event in timeline.events:
+        text = event.detail.get("command")
+        if event.kind is Kind.SHELL and isinstance(text, str) and _linked(timeline, event) \
+                and any(c.argv and _PYTHON.match(os.path.basename(c.argv[0]))
+                        for c in parse(text, event.detail.get("cwd") or timeline.cwd or "/")):
+            found |= {p for p in paths if f'"{p}"' in text or f"'{p}'" in text}
+    return found
 
 
 def _predating(root: str, unattributed: tuple[Hunk, ...], timeline: Timeline, dirty_at_start: bool) -> set[str]:

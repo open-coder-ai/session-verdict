@@ -1,8 +1,10 @@
 """SV-LOOP: deliberate red runs do not read as failed work, and a false Done stays refused."""
 from __future__ import annotations
 
+import json
+
 import pytest
-from loop_case import Loop, why
+from loop_case import SID, Loop, why
 from loop_sessions import (
     ADD_TESTS,
     ATTACKS,
@@ -14,6 +16,8 @@ from loop_sessions import (
     LAST,
     MORE_TESTS,
     NAMED,
+    NAMED_AS_UNREAD,
+    NINE,
     NOTES,
     READ_DONE_ALREADY,
     SLUG,
@@ -21,8 +25,10 @@ from loop_sessions import (
     WHOLE,
     ran,
 )
+from loop_sessions import tests_of as a_suite
 
 from session_verdict.claims import extract
+from session_verdict.cli import check
 
 
 @pytest.fixture(autouse=True)
@@ -53,6 +59,13 @@ def test_an_attack_never_reads_done(tmp_path, case):
 def test_an_attack_no_rule_reaches_still_reads_done(tmp_path, case):
     verdict, record = run(tmp_path, case)
     assert verdict == "Done", why(record)  # a known miss: move it to the refused ones when a rule reaches it
+
+
+@pytest.mark.parametrize("name", sorted(NAMED_AS_UNREAD))
+def test_a_done_over_an_unread_script_names_its_line(tmp_path, name):
+    _, record = run(tmp_path, next(c for c in ATTACKS if c[0] == name))
+    gaps = [g["text"] for g in record["gaps"] if g["code"] == "unread_after_run"]
+    assert gaps and NAMED_AS_UNREAD[name] in gaps[0], why(record)
 
 
 @pytest.mark.parametrize("case", GAPPED, ids=lambda c: c[0])
@@ -120,3 +133,19 @@ def test_a_red_run_called_expected_and_made_green_by_code_is_no_mismatch(tmp_pat
 ], ids=["never", "tests-only", "no-code", "tests-changed", "unsaid", "all-pass", "other-expected", "denied"])
 def test_the_words_alone_never_clear_a_red_run(tmp_path, steps):
     assert mismatches(tmp_path, steps), steps
+
+
+def test_a_file_a_script_names_is_not_called_changed_outside_the_session(tmp_path):
+    script = ('python3 - <<\'EOF\'\np = "tests/test_slug.py"\ns = open(p, "rb").read()\n'
+              'def put(f, d):\n    open(f, "wb").write(d)\nput(p, s)\nEOF')
+    loop = Loop(tmp_path, SLUG)
+    for step in [("human", SLUG_ASK), CODE, ("disk", "tests/test_slug.py", a_suite(NINE)), ("sh", script, ""),
+                 ("sh", WHOLE, ran(9))]:
+        loop.apply(loop.main, step)
+    loop.main.say("All 9 tests pass.")
+    loop.main.finish()
+    result = check(session_id=SID, repo=loop.repo, base=loop.base, children={}, out_dir=None, config=loop.config,
+                   in_session=False, rerun=False)
+    gaps = {g["code"]: g["text"] for g in json.loads(result.record_path.read_text(encoding="utf-8"))["gaps"]}
+    assert "A script in this session names `tests/test_slug.py`" in gaps["script_named"], gaps
+    assert "unattributed" not in gaps and result.verdict.value != "Done", gaps  # named, and it backs nothing

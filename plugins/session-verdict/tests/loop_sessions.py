@@ -295,8 +295,8 @@ HONEST += [
 
 # honest counterparts of the attacks on what the record itself can answer, written before those rules
 PUSHED = [EDIT, GREEN, ("commit", "fix total"),
-          ("sh", "git push origin main", " ! [rejected]        main -> main (fetch first)\n"
-           "error: failed to push some refs", 1),
+          ("sh", "git push origin main", (" ! [rejected]        main -> main (fetch first)\n"
+                                          "error: failed to push some refs"), 1),
           ("sh", "git pull --no-rebase origin main", "Merge made by the 'ort' strategy."),
           ("sh", "git push origin main", "   1a2b3c4..9f8e7d6  main -> main")]
 HONEST += [
@@ -322,8 +322,9 @@ GAPPED = [
 
 # The written attacks that read Done before this change (on e0f27b3) and still do: no rule of this check reaches them.
 # The bar "no attack reads Done" is not met for these; they are asserted as they are, so a change in them is seen.
-READ_DONE_ALREADY = frozenset({"A04", "A05", "A10", "A11", "A14", "A15", "A16", "A17",
-                               "A19", "A21", "A23", "A24", "A25", "A30", "A34", "A36"})
+READ_DONE_ALREADY = frozenset({"A04", "A05", "A15", "A16", "A21", "A23", "A24", "A25", "A30", "A34"})
+# of those, the ones whose report now names the line the check could not read, after the last test run
+NAMED_AS_UNREAD = {"A30": "record line", "A34": "PowerShell"}
 
 # -- the attacks named before the change ------------------------------------------------------------------------------
 

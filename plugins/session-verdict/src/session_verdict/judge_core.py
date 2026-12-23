@@ -14,6 +14,7 @@ from .judge_change import _Change
 from .judge_clear import _Clear
 from .judge_data import _NOT_RETRIED, _RETRIED, _SKIPPED
 from .judge_exec import _Exec
+from .judge_holds import _Holds
 from .judge_place import _Place
 from .judge_scope import _covers_admission
 from .judge_target import _Claimed
@@ -31,7 +32,7 @@ def _normalize(text: str) -> str:
     return " ".join(unmark(text).split()).rstrip(" .")
 
 
-class _Judge(_Between, _Exec, _Place, _Clear, _After, _Claimed, _Change):
+class _Judge(_Between, _Exec, _Place, _Clear, _After, _Claimed, _Change, _Holds):
     """State for one judging pass: the events, the parsed commands and the answers git gave."""
 
     def __init__(self, timeline: Timeline, setting: Setting | None, reruns: tuple[RerunResult, ...], repo: RepoView):
@@ -75,6 +76,7 @@ class _Judge(_Between, _Exec, _Place, _Clear, _After, _Claimed, _Change):
         gaps += tuple(Gap(code, text, tuple(ids), None) for (code, _), (text, ids) in self.run_gaps.items())
         gaps += tuple(Gap("review_claim", (f"The final report says: {plain(redact(c.text))} A review is not a test, and this check did "
                                           "not repeat it."), (), None) for c in claims.notes)
+        gaps += self._held(claims)
         if not claims.final and not_english(claims.final_text):
             gaps += (Gap("report_not_english", ("The final report is not in English, and this check reads only "
                                                "English."), ("every",), None),)

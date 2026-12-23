@@ -1733,6 +1733,20 @@ purpose.
 - **Still a gap:** tests added or changed after a red run and before the first green one read Can't tell, because the
   record cannot show that the failing test stayed as it was.
 
+## What takes a Done away, though the report never mentions it (SV-LOOP)
+
+`judge_holds.py`, `data/holds.json`. Each names the run or line.
+
+- **A red run left out.** A test run failed, no later run of the whole suite or of the same command passed, and the
+  final report speaks of no test: Partly done.
+- **No test ran.** A claim that tests pass, over a pytest or unittest output that ran none (`Ran 0 tests`, all
+  skipped), is Not backed.
+- **A rejected push.** A `git push` failed with no later one that worked, and a push was asked for or claimed: Partly
+  done.
+
+A script given to `python -c`, `node -e` and the like, or a PowerShell call, after the last test run is named under
+"What I could not see": the check does not read what it did. The verdict is not changed.
+
 ## Not in phase 1
 
 - Test integrity: a skipped, deleted or weakened test (acceptance cases ac02 and ac15's weakened-test flag). Changed

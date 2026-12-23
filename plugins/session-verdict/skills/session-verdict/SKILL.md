@@ -42,7 +42,7 @@ Every command is one line. Fill in four things, and nothing else:
 
 - `<base>`: this skill's base directory, as the client gives it. The `references/` files named here are in it.
 - `<repo>`: the top folder of the repo (each command says which).
-- `<agent>`: nothing in Claude Code; in another client, the flag from step 1 above.
+- `<agent>`: in Claude Code leave it out, no flag; in another client, the flag from step 1 above.
 - the interpreter: `python3`.
 
 **Quote every path with single quotes.** Write the path as it is, between `'` and `'`. If the path itself holds a `'`,

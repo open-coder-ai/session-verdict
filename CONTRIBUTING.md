@@ -30,8 +30,9 @@ Both commands must pass before you open a pull request. Lines stay within 120 ch
 - The pictures in the README are generated: edit `docs/assets/cover.json`, `docs/assets/flow.json` or
   `docs/assets/palette.json`, then run `node docs/assets/render.mjs cover` and `node docs/assets/render.mjs flow`
   (Node only), and commit the new SVGs.
-- The report picture and the guide pictures are drawn from the demo pages: run
-  `python3 plugins/session-verdict/tools/screenshot_demo.py` (needs Playwright) after `build_demo.py`.
+- The report picture and the guide pictures are drawn from the demo pages: after `build_demo.py`, run
+  `python3 plugins/session-verdict/tools/report_picture.py` for the report picture (a test fails when it is stale) and
+  `python3 plugins/session-verdict/tools/screenshot_demo.py` (needs Playwright) for the guide pictures.
 
 ## Reporting a problem
 

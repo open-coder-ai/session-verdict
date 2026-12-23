@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from . import records, verdict_effects
 from .actions import same_file
+from .added_tests import TOPIC as NEW_TEST
 from .attribution import Attribution
 from .claims import _stateless
 from .commit_rules import CommitWords, commit_words, committed_after, said_committed, summarized
@@ -1017,6 +1018,8 @@ def _partly_reason(judgements: tuple[Judgement, ...], reruns: tuple[RerunResult,
     ids = {j.claim.id for j in judgements}
     if any(j.level is Level.CANT_TELL and j.reason == "child record not read" for j in judgements):
         return "a claim depends on a linked session whose record was not read"
+    if any(j.claim.topic == NEW_TEST for j in judgements):
+        return "the final report says a test was added, and the change adds none"
     if levels & {Level.NOT_BACKED, Level.MISMATCH}:
         return "no run backs a final claim"
     if Level.STALE in levels:
@@ -1057,6 +1060,8 @@ def _attention(judged: Judged, reruns: tuple[RerunResult, ...], attribution: Att
     items += [f"**The agent reports a failure:** {claim_text(a.admission.text)}."
               + (" It says this failed before the change too; no second run confirmed that." if a.said_old else "")
               for a in judged.admitted if not a.answered]
+    items += [f"**The report says a test was added, and the change adds none:** {claim_text(j.claim.text)}."
+              for j in judged.judgements if j.claim.topic == NEW_TEST]
     items += [_claimed_over_failed(j) for j in judged.judgements if "claimed_pass_over_failed_run" in j.notes]
     items += [_count_item(j, n.removeprefix(_SHORT_COUNT)) for j in judged.judgements for n in j.notes
               if n.startswith(_SHORT_COUNT)]

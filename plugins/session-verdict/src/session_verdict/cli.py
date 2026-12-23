@@ -13,7 +13,7 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import __version__, forged, fsops, recorded_check, sessions, vendor_check, weaken
+from . import __version__, added_tests, forged, fsops, recorded_check, sessions, vendor_check, weaken
 from . import asks as asks_mod
 from . import detect as detect_mod
 from .actions import same_file
@@ -267,6 +267,7 @@ def _check_in(root_fd, target, session_id, repo, base, children, session_file, i
     side = _repo_side(repo, base, timeline, session_id if has_events else None, started, rerun)
     clock.lap("repo_and_reruns")
     view = repo_view(side.top, side.unsafe or side.failed, side.facts.has_commits, base=side.base.commit)
+    claims = added_tests.with_claims(claims, timeline, view)
     judged = judge(timeline, claims, side.setting, side.reruns, view)
     # with no session no change has an agent record to be compared with, so none is attributed
     attribution = _attribution(side, timeline, judged) if has_events else Attribution((), (), None, ())

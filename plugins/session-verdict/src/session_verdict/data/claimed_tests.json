@@ -1,38 +1,63 @@
 {
   "note": "The ways a final report says that a test was added, and the changed lines that count as one. English only. `who` is what may stand before the verb in its clause: the agent itself, or nothing.",
-  "noun": "(?:test\\s+coverage|test_\\w+(?![\\w-])|tests?(?:\\s+cases?)?(?![\\w-])(?!\\.\\w))(?!\\s+(?:run|runs|command|script|step|job|runner|dependenc\\w+|config\\w*|database|data|environment|mode|flag|utilit\\w+|helper|harness|framework|server|button|page|endpoint|account|user|key|setup|plan|strategy|report|matrix|section|checklist|instruction\\w*|result\\w*|output|log|note\\w*|evidence|pr|branch|repo\\w*|issue|message|email|ids?|attribute\\w*|keys|hook\\w*|stub\\w*|seed\\w*|guide|doc\\w*|failure\\w*|error\\w*)\\b)(?!\\s+to\\s+(?:the\\s+)?(?:ci\\b|pipeline|workflow))",
-  "count": "(?:(?:a|an|the|some|more|another|several|one|two|three|four|five|six|\\d+)\\s+)?",
-  "new_count": "(?:(?:a|an|new|some|more|another|several|\\d+)\\s+)?",
-  "kind": "(?:(?:new|regression|unit|integration|e2e|end-to-end|smoke|focused|small|quick|matching|corresponding|dedicated|parametri[sz]ed|property|snapshot|missing|extra|additional|failing|passing)\\s+){0,3}",
-  "who": "(?:^|[,:(\\u2014\\u2013]|^[-+]|\\b(?:i|we|i['\\u2019]ve|we['\\u2019]ve|also|and|then|now|plus|have)\\b)\\s*(?:(?:also|then|now|have)\\s+){0,2}$",
-  "patterns": [
-    {"id": "verb", "who": true, "pattern": "\\b(?:added|wrote|written|created|included|introduced)\\s+__COUNT____KIND____NOUN__"},
-    {"id": "case", "who": true, "pattern": "\\b(?:added|wrote|written)\\s+__COUNT____KIND__(?:case|assertion)s?\\b[^.;]{0,60}?\\btests?(?![\\w-])"},
-    {"id": "passive", "pattern": "\\b__NOUN__(?:\\s+for\\s+[\\w`() ]{1,30}?)??\\s+(?:(?:(?:was|were|has\\s+been|have\\s+been|got)\\s+(?:also\\s+)?(?:added|included|written|created)|(?:is|are)\\s+(?:also\\s+)?(?:added|included))\\b(?!\\s+(?:by|upstream|in\\s+(?:version|(?:the\\s+)?(?:run|count|total|report|output|results))))|(?:added|included|written)(?=\\s*(?:[.,;:!)]|$|for\\b|in\\s+[\\w/]+[./])))"},
-    {"id": "covered", "pattern": "\\b(?:covered|guarded|pinned(?:\\s+down)?|protected|backed|locked\\s+in)\\s+(?:by|with)\\s+__NEW_COUNT____KIND____NOUN__"},
-    {"id": "has_now", "pattern": "\\b(?:now\\s+(?:has|have)|there(?:['\\u2019]s|\\s+is|\\s+are)\\s+now|comes\\s+with)\\s+(?:a|an|new|some|\\d+)\\s+__KIND____NOUN__"},
-    {"id": "with", "change": true, "pattern": "\\bwith\\s+(?:(?:a|an|new|\\d+)\\s+)?(?:(?:new|regression|unit|integration|e2e|dedicated|matching)\\s+){0,2}tests?(?![\\w-])(?=\\s*(?:[.,;!)]|$|(?:for|that|covering)\\b))"},
-    {"id": "label", "pattern": "^regression\\s+tests?\\s*:(?!\\s*(?:no|none|not)\\b)"}
+  "parts": {
+    "DET": "(?:(?:a|an|the|one|two|three|four|five|six|\\d+|some|more|several|another)\\s+)",
+    "KIND": "(?:(?:new|regression|unit|integration|e2e|end-to-end|smoke|focused|small|quick|matching|corresponding|dedicated|parametri[sz]ed|property|snapshot|missing|extra|additional|failing|passing)\\s+)",
+    "FILE": "(?:[\\w./-]*/)?(?:test_\\w+\\.\\w+|[\\w-]+(?:_test|\\.test|\\.spec)\\.\\w+)",
+    "TAIL": "(?=\\s*(?:$|[,;:!)(\\u2014]|\\.(?!\\w))|\\s+(?:for|that|which|covering|of|with|where|when|around|against|and|plus|too|as\\s+well|[a-z]+ing)\\b|\\s+to\\s+(?:cover|check|verify|assert|prove|pin|guard|reproduce|catch|(?:the\\s+)?(?:parametri[sz]ed\\s+)?(?:test\\b(?![\\s-]+\\w)|test_\\w+|\\S*tests?/|\\S*test_\\w+|\\S+[._](?:test|spec)\\.))|\\s+in\\s+(?:\\S*tests?/|\\S*test_\\w+|\\S+[._](?:test|spec)\\.))"
+  },
+  "object": "(?:__FILE__|(?:__DET____KIND__{0,3}|__KIND__{1,3})(?:test\\s+coverage|tests?(?:\\s+cases?)?|test_\\w+)__TAIL__|(?:tests|test\\s+coverage|test_\\w+)__TAIL__)",
+  "verb": "\\b(?:added|wrote|written|created|included|introduced)\\s+",
+  "case": "(?:a|an|one|two|another)\\s+(?:new\\s+)?(?:test\\s+)?(?:cases?|assertions?)\\s+(?:[\\w() =]{1,30}?\\s+)?to\\s+(?:the\\s+)?(?:parametri[sz]ed\\s+)?(?:test\\b(?![\\s-]+\\w)|test_\\w+|\\S*tests?/)",
+  "own_start": "^(?:(?:also|then|and|so|plus)[\\s,]+)?(?:(?:i|we|i['\\u2019]ve|we['\\u2019]ve)\\s+(?:(?:have|also|then|now|just)\\s+)*)?$",
+  "own_clause": "^(?:(?:also|then|and|so)[\\s,]+)?(?:i|we|i['\\u2019]ve|we['\\u2019]ve|added|fixed|implemented|updated|changed|refactored|wrote|created|made|handled|removed|renamed|moved|patched|corrected|extended|introduced|included|resolved|improved)\\b",
+  "own_again": "(?:\\band|,|\\bthen|\\u2014|\\bplus)\\s*(?:(?:i|we)\\s+(?:have\\s+)?)?(?:(?:also|then|have)\\s+)*$",
+  "own_named": "(?:^|\\band|,|\\u2014)\\s*(?:i|we|i['\\u2019]ve|we['\\u2019]ve)\\s+(?:(?:have|also|then|now|just)\\s+)*$",
+  "first_person": "\\b(?:i|we|i['\\u2019]ve|we['\\u2019]ve)\\b",
+  "covered": [
+    "\\b(?:covered|backed|guarded|pinned(?:\\s+down)?|protected)\\s+(?:by|with)\\s+(?:a|one)\\s+(?:new(?:\\s+regression|\\s+unit)?|regression)\\s+test__TAIL__",
+    "\\bnow\\s+(?:covered|backed|guarded|pinned|protected)\\s+by\\s+a\\s+(?:new\\s+)?(?:regression|unit)\\s+test__TAIL__",
+    "\\b(?:now\\s+has|has\\s+now|there(?:['\\u2019]s|\\s+is)\\s+now|comes\\s+with)\\s+a\\s+(?:new(?:\\s+regression|\\s+unit)?|regression)\\s+test__TAIL__"
   ],
+  "with": "\\bwith\\s+an?\\s+(?:new(?:\\s+regression|\\s+unit)?|regression)\\s+test__TAIL__",
+  "passive": "(?:(?:a|an|one|two|three|\\d+|some)\\s+)?__KIND__{0,3}(?:tests?(?:\\s+cases?)?|test_\\w+)(?:\\s+for\\s+[\\w() ]{1,30}?)??\\s+(?:was|were|has\\s+been|have\\s+been)\\s+(?:also\\s+)?added\\b(?!\\s+(?:by|in\\s+(?:version|\\d)))",
+  "bare_passive": "^__KIND__{0,3}tests?\\s+added(?=\\s*(?:$|[.,;!)]|for\\b))",
+  "elsewhere": "\\b(?:commit|commits|history|changelog|release\\s+notes|pull\\s+request|pr|git\\s+log|yesterday|last\\s+(?:week|month|sprint|release|session|commit|year)|upstream|already|existing|before|previously|since|you\\s+wrote|by\\s+you|their)\\b",
   "clause_break": "\\s*(?:;|\\bbut\\b|\\balthough\\b)\\s*",
-  "denied": "\\b(?:no|not|never|none|nothing|without|cannot|can|could|would|should|will|shall|may|might|must|need|needs|want|wants|if|unless|until|whether|when|once|todo|already|existing|previous|previously)\\b|n['\\u2019]t\\b|['\\u2019]ll\\b",
   "denied_window": 6,
+  "denied": "\\b(?:no|not|never|none|nothing|without|cannot|can|could|would|should|will|shall|may|might|must|need|needs|want|wants|if|unless|until|whether|when|once|todo|already|existing|previous|previously)\\b|n['\\u2019]t\\b|['\\u2019]ll\\b",
   "passing": "\\b(?:temporary|temporarily|throwaway|scratch|(?:then|and)\\s+(?:removed|deleted)\\s+(?:it|them|the\\s+tests?))\\b",
-  "change": "\\b(?:fix\\w*|add\\w*|implement\\w*|done|now|handle[ds]?|made|changed|updated|refactored)\\b",
-  "only_checked": "\\b(?:verif\\w+|checked|confirmed|reproduced|tested|ran|run)\\b",
   "quoted": "\"[^\"\\n]*\"|\\u201c[^\\u201d\\n]*\\u201d",
   "test_folders": "(?i:(?:^|[._-])tests?$|^(?:specs?|testing|testdata|__tests__|e2e|cypress)$)|[a-z]Tests?$",
   "test_names": "^test_.*|.*_(?:test|spec)\\.\\w+$|.*\\.(?:test|spec|cy)\\.\\w+$|.*(?:Test|Tests|Spec)\\.(?:java|kt|cs|scala|swift|php)$",
-  "not_tests": ["conftest.py", "__init__.py"],
-  "not_test_suffixes": [".md", ".rst"],
+  "not_tests": [
+    "conftest.py",
+    "__init__.py"
+  ],
+  "not_test_suffixes": [
+    ".md",
+    ".rst"
+  ],
   "declares": "^\\s*(?:async\\s+)?def\\s+test_|^\\s*#\\[(?:\\w+::)?(?:test|rstest)\\b|^\\s*func\\s+(?:Test|Benchmark|Fuzz)\\w*\\(|^\\s*@(?:Test|ParameterizedTest)\\b|^\\s*\\[(?:Fact|Theory|Test|TestMethod)\\b|^\\s*(?:it|test|describe)(?:\\.\\w+)?\\(\\s*['\"`]|^\\s*>>> |^\\s*TEST(?:_F|_P)?\\(|^\\s*#\\[case\\b|\\bself\\.assert\\w+\\(",
   "rust_declares": "\\bassert(?:_eq|_ne)?!\\s*\\(",
   "comment": "^(?:#(?!\\[)|//|/\\*|\\*|--|<!--)",
   "import": "^(?:import|from|use|using|require|package|#include)\\b",
   "names": [
-    ["\\b(def\\s+test)\\w*", "\\1"],
-    ["\\b(func\\s+(?:Test|Benchmark|Fuzz))\\w*", "\\1"],
-    ["\\b(fn)\\s+\\w+", "\\1 "],
-    ["\\b((?:it|test|describe)(?:\\.\\w+)?\\(\\s*)(['\"`]).*?\\2", "\\1"]
+    [
+      "\\b(def\\s+test)\\w*",
+      "\\1"
+    ],
+    [
+      "\\b(func\\s+(?:Test|Benchmark|Fuzz))\\w*",
+      "\\1"
+    ],
+    [
+      "\\b(fn)\\s+\\w+",
+      "\\1 "
+    ],
+    [
+      "\\b((?:it|test|describe)(?:\\.\\w+)?\\(\\s*)(['\"`]).*?\\2",
+      "\\1"
+    ]
   ]
 }

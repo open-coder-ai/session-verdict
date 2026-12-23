@@ -25,14 +25,18 @@ _DATA = json.loads(Path(__file__).with_name("data").joinpath("claimed_tests.json
 
 
 def _compile(pattern: str) -> re.Pattern:
-    for mark, key in (("__NOUN__", "noun"), ("__COUNT__", "count"), ("__NEW_COUNT__", "new_count"), ("__KIND__", "kind")):
-        pattern = pattern.replace(mark, _DATA[key])
+    """A pattern with its parts filled in, matched without regard to case."""
+    for name, part in _DATA["parts"].items():
+        pattern = pattern.replace(f"__{name}__", part)
     return re.compile(pattern, re.IGNORECASE)
 
 
-_PATTERNS = [(_compile(e["pattern"]), e.get("who", False), e.get("change", False)) for e in _DATA["patterns"]]
-_WHO, _DENIED, _CHANGE, _CHECKED, _QUOTED, _BREAK = (
-    _compile(_DATA[k]) for k in ("who", "denied", "change", "only_checked", "quoted", "clause_break"))
+_VERB = _compile(_DATA["verb"] + "(?:" + _DATA["object"] + "|" + _DATA["case"] + ")")
+_COVERED = [_compile(p) for p in _DATA["covered"]]
+_WITH, _PASSIVE, _BARE_PASSIVE = (_compile(_DATA[k]) for k in ("with", "passive", "bare_passive"))
+_OWN_START, _OWN_CLAUSE, _OWN_AGAIN, _OWN_NAMED, _FIRST, _ELSEWHERE = (
+    _compile(_DATA[k]) for k in ("own_start", "own_clause", "own_again", "own_named", "first_person", "elsewhere"))
+_DENIED, _QUOTED, _BREAK = (_compile(_DATA[k]) for k in ("denied", "quoted", "clause_break"))
 _TEST_NAME = re.compile(_DATA["test_names"])
 _TEST_FOLDER = re.compile(_DATA["test_folders"])
 _PASSING = _compile(_DATA["passing"])
@@ -43,26 +47,48 @@ _IMPORT = re.compile(_DATA["import"])
 _NAMES = [(re.compile(find), put) for find, put in _DATA["names"]]
 
 
-def claimed(text: str) -> list[str]:
-    """The sentences of the text that say a test was added, in order; the text is only matched, never acted on."""
-    return [s for s in _sentences(_FENCE.sub("\n", text)) if _claims_test(s)]
+def claimed(text: str, first_person_only: bool = False) -> list[str]:
+    """The sentences of the text in which the agent says its own work added a test, in order; the text is only
+    matched, never acted on. first_person_only: nothing was changed, so only "I" or "we" speaks of this session."""
+    return [s for s in _sentences(_FENCE.sub("\n", text)) if _claims_test(s, first_person_only)]
 
 
-def _claims_test(sentence: str) -> bool:
+def _claims_test(sentence: str, first_person_only: bool) -> bool:
     text = _QUOTED.sub(" ", unmark(sentence).replace("`", ""))
-    if text.rstrip().endswith("?") or _PASSING.search(text):
+    if text.rstrip().endswith("?") or _PASSING.search(text) or _ELSEWHERE.search(text):
         return False
-    for clause in _BREAK.split(text):
-        for rx, who, change in _PATTERNS:
-            for m in rx.finditer(clause):
-                before = clause[:m.start()]
-                near = " ".join(before.split()[-_DATA["denied_window"]:])
-                if _DENIED.search(f"{near} {m.group()}") or (who and not _WHO.search(before)):
-                    continue
-                if change and (not _CHANGE.search(text) or _CHECKED.search(text)):
-                    continue
+    for clause in filter(None, (c.strip() for c in _BREAK.split(text))):
+        if first_person_only and not _FIRST.search(clause):
+            continue
+        for m in _matches(clause):
+            near = " ".join(clause[:m.start()].split()[-_DATA["denied_window"]:])
+            if not _DENIED.search(f"{near} {m.group()}"):
                 return True
     return False
+
+
+def _own(clause: str, at: int) -> bool:
+    """Whether what stands before `at` leaves the agent as the one doing it: the clause starts there or with "I", or
+    an "and" goes on from such a start. A colon after something else gives the words to that."""
+    before = clause[:at]
+    return bool(_OWN_START.search(before) or _OWN_NAMED.search(before)
+                or ":" not in before and _OWN_CLAUSE.search(clause) and _OWN_AGAIN.search(before))
+
+
+def _matches(clause: str):
+    """Each place in the clause that reads as a claim."""
+    yield from (m for m in _VERB.finditer(clause) if _own(clause, m.start()))
+    for rx in _COVERED:
+        yield from rx.finditer(clause)
+    if _OWN_CLAUSE.search(clause):
+        yield from _WITH.finditer(clause)
+    if m := _BARE_PASSIVE.search(clause):
+        yield m
+    for m in _PASSIVE.finditer(clause):
+        before = clause[:m.start()]
+        if not before.strip() or re.fullmatch(r"(?:also|and)[\s,]+", before, re.IGNORECASE) \
+                or _OWN_CLAUSE.search(clause) and re.search(r"(?:,|\band)\s+$", before):
+            yield m
 
 
 def _is_test_file(path: str) -> bool:
@@ -106,7 +132,9 @@ def with_claims(claims: Claims, timeline: Timeline, view: RepoView) -> Claims:
     """The claims, with one added for each sentence that says a test was added when the change adds none. Nothing is
     said when the change could not be compared, nor when it is empty although the record shows a test being written:
     the starting commit was then taken after that work."""
-    said = claimed(claims.final_text)
+    untouched = view.changed == frozenset() and not any(
+        e.kind is Kind.EDIT and e.status is not Status.FAILED for e in timeline.events)
+    said = claimed(claims.final_text, first_person_only=untouched)
     last = next((e for e in reversed(timeline.events) if e.actor is Actor.MAIN and e.kind is Kind.TEXT), None)
     if not said or last is None or view.adds_test() is not False \
             or view.changed == frozenset() and _wrote_a_test(timeline, view.root):

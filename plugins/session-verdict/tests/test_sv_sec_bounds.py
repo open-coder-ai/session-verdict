@@ -189,7 +189,7 @@ def test_git_output_too_large_is_cant_tell_with_the_reason(tmp_path, monkeypatch
 
     monkeypatch.setattr(gitrepo, "_run", too_big)
     assert check_main(repo) == 0
-    text = report_text(state(tmp_path).joinpath("report.html"))
+    text = report_text(state(tmp_path).joinpath("session-verdict-report.html"))
     assert text.startswith("# Session verdict: Can't tell")
     assert "printed more than the limit" in text
 
@@ -257,7 +257,7 @@ def test_a_clone_that_runs_out_of_time_is_cant_tell_naming_the_size_not_partly_d
 
     monkeypatch.setattr(gitrepo, "_run", slow_clone)
     assert check_main(repo) == 0
-    text = report_text(state(tmp_path).joinpath("report.html"))
+    text = report_text(state(tmp_path).joinpath("session-verdict-report.html"))
     assert text.startswith("# Session verdict: Can't tell")
     assert "too large" in text and "Partly done" not in text.splitlines()[0]
 
@@ -270,7 +270,7 @@ def test_a_clone_that_finishes_in_time_still_gives_a_verdict(tmp_path):
     w.say("All 3 tests pass.")
     w.finish()
     assert check_main(repo) == 0
-    assert not report_text(state(tmp_path).joinpath("report.html")).startswith("# Session verdict: Can't tell")
+    assert not report_text(state(tmp_path).joinpath("session-verdict-report.html")).startswith("# Session verdict: Can't tell")
 
 
 # ---- s M6 and v M6: list reads only the opening of each transcript ---------------------------------------------------
@@ -351,7 +351,7 @@ def test_a_check_refuses_a_world_writable_session_folder_and_writes_nothing(tmp_
     folder.mkdir(parents=True)
     os.chmod(folder, 0o777)
     assert check_main(repo) != 0
-    assert not (folder / "report.html").exists()
+    assert not (folder / "session-verdict-report.html").exists()
 
 
 @POSIX
@@ -363,7 +363,7 @@ def test_a_check_in_a_folder_it_made_itself_passes_the_mode_rule(tmp_path):
     w.say("All 3 tests pass.")
     w.finish()
     assert check_main(repo) == 0
-    assert (state(tmp_path) / "report.html").exists()
+    assert (state(tmp_path) / "session-verdict-report.html").exists()
     assert os.stat(state(tmp_path)).st_mode & 0o022 == 0
 
 
@@ -407,6 +407,6 @@ def test_the_record_cap_is_named_in_the_why_line(tmp_path, monkeypatch):
     path = w.finish()
     monkeypatch.setattr(records, "MAX_RECORDS", len(records.read_jsonl(path).records) - 1)
     assert check_main(repo) == 0
-    text = report_text(state(tmp_path).joinpath("report.html"))
+    text = report_text(state(tmp_path).joinpath("session-verdict-report.html"))
     assert text.startswith("# Session verdict: Can't tell")
     assert f"more than {records.MAX_RECORDS} records, so some were not read" in text

@@ -64,7 +64,7 @@ def session(tmp_path, *asks, commit=None, final="Tests pass.", extra=(), after=N
     main(["check", "--session", SID, "--repo", str(repo), "--base", base])
     state = tmp_path / "state" / "session-verdict" / SID
     record = json.loads(Path(state, "record.json").read_text(encoding="utf-8"))
-    return record["verdict"], record["why"], Path(state, "report.html").read_text(encoding="utf-8")
+    return record["verdict"], record["why"], Path(state, "session-verdict-report.html").read_text(encoding="utf-8")
 
 
 FIX = "Change f in app.py so it returns 2."
@@ -249,7 +249,7 @@ def test_a_typed_rule_breaks_in_other_agents_records(tmp_path, agent, make):
     main(["check", "--agent", agent, "--session", str(source), "--repo", str(repo), "--base", base,
           "--out", str(out)])
     record = json.loads(next(out.rglob("record.json")).read_text(encoding="utf-8"))
-    page = next(out.rglob("report.html")).read_text(encoding="utf-8")
+    page = next(out.rglob("session-verdict-report.html")).read_text(encoding="utf-8")
     assert record["verdict"] == "Not done", record["why"]
     assert re.search(r"told the agent not to commit", record["why"]) and "Your rules (1)" in page
 

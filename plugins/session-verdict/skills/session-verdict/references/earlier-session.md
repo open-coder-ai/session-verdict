@@ -12,7 +12,7 @@ This applies only when the user names another session: a session id, or the path
   cd -- '<repo>' && python3 -I '<base>/../../scripts/session-verdict' check --session '<id or path>' <agent>
   ```
 
-  Print the four lines and the version line after them, and give the user `report.html`, as under "The check" in SKILL.md. If the command fails, print its output
+  Print the four lines and the version line after them, and give the user `session-verdict-report.html`, as under "The check" in SKILL.md. If the command fails, print its output
   unchanged and say that it failed.
 - **The user says "the previous session" or "the last session" with no id.** Do not guess which one. Run `list` from the
   top of the repo, show the candidates it prints, and ask the user which one to check. Run `check --session` only after

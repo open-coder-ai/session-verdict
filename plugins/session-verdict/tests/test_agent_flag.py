@@ -72,7 +72,7 @@ def record_base(monkeypatch, capsys, repo: Path, sid: str) -> None:
 
 def report(tmp_path) -> str:
     """The text of the no-session report in the default state folder."""
-    return (tmp_path.joinpath(*NO_SESSION_DIR) / "report.html").read_text(encoding="utf-8")
+    return (tmp_path.joinpath(*NO_SESSION_DIR) / "session-verdict-report.html").read_text(encoding="utf-8")
 
 
 def flat(text: str) -> str:
@@ -111,8 +111,8 @@ def test_in_session_finds_the_session_from_the_env_var_the_agent_names(tmp_path,
     out = capsys.readouterr().out
     assert out.startswith("Session verdict: Can't tell\n")
     own = tmp_path / "state" / "session-verdict" / KIMI_SID
-    assert f"Report: {own / 'report.html'}" in out
-    assert "reader work on a real session" in (own / "report.html").read_text(encoding="utf-8")
+    assert f"Report: {own / 'session-verdict-report.html'}" in out
+    assert "reader work on a real session" in (own / "session-verdict-report.html").read_text(encoding="utf-8")
     assert not (tmp_path.joinpath(*NO_SESSION_DIR)).exists()  # not the shared no-session folder
 
 
@@ -126,7 +126,7 @@ def test_asks_path_and_the_in_session_report_name_the_same_folder_for_a_client_w
     folder = Path(capsys.readouterr().out.strip())
     assert main(["check", "--agent", "cursor", "--in-session", "--base", sha(repo)]) == 0
     assert capsys.readouterr().out.splitlines()[0] == "Session verdict: Can't tell"
-    assert (folder / "report.html").is_file() and folder.name == SID
+    assert (folder / "session-verdict-report.html").is_file() and folder.name == SID
     assert not tmp_path.joinpath(*NO_SESSION_DIR).exists()
 
 

@@ -349,7 +349,7 @@ def check(tmp_path, *, tests=TESTS, committed=True, before_say=None, patched=Tru
     verdict = lines[0].removeprefix("Session verdict: ")
     why = lines[1].removeprefix("Why: ")
     record = (out / "record.json").read_text(encoding="utf-8")
-    page = " ".join((out / "report.html").read_text(encoding="utf-8").split())
+    page = " ".join((out / "session-verdict-report.html").read_text(encoding="utf-8").split())
     return verdict, why, record, page
 
 

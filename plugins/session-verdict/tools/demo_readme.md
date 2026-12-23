@@ -13,7 +13,7 @@ same walkthrough in Markdown. The styled pages are published on GitHub Pages:
 ## What a report from a real session looks like
 
 After a coding session, `session-verdict` writes one report that says whether the agent's work was really done: the
-page `report.html` (the styled page in the picture). It prints four lines (five when the session claimed an action: the Actions line): the verdict, why, the report's path and its
+page `session-verdict-report.html` (the styled page in the picture). It prints four lines (five when the session claimed an action: the Actions line): the verdict, why, the report's path and its
 SHA-256; a last line names the version. This walkthrough shows one whole report as text and explains every part of it: what it shows, where its
 evidence comes from, and what you do with it.
 
@@ -44,7 +44,7 @@ __RUN__
 ## All demo reports
 
 Three fixture sessions and three synthetic variants (marked below), each checked by the real tool. Each link is
-the `report.html` the tool wrote for that session, kept in this folder as `<name>.html`.
+the `session-verdict-report.html` the tool wrote for that session, kept in this folder as `<name>.html`.
 
 __INDEX__
 

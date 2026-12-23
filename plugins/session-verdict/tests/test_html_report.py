@@ -1,4 +1,4 @@
-"""report.html: the four verdict examples byte for byte, the sections it keeps, and inert untrusted text."""
+"""session-verdict-report.html: the four verdict examples byte for byte, the sections it keeps, and inert untrusted text."""
 import copy
 import re
 from dataclasses import replace

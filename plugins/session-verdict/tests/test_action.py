@@ -241,7 +241,7 @@ def test_run_end_to_end_a_done_session_passes(tmp_path, monkeypatch, capsys):
     assert out["verdict"] == "Done", out
     assert out["conclusion"] == "success" and code == 0
     assert "## Session verdict: Done" in files["summary"].read_text(encoding="utf-8")
-    assert list(Path(out["report-dir"]).rglob("report.html"))
+    assert list(Path(out["report-dir"]).rglob("session-verdict-report.html"))
 
 
 def test_run_end_to_end_a_false_claim_does_not_pass(tmp_path, monkeypatch, capsys):

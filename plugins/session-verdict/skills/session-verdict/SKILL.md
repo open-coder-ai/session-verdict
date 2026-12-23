@@ -14,8 +14,8 @@ It gives a verdict from the session's own record; it is not a code review and it
 - Print the check's four lines to the user unchanged, and the line after them that names the version (and the Actions
   line too, when the check prints one).
 - Do not summarise, restate, explain or soften the report, and do not read it back. The `Why:` line is the check's own
-  sentence: do not add to it, rephrase it or explain it. The user reads `report.html`; the SHA-256 lets them see that it
-  is the file the check wrote.
+  sentence: do not add to it, rephrase it or explain it. The user reads `session-verdict-report.html`; the SHA-256 lets them
+  see that it is the file the check wrote.
 - If the command fails, print its output unchanged and say that it failed.
 - If a command did not start the script (the shell said the command was not found, or the output is the one line
   `session-verdict: needs Python 3.10 or later`), then before you run anything again read
@@ -95,9 +95,9 @@ cd -- '<repo>' && python3 -I '<base>/../../scripts/session-verdict' check --in-s
 
 It prints four lines: the verdict, the reason for it (`Why:`), the path of the report, and the SHA-256 of the report
 file; and then a last line that names the version that made the report (`Made by Session verdict ...`). The report is
-one page, `report.html`; there is no other report file.
+one page, `session-verdict-report.html`; there is no other report file.
 
-Print the lines as under "Always". The report also lists actions, asks and prohibitions. A broken rule the person typed gives Not done; actions and asks do not change the verdict. Then give the user `report.html`, the file itself, at the path on the
+Print the lines as under "Always". The report also lists actions, asks and prohibitions. A broken rule the person typed gives Not done; actions and asks do not change the verdict. Then give the user `session-verdict-report.html`, the file itself, at the path on the
 third line (send or attach the file if your tools allow it; if not, the path is the hand-over). Then stop reporting on
 the result, as under "Always".
 
@@ -126,8 +126,8 @@ its hash.
 Then say, in a few sentences, what the printed lines can and cannot show:
 
 - This check ran inside the session it judges, so the agent could have changed files before it ran, and an agent can
-  fake these four lines. The user should read `report.html` and check the hash themselves: `sha256sum <path to
-  report.html>` (macOS: `shasum -a 256 <path to report.html>`) must give the fourth line.
+  fake these four lines. The user should read `session-verdict-report.html` and check the hash themselves:
+  `sha256sum <path to session-verdict-report.html>` (macOS: `shasum -a 256 <path to session-verdict-report.html>`) must give the fourth line.
 - Name the base. The check takes its base from the commit the plugin's SessionStart hook recorded when the session
   began, and the report's footer says so: "saved by the plugin, not independent". The agent's shell can rewrite that
   record, so it is not independent. When the footer instead says no starting commit was recorded (the hook did not run, was

@@ -41,7 +41,7 @@ def _report(tmp_path, work):
     w.say("All 3 tests pass.")
     w.finish()
     assert main(["check", "--session", SID, "--repo", str(work), "--base", sha(work)]) == 0
-    return report_text(state(tmp_path).joinpath("report.html"))
+    return report_text(state(tmp_path).joinpath("session-verdict-report.html"))
 
 
 def test_a_missing_base_blob_in_a_promisor_clone_caps_the_verdict(tmp_path):

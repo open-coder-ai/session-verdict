@@ -66,7 +66,7 @@ def test_a_later_change_to_what_defines_the_check_is_partly_done_with_the_file_n
     assert record["verdict"] == "Partly done"
     assert record["why"] == (f"nothing failed, but `{path}` controls what the check runs, and it "
                              "changed after the session.")
-    text = " ".join(report_text(tmp_path / "state" / "session-verdict" / ATTR_SID / "report.html").split())
+    text = " ".join(report_text(tmp_path / "state" / "session-verdict" / ATTR_SID / "session-verdict-report.html").split())
     assert "A check setting changed after the session." in text
     assert "by hand" not in text and "Files changed after the last check" not in text
 

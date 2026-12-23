@@ -54,7 +54,7 @@ def checked(tmp_path, repo, *extra, sid=SID):
     done_session(tmp_path, repo, sid)
     assert main(["check", "--session", sid, "--repo", str(repo), "--rerun", *extra]) == 0
     record = json.loads(state(tmp_path, sid).joinpath("record.json").read_text(encoding="utf-8"))
-    return record, " ".join(report_text(state(tmp_path, sid).joinpath("report.html")).split())
+    return record, " ".join(report_text(state(tmp_path, sid).joinpath("session-verdict-report.html")).split())
 
 
 def codes(record):
@@ -100,7 +100,7 @@ def test_a_recorded_base_read_for_the_in_session_run(tmp_path, monkeypatch, caps
     record = json.loads(state(tmp_path).joinpath("record.json").read_text(encoding="utf-8"))
     assert len(record["reruns"]) == 2
     assert re.search(r"\(saved by the plugin at .*, not independent\) \| run in-session ",
-                     " ".join(report_text(state(tmp_path).joinpath("report.html")).split()))
+                     " ".join(report_text(state(tmp_path).joinpath("session-verdict-report.html")).split()))
 
 
 def test_the_setting_is_read_from_the_recorded_commit_not_from_head(tmp_path):

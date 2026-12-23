@@ -52,7 +52,7 @@ def test_a_state_root_closed_to_others_and_writable_only_by_the_own_group_works(
     (tmp_path / "state").mkdir()
     os.chmod(tmp_path / "state", mode)
     assert check_main(repo) == 0
-    assert (tmp_path / "state" / "session-verdict" / SID / "report.html").is_file()
+    assert (tmp_path / "state" / "session-verdict" / SID / "session-verdict-report.html").is_file()
 
 
 def test_a_group_writable_state_root_of_a_foreign_group_is_refused(isolated, tmp_path, monkeypatch, capsys):

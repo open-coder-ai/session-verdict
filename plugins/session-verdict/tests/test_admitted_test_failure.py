@@ -52,7 +52,7 @@ def run(tmp_path, work, text, bash_out=OUT, bash_code=1):
     main(["check", "--session", SID, "--repo", str(repo), "--base", before])
     folder = tmp_path / "state" / "session-verdict" / SID
     return json.loads((folder / "record.json").read_text(encoding="utf-8")), \
-        report_text(folder / "report.html")
+        report_text(folder / "session-verdict-report.html")
 
 
 def test_an_admitted_test_failure_the_record_confirms_is_partly_done(tmp_path):

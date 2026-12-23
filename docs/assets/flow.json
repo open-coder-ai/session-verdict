@@ -157,11 +157,11 @@
    "h": 192,
    "name": "Report",
    "lines": [
+    "session-verdict-",
     "report.html",
     "record.json",
     "run-info.json",
-    "Its SHA-256",
-    "is printed"
+    "Its SHA-256 printed"
    ]
   }
  ],

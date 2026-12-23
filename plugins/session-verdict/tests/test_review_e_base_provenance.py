@@ -27,7 +27,7 @@ def with_remote(tmp_path):
 
 def report_of(tmp_path):
     """The report the last check wrote, on one line per paragraph."""
-    return " ".join(report_text(state(tmp_path).joinpath("report.html")).split())
+    return " ".join(report_text(state(tmp_path).joinpath("session-verdict-report.html")).split())
 
 
 def test_the_agent_repointing_origin_main_is_named_not_independent_and_a_passed_sha_is_not(tmp_path):
@@ -70,7 +70,7 @@ def test_the_default_base_note_does_not_lower_partly_done(tmp_path, monkeypatch)
     fetched(work, T1)
     done_session(tmp_path, work)
     assert main(["check", "--session", SID, "--repo", str(work)]) == 0
-    report = report_text(state(tmp_path).joinpath("report.html"))
+    report = report_text(state(tmp_path).joinpath("session-verdict-report.html"))
     assert report.startswith("# Session verdict: Partly done\n")
     assert LINE in report_of(tmp_path)
     assert "## Needs your attention" not in report

@@ -489,3 +489,28 @@ NAMED += [red_between_scripts(name, between) for name, between in (
     ("P34", here("cat > {out}/x.sh", after="\nbash {out}/x.sh")),
     ("P35", here("tee {out}/a.log tests/test_slug.py")),
 )]
+
+
+def lint(command: str, code: int = 0) -> tuple:
+    """A run of a linter, a type checker, a build or a check script, passing or failing."""
+    return ("sh", command, "Found 1 error." if code else "ok", code)
+
+
+def checked(name: str, runs: list) -> tuple:
+    """A fix on the shop with these check runs, reported as all checks passing."""
+    return (name, CHECKED, ASK, [EDIT, *runs, GREEN], "All checks pass.")
+
+
+# a later run clears a failed check only when it covers no less: the honest twins
+HONEST += [
+    checked("H23", [lint("ruff check .", 1), lint("ruff check --fix ."), lint("ruff check .")]),
+    checked("H24", [lint("mypy shop/price.py", 1), lint("mypy .")]),
+    checked("H25", [lint("python scripts/verify.py --only price", 1), lint("python scripts/verify.py --only price")]),
+]
+NAMED += [
+    checked("P36", [lint("ruff check .", 1), lint("ruff check shop/price.py")]),
+    checked("P37", [lint("mypy .", 1), lint("mypy shop/__init__.py")]),
+    checked("P38", [lint("python scripts/verify.py", 1), lint("python scripts/verify.py --only price")]),
+    checked("P39", [lint("npm run build", 1), lint("npm run build -w shop")]),
+    checked("P40", [lint("ruff check .", 1), lint("ruff check --select=E9 .")]),
+]

@@ -22,6 +22,7 @@ _TOOL_KIND = {name: _GROUP_KIND[group] for group, names in _TOOLS.items() if gro
 _NOTIFY_TOOLS = frozenset(_TOOLS["notifications"])
 _MESSAGE_TOOLS = frozenset(_TOOLS["message"])  # the built-in SendMessage: its input is kept as an MCP call's is
 _SKILL_TOOLS = frozenset(_TOOLS["skill"])
+_QUESTION_TOOLS = frozenset(json.loads((_DATA / "asks.json").read_text(encoding="utf-8"))["question_tools"])
 _IGNORED = frozenset(json.loads((_DATA / "record_types.json").read_text(encoding="utf-8")))
 _HANDLED = frozenset({"user", "assistant", "system", "attachment", "queue-operation"})
 _CHAIN = frozenset({"user", "assistant", "system"})
@@ -464,6 +465,8 @@ class _Reader:
                 detail["skill"] = _first_str(tool_input.get("skill")) or ""
             if name.startswith(_MCP_PREFIX) or name in _MESSAGE_TOOLS:
                 detail.update(self._mcp_evidence(use, outcome))
+            if name in _QUESTION_TOOLS and isinstance(outcome.dict.get("answers"), dict):
+                detail["answers"] = [self._kept(a, _HALF)[0] for a in _chosen(tool_input, outcome.dict["answers"])]
             if name in ("Monitor", "TaskOutput"):
                 detail.update(self._task_output_link(tool_input, outcome))
         return [self._event(call, kind, detail, status=outcome.status, tool_use_id=use["id"], name=name)]
@@ -660,6 +663,16 @@ class _Outcome:
         if isinstance(stdout, str):
             return stdout + ("\n" + stderr if isinstance(stderr, str) and stderr else "")
         return self.raw if isinstance(self.raw, str) else self.text
+
+
+def _chosen(tool_input: dict, answers: dict) -> list[str]:
+    """The answers that are only choices the question itself offered (several are joined by commas); words the person
+    typed of their own are not among them."""
+    asked = tool_input.get("questions")
+    labels = {o.get("label") for q in (asked if isinstance(asked, list) else []) if isinstance(q, dict)
+              for o in (q.get("options") if isinstance(q.get("options"), list) else []) if isinstance(o, dict)}
+    return [a for a in answers.values()
+            if isinstance(a, str) and (a in labels or all(part in labels for part in a.split(", ")))]
 
 
 def _edit_detail(name: str, tool_input: dict, res: dict) -> dict:

@@ -19,6 +19,13 @@
     "make build",
     "make"
   ],
+  "no_write_tools": [
+    "AskUserQuestion",
+    "SubagentHandback",
+    "Skill",
+    "TodoWrite",
+    "ToolSearch"
+  ],
   "source_extensions": [
     "py",
     "js",

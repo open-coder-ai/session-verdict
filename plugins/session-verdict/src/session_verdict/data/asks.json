@@ -130,6 +130,7 @@
     "ruby",
     "perl"
   ],
+  "question_tools": ["AskUserQuestion"],
   "approval_heads": [
     "yes",
     "yeah",

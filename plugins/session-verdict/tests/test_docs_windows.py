@@ -30,16 +30,17 @@ def test_no_doc_says_windows_is_refused_any_more():
         assert not re.search(r"not supported on windows|not enabled yet", text, re.IGNORECASE), path.name
 
 
-def test_the_readme_install_line_says_windows_runs_on_ci_and_is_not_seen_in_a_session():
+def test_the_readme_install_line_says_windows_runs_on_ci_and_what_was_seen_in_a_session():
     install = flat(README)[: flat(README).index("The repo is a plugin marketplace")]
     assert "Windows runs" in install
-    assert "CI runner" in install and "not yet been seen" in install
+    assert "CI runner" in install and "seen working once" in install
+    assert "2026-12-23, session-verdict 0.2.85, Claude Code 2.1.355" in install
     assert "WSL runs the Linux path" in install
 
 
-def test_design_platforms_say_tested_on_ci_not_witnessed_and_name_the_state_folder_rule():
+def test_design_platforms_say_tested_on_ci_what_was_seen_and_name_the_state_folder_rule():
     text = flat(DESIGN)
-    assert "Windows is tested on CI, not witnessed in a real Claude Code" in text
+    assert "Windows is tested on CI; in a real Claude Code session on native Windows the start hook" in text
     assert "WSL runs the Linux path" in text
     assert "reference.md#windows" in text
 
@@ -58,9 +59,10 @@ def test_reference_keeps_the_measured_windows_numbers_with_their_run_and_zero_fa
     assert "7162 passed, 84" in text and "7154 passed, 92" in text
 
 
-def test_the_section_says_not_witnessed_and_lists_items_a_to_h_each_tested_or_unmeasured():
+def test_the_section_says_what_was_seen_and_lists_items_a_to_h_each_tested_or_unmeasured():
     section = " ".join(windows_section().split())
-    assert "has not been seen working in a real Claude Code session on Windows" in section
+    assert "seen working once in a real Claude Code session on native Windows" in section
+    assert "the re-run has not been seen in one" in section
     items = {m.group(1): " ".join(m.group(0).split()) for m in re.finditer(r"^([a-h])\. .*(?:\n {3}.*)*", windows_section(),
                                                                            re.MULTILINE)}
     assert "".join(sorted(items)) == LETTERS

@@ -34,6 +34,7 @@ _TABLES = {section: [(e["id"], _compile(e["pattern"])) for e in _DATA[section]] 
 _TOPIC_OF = {e["id"]: e["topic"] for e in _DATA["topics"]}
 _CLAUSE_BREAK = _compile(_DATA["clause_break"])
 _LIST_MARKER = re.compile(_DATA["list_marker"])
+_METHOD_TALK = _compile(_DATA["method_talk"])
 _BORROW_SUBJECT = _compile(_DATA["borrow_subject"])
 _NO_BORROW = _compile(_DATA["no_borrow"])
 _CHECKER = _DATA["checker"]
@@ -434,7 +435,9 @@ def _without_topics(part: str) -> str:
 
 def _clause_claim(clause: str, sentence: str, subjects: list, carried: str | None) -> ClaimDraft | None:
     """A claim when the clause has a positive predicate, no bound negation and a subject (its own or carried)."""
-    predicates = [m.start() for _, rx in _TABLES["positive"] if (m := rx.search(clause))]
+    # "what a passing run can't show" speaks of any run, not of this one: its words claim nothing
+    said = _METHOD_TALK.sub(lambda m: " " * len(m.group()), clause)
+    predicates = [m.start() for _, rx in _TABLES["positive"] if (m := rx.search(said))]
     excepting = _excepting(clause)
     # "All tests pass except test_b" is a claim about the rest, and `_excepting` makes the exception an admission
     if not predicates or any(rx.search(clause) for i, rx in _TABLES["negative"] if not (excepting and i == "except")):

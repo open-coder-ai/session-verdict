@@ -79,6 +79,7 @@ class _Run:
     launcher_option: str = ""
     function: str = ""
     outside: bool = False  # the command ran in a folder, or on paths, outside the repo: not a run of its tree
+    elsewhere: bool = False  # positively another folder (a copy, outside): may be set aside by a project pass
 
 
 # a target's answer: level, evidence, reason, the session run it rests on, notes

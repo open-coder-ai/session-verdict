@@ -1434,7 +1434,7 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
   `test_review_r6.py::test_redaction_of_four_megabytes_stays_near_the_floor_of_plain_text` and
   `test_review_r8f.py::test_four_megabytes_of_a_command_shape_redact_near_the_floor_of_plain_text` (named `..._in_under_two_seconds` at 582a0c9); both passed on the macOS 3.x run of
   cd1bcb3 (6001 passed, 8 skipped, 3 xfailed). Since SV-D12 both compare with a plain-text baseline timed in the same run (fastest of 3, bound 1.6 times plain text; measured ratios on Linux 0.19 to 0.37); the macOS ratio is unmeasured. The non-UTF-8 file-name tests skip on macOS because APFS refuses
-  such names (EILSEQ). Windows runs, tested on CI and not yet witnessed in a real session (see [Windows](#windows)). On
+  such names (EILSEQ). Windows runs, tested on CI; what has been seen in a real session is in [Windows](#windows). On
   Windows `scripts/session-verdict` prints `session-verdict: this Python has no ctypes or msvcrt, which Windows needs` to
   stderr and exits 2 for `check`, `list` and every command but the hooks `record-base` and `record-event`, only when the
   Python lacks ctypes or msvcrt; those two hooks exit 0 and print nothing in that case. WSL runs the Linux path.
@@ -1446,8 +1446,9 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
 
 ## Windows
 
-Windows runs the checker and the re-run. It is tested on a Windows CI runner. It has not been seen working in a real
-Claude Code session on Windows. WSL runs the Linux path, not the Windows one.
+Windows runs the checker and the re-run. It is tested on a Windows CI runner. The start hook and the check have been seen
+working once in a real Claude Code session on native Windows (2026-12-23, session-verdict 0.2.85, Claude Code 2.1.355);
+the re-run has not been seen in one. WSL runs the Linux path, not the Windows one.
 
 **How it starts.** The skill's commands start with `python3`. The agent uses `py -3` in its place when the shell has no
 `python3`, then `python` when it has no `py`, and runs the command again only when the first one did not start the script
@@ -1704,6 +1705,34 @@ Each rule has its wrong case and its correct case in `tests/test_fix_judge2.py`.
 - **A run's evidence** ends "no later change recorded" where it said "same tree" (SV-J N2): the record shows no write
   after the run; a write by a script or a tool is not seen there, and attribution still covers it.
 
+## Red runs made on purpose (SV-LOOP, 2026-12-23)
+
+Tests written before the code, and copies of the code broken on purpose to see whether the tests notice, fail on
+purpose.
+
+- **A run of a copy says nothing about the project.** A pytest or unittest run whose folders are all outside the
+  repo, or ignored by git with none of the project's test files in them, never backs a claim (`judge_place.py`,
+  `data/elsewhere.json`). Its failure is set aside only when a later run of the whole suite, in the project, passes;
+  until then it counts as before. The folder is the one the command ran in, or the one `-s` or a path names; of a name
+  with a variable (`build/scratch/$m`) only the part before it is read. It stays the project's run when the folder
+  cannot be known, when the session wrote a `.gitignore` or `info/exclude`, when a copy is not ignored by git, for
+  `--pyargs`, and for any other runner (`make test` in a build folder runs the project's build). A claim backed only by
+  copies that passed reads Can't tell.
+- **Limits:** a folder git ignores that holds real tests of yours, never committed, reads as a copy. A failure in a
+  clean clone that a later local run passes is set aside too.
+- **Spellings.** `python3 -m unittest`, `python -B -m unittest -v` and `discover -t .` are one run.
+- **Helpers.** A helper whose record was read no longer counts as an unknown change between a failed run and the pass
+  that clears it; each of its steps is judged by itself. Asking a question, handing back a report, loading a skill and
+  writing a to-do list change nothing either.
+- **A helper's red run that was meant** is not listed as a disagreement with its report when the report calls the
+  failure expected and claims no "all pass", code was edited after it, and a whole run of the project then passed with
+  no test or setting changed in between. The words alone clear nothing.
+- **A sentence about the method** ("what a passing run can't show") claims nothing.
+- **A choice picked in the question tool** is not listed as a request of its own, unless it forbids something. Words
+  typed there instead of a choice stay a request.
+- **Still a gap:** tests added or changed after a red run and before the first green one read Can't tell, because the
+  record cannot show that the failing test stayed as it was.
+
 ## Not in phase 1
 
 - Test integrity: a skipped, deleted or weakened test (acceptance cases ac02 and ac15's weakened-test flag). Changed
@@ -1722,7 +1751,7 @@ The sections below were in the README before it was cut to an install, one comma
 ## Install in an agent, and from a clone
 
 
-You need Python 3.10 or later and git. It uses the Python standard library only. Windows runs: its test suite passes on a Windows CI runner, but it has not yet been seen running in a real Claude Code session on Windows. WSL runs the Linux path. The Windows limits are in [docs/reference.md](#windows). The repo is a plugin marketplace, so
+You need Python 3.10 or later and git. It uses the Python standard library only. Windows runs: its test suite passes on a Windows CI runner, and the start hook and the check have been seen working once in a real Claude Code session on native Windows (2026-12-23, session-verdict 0.2.85, Claude Code 2.1.355). WSL runs the Linux path. The Windows limits are in [docs/reference.md](#windows). The repo is a plugin marketplace, so
 in Claude Code:
 
 ```

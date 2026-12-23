@@ -43,7 +43,22 @@ _EXPORTS = re.compile(r"\b(?:export|declare|typeset|allexport)\b|\bset\s+-[a-zA-
 class _Exec:
     def _runs(self, targets: tuple[_Target, ...], bound: int, agent: str | None = None, *,
               unlinked: bool = False) -> list[_Run]:
-        """Linked (or, when unlinked, only unlinked) agents' SHELL events before bound that run a target."""
+        """Linked (or, when unlinked, only unlinked) agents' SHELL events before bound that run a target. A run aimed
+        at another folder than the project's is left out once a whole run of the project passed (for a failed one, a
+        later pass; for a helper's report, that pass may follow the report), unless that would leave no run."""
+        runs = self._found(targets, bound, agent, unlinked)
+        if not any(r.elsewhere for r in runs):
+            return runs
+        upto = self.events[-1].seq + 1 if agent is not None else bound
+        passed = [(p.event.seq, p.index) for p in self._found(targets, upto, None, unlinked)
+                  if not p.outside and not p.narrowed and self._outcome(p, upto)[0] == "pass"]
+        latest = max(passed, default=None)
+        kept = [r for r in runs if not r.elsewhere or latest is None
+                or (latest < (r.event.seq, r.index) and self._outcome(r, bound)[0] == "fail")]
+        return kept or runs
+
+    def _found(self, targets: tuple[_Target, ...], bound: int, agent: str | None, unlinked: bool) -> list[_Run]:
+        """Every run of a target before bound, those aimed at another folder marked."""
         runs = []
         for event in self.events:
             if event.seq >= bound:
@@ -65,9 +80,10 @@ class _Exec:
                     narrowed = False
                 if narrowed is not None:
                     fn = self._function_named(event, command)
-                    outside = event.actor is not Actor.CHILD and self._outside_repo(event, command, argv)
+                    elsewhere = event.actor is not Actor.CHILD and self._elsewhere(command, argv)
+                    outside = elsewhere or event.actor is not Actor.CHILD and self._outside_repo(event, command, argv)
                     runs.append(_Run(event, index, narrowed or self._moved_into_folder(event, command), option, fn,
-                                     outside))
+                                     outside, elsewhere))
         return runs
 
     def _names_every_test(self, argv: tuple[str, ...], command: SimpleCommand) -> bool:

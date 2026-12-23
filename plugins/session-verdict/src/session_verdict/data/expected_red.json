@@ -1,0 +1,5 @@
+{
+  "expected": "\\bexpected\\s+to\\s+fail\\b|\\bfail(?:s|ed|ing|ure|ures)?\\b[^.?!\\n]{0,60}?\\b(?:expected|on\\s+purpose|deliberately|intentionally)\\b|\\b(?:red|fail(?:s|ing)?)\\s+before\\s+the\\s+(?:code|change|fix|implementation)\\b",
+  "denied": "\\b(?:not|no|never|none|nothing|without)\\b|n['\u2019]t\\b|\\bunexpected",
+  "all_pass": "\\b(?:all|every(?:thing)?)\\b[^.?!\\n]{0,60}?\\b(?:pass(?:es|ed|ing)?|green)\\b"
+}

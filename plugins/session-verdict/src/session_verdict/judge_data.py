@@ -74,6 +74,12 @@ _SKIPPED = re.compile(_ADMITTED["retried_skipped"], re.IGNORECASE)
 _TESTS = json.loads(Path(__file__).with_name("data").joinpath("test_changes.json").read_text(encoding="utf-8"))
 _FORMS = [tuple(f.split()) for f in _TESTS["forms"]]
 _SOURCE = frozenset(_TESTS["source_extensions"])
+_NO_WRITE_TOOLS = frozenset(_TESTS["no_write_tools"])
+# a helper's report that calls its red run meant, and a sentence that claims every test passes
+_RED = json.loads(Path(__file__).with_name("data").joinpath("expected_red.json").read_text(encoding="utf-8"))
+_EXPECTED_RED = re.compile(_RED["expected"], re.IGNORECASE)
+_ALL_PASS = re.compile(_RED["all_pass"], re.IGNORECASE)
+_DENIED = re.compile(_RED["denied"], re.IGNORECASE)
 _UNSAFE_DIRS = frozenset(_TESTS["unsafe_dirs"])
 _UNSAFE_NAMES = frozenset(_TESTS["unsafe_names"])
 _LOCAL_FILE = re.compile(r"(?:\./)?[A-Za-z0-9_][\w.+-]*(?:/[A-Za-z0-9_][\w.+-]*)*")

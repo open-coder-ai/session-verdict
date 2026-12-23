@@ -14,6 +14,7 @@ from .judge_change import _Change
 from .judge_clear import _Clear
 from .judge_data import _NOT_RETRIED, _RETRIED, _SKIPPED
 from .judge_exec import _Exec
+from .judge_place import _Place
 from .judge_scope import _covers_admission
 from .judge_target import _Claimed
 from .judge_text import PRE_EXISTING, _quoted_counts, _run_matches
@@ -30,7 +31,7 @@ def _normalize(text: str) -> str:
     return " ".join(unmark(text).split()).rstrip(" .")
 
 
-class _Judge(_Between, _Exec, _Clear, _After, _Claimed, _Change):
+class _Judge(_Between, _Exec, _Place, _Clear, _After, _Claimed, _Change):
     """State for one judging pass: the events, the parsed commands and the answers git gave."""
 
     def __init__(self, timeline: Timeline, setting: Setting | None, reruns: tuple[RerunResult, ...], repo: RepoView):
@@ -48,6 +49,8 @@ class _Judge(_Between, _Exec, _Clear, _After, _Claimed, _Change):
         self.ignored: dict[str, bool] = {}
         self.trees: dict[str, str | None] = {}
         self.written: frozenset[str] | None = None
+        self.places: dict[str, bool] = {}  # per folder a test run was aimed at: whether it is not the project's
+        self.ignores: bool | None = None  # whether the session wrote a file saying what git ignores
         self.could_not_run: dict[str, tuple[str, list[str]]] = {}
         self.run_gaps: dict[tuple[str, int], tuple[str, list[str]]] = {}
 

@@ -152,7 +152,10 @@
         "-b",
         "--buffer"
       ],
-      "harmless_value_options": {},
+      "harmless_value_options": {
+        "-t": "\\.",
+        "--top-level-directory": "\\."
+      },
       "marker_options": [],
       "scope_options": [
         "-s",
@@ -717,7 +720,8 @@
   "equivalent": [
     ["pytest", "python -m pytest", "python3 -m pytest", "py.test"],
     ["npm test", "npm t", "npm run test"],
-    ["yarn test", "yarn run test"]
+    ["yarn test", "yarn run test"],
+    ["python -m unittest", "python3 -m unittest"]
   ],
   "ambiguous": {
     "scripts": [

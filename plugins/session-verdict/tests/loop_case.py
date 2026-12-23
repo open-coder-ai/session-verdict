@@ -8,6 +8,7 @@ from pathlib import Path
 
 from builders import SessionWriter
 from gitfix import commit_all, make_repo, sha, write
+from htmltext import report_text
 
 from session_verdict.cli import check
 
@@ -122,6 +123,7 @@ class Loop:
             (folder / "asks.json").write_text(json.dumps({"asks": self.asks}), encoding="utf-8")
         result = check(session_id=SID, repo=self.repo, base=self.base, children={}, out_dir=None, config=self.config,
                        in_session=False, rerun=False)
+        self.report = report_text(result.report_path)
         return result.verdict.value, json.loads(result.record_path.read_text(encoding="utf-8"))
 
 

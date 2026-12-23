@@ -1,0 +1,10 @@
+{
+  "runners": ["pytest", "py.test", "unittest"],
+  "installed_options": ["--pyargs"],
+  "start_options": ["-s", "--start-directory"],
+  "top_options": ["-t", "--top-level-directory"],
+  "filter_options": ["-k", "-m", "-p", "--pattern"],
+  "subcommands": ["discover"],
+  "unreadable": ["$", "`", "*", "?"],
+  "ignore_files": [".gitignore", "info/exclude"]
+}

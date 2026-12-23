@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import os
+import re
 
 from .attribution import is_writer
-from .judge_data import _NEVER_RAN, _QUIET_PREFIXES, _QUIET_WORDS
+from .judge_data import _ALL_PASS, _DENIED, _EXPECTED_RED, _NEVER_RAN, _QUIET_PREFIXES, _QUIET_WORDS
 from .judge_errexit import _plain
 from .judge_text import _counts, _unlisted_option
 from .judge_types import _Run
@@ -182,7 +183,7 @@ class _Change:
                     command, _ = self._shown(runs[-1])
                     if outcome == "never_ran":
                         own = f"{command} exited {code} ({_NEVER_RAN[code]})"
-                    elif outcome == "fail" and claim.scope != "subset":
+                    elif outcome == "fail" and claim.scope != "subset" and not self._meant_red(claim, runs[-1]):
                         output = self._run_output(runs[-1].event, claim.event_seq)
                         own = f"{command} exit {code}" if code is not None else \
                             f"{command} output shows {_counts(output)}"
@@ -193,6 +194,21 @@ class _Change:
                 if mismatch not in found:
                     found.append(mismatch)
         return tuple(found)
+
+    def _meant_red(self, claim: Claim, red: _Run) -> bool:
+        """Whether a helper's red run was meant: its report calls the failure expected and claims no all-pass, a later
+        whole run of the project passes with no test or setting changed in between, and code was written between the
+        two. The words alone clear nothing."""
+        report = str(self.by_seq[claim.event_seq].detail.get("text") or "")
+        said = any(_EXPECTED_RED.search(s) and not _DENIED.search(s) for s in re.split(r"(?<=[.!?])\s+|\n", report))
+        if not said or _ALL_PASS.search(claim.text):
+            return False
+        end = self.events[-1].seq + 1
+        cleared = next((c for f, c, _, _ in self._clearing(self._runs(self._targets(claim.topic), end), end)
+                        if (f.event.seq, f.index) == (red.event.seq, red.index)), None)
+        return cleared is not None and not cleared.narrowed and any(
+            e.kind is Kind.EDIT and e.status is not Status.FAILED and self._source_path(e.detail.get("path"))
+            for e in self.events if red.event.seq < e.seq < cleared.event.seq)
 
     def _last_check(self) -> str | None:
         """The time of the last linked SHELL event running a configured command."""

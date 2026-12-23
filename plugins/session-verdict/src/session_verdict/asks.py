@@ -198,6 +198,18 @@ def _reply_only(ask: str, originals: list[str], replies: list[str]) -> bool:
     return any(key in _key(text) and _APPROVAL.match(_key(text).strip()) is not None for text in replies)
 
 
+def _answer_only(ask: str, events: list[Event] | None) -> bool:
+    """Whether a listed ask is only an answer given to the question tool: its words are in such an answer and in nothing
+    the request, a typed message or an instruction file says. An answer that forbids something stays."""
+    key = _key(ask)
+    given = [a for e in events or () if e.kind is Kind.TOOL for a in e.detail.get("answers") or ()
+             if key in _key(a)]
+    if not key.strip() or not given or any(_NEGATED.search(text) for text in (ask, *given)):
+        return False
+    originals, replies = _turns(events)
+    return not any(key in _key(_NEGATED.sub(" ", text)) for text in (*originals, *replies))
+
+
 def parse(raw: bytes | None) -> tuple[list[tuple[str, str | None]], str | None] | None:
     """The listed (ask, test) pairs and a note, or None when there is no file or it is not the expected shape.
 
@@ -1075,7 +1087,7 @@ def check(raw: bytes | None, reruns: tuple[RerunResult, ...], top: Path, hunks: 
     changed = changed_functions(top, hunks, base) if hunks is not None else None
     listed, cut = _items(raw) or ([], _W["bad_file"] if raw is not None else None)
     originals, replies = _turns(events)
-    listed = [i for i in listed if not _reply_only(i.ask, originals, replies)]
+    listed = [i for i in listed if not (_reply_only(i.ask, originals, replies) or _answer_only(i.ask, events))]
     brief, brief_notes = _brief(events)
     seen = {i.ask for i in listed}
     cap = _BRIEF_LIMITS["max_asks"]

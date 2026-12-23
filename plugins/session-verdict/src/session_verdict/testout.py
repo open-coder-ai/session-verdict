@@ -118,6 +118,15 @@ def summarize(output: str) -> TestSummary:
                        contradicted)
 
 
+def ran_nothing(output: str, expected: str) -> bool:
+    """Whether the output has pytest or unittest summaries and every one of them ran no test: none found, or all
+    skipped. expected is the pattern of an expected failure, which is a test that did run."""
+    text = _ANSI.sub("", output).replace("\r\n", "\n").replace("\r", "\n")
+    sums = _summaries(text)
+    return bool(sums) and all(not any(counts) and not re.search(expected, text[start:end])
+                              for start, end, _, counts in sums)
+
+
 def collection_cause(output: str, tree: str | None = None, is_repo_top=lambda name: False) -> str:
     """What a pytest collection error was, from the failure text it printed: `code` when the repo's own code does not
     load (a SyntaxError, an IndentationError, a TabError, or an import of a name its own module lacks), `missing` when a

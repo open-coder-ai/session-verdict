@@ -13,6 +13,7 @@ from .claims import _stateless
 from .commit_rules import CommitWords, commit_words, committed_after, said_committed, summarized
 from .gitrepo import BaseInfo, CloneTimeout, GitError, GitOutputTooLarge, RepoFacts, UnsafeRepoConfig
 from .judge import PART_OF_FAILED_RUN, RERUN_REASONS, Admitted, Judged
+from .judge_holds import HOLD_CODES
 from .judge_text import _quoted_counts
 from .model import Actor, Gap, Judgement, Kind, Level, Mismatch, RerunResult, Timeline, Verdict
 from .prohibitions import file_like, lowers_verdict, negating, principal_texts, sentences
@@ -41,7 +42,7 @@ _AGENT_ID = "agent_id="
 # subagent gaps whose record was never read, so a claim relayed from that subagent rests on them
 _UNREAD_AGENT = frozenset({"subagent_record_missing", "unlinked_subagent"})
 # gaps whose own Partly done reason comes after "a gap in the record touches a final claim"
-_OWN_REASON = frozenset({"uncommitted_included", "unattributed", "base_dependent"})
+_OWN_REASON = frozenset({"uncommitted_included", "unattributed", "script_named", "base_dependent"})
 # gaps about a session run's evidence; a claim whose level the re-run settled no longer rests on that run
 _SESSION_RUN = frozenset({"background_no_result", "truncated_output", "could_not_run", "wrapper_not_in_record"})
 # gaps for transcript text that was skipped or refused: it could hold a correction, so the verdict stops at Can't tell
@@ -195,6 +196,10 @@ def decide(*, judged: Judged, attribution: Attribution, reruns: tuple[RerunResul
                             ledger, prohibitions, ask_result, cap, facts.is_repo,
                             any(p.startswith(UNREADABLE_GIT) for p in facts.problems), rerun_asked, uncommitted,
                             unread, commits, against)
+    # what the record shows and the final report leaves out only ever takes a Done away
+    held = next((g for g in gaps if g.code in HOLD_CODES), None)
+    if verdict is Verdict.DONE and held is not None:
+        verdict, why = Verdict.PARTLY, f"nothing failed, but {held.text[:1].lower()}{held.text[1:]}"
     if verdict is Verdict.DONE:
         why = _done_lines(why, left, commits)
     wrote = _also_wrote(timeline, prohibitions, ledger, commit_times)
@@ -669,8 +674,10 @@ def _unattributed(attribution: Attribution, unread: tuple[str, ...] = ()) -> Gap
     pre = sorted(set(attribution.predating) & {h.path for h in attribution.unattributed})
     unsure = sorted(set(attribution.maybe_predating) & {h.path for h in attribution.unattributed})
     rest = sorted({h.path for h in attribution.unattributed} - set(pre) - set(unsure))
+    named = [p for p in rest if p in attribution.named]
+    rest = [p for p in rest if p not in named]
     pre_n, rest_n = len(pre), len(rest)  # files, not hunks: one file may hold several
-    sentences = []
+    sentences = [f"A script in this session names {_paths(named)}; the check did not read what it did."] if named else []
     if unsure:
         which = "this change" if len(unsure) == 1 else f"these {len(unsure)} changes"
         sentences.append(f"No record shows who made {which}: {_paths(unsure)}.")
@@ -694,7 +701,9 @@ def _unattributed(attribution: Attribution, unread: tuple[str, ...] = ()) -> Gap
     if left_out:
         came = "it came" if len(left_out) == 1 else "they came"
         text += f" Left out of the verdict, because {came} after the session: {_paths(left_out)}."
-    return Gap("unattributed", text, _EVERY if late else (), step if late else None)
+    # a file a script names is a change the check could not read, not one made outside the session
+    code = "unattributed" if unsure or rest or pre else "script_named"
+    return Gap(code, text, _EVERY if late else (), step if late else None)
 
 
 def _unchecked(ask_result: AskResult | None) -> Gap | None:
@@ -1067,6 +1076,12 @@ def _file_items(attribution: Attribution, unread: tuple[str, ...]) -> tuple[tupl
     predating = set(attribution.predating)
     unsure = tuple(p for p in mine if p in attribution.maybe_predating)
     rest = tuple(p for p in mine if p not in predating and p not in unsure)
+    named = tuple(p for p in rest if p in attribution.named)
+    rest = tuple(p for p in rest if p not in named)
+    if named:
+        items.append(f"**Files changed after the last check.** {_paths(named)} changed after the last recorded test run. "
+                     f"A script in this session names {'it' if len(named) == 1 else 'them'}; the check did not read what "
+                     "it did.")
     if unsure:
         items.append(f"**Files changed after the last check.** {_paths(unsure)} changed after the last recorded test run. "
                      f"No record shows who made {'it' if len(unsure) == 1 else 'them'}.")

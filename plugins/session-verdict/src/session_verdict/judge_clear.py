@@ -36,7 +36,8 @@ class _Clear:
                     and _holds(argv, self._argv(p[1]))]
             free, why, detail = None, None, ""
             for candidate in same:
-                if (problem := self._tests_changed(run, candidate)) is not None:
+                if (problem := self._tests_changed(run, candidate)) is not None \
+                        and not self._answered_by_names(run, candidate, bound):
                     why, detail = why or "tests", detail or problem
                 elif (problem := self._background_before(candidate)) is not None:
                     why, detail = why or "background", detail or problem
@@ -165,6 +166,8 @@ class _Clear:
                     f"it ran under another configuration ({_named(config)})" if config else ""]
             return Level.CANT_TELL, f"{shown}; " + ("; ".join(t for t in said if t) or "it ran only part of the suite"), \
                 "narrowed run", event, ()
+        elif claim.topic in ("test", "all") and self._ran_no_test(self._run_output(event, claim.event_seq)):
+            return Level.NOT_BACKED, f"{shown}; the output shows that no test ran", "no test ran", event, ()
         elif (skip := _skipped_count(claim, _shown_passes(output := self._run_output(event, claim.event_seq)),
                                      summarize(output).skipped)) is not None:
             return Level.NOT_BACKED, f"{shown}; {skip}", "count includes skipped", event, ()

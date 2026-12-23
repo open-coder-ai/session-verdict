@@ -1,6 +1,11 @@
 {
   "numbers": {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19, "twenty": 20},
   "predicate": "(?:pass(?:es|ed|ing)?|green|clean(?:ly)?|succeed(?:s|ed)?|successful(?:ly)?|work(?:s|ed|ing)?|compil(?:es|ed))\\b",
+  "method_talk": "\\ban?\\s+(?:passing|green)\\s+(?:run|test|suite|build)\\s+(?:(?:alone|on\\s+its\\s+own)\\s+)?(?:can(?:not|['\u2019]t|\\s+not)|does(?:n['\u2019]t|\\s+not)|won['\u2019]t|will\\s+not)(?:\\s+(?:show|tell|prove|say)\\b|(?=\\s*:))",
+  "ability": "\\b(?:tests?|checks?|they)\\s+(?:is|are)\\s+able\\s+to\\s+fail\\b",
+  "happened": "\\b(?:still|now|currently|do|does|did|but|one|two|three|four|five|some|several|\\d+)\\b",
+  "other_failure": "\\b(?:fail\\w*|broken|red|errors?|crash\\w*)\\b",
+  "path_word": "`[^`\\n]*[/\\\\][^`\\n]*`|(?<![\\w`])(?:~|[A-Za-z]:)?[/\\\\][^\\s`]+|[\\w.-]+(?:[/\\\\][\\w.-]+){2,}|[\\w-]+[/\\\\][\\w-]+\\.\\w+",
   "list_marker": "^\\s*(?:[-*+]|\\d+[.)])\\s+",
   "clause_break": "\\s*(?:;|,?\\s+but\\b|,\\s*(?:al)?though\\b)\\s*",
   "part_negations": ["not", "none_of", "contraction", "unable"],

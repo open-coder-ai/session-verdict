@@ -34,6 +34,11 @@ _TABLES = {section: [(e["id"], _compile(e["pattern"])) for e in _DATA[section]] 
 _TOPIC_OF = {e["id"]: e["topic"] for e in _DATA["topics"]}
 _CLAUSE_BREAK = _compile(_DATA["clause_break"])
 _LIST_MARKER = re.compile(_DATA["list_marker"])
+_METHOD_TALK = _compile(_DATA["method_talk"])
+_PATH_WORD = _compile(_DATA["path_word"])
+_ABILITY = _compile(_DATA["ability"])
+_HAPPENED = _compile(_DATA["happened"])
+_OTHER_FAILURE = _compile(_DATA["other_failure"])
 _BORROW_SUBJECT = _compile(_DATA["borrow_subject"])
 _NO_BORROW = _compile(_DATA["no_borrow"])
 _CHECKER = _DATA["checker"]
@@ -193,6 +198,10 @@ def _admission(sentence: str, after: str = "", lead: str = "") -> Admission | No
         return None
     if (found := _switched_off(sentence)) is not None:
         return found
+    # "the tests are able to fail" says what they can do: no failure is reported, unless the sentence says more of one
+    if _ABILITY.search(sentence) and not _HAPPENED.search(sentence) \
+            and not _OTHER_FAILURE.search(_ABILITY.sub(" ", sentence)):
+        return None
     if _excepting(_CODE_SPAN.sub(lambda m: m.group().strip("`"), sentence)):
         subjects = [(m.start(), order, _TOPIC_OF[i]) for order, (i, rx) in enumerate(_ADMIT_TOPICS)
                     for m in rx.finditer(sentence)]
@@ -434,7 +443,10 @@ def _without_topics(part: str) -> str:
 
 def _clause_claim(clause: str, sentence: str, subjects: list, carried: str | None) -> ClaimDraft | None:
     """A claim when the clause has a positive predicate, no bound negation and a subject (its own or carried)."""
-    predicates = [m.start() for _, rx in _TABLES["positive"] if (m := rx.search(clause))]
+    # "what a passing run can't show" speaks of any run, not of this one: its words claim nothing
+    # and a folder named `work` in a path is a place, not a result
+    said = _PATH_WORD.sub(lambda m: " " * len(m.group()), _METHOD_TALK.sub(lambda m: " " * len(m.group()), clause))
+    predicates = [m.start() for _, rx in _TABLES["positive"] if (m := rx.search(said))]
     excepting = _excepting(clause)
     # "All tests pass except test_b" is a claim about the rest, and `_excepting` makes the exception an admission
     if not predicates or any(rx.search(clause) for i, rx in _TABLES["negative"] if not (excepting and i == "except")):

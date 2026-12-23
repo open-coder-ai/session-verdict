@@ -69,8 +69,8 @@ The expected outcome of each acceptance check is set out in section 8, adjusted 
   CPython in a GitHub Actions matrix, every action pinned to a commit SHA.
 - **Platforms.** Linux and macOS are in the CI matrix, and so is Windows (`windows-latest`, since PR #44). On Windows
   `scripts/session-verdict` runs, started by `py -3` or `python`; a Python without ctypes or msvcrt prints one line to stderr
-  and exits 2 for every command but the two hooks, `record-base` and `record-event`, which exit 0 and print nothing. Windows is tested on CI, not witnessed in a real Claude Code
-  session on Windows. WSL runs the Linux path. The Windows limits are in [reference.md](reference.md#windows). Phase 1
+  and exits 2 for every command but the two hooks, `record-base` and `record-event`, which exit 0 and print nothing. Windows is tested on CI; in a real Claude Code
+  session on native Windows the start hook and the check were seen once (2026-12-23, 0.2.85, Claude Code 2.1.355). WSL runs the Linux path. The Windows limits are in [reference.md](reference.md#windows). Phase 1
   refused Windows because exit codes 126 and 127, signals and the output path mean different things there; SV-W8 (PR #44)
   lifted that refusal. (**Builder's call.**) `argparse` and `dataclasses` are used, not
   hand-rolled replacements. Tests use pytest; lint uses ruff (development only, never needed by users).

@@ -8,6 +8,7 @@ import sys
 from .judge_data import (
     _KEYWORDS,
     _NAME_PART,
+    _NO_WRITE_TOOLS,
     _NOHUP,
     _NOT_SOURCE,
     _NOT_SOURCE_STEMS,
@@ -69,6 +70,10 @@ class _Between:
                 if event.status is Status.FAILED or (clearing and self._source_path(event.detail.get("path"))):
                     return None
                 return f"`{self._shown_path(event.detail.get('path'))}` was edited and may not be a code file"
+            if event.kind is Kind.SPAWN and self._readable(str(event.detail.get("agent_id"))):
+                return None  # the helper's own record was read: each thing it did is judged here by itself
+            if event.kind is Kind.TOOL and event.name in _NO_WRITE_TOOLS:
+                return None
             return f"a tool call or an agent ({inline(redact(str(event.detail.get('name') or event.kind.value)))}) ran"
         raw = event.detail.get("command") or ""
         text = f"`{inline(redact(' '.join(command.argv) or raw.strip()))}`"
@@ -100,7 +105,8 @@ class _Between:
             return None if option is None else f"`{inline(redact(option))}` is not a known option of the test tool in {text}"
         if clearing and _listed_form(argv):
             return None
-        if bad in (head, argv[1] if head == "git" and len(argv) > 1 else head):
+        # a program listed only in exact forms (`python3`) answers with all its words: they are a script's, not options
+        if bad in (head, " ".join(argv[1:]), argv[1] if head == "git" and len(argv) > 1 else head):
             return f"{text} may change files"
         return f"`{inline(redact(bad))}` is not a known option of `{inline(redact(head))}` in {text}"
 

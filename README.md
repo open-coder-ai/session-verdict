@@ -35,7 +35,7 @@ For another session, use `session-verdict list`, then `session-verdict check --s
 
 <a href="https://open-coder-ai.github.io/session-verdict/demo/guide.html"><picture><source media="(max-width: 600px)" srcset="docs/demo/img/report-narrow.svg"><img src="docs/demo/img/report.svg" width="100%" alt="A session-verdict report, shortened, that says Partly done: nothing failed, but the session changed a test file in a way that may switch off tests. The open part, What you asked, marks two requests Met and one, never retry a 4xx, Not shown."></picture></a>
 
-Windows runs: the tests pass on a Windows CI runner, but it has not yet been seen working in a real Claude Code session on Windows. WSL runs the Linux path ([limits](docs/reference.md#windows)). The repo is a plugin marketplace for other agents too ([install table](docs/reference.md#install-in-an-agent-and-from-a-clone)).
+Windows runs: the tests pass on a Windows CI runner, and the start hook and the check have been seen working once in a real Claude Code desktop app session on native Windows (2026-12-23, session-verdict 0.2.85, Claude Code 2.1.355). WSL runs the Linux path ([limits](docs/reference.md#windows)). The repo is a plugin marketplace for other agents too ([install table](docs/reference.md#install-in-an-agent-and-from-a-clone)).
 
 ## How it works
 

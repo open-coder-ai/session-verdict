@@ -56,6 +56,7 @@ class Judged:
     admitted: tuple[Admitted, ...] = ()
     touched: frozenset[str] = frozenset()  # re-runs whose failing tests the session changed: not an old failure
     ci_unchecked: tuple[Claim, ...] = ()  # CI claims the session never looked into: noted, not judged
+    tested_at: int = -1  # the last passing whole run of the project, when every final claim is about tests
 
 
 @dataclass(frozen=True)
@@ -79,6 +80,7 @@ class _Run:
     launcher_option: str = ""
     function: str = ""
     outside: bool = False  # the command ran in a folder, or on paths, outside the repo: not a run of its tree
+    elsewhere: bool = False  # positively another folder (a copy, outside): may be set aside by a project pass
 
 
 # a target's answer: level, evidence, reason, the session run it rests on, notes

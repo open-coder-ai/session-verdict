@@ -429,11 +429,21 @@ def says(func, consts: dict, helpers: dict, spent: list) -> list | None:
     return None if spent[0] > _ALL_EXPANSIONS else reader.out[:200]
 
 
+def _says_something(node) -> bool:
+    """Whether a node holds anything _Quiet drops."""
+    for n in ast.walk(node):
+        if isinstance(n, ast.Assert) and n.msg is not None or isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant):
+            return True
+        if isinstance(n, ast.keyword) and n.arg == "msg":
+            return True
+    return False
+
+
 def _dump(node, memo: dict) -> str:
     """A node's code without docstrings, assert messages, comments or layout."""
     found = memo.get(id(node))
     if found is None:
-        quiet = _Quiet().visit(copy.deepcopy(node))
+        quiet = _Quiet().visit(copy.deepcopy(node)) if _says_something(node) else node  # copying is the slow part
         found = memo[id(node)] = "" if quiet is None else \
             hashlib.sha1(ast.dump(quiet).encode("utf-8", "replace")).hexdigest()[:16]
     return found
@@ -459,22 +469,30 @@ def _names(node, memo: dict) -> list:
 def code(func, consts: dict, helpers: dict, decorators: list, memo: dict) -> list:
     """What a test function does, as ids: [what it reads from outside itself (parametrize values, module constants,
     same-file helpers), [its statement, whether that only checks]...]."""
-    used, todo, seen = [], [*func.body, *decorators], set()
-    outside: list = list(decorators)
-    while todo and len(seen) < 50 and len(used) < 500:
-        node = todo.pop()
-        used.append(node)
-        for name in _names(node, memo):
+    start = [*func.body, *decorators]
+    reads = tuple(dict.fromkeys(name for node in start for name in _names(node, memo)
+                                if name in consts or helpers.get(name, func) is not func))
+    # many tests of one file read the same few things, so what a set of them leads to is worked out once
+    key = ("outside", *(id(consts[name] if name in consts else helpers[name]) for name in reads))  # of this file
+    outside = memo.get(key)
+    if outside is None:
+        used, todo, seen = list(decorators), list(reads), set()
+        while todo and len(seen) < 50:
+            name = todo.pop()
             if name in seen:
                 continue
+            seen.add(name)
             found = consts.get(name) if name in consts else helpers.get(name)
-            if found is not None and found is not func:
-                seen.add(name)
-                body = found.body if isinstance(found, (ast.FunctionDef, ast.AsyncFunctionDef)) else [found]
-                todo.extend(body)
-                outside.extend(body)
+            if found is None:
+                continue
+            for node in found.body if isinstance(found, (ast.FunctionDef, ast.AsyncFunctionDef)) else [found]:
+                used.append(node)
+                todo.extend(n for n in _names(node, memo) if n in consts or n in helpers)
+        outside = memo[key] = "|".join(sorted(_dump(n, memo) for n in used))
+    if decorators:
+        outside = "|".join([outside, *(_dump(d, memo) for d in decorators)])
     body = [[_dump(stmt, memo), _is_check(stmt)] for stmt in func.body]
-    return ["|".join(sorted(_dump(n, memo) for n in outside)), [s for s in body if s[0]]]
+    return [outside, [s for s in body if s[0]]]
 
 
 def only_grew(old: list, new: list) -> bool:

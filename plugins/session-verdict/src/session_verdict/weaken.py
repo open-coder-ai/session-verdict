@@ -369,6 +369,8 @@ def _edited(edits: dict | None, path: str, name: str, old: dict, new: dict) -> N
         return  # a test switched off is named for that, and gets no milder line beside it
     if old["code"] is not None and new["code"] is not None and ast_checks.only_grew(old["code"], new["code"]):
         return
+    if old["code"] is None and new["code"] is None and old["body"] == new["body"]:
+        return  # past what was read, and the same body: not a change
     before, after = old["says"], new["says"]
     looser = None if before is None or after is None else ast_checks.compare(before, after)
     if looser is False and _cut(old, new):

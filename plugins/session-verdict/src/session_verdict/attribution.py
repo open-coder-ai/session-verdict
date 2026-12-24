@@ -1105,8 +1105,8 @@ def _role(argv: tuple[str, ...], sub: str) -> str:
 
 
 def _after_subcommand(argv: tuple[str, ...]) -> int:
-    """The index of the first word after a git command's subcommand."""
-    return next(k for k in range(1, len(argv) + 1) if git_subcommand(argv[:k]))
+    """The index of the first word after a git command's subcommand; past the end when it holds none."""
+    return next((k for k in range(1, len(argv) + 1) if git_subcommand(argv[:k])), len(argv))
 
 
 def _inside(path: str, root: str) -> bool:

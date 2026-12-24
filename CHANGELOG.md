@@ -2,6 +2,8 @@
 
 ## 0.2.88
 
+- A session where the agent ran `git --version` (or `git` with no command) can be checked again; since 0.2.82 the check
+  stopped with an error.
 - The report has a section "Touches safety": what the session did that touches a safety check, wider access, keys or
   passwords, data sent out, a download that is run, a new package, the rules of an agent, or what runs at install or
   start, and whether the agent's last message says so. A claim that something was secured with no test of the refused

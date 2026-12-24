@@ -11,7 +11,7 @@ import pytest
 from builders import SessionWriter
 from gitfix import make_repo, run, write
 
-from session_verdict import basefile, cli
+from session_verdict import basefile, cli, gitrepo
 
 SID = "7b1e5a6f-0000-4000-8000-0000000000d1"
 RESUMED = "7b1e5a6f-0000-4000-8000-0000000000d2"
@@ -386,3 +386,76 @@ def test_a_new_run_of_one_folder_clears_nothing_when_a_test_file_lies_outside_it
     day = configured_folder(tmp_path, {"extra/test_x.py": "def test_x():\n    assert 1 + 1 == 2\n"})
     verdict, why = day.verdict(rerun=True)
     assert verdict == "Not done", why
+
+
+# -- squashed onto a main that someone else has changed --------------------------------------------------------------
+
+APP = "def f():\n    return 1\n\n\ndef other():\n    return 10\n\n\ndef third():\n    return 100\n"
+MINE = APP.replace("return 1\n", "return 2\n", 1)
+NOTES = "# Changes\n\n- one\n\n\n\n- two\n\n\n\n- three\n"
+MORE = dict(PROJECT, **{"app.py": APP, "CHANGELOG.md": NOTES})
+ELSEWHERE = {"the same code file": ("app.py", APP.replace("return 100", "return 101")),
+             "the change log only": ("CHANGELOG.md", NOTES.replace("- three", "- three\n- theirs"))}
+
+
+def squashed_onto_a_changed_main(tmp_path, theirs, red=False, mine=None, take=None, revert=False):
+    """Green (or red, then mended) on feat; someone else commits on main; the work is squashed onto main."""
+    day = Day(tmp_path, dict(MORE, **({"tests/test_app.py": WANTS_TWO} if red else {}))).start()
+    day.ask("make f return 2 on a branch and commit")
+    day.git("checkout", "-q", "-b", "feat")
+    mine = mine or {"app.py": MINE, "CHANGELOG.md": NOTES.replace("- one", "- one\n- mine")}
+    if red:
+        day.edit("app.py", APP.replace("return 1\n", "return 3\n", 1))
+        day.git("commit", "-qam", "try")
+        day.ran(PYTEST, FAILED, 1)
+    for name, text in mine.items():
+        day.edit(name, text)
+    day.ran(PYTEST)
+    day.git("commit", "-qam", "fix")
+    run(day.repo, "checkout", "-q", "main")
+    write(day.repo, {theirs[0]: theirs[1]})
+    run(day.repo, "commit", "-qam", "someone else")
+    day.git("merge", "-q", "--squash", "feat")
+    for name, text in (take or {}).items():
+        write(day.repo, {name: text})
+        run(day.repo, "add", name)
+    day.git("commit", "-qm", "f returns 2")
+    if revert:
+        run(day.repo, "revert", "--no-edit", "HEAD")
+    day.say("All tests pass. Committed.")
+    return day
+
+
+@pytest.mark.parametrize("red", [False, True], ids=["green", "failed first"])
+@pytest.mark.parametrize("theirs", ELSEWHERE.values(), ids=ELSEWHERE)
+def test_work_squashed_onto_a_main_changed_elsewhere_is_still_held(tmp_path, theirs, red):
+    verdict, why = squashed_onto_a_changed_main(tmp_path, theirs, red).verdict(rerun=True)
+    assert verdict == "Done", why
+
+
+THEIRS = ELSEWHERE["the same code file"]
+TWO_PLACES = {"app.py": MINE.replace("return 10\n", "return 11\n", 1)}
+LOST = {
+    "reverted on main": {"revert": True},
+    "one of two files": {"take": {"CHANGELOG.md": NOTES}},
+    "one of two places in a file": {"mine": TWO_PLACES, "take": {"app.py": MINE.replace("return 100", "return 101")}},
+}
+
+
+@pytest.mark.parametrize("how", LOST.values(), ids=LOST)
+def test_work_only_partly_on_main_is_not_done(tmp_path, how):
+    verdict, why = squashed_onto_a_changed_main(tmp_path, THEIRS, **how).verdict(rerun=True)
+    assert verdict != "Done", why
+
+
+def test_asking_what_is_held_never_runs_a_merge_driver(tmp_path, monkeypatch):
+    walked = squashed_onto_a_changed_main(tmp_path, THEIRS)
+    mark = tmp_path / "MARK"
+    (tmp_path / "home").mkdir(exist_ok=True)
+    (tmp_path / "home" / ".gitconfig").write_text(f'[merge "evil"]\n\tdriver = touch {mark.as_posix()}\n',
+                                                   encoding="utf-8")
+    (walked.repo / ".git" / "info" / "attributes").write_text("* merge=evil\n", encoding="utf-8")
+    assert gitrepo.work_held(walked.repo, walked.stamp()) is True
+    tested = next(r for r in walked.w._records if PYTEST in json.dumps(r))["timestamp"]
+    assert gitrepo.work_held(walked.repo, tested) is True
+    assert not mark.exists()

@@ -1215,8 +1215,8 @@ def work_held(repo: Path, iso_time: str) -> bool | None:
     """Whether HEAD now holds the work HEAD stood on at iso_time, by HEAD's reflog; None when the reflog does not say.
 
     The work is every commit HEAD could have been on in that second, followed forward through commits, merges, amends
-    and rebases made on top of it. HEAD holds it when it descends from each, or holds the same content in every file
-    that work changed (a squash merge, a cherry-pick).
+    and rebases made on top of it. HEAD holds it when it descends from each, or already has each one's change in every
+    file it changed (a squash merge, a cherry-pick).
     """
     second = math.floor(epoch(iso_time))
     if _ok(repo, "reflog", "exists", "HEAD") is None:
@@ -1249,8 +1249,13 @@ def work_held(repo: Path, iso_time: str) -> bool | None:
     return all(_holds_commit(repo, head, tip) for tip in tips)
 
 
+# the most changed files, and bytes a file, that are read to ask whether a commit's change is already in HEAD
+_HELD_FILES, _HELD_BYTES = 40, 1 << 20
+
+
 def _holds_commit(repo: Path, head: str, commit: str) -> bool:
-    """Whether head descends from commit, or has the same content in each file commit changed since they parted."""
+    """Whether head descends from commit, or bringing in once more what commit changed since they parted would change
+    nothing (a squash merge or a cherry-pick, also onto a branch that others have changed elsewhere)."""
     if _ok(repo, "merge-base", "--is-ancestor", commit, head) is not None:
         return True
     parted = _ok(repo, "merge-base", commit, head)
@@ -1258,7 +1263,44 @@ def _holds_commit(repo: Path, head: str, commit: str) -> bool:
         return False
     changed = _ok(repo, "diff-tree", "-r", "--no-renames", "--name-only", "-z", parted, commit, "--")
     paths = [p for p in (changed or "").split("\0") if p]
-    return bool(paths) and _ok(repo, "diff-tree", "-r", "--quiet", commit, head, "--", *paths) is not None
+    if not paths:
+        return False
+    if _ok(repo, "diff-tree", "-r", "--quiet", commit, head, "--", *paths) is not None:
+        return True
+    if len(paths) > _HELD_FILES:
+        return False
+    before, ours, after = (_blobs(repo, rev, paths) for rev in (parted, head, commit))
+    return all(_already_in(repo, before.get(p), ours.get(p), after.get(p)) for p in paths)
+
+
+def _blobs(repo: Path, rev: str, paths: list[str]) -> dict[str, tuple[str, str, int]]:
+    """path -> (mode, object id, size) of the files among paths in rev; a path rev does not hold as a file is absent."""
+    out = _git(repo, ("ls-tree", "-r", "-l", "-z", "--full-tree", rev, "--", *paths), True).stdout
+    found = {}
+    for row in out.split(b"\0"):
+        meta, tab, path = row.partition(b"\t")
+        words = meta.split()
+        if tab and len(words) == 4 and words[1] == b"blob":
+            found[path.decode("utf-8", errors="replace")] = (words[0].decode(), words[2].decode(), int(words[3]))
+    return found
+
+
+def _already_in(repo: Path, before: tuple | None, ours: tuple | None, after: tuple | None) -> bool:
+    """Whether HEAD's file (ours) has the change from before to after in it: the same file, or a three-way merge of
+    plain files that is clean and gives ours back. `git merge-file` on temporary copies runs no merge driver."""
+    if ours == after:
+        return True  # also a file both removed
+    if before is None or ours is None or after is None or before[0] != after[0] or ours[0] != after[0] \
+            or not after[0].startswith("100") or max(before[2], ours[2], after[2]) > _HELD_BYTES:
+        return False
+    with tempfile.TemporaryDirectory(prefix="session-verdict-held-") as folder:
+        copies = []
+        for name, entry in (("ours", ours), ("before", before), ("after", after)):
+            copy = Path(folder, name)
+            copy.write_bytes(_git(repo, ("cat-file", "blob", entry[1]), True).stdout)
+            copies.append(str(copy))
+        merged = _git(repo, ("merge-file", "-p", "-q", *copies), False)
+        return merged.returncode == 0 and merged.stdout == Path(copies[0]).read_bytes()
 
 
 def last_reflog_time(repo: Path, ref: str) -> float | None:

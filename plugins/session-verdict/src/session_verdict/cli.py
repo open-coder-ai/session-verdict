@@ -1440,6 +1440,10 @@ def main(argv: list[str] | None = None) -> int:
             return record_event(argv[1:])
         except BaseException:  # noqa: BLE001
             return 0
+    if argv[:1] == ["tests"]:  # its own command line and package: which tests added since a commit notice no break
+        from .catches import run as run_tests
+
+        return run_tests(argv[1:])
     parser = _parser()
     try:
         args = parser.parse_args(argv)

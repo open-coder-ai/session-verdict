@@ -10,7 +10,7 @@
    "test_functions_added_or_changed": 1
   },
   {
-   "repo": "open-coder-ai/chock-catalog",
+   "repo": "repository A of open-coder-ai, name not written here",
    "pr": 420,
    "merged_at": "2026-12-23T23:45:45Z",
    "merge_commit": "a67a25c649a1b35198a0064a508853379688464c",
@@ -24,7 +24,7 @@
    "test_functions_added_or_changed": 19
   },
   {
-   "repo": "open-coder-ai/chock-catalog",
+   "repo": "repository A of open-coder-ai, name not written here",
    "pr": 415,
    "merged_at": "2026-12-23T23:13:48Z",
    "merge_commit": "49e70e8604a2c948ff3d4d5dbc6159c88b0ddfc4",
@@ -80,7 +80,7 @@
    "test_functions_added_or_changed": 17
   },
   {
-   "repo": "open-coder-ai/engineering-loop",
+   "repo": "repository B of open-coder-ai, name not written here",
    "pr": 743,
    "merged_at": "2026-12-23T20:15:07Z",
    "merge_commit": "2129f6087001daa4be0e5f4d6b823e478d4d8d8b",
@@ -94,7 +94,7 @@
    "test_functions_added_or_changed": 41
   },
   {
-   "repo": "open-coder-ai/engineering-loop",
+   "repo": "repository B of open-coder-ai, name not written here",
    "pr": 742,
    "merged_at": "2026-12-23T19:34:56Z",
    "merge_commit": "59a83ef33f89a05375140a7e90861e14db7c0023",
@@ -122,21 +122,21 @@
    "test_functions_added_or_changed": 4
   },
   {
-   "repo": "open-coder-ai/engineering-loop",
+   "repo": "repository B of open-coder-ai, name not written here",
    "pr": 741,
    "merged_at": "2026-12-23T17:30:47Z",
    "merge_commit": "b2978b216842739c9118bb4ccfe7afc13d264615",
    "test_functions_added_or_changed": 48
   },
   {
-   "repo": "open-coder-ai/chock-catalog",
+   "repo": "repository A of open-coder-ai, name not written here",
    "pr": 417,
    "merged_at": "2026-12-23T15:00:07Z",
    "merge_commit": "c1d79cacafd0b0ac803c5ef5138a546454cfac72",
    "test_functions_added_or_changed": 5
   },
   {
-   "repo": "open-coder-ai/engineering-loop",
+   "repo": "repository B of open-coder-ai, name not written here",
    "pr": 740,
    "merged_at": "2026-12-23T14:38:24Z",
    "merge_commit": "ea2e2baf6b7b2dcf58302a06d6099d2d04a84ac7",

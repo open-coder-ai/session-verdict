@@ -1,0 +1,38 @@
+{
+  "limits": {
+    "breaks": 8,
+    "seconds_per_run": 30,
+    "least_seconds_per_run": 10,
+    "slower_than_unbroken": 4,
+    "time_limit": 300,
+    "jobs": 4,
+    "max_tests": 500,
+    "max_functions": 4,
+    "max_source_bytes": 1048576
+  },
+  "warning": "session-verdict tests runs this repository's own code (its tests and what they call), in a copy of it. A copy is not a sandbox: only do this for a repository you would run yourself.",
+  "reasons": {
+    "no_check": "nothing is checked: it can only fail if the code raises",
+    "swallowed": "a failure is caught and ignored",
+    "stand_in": "it checks a stand-in, not the code",
+    "own_value": "it checks what the test set itself",
+    "cannot_fail": "the assertion cannot fail",
+    "guarded": "the assertion sits in a loop, a branch or a function that may never run",
+    "other": "no assertion here depends on what was broken"
+  },
+  "not_judged": {
+    "unstable": "not stable: it did not pass twice unchanged",
+    "fails": "it does not pass in the copy as it is",
+    "skipped": "it is skipped here",
+    "not_found": "the runner did not find it",
+    "no_runner": "pytest is not installed and it is not a unittest test",
+    "slow": "it did not end within the time allowed for one run",
+    "leaked": "it imports your code from outside the copy, so a break would not reach it",
+    "unseen": "it runs code in another Python process we cannot follow",
+    "reads_files": "it reads your files but runs none of your functions; we only break code",
+    "nothing_to_break": "we know no way to break what it runs",
+    "only_crashes": "every break we tried made the code itself crash, so none says what the test checks",
+    "time": "the time limit for the whole run was reached",
+    "error": "it could not be run"
+  }
+}

@@ -1,0 +1,84 @@
+"""Tests that make the copy and the limits work for their keep. Run by the harness, never collected here."""
+import os
+import pathlib
+import subprocess
+import sys
+import time
+
+import shop
+
+
+def test_hangs_always():
+    while True:
+        time.sleep(0.05)
+
+
+def test_hangs_when_broken():
+    while shop.total([(2, 3)]) != 6:
+        time.sleep(0.05)
+
+
+def test_leaves_processes():
+    code = "import time; time.sleep(600)"
+    for flags in ({"start_new_session": True}, {}):
+        subprocess.Popen([sys.executable, "-c", code, "sv-left-behind"], stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, **flags)
+    assert shop.total([(2, 3)]) == 6
+
+
+def test_writes_and_needs_a_clean_copy():
+    here = pathlib.Path(__file__).parent
+    assert not (here / "made-by-a-test.txt").exists()
+    (here / "made-by-a-test.txt").write_text("x", encoding="utf-8")
+    (here / "shop.py").write_text("broken(", encoding="utf-8")
+    (here / "extra" ).mkdir()
+    assert shop.total([(2, 3)]) == 6
+
+
+def test_reads_its_own_file():
+    assert "def test_reads_its_own_file" in pathlib.Path(__file__).read_text(encoding="utf-8")
+    assert shop.total([(2, 3)]) == 6
+
+
+def test_only_reads_a_file():
+    assert "def total" in pathlib.Path("shop.py").read_text(encoding="utf-8")
+
+
+def test_floods_output():
+    for _ in range(2000):
+        os.write(1, b"x" * 4096)
+    print("y" * 10_000_000)
+    assert shop.total([(2, 3)]) == 6
+
+
+def test_in_a_child_process():
+    done = subprocess.run([sys.executable, "-c", "import shop; print(shop.total([(2, 3)]))"],
+                          capture_output=True, text=True, check=True)
+    assert done.stdout.strip() == "6"
+
+
+def test_in_an_isolated_child():
+    code = "import sys; sys.path.insert(0, '.'); import shop; shop.total([(2, 3)])"
+    subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, check=False)
+
+
+def test_ends_the_process():
+    if shop.total([(2, 3)]) != 6:
+        os._exit(0)
+
+
+def test_skips():
+    import pytest
+
+    pytest.skip("not here")
+
+
+def test_fails_already():
+    assert shop.total([(2, 3)]) == 7
+
+
+def test_every_other_time():
+    marker = pathlib.Path(os.environ["TMPDIR" if os.name != "nt" else "TEMP"]) / "seen"
+    first = not marker.exists()
+    marker.write_text("x", encoding="utf-8")
+    assert first

@@ -25,20 +25,68 @@ def names_in(tree: ast.Module, node) -> set[str]:
     return found
 
 
+_FILE_CALLS = frozenset({"isfile", "isdir", "exists", "getsize", "stat", "listdir", "scandir", "walk", "glob", "rglob",
+                         "iterdir", "read_text", "read_bytes", "open"})
+
+
+def _module_stem(dotted: str) -> str:
+    return dotted.rsplit(".", 1)[-1]
+
+
+def imported_values(tree: ast.Module, node) -> set[tuple[str, str]]:
+    """(module, name) for every value the test takes from an imported module: `from m import NAME` or `m.NAME`."""
+    used = {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}
+    found, aliases = set(), {}
+    for n in ast.walk(tree):
+        if isinstance(n, ast.ImportFrom):
+            module = _module_stem(n.module or "")
+            for a in n.names:
+                shown = a.asname or a.name
+                aliases[shown] = a.name
+                if shown in used and module:
+                    found.add((module, a.name))
+        elif isinstance(n, ast.Import):
+            for a in n.names:
+                aliases[a.asname or a.name.split(".")[0]] = _module_stem(a.name)
+    for n in ast.walk(node):
+        if isinstance(n, ast.Attribute):
+            base = n.value
+            if isinstance(base, ast.Name) and base.id in aliases:
+                found.add((aliases[base.id], n.attr))
+    return found
+
+
+def looks_at_files(node) -> bool:
+    """Whether the test itself asks about files or folders."""
+    return any(isinstance(n, ast.Call) and _call_name(n) in _FILE_CALLS for n in ast.walk(node))
+
+
+def calls_test_code(tree: ast.Module, node, test_modules: set) -> bool:
+    """Whether the test calls a function kept with the tests: one of its own file, or of another test module."""
+    local = {n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    for n in ast.walk(tree):
+        if isinstance(n, ast.ImportFrom) and _module_stem(n.module or "") in test_modules:
+            local.update(a.asname or a.name for a in n.names)
+    called = {n.func.id for n in ast.walk(node) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+    return bool(called & local)
+
+
 def _call_name(node) -> str:
     func = node.func if isinstance(node, ast.Call) else None
     return func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
 
 
-def _checks(node) -> list:
-    """The statements and calls that can fail the test."""
-    found = []
-    for n in ast.walk(node):
-        name = _call_name(n)
-        if isinstance(n, ast.Assert) or name.startswith(("assert", "expect", "check", "verify")) \
-                or name in ("raises", "warns", "fail"):
-            found.append(n)
-    return found
+def _is_check(n) -> bool:
+    name = _call_name(n).lstrip("_")
+    return isinstance(n, ast.Assert) or name.startswith(("assert", "expect", "verify")) \
+        or name in ("raises", "warns", "fail")
+
+
+def _checks(tree: ast.Module, node) -> list:
+    """The statements and calls that can fail the test, a helper of its own file that asserts counted as one."""
+    helpers = {n.name for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+               and not n.name.startswith("test") and any(_is_check(c) for c in ast.walk(n))}
+    return [n for n in ast.walk(node) if _is_check(n) or (_call_name(n) in helpers and n is not node)]
 
 
 def _swallows(node) -> bool:
@@ -100,9 +148,9 @@ def _cannot_fail(check) -> bool:
     return _call_name(test) == "isinstance" and len(test.args) == 2 and getattr(test.args[1], "id", "") == "object"
 
 
-def reason(node) -> str:
-    """The likeliest reason, strongest sign first."""
-    checks = _checks(node)
+def reason(tree: ast.Module, node) -> str:
+    """The likeliest reason, strongest sign first; "other" when the test shows no sign it could not fail."""
+    checks = _checks(tree, node)
     if not checks:
         return "no_check"
     if _swallows(node):

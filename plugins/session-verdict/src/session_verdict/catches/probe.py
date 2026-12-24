@@ -16,6 +16,7 @@ import sys
 
 _PYTHON = re.compile(r"(python|pypy)[\d.]*(\.exe)?$", re.IGNORECASE)
 _ISOLATING = re.compile(r"-[a-zA-Z]*[IES]")
+_NOT_DATA = (".py", ".pyc", "pytest.ini", "pyproject.toml", "setup.cfg", "tox.ini")
 
 
 def _load(name: str, path: str):
@@ -30,6 +31,11 @@ def _watch(tracer, tree: str, opened: set):
     root = os.path.normcase(os.path.realpath(tree)) + os.sep
 
     def hook(event, args):
+        if event == "open" and not tracer.on:
+            with contextlib.suppress(Exception):  # a data file read while the test module loads counts too
+                path = os.path.normcase(os.path.abspath(args[0]))
+                if path.startswith(root) and not path.endswith(_NOT_DATA) and "__pycache__" not in path:
+                    opened.add(path[len(root):].replace(os.sep, "/"))
         if not tracer.on:
             return
         with contextlib.suppress(Exception):  # a watcher must never change the run
@@ -37,7 +43,10 @@ def _watch(tracer, tree: str, opened: set):
                 path = os.path.normcase(os.path.abspath(args[0]))
                 if path.startswith(root) and "__pycache__" not in path:
                     opened.add(path[len(root):].replace(os.sep, "/"))
+            elif event in ("os.system", "os.posix_spawn"):
+                tracer.mark("P")
             elif event == "subprocess.Popen":
+                tracer.mark("P")
                 argv, env = args[1], args[3]
                 argv = [argv] if isinstance(argv, (str, bytes)) else list(argv)
                 words = [os.fsdecode(a) for a in argv]
@@ -168,7 +177,7 @@ def _modules(job, tracer, result) -> None:
     environment = job.get("environment")
     environment = os.path.normcase(os.path.realpath(environment)) + os.sep if environment else None
     own = set(job["own"])
-    loaded, leaked = [], []
+    loaded, leaked, tests = [], [], []
     for name, module in list(sys.modules.items()):
         where = getattr(module, "__file__", None)
         if not isinstance(where, str) or not where:
@@ -177,11 +186,13 @@ def _modules(job, tracer, result) -> None:
         if probe.startswith(tree):
             if (rel := tracer.rel(where)) is not None:
                 loaded.append(rel)
+            else:
+                tests.append(name.rsplit(".", 1)[-1])
         elif environment and probe.startswith(environment) and name.partition(".")[0] not in own:
             continue
         elif probe.startswith(real) or name.partition(".")[0] in own:
             leaked.append(name)
-    result["modules"], result["leaked"] = sorted(loaded), sorted(leaked)[:5]
+    result["modules"], result["leaked"], result["test_modules"] = sorted(loaded), sorted(leaked)[:5], sorted(tests)
 
 
 def main(argv: list[str]) -> None:

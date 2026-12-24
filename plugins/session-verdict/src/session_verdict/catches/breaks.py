@@ -147,7 +147,7 @@ def _inside(src: _Source, func, name: str, lines: set) -> dict[str, list[Break]]
 
 
 def _values(src: _Source, tree: ast.Module, names: set) -> list[Break]:
-    """Module-level and class-level values the test names, given another value."""
+    """Module-level and class-level values the test takes from this module, given another value."""
     found = []
     holders = [tree, *(n for n in tree.body if isinstance(n, ast.ClassDef))]
     for node in (n for holder in holders for n in holder.body):
@@ -157,7 +157,7 @@ def _values(src: _Source, tree: ast.Module, names: set) -> list[Break]:
             targets = [node.target]
         else:
             continue
-        named = [t.id for t in targets if isinstance(t, ast.Name) and t.id in names and not t.id.startswith("__")]
+        named = [t.id for t in targets if isinstance(t, ast.Name) and t.id in names and t.id != "__all__"]
         if not named:
             continue
         value = node.value
@@ -172,11 +172,13 @@ def _placed(found: Break, path: str) -> Break:
     return Break(found.kind, found.what, path, found.source)
 
 
-def candidates(ran: list, modules: list, read, changed: set, names: set, limits: dict) -> tuple[list, bool]:
+def candidates(ran: list, modules: list, read, changed: set, names: set, values_of: set,
+               limits: dict) -> tuple[list, bool]:
     """(breaks in the order to try them, whether any function of the code ran).
 
     `ran` is (phase, path, line) in the order first run; `modules` the repository's modules the test loaded; `read`
-    gives a file's bytes; `changed` the (path, function) pairs changed since the base; `names` what the test names.
+    gives a file's bytes; `changed` the (path, function) pairs changed since the base; `names` what the test names;
+    `values_of` the (module, name) pairs it imports.
     """
     lines: dict[str, dict[int, tuple[int, int]]] = {}
     for order, (phase, path, line) in enumerate(ran):
@@ -224,8 +226,11 @@ def candidates(ran: list, modules: list, read, changed: set, names: set, limits:
         inner.append([_placed(b, path) for kind in ("compare", "constant", "statement") for b in inside[kind]])
     values = []
     for path in modules:
-        if load(path) is not None:
-            values += [_placed(b, path) for b in _values(load(path)[0], load(path)[1], names)]
+        parts = path[:-3].split("/")
+        stem = parts[-2] if parts[-1] == "__init__" and len(parts) > 1 else parts[-1]
+        wanted = {name for module, name in values_of if module == stem}
+        if wanted and load(path) is not None:
+            values += [_placed(b, path) for b in _values(load(path)[0], load(path)[1], wanted)]
 
     most = limits["max_functions"]
     ordered = [*nothing[:1], *raising[:1], *values[:2], *nothing[1:most]]

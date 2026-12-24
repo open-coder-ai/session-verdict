@@ -11,7 +11,7 @@ from .. import rerun
 from ..setting import Step
 from .breaks import candidates
 from .find import Test, parse
-from .reason import names_in, reason, test_node
+from .reason import calls_test_code, imported_values, looks_at_files, names_in, reason, test_node
 
 _HERE = Path(__file__).resolve().parent
 _LAUNCH = _HERE.parent / "launch.py"
@@ -136,7 +136,7 @@ class Judge:
             found = self._outcome(raw, result)
         finally:
             self.copy.restore()
-        ran, unseen = [], False
+        ran, unseen, spawned = [], False, False
         try:
             for line in trace.read_bytes().decode("utf-8", errors="replace").splitlines():
                 parts = line.split("\t", 2)
@@ -144,9 +144,11 @@ class Judge:
                     ran.append((parts[0], parts[2], int(parts[1])))
                 elif line == "U":
                     unseen = True
+                elif line == "P":
+                    spawned = True
         except OSError:
             pass
-        return found[0], found[1], ran, unseen
+        return found[0], {**found[1], "spawned": spawned}, ran, unseen
 
     @staticmethod
     def _outcome(raw, result: Path) -> tuple[str, dict]:
@@ -216,13 +218,18 @@ class Judge:
                 return None
 
         changed = {tuple(c) for c in self.job["changed"]}
-        todo, ran_code = candidates(ran, facts["modules"], read, changed, names_in(module, node), self.limits)
+        todo, ran_code = candidates(ran, facts["modules"], read, changed, names_in(module, node),
+                                    imported_values(module, node), self.limits)
         if not ran_code and not any(b.kind == "value" for b in todo):
             if unseen:
                 return give_up("unseen")
-            if any(p != test.path for p in facts["opened"]):
+            if looks_at_files(node) or any(p != test.path for p in facts["opened"]):
                 return give_up("reads_files")
-            row["status"], row["reason"] = "no_code", reason(node)
+            if facts["spawned"]:
+                return give_up("programs")
+            if calls_test_code(module, node, set(facts["test_modules"])):
+                return give_up("test_code")
+            row["status"], row["reason"] = "no_code", reason(module, node)
             return row
         if not todo:
             return give_up("unseen" if unseen else "nothing_to_break")
@@ -260,5 +267,8 @@ class Judge:
             return give_up("unseen")
         if not row["survived"]:
             return give_up("only_crashes" if row["only_raise"] else "nothing_to_break")
-        row["status"], row["reason"] = "missed", reason(node)
+        why = reason(module, node)
+        if row["only_raise"] and why == "other":
+            return give_up("failed_on_crashes")  # it can fail, and no break gave it a wrong value to see
+        row["status"], row["reason"] = "missed", why
         return row

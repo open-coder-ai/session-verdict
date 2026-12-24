@@ -29,9 +29,12 @@
     "slow": "it did not end within the time allowed for one run",
     "leaked": "it imports your code from outside the copy, so a break would not reach it",
     "unseen": "it runs code in another Python process we cannot follow",
-    "reads_files": "it reads your files but runs none of your functions; we only break code",
+    "reads_files": "it looks at your files but runs none of your functions; we only break code",
     "nothing_to_break": "we know no way to break what it runs",
     "only_crashes": "every break we tried made the code itself crash, so none says what the test checks",
+    "failed_on_crashes": "it failed only where the code crashed, and no break gave it a wrong value it could see",
+    "programs": "it runs none of your functions but starts other programs",
+    "test_code": "it runs only code kept with the tests",
     "time": "the time limit for the whole run was reached",
     "error": "it could not be run"
   }

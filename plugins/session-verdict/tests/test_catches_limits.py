@@ -30,7 +30,7 @@ def test_noticed_despite_what_the_test_does(hostile, name):
 
 
 @pytest.mark.parametrize("name,why", [
-    ("test_hangs_always", "did not end within"), ("test_only_reads_a_file", "reads your files"),
+    ("test_hangs_always", "did not end within"), ("test_only_reads_a_file", "looks at your files"),
     ("test_in_an_isolated_child", "another Python process"), ("test_skips", "skipped"),
     ("test_fails_already", "does not pass"), ("test_every_other_time", "not stable"),
     ("test_ends_the_process", "made the code itself crash")])

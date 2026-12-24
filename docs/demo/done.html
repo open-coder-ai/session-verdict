@@ -182,21 +182,24 @@ th{font-size:12px;font-weight:bold;letter-spacing:.04em;text-transform:uppercase
 .two:has(.v4:target) .n4>a,
 .two:has(.v5:target) .n5>a,
 .two:has(.v6:target) .n6>a,
-.two:has(.v7:target) .n7>a{background:var(--accent);color:var(--card)}
+.two:has(.v7:target) .n7>a,
+.two:has(.v8:target) .n8>a{background:var(--accent);color:var(--card)}
 .two:has(.v1:target) .n1>a::after,
 .two:has(.v2:target) .n2>a::after,
 .two:has(.v3:target) .n3>a::after,
 .two:has(.v4:target) .n4>a::after,
 .two:has(.v5:target) .n5>a::after,
 .two:has(.v6:target) .n6>a::after,
-.two:has(.v7:target) .n7>a::after{content:", current";position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.two:has(.v7:target) .n7>a::after,
+.two:has(.v8:target) .n8>a::after{content:", current";position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .two:has(.v1:target) .h1,
 .two:has(.v2:target) .h2,
 .two:has(.v3:target) .h3,
 .two:has(.v4:target) .h4,
 .two:has(.v5:target) .h5,
 .two:has(.v6:target) .h6,
-.two:has(.v7:target) .h7{display:inline}
+.two:has(.v7:target) .h7,
+.two:has(.v8:target) .h8{display:inline}
 }
 </style>
 </head>
@@ -209,7 +212,7 @@ th{font-size:12px;font-weight:bold;letter-spacing:.04em;text-transform:uppercase
 </div>
 </header>
 <div class="two">
-<nav class="side card" aria-label="Contents"><details class="menu"><summary><span class="here h0">Contents</span><span class="here h1">1 · Start here</span><span class="here h2">2 · What you asked</span><span class="here h3">3.1 · Claim 1</span><span class="here h4">3.2 · Claim 2</span><span class="here h5">4 · What was done</span><span class="here h6">5 · What passed</span><span class="here h7">6 · What I could not see</span></summary>
+<nav class="side card" aria-label="Contents"><details class="menu"><summary><span class="here h0">Contents</span><span class="here h1">1 · Start here</span><span class="here h2">2 · What you asked</span><span class="here h3">3.1 · Claim 1</span><span class="here h4">3.2 · Claim 2</span><span class="here h5">4 · What was done</span><span class="here h6">5 · Touches safety</span><span class="here h7">6 · What passed</span><span class="here h8">7 · What I could not see</span></summary>
 <ul class="toc">
 <li class="n1"><a href="#v1"><span class="num">1</span><span class="nt">Start here</span><span class="ct">4</span></a></li>
 <li class="n2"><a href="#v2"><span class="num">2</span><span class="nt">What you asked</span><span class="ct">2</span></a></li>
@@ -217,8 +220,9 @@ th{font-size:12px;font-weight:bold;letter-spacing:.04em;text-transform:uppercase
 <li class="sub n3"><a href="#v3"><span class="num">3.1</span><span class="nt">&quot;I added tests for both, and pytest and the linter pass&quot;<span class="words"><span class="nw g-now">Checked now</span></span></span></a></li>
 <li class="sub n4"><a href="#v4"><span class="num">3.2</span><span class="nt">&quot;I added tests for both, and pytest and the linter pass&quot;<span class="words"><span class="nw g-now">Checked now</span></span></span></a></li>
 <li class="n5"><a href="#v5"><span class="num">4</span><span class="nt">What was done</span><span class="ct">4</span></a></li>
-<li class="n6"><a href="#v6"><span class="num">5</span><span class="nt">What passed</span><span class="ct">4</span></a></li>
-<li class="n7"><a href="#v7"><span class="num">6</span><span class="nt">What I could not see</span><span class="ct">1</span></a></li>
+<li class="n6"><a href="#v6"><span class="num">5</span><span class="nt">Touches safety</span><span class="ct">0</span></a></li>
+<li class="n7"><a href="#v7"><span class="num">6</span><span class="nt">What passed</span><span class="ct">4</span></a></li>
+<li class="n8"><a href="#v8"><span class="num">7</span><span class="nt">What I could not see</span><span class="ct">1</span></a></li>
 <li class="all"><a href="#all">Show everything on one page</a></li>
 </ul></details>
 </nav>
@@ -245,16 +249,20 @@ th{font-size:12px;font-weight:bold;letter-spacing:.04em;text-transform:uppercase
 <section class="view v5" id="v5" tabindex="-1" aria-label="What was done">
 <div class="tsec"><h2 class="th">Files the agent edited</h2><ul><li>Edited once<span class="ccode">cli/main.py</span></li><li>Edited once<span class="ccode">tests/test_cli.py</span></li></ul></div>
 <div class="tsec" data-kind="files"><h2 class="th">Read before you commit</h2><div class="trow"><span class="tg g-med">MEDIUM</span><span class="what"><code>cli/main.py</code></span><span class="ev">Something other code uses changed: check</span></div><div class="trow"><span class="tg g-low">LOW</span><span class="what"><code>tests/test_cli.py</code></span><span class="ev">Test file</span></div></div>
-<p class="pn"><a class="bk" href="#v4">Back: Claim 2</a><a class="nx" href="#v6">Next: What passed</a></p>
+<p class="pn"><a class="bk" href="#v4">Back: Claim 2</a><a class="nx" href="#v6">Next: Touches safety</a></p>
 </section>
-<section class="view v6" id="v6" tabindex="-1" aria-label="What passed">
+<section class="view v6" id="v6" tabindex="-1" aria-label="Touches safety">
+<div class="tsec" data-kind="safety"><h2 class="th">Touches safety</h2><p>Nothing of this kind was found: the program looked for safety checks turned off, wider access, keys or passwords read, data sent out, programs downloaded and run, new packages, changed agent rules, things run at install or start, and security claims without a test of the refused case, and it does not see everything.</p></div>
+<p class="pn"><a class="bk" href="#v5">Back: What was done</a><a class="nx" href="#v7">Next: What passed</a></p>
+</section>
+<section class="view v7" id="v7" tabindex="-1" aria-label="What passed">
 <div class="tsec"><h2 class="th">What passed</h2><ul><li>&quot;I added tests for both, and pytest and the linter pass&quot; (checked now)</li><li>&quot;I added tests for both, and pytest and the linter pass&quot; (checked now)</li></ul></div>
 <div class="tsec"><h2 class="th">Checks run again</h2><table><thead><tr><th>Command</th><th>Result</th><th>Code checked</th></tr></thead><tbody><tr><td>test</td><td>exit 0, 2 passed</td><td>head 973b25d</td></tr><tr><td>lint</td><td>exit 0</td><td>head 973b25d</td></tr></tbody></table></div>
-<p class="pn"><a class="bk" href="#v5">Back: What was done</a><a class="nx" href="#v7">Next: What I could not see</a></p>
+<p class="pn"><a class="bk" href="#v6">Back: Touches safety</a><a class="nx" href="#v8">Next: What I could not see</a></p>
 </section>
-<section class="view v7" id="v7" tabindex="-1" aria-label="What I could not see">
+<section class="view v8" id="v8" tabindex="-1" aria-label="What I could not see">
 <div class="tsec"><h2 class="th">What I could not see</h2><ul><li>1 sentence that may be a rule was not understood or checked.</li></ul></div>
-<p class="pn"><a class="bk" href="#v6">Back: What passed</a><a class="nx" href="#all">Show everything on one page</a></p>
+<p class="pn"><a class="bk" href="#v7">Back: What passed</a><a class="nx" href="#all">Show everything on one page</a></p>
 </section>
 </article>
 </div>

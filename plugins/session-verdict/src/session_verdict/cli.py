@@ -288,7 +288,7 @@ def _check_in(root_fd, target, session_id, repo, base, children, session_file, i
                        earlier, rerun, repo_named)
     if not has_events:
         missing, nxt = _no_session_text(agent)
-        outcome = dataclasses.replace(outcome, decision=without_session(
+        outcome = dataclasses.replace(outcome, safety=None, decision=without_session(
             outcome.decision, missing, outcome.read_first.unlisted if outcome.read_first else None, nxt))
     elif file_note is not None:
         outcome = dataclasses.replace(outcome, facts=dataclasses.replace(outcome.facts, read_from=file_note))

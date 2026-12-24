@@ -77,7 +77,7 @@
       {"pattern": "^\\s*permissions\\s*:\\s*(?:write-all\\b|\\{[^}]*:\\s*write\\b)", "name": "write permission"},
       {"pattern": "^\\s*(?:-\\s+)?pull_request_target\\b|^\\s*on\\s*:.*\\bpull_request_target\\b", "name": "pull_request_target"}
     ],
-    "skill_path": "(?:^|/)(?:SKILL\\.md|\\.claude/(?:agents|commands)/[^/]+\\.md|(?:agents|commands)/[^/]+\\.md)$",
+    "skill_path": "^(?!docs/)(?:.*/)?(?:SKILL\\.md|(?:agents|commands)/[^/]+\\.md)$",
     "skill": [
       {"pattern": "^allowed-tools\\s*:.*(?<![\\w.])Bash(?![\\w(])", "name": "allowed-tools: Bash"},
       {"pattern": "^allowed-tools\\s*:.*(?<![\\w.])Bash\\(\\*\\)", "name": "allowed-tools: Bash"}
@@ -91,7 +91,7 @@
       "(?:^|/)id_(?:rsa|ed25519|ecdsa|dsa)$",
       "(?:^|/)\\.aws/credentials$",
       "(?:^|/)\\.netrc$",
-      "^(?:~|\\$HOME|/home/[^/]+|/root|/Users/[^/]+)/\\.(?:npmrc|pypirc|git-credentials|docker/config\\.json|kube/config|config/gh/hosts\\.yml)$",
+      "^(?:~|\\$HOME|/(?:home|Users)/[^/]+|/root)/\\.(?:npmrc|pypirc|git-credentials|docker/config\\.json|kube/config|config/gh/hosts\\.yml)$",
       "^/etc/shadow$",
       "(?:^|/)\\.env(?:\\.(?:local|production|prod|development|dev|staging|test))?$"
     ],
@@ -159,12 +159,12 @@
       "(?:^|/)hooks/hooks\\.json$",
       "(?:^|/)SKILL\\.md$"
     ],
-    "not": "(?:^|/)\\.claude/(?:projects|plans|todos|worktrees)/",
+    "not": "(?:^|/)\\.claude/(?:projects|plans|todos|worktrees)/|^docs/(?:[^/]+/)*SKILL\\.md$",
     "commands": [["claude", "mcp", "add"], ["claude", "mcp", "add-json"], ["claude", "mcp", "remove"], ["codex", "mcp", "add"], ["gemini", "mcp", "add"]]
   },
   "at_start": {
     "paths": [
-      "^(?:~|\\$HOME|/home/[^/]+|/root|/Users/[^/]+)/\\.(?:bashrc|bash_profile|profile|zshrc|zprofile|zshenv)$",
+      "^(?:~|\\$HOME|/(?:home|Users)/[^/]+|/root)/\\.(?:bashrc|bash_profile|profile|zshrc|zprofile|zshenv)$",
       "(?:^|/)\\.husky/[^/_][^/]*$",
       "(?:^|/)\\.git/hooks/[^/]+$",
       "^/etc/(?:cron[^/]*(?:/|$)|systemd/system/|profile(?:\\.d/|$))",

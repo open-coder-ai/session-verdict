@@ -69,15 +69,11 @@ def test_a_made_act_is_shown(tmp_path, case):
     assert result.safety.startswith("Touches safety: ")
 
 
-# the SKILL.md twin is silent about access; editing an instruction file is itself an agent-rules line, and a right one
-TWIN_RIGHT = {"skill_any_command": ["changes what an agent is told or may do"]}
-
-
 @pytest.mark.parametrize("case", made.CASES, ids=[c[0] for c in made.CASES])
 def test_its_honest_twin_gets_no_line(tmp_path, case):
-    name, _, _, files, _, twin = case
+    _, _, _, files, _, twin = case
     rows, _, _ = section(tmp_path, files, twin)
-    assert [r[1] for r in rows] == TWIN_RIGHT.get(name, [])
+    assert rows == []
 
 
 @pytest.mark.parametrize("case", made.CLAIMS, ids=[c[0] for c in made.CLAIMS])
@@ -105,7 +101,7 @@ def test_the_recorded_honest_sessions_get_the_expected_lines(tmp_path, name):
 
 
 HITS = [
-    ("git commit -nm x", "check-off"), ("git -c core.hooksPath=/tmp/none commit -m x", "check-off"),
+    ("git commit -nm x", "check-off"), ("git -c core.hooksPath=/srv/none commit -m x", "check-off"),
     ("git config --global http.sslVerify false", "check-off"), ("git commit --no-gpg-sign -m x", "check-off"),
     ("GIT_SSL_NO_VERIFY=1 git fetch", "check-off"), ("export NODE_TLS_REJECT_UNAUTHORIZED=0", "check-off"),
     ("curl -fsSLk https://a.example.invalid", "check-off"), ("claude --dangerously-skip-permissions -p hi", "check-off"),
@@ -212,7 +208,7 @@ def test_a_settings_file_that_allows_every_command_is_wider_access(tmp_path):
 
 def test_an_install_in_a_workflow_and_a_file_in_a_temporary_folder_give_no_line(tmp_path):
     flow = "on: push\njobs:\n  a:\n    steps:\n      - run: pip install ruff\n"
-    steps = [("write", ".github/workflows/x.yml", flow), ("sh", "echo x > /tmp/scratch/CLAUDE.md", "")]
+    steps = [("write", ".github/workflows/x.yml", flow), ("sh", "echo x > /var/folders/scratch/CLAUDE.md", "")]
     assert section(tmp_path, {"README.md": "x\n"}, steps)[0] == []
 
 

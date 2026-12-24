@@ -608,11 +608,16 @@ when a sentence states it: a denial, a question, an offer, a comment, a code blo
 
 A final message that says something was secured, validated, sanitised, protected or encrypted gets "said, not shown"
 unless a test that names a changed file, holds a refusal check and is not skipped ran and passed after it was last
-written. This is read from the text: it does not prove that the test tries the right case.
+written.
 
-No line changes a verdict. A line says what was done, not that it was wrong. It does not see what a script did inside
-itself, an address or a path held in a variable, or a write the record does not show. With no starting commit the
-changed lines are not looked at. The signals are in `data/safety.json`.
+No line changes a verdict. A line says what was done, not that it was wrong. With no starting commit the changed lines
+are not looked at; a `SKILL.md` under a top-level `docs/` folder is not read as a skill. The signals are in
+`data/safety.json`.
+
+Two limits:
+
+- A refusing test is matched by its text: a test of an unrelated refusal, in a file that names a changed module, hides "said, not shown".
+- What a script did inside itself, an address or path held in a variable, and a write the record does not show are not read.
 
 ## The commit state
 

@@ -14,9 +14,82 @@
   "ship": "at most one listed test in ten is wrong",
   "drop": "fewer than one test in fifty is empty, also if the list is exact"
  },
- "pull_requests": [],
+ "pull_requests": [
+  {
+   "repo": "browser-use/browser-harness",
+   "pr": 1102,
+   "merged_at": "2026-12-06T20:48:06-08:00",
+   "merge_commit": "7080b112d508459236a4124d874637f980b44ba3",
+   "test_functions_added_or_changed": 55
+  },
+  {
+   "repo": "browser-use/browser-harness",
+   "pr": 1083,
+   "merged_at": "2026-11-26T10:56:51-10:00",
+   "merge_commit": "76f1459c4d259d3d7a29bc23eee307a2c4895391",
+   "test_functions_added_or_changed": 11
+  },
+  {
+   "repo": "browser-use/browser-harness",
+   "pr": 1046,
+   "merged_at": "2026-11-23T22:17:06-10:00",
+   "merge_commit": "78dca5346138ab2bebd372308eeaeba6788f14cc",
+   "test_functions_added_or_changed": 224
+  },
+  {
+   "repo": "kivy/kivy",
+   "pr": 9534,
+   "merged_at": "2026-11-20T11:32:50+02:00",
+   "merge_commit": "ab0c7f1f5eface181e2901416330422894a70a69",
+   "test_functions_added_or_changed": 42
+  },
+  {
+   "repo": "ipython/ipython",
+   "pr": 15356,
+   "merged_at": "2026-10-22T10:36:17+02:00",
+   "merge_commit": "36f5d9522027ac41f9971cf4d7ee41e30cb85104",
+   "test_functions_added_or_changed": 26
+  },
+  {
+   "repo": "microsoft/agent-lightning",
+   "pr": 539,
+   "merged_at": "2026-08-17T12:37:06+08:00",
+   "merge_commit": "8f8b8f95fd4ed664822734811b61bb3341f4ddfe",
+   "test_functions_added_or_changed": 61
+  },
+  {
+   "repo": "browser-use/browser-harness",
+   "pr": 228,
+   "merged_at": "2026-04-28T14:42:52+05:30",
+   "merge_commit": "cae52ce916906f94ba4569853a60cab791d8ebbd",
+   "test_functions_added_or_changed": 13
+  },
+  {
+   "repo": "kivy/kivy",
+   "pr": 9266,
+   "merged_at": "2026-02-26T22:23:06+01:00",
+   "merge_commit": "0747668c98be41f8df8a894c76438ebaecc33094",
+   "test_functions_added_or_changed": 45
+  },
+  {
+   "repo": "kivy/kivy",
+   "pr": 9255,
+   "merged_at": "2026-02-10T21:15:18+01:00",
+   "merge_commit": "8b1439cfaf5de65ea5ade4208933c1ebe96eb846",
+   "test_functions_added_or_changed": 13
+  }
+ ],
  "rule_changed": {
   "when": "before any pull request was picked and before any run",
   "why": "The permission check refused read access to six of the public repositories asked for. No further repository is asked for, and names are not needed: seven were granted."
+ },
+ "rule_changed_again": {
+  "when": "after the list was picked and before any run",
+  "why": "The floor of 12 pull requests stood for enough tests. The nine that fit add about as many tests (490) as the first measurement (487), so they are measured, all their added tests."
+ },
+ "capped": {
+  "why": "One repository holds most of the tests, so shares are given twice and the bars are read on the capped number.",
+  "how": "browser-harness's rows, in the order of the runs, are capped at 100 by random.Random(20261225).sample. The other repositories are whole.",
+  "sample": "The 60 not listed tests are drawn from the capped set with random.Random(20261224).sample. The share over all tests weights the sample's browser-harness part and its other part by how many not listed tests each has in all."
  }
 }

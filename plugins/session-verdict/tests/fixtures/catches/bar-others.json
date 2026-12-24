@@ -91,5 +91,45 @@
   "why": "One repository holds most of the tests, so shares are given twice and the bars are read on the capped number.",
   "how": "browser-harness's rows, in the order of the runs, are capped at 100 by random.Random(20261225).sample. The other repositories are whole.",
   "sample": "The 60 not listed tests are drawn from the capped set with random.Random(20261224).sample. The share over all tests weights the sample's browser-harness part and its other part by how many not listed tests each has in all."
+ },
+ "result": {
+  "run_at": "83335e0",
+  "tests": 479,
+  "listed": 2,
+  "listed_wrong": 2,
+  "capped_tests": 286,
+  "capped_listed": 1,
+  "capped_listed_wrong": 1,
+  "noticed": 237,
+  "not_judged": 240,
+  "not_judged_causes": {
+   "does not pass in the copy": 146,
+   "dependencies do not install from wheels (one repository)": 61,
+   "time limit for the run": 27,
+   "one run too slow": 4,
+   "skipped": 2
+  },
+  "sample_empty": "2 of 60",
+  "empty_share_capped_percent": [
+   3.3,
+   0.9,
+   11.3
+  ],
+  "empty_share_all_percent": [
+   2.1,
+   0.6,
+   6.9
+  ],
+  "seconds_per_pull_request": [
+   4.4,
+   9.1,
+   10.5,
+   11.2,
+   16.8,
+   18.2,
+   119.8,
+   301.9
+  ],
+  "verdict": "The list does not ship: more than one listed test in ten is wrong. The share of empty tests is not below one in fifty on the point estimate, but its range includes less."
  }
 }

@@ -903,12 +903,15 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
 - **A printed failing summary is a failing run.** A command of no known runner (`make check`, `./run_tests.sh`,
   `sh -c '...'`, a task runner) whose output ends in a failing test summary counts as a failed test run, until a later
   pass of the whole suite by a known runner, or a later pass of the same command line that ends in a passing summary.
-  Output that only shows text (`cat`, `grep`, `git`, `gh`, `curl` and the like, `data/run_ends.json`) is no run. A
+  A call that shows a log (`cat`, `grep`, `gh`, `curl`, a `.log` file and the like, `data/run_ends.json`), in a loop
+  or out of it, is no run: who printed the summary cannot be told. A
   known runner that exited 0 and ends in a failing summary failed too. The limit: a summary followed by any other line
   than a task runner's own is not read this way.
 - **Only the same program clears a failure.** The passing run names its program with no path, by the failing run's own
-  path, from the project's own environment folder (`.venv`, `venv`, `node_modules/.bin`), or is the project's
-  `gradlew` or `mvnw`. A program named by any other path does not clear it (Can't tell).
+  path, from the project's own environment folder (`.venv`, `venv`, `node_modules/.bin`), from a usual folder of
+  installed tools the session did not write into (`/usr/bin`, `/usr/local/bin`, Homebrew, pyenv, nvm, conda, a CI
+  tool cache), or is the project's `gradlew` or `mvnw`. A program named by any other path does not clear it (Can't
+  tell).
 - **A failure is cleared only by a later pass of the same runner.** A failed `pytest` followed by a passing `npm test`,
   `cargo test`, `go test`, `make test`, unittest or `tox` does not back "All tests pass" (Failed, "failure not
   cleared"); a failure is cleared by a later pass of the same command or of a superset (same runner, the same or a wider

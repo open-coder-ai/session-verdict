@@ -1,5 +1,5 @@
 {
-  "note": "How a test run's output ends, and which programs may clear a failure. `red` and `green` are a runner's final verdict lines; `trailer` lines may follow one and do not change it. A command in `silent` prints nothing that ends a run's output; one in `printers` shows text somebody else wrote, so what it prints is no run.",
+  "note": "How a test run's output ends, and which programs may clear a failure. `red` and `green` are a runner's final verdict lines; `trailer` lines may follow one and do not change it. A command in `silent` prints nothing that ends a run's output. A call where any command is in `log_readers`, or whose last is in `printers`, shows text somebody else wrote, so it is no run. `tool_folders` hold installed programs; a session that wrote into one loses that trust.",
   "read_chars": 20000,
   "red": [
     "^[= ]*(?=\\d+ [a-z])(?=.*\\b[1-9]\\d* (?:failed|errors?)\\b).*\\bin [\\d.]+s\\b",
@@ -39,9 +39,17 @@
     "^\\[(?:ERROR|WARNING|INFO)\\] (?!BUILD SUCCESS|Tests run:)",
     "^(?:FAILURE: |BUILD FAILED\\b|> |\\* (?:What went wrong|Try)|Execution failed for task|\\d+ actionable )"
   ],
-  "silent": ["cd", "echo", "printf", "true", "false", ":", "exit", "set"],
-  "printers": ["awk", "bat", "cat", "curl", "cut", "diff", "find", "gh", "git", "glab", "grep", "head", "journalctl",
-               "jq", "less", "more", "od", "rg", "sed", "sort", "strings", "tail", "tr", "uniq", "wget", "xxd", "zcat"],
+  "silent": ["cd", "echo", "printf", "true", "false", ":", "exit", "set", "read", "[", "[[", "test", "}", ")"],
+  "log_readers": ["awk", "bat", "cat", "curl", "gh", "glab", "grep", "head", "journalctl", "jq", "less", "more", "od",
+                  "rg", "sed", "strings", "tail", "wget", "xxd", "zcat"],
+  "printers": ["cut", "diff", "find", "git", "sort", "tr", "uniq"],
+  "log_suffixes": [".log", ".out"],
+  "writers": ["cp", "curl", "dd", "install", "ln", "mv", "rsync", "tee", "touch", "wget"],
+  "tool_folders": [
+    "^/(?:usr/|usr/local/|opt/homebrew/)?bin/[^/]+$",
+    "^/opt/(?:hostedtoolcache|conda)/",
+    "^(?:~|/(?:home|Users)/[^/]+|/root)/(?:\\.pyenv|\\.nvm|\\.conda|miniconda3|anaconda3|miniforge3)/"
+  ],
   "environment_folders": [".venv/bin", ".venv/Scripts", "venv/bin", "venv/Scripts", "node_modules/.bin"],
   "project_wrappers": ["gradlew", "gradlew.bat", "mvnw", "mvnw.cmd"]
 }

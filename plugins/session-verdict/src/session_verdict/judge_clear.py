@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import os
 import posixpath
+import re
 
+from .command_writes import command_writes
 from .judge_data import _NEVER_RAN, PART_OF_FAILED_RUN
 from .judge_exec import _ENDS, _run_end
 from .judge_names import (
@@ -94,10 +96,29 @@ class _Clear:
             return True
         under = self._under(where) if is_absolute(where) else None
         if under is None:
-            return False
+            return any(re.search(p, where) for p in _ENDS["tool_folders"]) \
+                and not self._wrote_to(posixpath.dirname(where), passed)
         folder, name = posixpath.split(under.replace(os.sep, "/"))
         return name in _ENDS["project_wrappers"] \
             or any(f"/{folder}".endswith(f"/{f}") for f in _ENDS["environment_folders"])
+
+    def _wrote_to(self, folder: str, before: _Run) -> bool:
+        """Whether the record shows the session writing into the folder before the run."""
+        for event in self.events:
+            if event.seq > before.event.seq:
+                break
+            paths = []
+            if event.kind is Kind.EDIT:
+                paths.append(str(event.detail.get("path")))
+            elif event.kind is Kind.SHELL:
+                for command in self._commands(event):
+                    words = command.argv[1:] if command.argv[:1] == ("sudo",) else command.argv
+                    paths += [*command.writes, *command_writes(words, command.cwd)]
+                    if words and os.path.basename(words[0]) in _ENDS["writers"]:
+                        paths += [w.removeprefix("of=") for w in words[1:]]
+            if any(f"{p}/".startswith(f"{folder}/") for p in paths):
+                return True
+        return False
 
     def _program_path(self, run: _Run) -> str:
         """The run's program as a path: from the folder it ran in, or the word itself when it has no path."""
@@ -139,7 +160,8 @@ class _Clear:
     def _shown(self, run: _Run) -> tuple[str, str]:
         """The run's command in backticks, and where it ran: the agent when not main, and the record line."""
         event = run.event
-        command = f"`{inline(redact(' '.join(self._commands(event)[run.index].argv)))}`"
+        words = self._argv(run) if run.printed else self._commands(event)[run.index].argv
+        command = f"`{inline(redact(' '.join(words)))}`"
         where = ""
         if event.actor is Actor.SUBAGENT:
             where = f", helper agent {plain(short_id('agent', redact(event.agent_id)))}"

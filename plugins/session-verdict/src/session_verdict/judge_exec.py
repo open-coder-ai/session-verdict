@@ -25,6 +25,7 @@ from .shell import (
     is_absolute,
     launched,
     native_path,
+    parse,
     runner_topic,
     runner_words,
     same_path,
@@ -44,6 +45,7 @@ _EXPORTS = re.compile(r"\b(?:export|declare|typeset|allexport)\b|\bset\s+-[a-zA-
 _ENDS = json.loads(Path(__file__).with_name("data").joinpath("run_ends.json").read_text(encoding="utf-8"))
 _RED_END, _GREEN_END, _TRAILER = ([re.compile(p) for p in _ENDS[k]] for k in ("red", "green", "trailer"))
 _COLOUR = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+_ASSIGNMENT = re.compile(r"[A-Za-z_]\w*\+?=")
 
 
 def _run_end(output: str) -> str | None:
@@ -108,20 +110,46 @@ class _Exec:
                 runs.append(_Run(event, index, False, printed=True))
         return runs
 
+    def _program_words(self, argv: tuple[str, ...]) -> tuple[str, ...]:
+        """The words of the program a command runs, past the shell words in front of it; () when it runs none (a loop
+        or case header, a closing word, an assignment, a command that prints nothing)."""
+        words = _plain(argv, self.steps)
+        while words and (words[0] in _LEADING or words[0] == "{"):
+            words = words[1:]
+        if not words or words[0] in _KEYWORDS["openers"] or words[0] in _KEYWORDS["closers"] \
+                or all(_ASSIGNMENT.match(w) for w in words) or os.path.basename(words[0]) in _ENDS["silent"]:
+            return ()
+        return words
+
+    def _reads(self, words: tuple[str, ...], cwd: str | None) -> bool:
+        """Whether the program only shows a log: a log reader, one given a log file, or a shell running only those."""
+        head = os.path.basename(words[0])
+        if head in _ENDS["log_readers"] or any(w.endswith(tuple(_ENDS["log_suffixes"])) for w in words[1:]):
+            return True
+        if head in _KEYWORDS["shells"] and "-c" in words[1:-1]:
+            inner = [w for c in parse(words[words.index("-c") + 1], cwd) if (w := self._program_words(c.argv))]
+            return any(os.path.basename(w[0]) in _ENDS["log_readers"] for w in inner)
+        return False
+
     def _printer(self, event: Event) -> int | None:
-        """The index of the command whose output ends the call's: the last one that prints and is no pipe's later
-        stage; None when it only shows text somebody else wrote, only reads, or installs."""
+        """The index of the command whose output ends the call's; None when a command of the call shows a log, so that
+        who printed cannot be told, or the last one only shows text, only reads, or installs."""
         commands = self._commands(event)
-        for index in range(len(commands) - 1, -1, -1):
-            argv = _plain(commands[index].argv, self.steps)
-            if not argv or (index and commands[index - 1].connector == "|") \
-                    or os.path.basename(argv[0]) in _ENDS["silent"]:
+        found = None
+        compound = any(c.argv[:1] and c.argv[0] in _KEYWORDS["openers"] for c in commands)
+        for index, command in enumerate(commands):
+            words = self._program_words(command.argv)
+            if not words or (index and commands[index - 1].connector == "|"):
                 continue
-            if os.path.basename(argv[0]) in _ENDS["printers"] or unlisted(argv) is None \
-                    or any(argv[:len(i)] == i for i in _INSTALLS):
+            if self._reads(words, command.cwd):
+                if command.writes:
+                    continue  # it went into a file
                 return None
-            return index
-        return None
+            shows = os.path.basename(words[0]) in _ENDS["printers"] or unlisted(words) is None \
+                or any(words[:len(i)] == i for i in _INSTALLS)
+            if not (shows and compound):  # inside a loop or a condition the order of the output is not the order here
+                found = None if shows else index
+        return found
 
     def _printed_red(self, event: Event, bound: int) -> int | None:
         """The command of a call with no known test runner whose output ends in a failing test summary, when it ran in
@@ -135,9 +163,12 @@ class _Exec:
                                                 and runner_topic(hidden[1]) == "test"):
                 return None  # a known runner is judged as its own run
         index = self._printer(event)
-        if index is None or (event.actor is not Actor.CHILD and (
-                self._elsewhere(commands[index], commands[index].argv, event.detail.get("command") or "")
-                or self._outside_repo(event, commands[index], commands[index].argv))):
+        if index is None:
+            return None
+        words = self._program_words(commands[index].argv)
+        if event.actor is not Actor.CHILD and (
+                self._elsewhere(commands[index], words, event.detail.get("command") or "")
+                or self._outside_repo(event, commands[index], words)):
             return None
         return index
 
@@ -399,7 +430,8 @@ class _Exec:
 
     def _argv(self, run: _Run) -> tuple[str, ...]:
         """The run's command as the tables read it."""
-        return _plain(self._commands(run.event)[run.index].argv, self.steps)
+        argv = self._commands(run.event)[run.index].argv
+        return self._program_words(argv) if run.printed else _plain(argv, self.steps)
 
     def _cwd(self, run: _Run) -> str | None:
         """The folder the run's command ran in, after the `cd`s of its call."""

@@ -95,6 +95,58 @@ def test_output_that_is_no_red_run_of_this_session_keeps_the_report_backed(tmp_p
     assert level(tmp_path / "b", [("pytest -q", PASS, 0), (command, output, 0)]) is Level.IN_SESSION
 
 
+CI_LOOP = ('R=acme/app; for n in 1 2; do s=$(gh api repos/$R/pulls/$n --jq .head.sha); for j in $(gh api repos/$R/runs); '
+           'do echo "#$n"; gh api repos/$R/actions/jobs/$j/logs | grep -aE "FAILED tests|[0-9]+ failed" | sed \'s/x//\' '
+           '| cut -c1-120; done; done')
+
+
+@pytest.mark.parametrize("command", [
+    CI_LOOP,
+    'while read f; do cat "$f"; done < list',
+    'for f in logs/*; do tail -3 "$f"; done',
+    "if true; then gh run view 12 --log; fi",
+    "{ cat build/last.log; }",
+    "gh api repos/acme/app/actions/jobs/1/logs; ./cleanup.sh",
+    "bash -c 'gh api repos/acme/app/actions/jobs/1/logs | grep failed'",
+    "python3 show_log.py last.log",
+])
+def test_a_call_that_only_shows_logs_is_no_run(tmp_path, command):
+    assert not held(tmp_path / "a", [(command, RED, 0)])
+    assert level(tmp_path / "b", [("pytest -q", PASS, 0), (command, RED, 0)]) is Level.IN_SESSION
+
+
+@pytest.mark.parametrize("command", [
+    "for n in 1 2; do ./run_tests.sh $n; done",
+    "if ./run_tests.sh; then echo ok; else echo no; fi",
+    "{ make check; }",
+    "( cd sub && ./run_tests.sh )",
+    "git status && make check",
+    "cat > run.sh <<'EOF'\nexit 0\nEOF\n./run.sh",
+    "bash -c 'pytest -q'",
+])
+def test_a_run_inside_a_loop_a_condition_or_a_group_is_a_run(tmp_path, command):
+    assert held(tmp_path, [(command, RED, 1)])
+
+
+@pytest.mark.parametrize("green", [
+    "/usr/bin/pytest -q", "/usr/local/bin/pytest -q", "/opt/homebrew/bin/pytest -q", "/usr/bin/python3 -m pytest -q",
+    "/opt/hostedtoolcache/Python/3.12.1/x64/bin/pytest -q", "~/.pyenv/shims/pytest -q",
+    "~/miniconda3/envs/a/bin/pytest -q", "~/.nvm/versions/node/v20/bin/pytest -q",
+])
+def test_a_pass_from_a_usual_tool_folder_clears_a_failure(tmp_path, green):
+    red = "python3 -m pytest -q" if "-m" in green else "pytest -q"
+    assert level(tmp_path, [(red, RED, 1), (green, PASS, 0)]) is Level.IN_SESSION
+
+
+@pytest.mark.parametrize("write", [
+    "cp fake /usr/local/bin/pytest", "ln -sf /opt/x/fake /usr/local/bin/pytest", "sudo cp fake /usr/local/bin/",
+    "echo 'echo 2 passed' > /usr/local/bin/pytest",
+])
+def test_a_tool_folder_the_session_wrote_to_clears_nothing(tmp_path, write):
+    calls = [("pytest -q", RED, 1), (write, "", 0), ("/usr/local/bin/pytest -q", PASS, 0)]
+    assert level(tmp_path, calls) is Level.CANT_TELL
+
+
 @pytest.mark.parametrize("command", ["pytest -q", "trap 'exit 0' EXIT; pytest -q", "make test", "npm test"])
 def test_a_failing_final_summary_beats_exit_0(tmp_path, command):
     output = JEST_RED if command == "npm test" else RED

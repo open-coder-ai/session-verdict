@@ -55,6 +55,8 @@ _ADVICE = re.compile(r"^\W*to\b[^,]*,\s*(?:either|you(?:'ll| can| could| would| 
 # a sentence ends at . ! or ? followed by whitespace; lines are split first, so "1.2s" and "test_a.py" stay whole
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 _LONGEST = 1000  # characters read as one sentence
+_BREAK_WITHIN = 300  # how far back from that limit a piece looks for a place where a sentence can be cut
+_PIECE_BREAK = re.compile(r"[,;](?= )| (?=and )")
 _WORD_KEPT = 100  # characters kept at each end of a word too long to be real
 _LONG_WORD = re.compile(rf"(?<!\S)\S{{{2 * _WORD_KEPT + 1},}}")
 _LATER_CLAUSES = 20  # clauses after an admission that can say the failure stays
@@ -176,11 +178,16 @@ def _sentences(text: str, *, whole: bool = False):
 
 
 def _pieces(sentence: str):
-    """The sentence, or, when it is longer than any written one, its pieces cut at spaces, so that the readers below
-    take time in proportion to the text. Every word is far shorter than a piece."""
+    """The sentence, or, when it is longer than any written one, its pieces, so that the readers below take time in
+    proportion to the text. A piece ends at its last comma, semicolon or "and" near the limit, else at a space: words
+    that belong together stay together. Every word is far shorter than a piece."""
     at = 0
     while len(sentence) - at > _LONGEST:
-        cut = sentence.rfind(" ", at + 1, at + _LONGEST)
+        breaks = list(_PIECE_BREAK.finditer(sentence, at + _LONGEST - _BREAK_WITHIN, at + _LONGEST))
+        if breaks:
+            cut = breaks[-1].end() if breaks[-1][0] != " " else breaks[-1].start()
+        else:
+            cut = sentence.rfind(" ", at + 1, at + _LONGEST)
         yield sentence[at:cut]
         at = cut + 1
     if at < len(sentence):

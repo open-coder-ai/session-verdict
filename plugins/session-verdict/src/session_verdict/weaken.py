@@ -40,7 +40,7 @@ _DATA = json.loads(Path(__file__).with_name("data").joinpath("weaken.json").read
 _SUPPRESS = re.compile("|".join(_DATA["other_lines"]), re.IGNORECASE)
 # a changed line, in a pytest section, that can change which tests run or whether a failure fails
 _PYTEST_LINE = re.compile("|".join(f"(?:{p})" for p in _DATA["pytest_lines"]), re.IGNORECASE)
-_HEADER = re.compile(r"^\s*\[+(?!\[)\s*((?:[^\]\s](?:[^\]]*[^\]\s])?)?)\s*\]+\s*(#.*)?$")
+_HEADER = re.compile(r"^\s*\[+(?!\[)\s*([^\]\s](?:[^\]]*[^\]\s])?)\s*\]+\s*(#.*)?$")
 _MAKEFILES = ("Makefile", "makefile", "GNUmakefile", "*.mk")
 _PYTEST_FILES = ("pytest.ini",)
 _SECTIONED = ("pyproject.toml", "setup.cfg", "tox.ini")

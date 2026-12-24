@@ -105,10 +105,12 @@ from .verdict import _paths as _shown_paths
 
 # the report's file name, with the tool's name first: other tools write a report.html too
 REPORT_PAGE = "session-verdict-report.html"
+RECORD = "record.json"
 
 # the state folder and the report's session id when no session was read
 NO_SESSION = "no-session"
 _WITHDRAWN = b"<!-- session-verdict: not checked -->"  # how data/not_checked.html begins
+_WITHDRAWN_RECORD = b'{"not_checked": '  # how the record written over an earlier one begins
 _WRITE_TRIES = 20
 _SENTENCES_NAMED = 3  # unread sentences named one by one
 _SENTENCE_SHOWN = 160  # characters of an unread sentence that are shown
@@ -326,7 +328,7 @@ def _check_in(root_fd, target, session_id, repo, base, children, session_file, i
     folder = _open_out(out) if root_fd is None else _open_state(root_fd, *_state_split(target))
     try:
         _write(folder, REPORT_PAGE, page)
-        _write(folder, "record.json", record)
+        _write(folder, RECORD, record)
         clock.lap("write")
         _write(folder, "run-info.json", run_info_json(clock.durations, clock.started).encode("utf-8"))
     finally:
@@ -352,11 +354,11 @@ def _page_folders(session: str | None, source: Path | None = None) -> tuple[str,
 
 
 class _OldPages:
-    """An earlier check's page is withdrawn while a new check runs, so it is never taken for this one's.
+    """An earlier check's page and record are withdrawn while a new check runs, so they are never taken for this one's.
 
-    On entry each existing page of the folders named is replaced by one that says "not checked yet"; when the check
-    stops, that page says why. A check that ends well writes its own report over it. Only a page that is already
-    there is touched: nothing else is made or written.
+    On entry each existing page and record.json of the folders named is replaced by one that says "not checked yet"
+    and holds no verdict; when the check stops, it says why. A check that ends well writes its own over them. Only a
+    file that is already there is touched: nothing else is made or written.
     """
 
     def __init__(self, folders: tuple[str, ...], repo: Path, out_dir: Path | None):
@@ -373,8 +375,9 @@ class _OldPages:
             found = [_out_dir(None, name) / REPORT_PAGE for folder in self.folders
                      for name in (folder, f"{folder}-{key}")]
         for page in found:
-            if os.path.lexists(page) and self._replace(page, "Not checked yet",
-                                                       "A check of this session started and has not ended.", False):
+            old = os.path.lexists(page) or os.path.lexists(page.with_name(RECORD))
+            if old and self._replace(page, "Not checked yet", "A check of this session started and has not ended.",
+                                     False):
                 self.pages.append(page)
         return self
 
@@ -386,19 +389,16 @@ class _OldPages:
         return False
 
     def _replace(self, page: Path, head: str, why: str, only_withdrawn: bool) -> bool:
-        """Write the "not checked" page over page; False, with one line on stderr, when it cannot be replaced."""
+        """Write "not checked" over the page and the record beside it; False, with one line on stderr, when they cannot
+        be replaced."""
         try:
             fd = self._folder(page.parent)
             if fd is None:
                 return False
             try:
-                if only_withdrawn and not _is_withdrawn(fd):
-                    return False
-                values = {"__HEAD__": head, "__WHY__": why, "__WHEN__": f"Written {_shown_time(iso(time.time()))}."}
-                template = (Path(__file__).with_name("data") / "not_checked.html").read_text(encoding="utf-8")
-                text = re.sub(r"__(?:HEAD|WHY|WHEN)__",
-                              lambda m: html.escape(controls(escape(untrusted(values[m.group()])))), template)
-                _write(fd, REPORT_PAGE, text.encode("utf-8", "backslashreplace"))
+                for name, mark in ((REPORT_PAGE, _WITHDRAWN), (RECORD, _WITHDRAWN_RECORD)):
+                    if _is_there(fd, name) and not (only_withdrawn and not _starts(fd, name, mark)):
+                        _write(fd, name, _not_checked(name, head, why))
             finally:
                 os.close(fd)
         except (OSError, UsageError) as exc:
@@ -423,14 +423,35 @@ class _OldPages:
             os.close(root_fd)
 
 
-def _is_withdrawn(folder: int) -> bool:
-    """Whether the folder's page is a "not checked" page, not a report."""
+def _not_checked(name: str, head: str, why: str) -> bytes:
+    """What is written over an earlier check's page or record: not checked, why, and no verdict."""
+    if name == RECORD:
+        said = controls(escape(untrusted(why)))
+        return json.dumps({"not_checked": f"{head}. {said}"}).encode("ascii") + b"\n"
+    values = {"__HEAD__": head, "__WHY__": why, "__WHEN__": f"Written {_shown_time(iso(time.time()))}."}
+    template = (Path(__file__).with_name("data") / "not_checked.html").read_text(encoding="utf-8")
+    text = re.sub(r"__(?:HEAD|WHY|WHEN)__", lambda m: html.escape(controls(escape(untrusted(values[m.group()])))),
+                  template)
+    return text.encode("utf-8", "backslashreplace")
+
+
+def _is_there(folder: int, name: str) -> bool:
+    """Whether the folder holds name, a link included."""
     try:
-        fd = fsops.open_nofollow(REPORT_PAGE, os.O_RDONLY, folder)
+        fsops.stat_at(name, folder)
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def _starts(folder: int, name: str, mark: bytes) -> bool:
+    """Whether the file begins with mark: it was withdrawn and no check has written it since."""
+    try:
+        fd = fsops.open_nofollow(name, os.O_RDONLY, folder)
     except OSError:
         return False
     with os.fdopen(fd, "rb") as f:
-        return f.read(len(_WITHDRAWN)) == _WITHDRAWN
+        return f.read(len(mark)) == mark
 
 
 def _stop_reason(exc: BaseException) -> str:

@@ -166,6 +166,16 @@ def test_the_page_says_not_checked_yet_while_a_check_runs(tmp_path, monkeypatch)
     assert "Session verdict: Done" in state_page(tmp_path).read_text(encoding="utf-8")
 
 
+def test_a_stopped_check_leaves_no_old_verdict_in_the_record(tmp_path, monkeypatch):
+    repo, _ = done(tmp_path)
+    record = state_page(tmp_path).with_name("record.json")
+    assert json.loads(record.read_text(encoding="utf-8"))["verdict"] == "Done"
+    monkeypatch.setattr(cli, "collect", lambda *a: 1 / 0)
+    run_main(tmp_path, repo)
+    left = json.loads(record.read_text(encoding="utf-8"))
+    assert list(left) == ["not_checked"] and "ZeroDivisionError" in left["not_checked"]
+
+
 def test_a_check_that_stops_leaves_a_report_written_meanwhile(tmp_path, monkeypatch):
     repo, _ = done(tmp_path)
     report = state_page(tmp_path).read_bytes()
@@ -253,3 +263,16 @@ def test_a_long_sentence_is_read_in_pieces_and_nothing_is_left_out():
     words = "and then " * 400
     assert [a.topic for a in claims.admissions(words + "2 tests failed")] == ["test"]
     assert [d.topic for d in claims.extract(words + "all tests pass.")] == ["test"]
+
+
+@pytest.mark.parametrize("line", ["[]", "[ ]"])
+def test_an_empty_pair_of_brackets_does_not_end_a_section(line):
+    text = f"[tool.pytest.ini_options]\nmarkers = \n{line}\naddopts = '-k nothing'\n"
+    assert weaken._section_of(text, 4) == "tool.pytest.ini_options"
+
+
+@pytest.mark.parametrize("join", [", ", "; ", " and "])
+def test_a_long_sentence_is_cut_where_words_part(join):
+    for lead in range(940, 1000, 3):
+        words = ("x " * 500)[:lead].rstrip() + join + "all tests pass."
+        assert [d.topic for d in claims.extract(words)] == ["test"], lead

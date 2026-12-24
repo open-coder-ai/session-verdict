@@ -266,4 +266,8 @@ def test_unmentioned_lines_come_first_then_claims_then_mentioned(tmp_path):
 @pytest.mark.parametrize("steps", [[("sh", "ls", "")], [("sh", "curl -k https://a.example.invalid", "")]])
 def test_the_section_is_written_plainly(tmp_path, steps):
     _, _, result = section(tmp_path, {"README.md": "x\n"}, steps, "The email input is now validated.")
-    assert test_plain_text.page_problems(result.report_path.read_text(encoding="utf-8"), "safety") == []
+    parser = test_plain_text._Page()
+    parser.feed(result.report_path.read_text(encoding="utf-8"))
+    mine = [text for kind, under, text in parser.pieces if under == "Touches safety" and kind != "heading"]
+    limit = test_plain_text.LIMITS["sentence_words"]
+    assert mine and [p for text in mine for p in test_plain_text.problems(text, limit, "safety")] == []

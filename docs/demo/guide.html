@@ -175,6 +175,12 @@ th{font-size:12px;font-weight:bold;letter-spacing:.04em;text-transform:uppercase
   .two{display:block;margin-top:0}
   .card{box-shadow:none;overflow:visible}
 }
+[data-kind=safety] .trow{grid-template-columns:9em minmax(0,1fr)}
+[data-kind=safety] .tg{justify-self:start}
+@media screen and (max-width:600px){
+  [data-kind=safety] .trow{grid-template-columns:minmax(0,1fr)}
+  [data-kind=safety] .ev{grid-column:1}
+}
 .gsky h1{width:min(94%,980px);margin:6px auto 0;font-size:clamp(24px,4vw,36px);line-height:1.2;text-wrap:balance}
 .gwrap{max-width:1180px;margin:0 auto;padding:20px 16px 48px;display:flex;flex-direction:column;gap:16px}
 .gwrap h2.gh{margin:12px 0 0;font-size:15px}

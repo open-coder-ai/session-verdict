@@ -1,0 +1,6 @@
+[data-kind=safety] .trow{grid-template-columns:9em minmax(0,1fr)}
+[data-kind=safety] .tg{justify-self:start}
+@media screen and (max-width:600px){
+  [data-kind=safety] .trow{grid-template-columns:minmax(0,1fr)}
+  [data-kind=safety] .ev{grid-column:1}
+}

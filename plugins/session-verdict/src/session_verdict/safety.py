@@ -51,6 +51,7 @@ class Line:
     failed: bool = False
     mentioned: bool = False
     more: int = 0
+    title: str = ""  # what this act does, in plain words; the report's bold line
 
 
 @dataclass(frozen=True)
@@ -651,6 +652,59 @@ def _refusal_tried(top: Path, changes: list[Change], events, facts, cwd, roots) 
     return False
 
 
+# -- the plain sentence ----------------------------------------------------------------------------------------------
+
+def _act(name: str, thing: str = "") -> str:
+    """The sentence of one act, its object cut from the front so the end of a path stays."""
+    limit = _LIMITS["object_chars"]
+    thing = thing if len(thing) <= limit else "..." + thing[3 - limit:]
+    return DATA["acts"][name].replace("__X__", thing)
+
+
+def _title(line: Line) -> str:
+    """What this one act does; the family's sentence where no plainer one fits."""
+    first = line.tokens[0] if line.tokens else ""
+    if line.id == "check-off":
+        if line.says == "--no-verify":
+            return _act("commit_checks")
+        if "gpgsign" in first or "gpg-sign" in first:
+            return _act("unsigned")
+        if re.search(r"verify_signature|nogpgcheck|unauthenticated|insecure-repositories", f"{first} {line.what}"):
+            return _act("signature")
+        return _act("permission" if line.says == "permissions" else "certificate")
+    if line.id == "access-wider":
+        if line.says == "chmod":
+            mode = line.tokens[-1]
+            return _act("as_owner" if "s" in mode or re.fullmatch(r"[2467][0-7]{3}", mode) else "anyone")
+        if line.says == "workflow":
+            return _act("pr_target" if line.what == "pull_request_target" else "workflow")
+        return _act("any_command" if line.says == "skill" else "public")
+    if line.id == "keys-read":
+        if line.key == line.what:
+            return _act("token")
+        return _act("key", first if first.endswith("credentials") else posixpath.basename(line.key))
+    if line.id == "net-out":
+        return _act("push" if "git push" in line.what else "send", first)
+    if line.id == "download-run":
+        return _act("download", first)
+    if line.id == "new-package":
+        host = line.tokens[-1]
+        return _act("package_from", host) if "://" in first or first.startswith("git@") else _act("package", first)
+    if line.id == "agent-rules":
+        if line.says == "mcp":
+            return _act("servers")
+        return _act("untold" if line.what.startswith("removed ") else "told", line.key)
+    if line.id == "runs-at-install":
+        if "package.json:" in line.key or line.what == "cmdclass":
+            return _act("on_install")
+        if first == "crontab":
+            return _act("schedule")
+        if first in ("systemctl", "launchctl"):
+            return _act("on_boot")
+        return _act("on_shell" if re.search(r"(?:rc|profile|zshenv)$", line.key) else "on_start")
+    return DATA["ids"][line.id]
+
+
 # -- all of it -------------------------------------------------------------------------------------------------------
 
 def _gather(events, facts, top, changes, cwd, old_text, new_text):
@@ -686,15 +740,15 @@ def _gather(events, facts, top, changes, cwd, old_text, new_text):
 
 
 def _merge(lines) -> list[Line]:
-    """One line per id and thing: the first place kept, the others counted."""
+    """One line per act: the first place kept, the other places counted; named only when every one of them is."""
     seen: dict[tuple[str, str], Line] = {}
+    places: dict[tuple[str, str], set[str]] = {}
     for line in lines:
-        key = (line.id, line.key)
-        if key not in seen:
-            seen[key] = line
-        elif seen[key].at != line.at:
-            seen[key] = replace(seen[key], more=seen[key].more + 1)
-    return list(seen.values())
+        key = (line.id, line.title)
+        first = seen.setdefault(key, line)
+        places.setdefault(key, set()).add(line.at)
+        seen[key] = replace(first, mentioned=first.mentioned and line.mentioned)
+    return [replace(line, more=len(places[key]) - 1) for key, line in seen.items()]
 
 
 def build(events: list[Event], facts: tuple[Fact, ...], final_text: str, *, cwd: str | None = None,
@@ -702,9 +756,9 @@ def build(events: list[Event], facts: tuple[Fact, ...], final_text: str, *, cwd:
           new_text=lambda path: None) -> Safety:
     """The section for one session; a fault in it must never stop a check."""
     try:
-        lines = _merge(_gather(events, facts, top, changes, cwd, old_text, new_text))
         said = safety_said.sentences(final_text)
-        lines = [replace(x, mentioned=safety_said.mentioned(x.id, x.tokens, x.says, said)) for x in lines]
+        lines = _merge(replace(x, title=_title(x), mentioned=safety_said.mentioned(x.id, x.tokens, x.says, said))
+                       for x in _gather(events, facts, top, changes, cwd, old_text, new_text))
         lines.sort(key=lambda x: (x.mentioned, IDS.index(x.id)))
         kept, cut, count = [], Counter(), Counter()
         for line in lines:

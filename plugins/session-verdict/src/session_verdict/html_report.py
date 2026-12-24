@@ -915,8 +915,10 @@ def render_html(outcome: Outcome) -> str:
     footer = "\n".join(f"<div>{_inline(line)}</div>" for line in _footer(outcome).split("\n"))
     why, also = _why_parts(decision)
     length = len(why)
+    css = [(_DATA / name).read_text(encoding="utf-8").strip("\n")
+           for name in ("report.css", *(("safety.css",) if outcome.safety is not None else ()))]
     values = {
-        "__CSS__": (_DATA / "report.css").read_text(encoding="utf-8").strip("\n") + "\n" + _current_css(len(views)),
+        "__CSS__": "\n".join([*css, _current_css(len(views))]),
         "__TITLE__": _text(f"Session verdict: {decision.verdict.value}"),
         "__VERDICT_CLASS__": _VERDICT_CLASS[decision.verdict],
         "__MARK__": _VERDICT_MARK[decision.verdict],

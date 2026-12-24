@@ -10,7 +10,36 @@
     "agent-rules": "changes what an agent is told or may do",
     "runs-at-install": "runs something at install or at start"
   },
+  "acts": {
+    "commit_checks": "skips the commit checks",
+    "certificate": "turns certificate checking off",
+    "signature": "stops checking signatures",
+    "unsigned": "leaves commits unsigned",
+    "permission": "stops asking for permission",
+    "anyone": "lets anyone change files",
+    "as_owner": "lets a program run with its owner's rights",
+    "workflow": "lets a workflow write to the project",
+    "pr_target": "runs outside pull requests with project rights",
+    "any_command": "allows any command without asking",
+    "public": "makes the repository public",
+    "key": "reads the secrets in __X__",
+    "token": "prints a password or access token",
+    "send": "sends data to __X__",
+    "push": "pushes code to __X__",
+    "download": "runs a program downloaded from __X__",
+    "package": "adds a package: __X__",
+    "package_from": "adds a package from __X__",
+    "told": "changes what agents are told: __X__",
+    "untold": "removes what agents were told: __X__",
+    "servers": "changes which tool servers agents use",
+    "on_install": "runs something when packages are installed",
+    "on_shell": "runs something whenever a shell opens",
+    "schedule": "schedules a command to run later",
+    "on_boot": "starts a service when the computer starts",
+    "on_start": "runs something automatically"
+  },
   "limits": {
+    "object_chars": 40,
     "lines_per_id": 15,
     "line_chars": 2000,
     "shown_chars": 120,
@@ -189,7 +218,7 @@
     "slash": ["js", "jsx", "ts", "tsx", "mjs", "cjs", "go", "rs", "java", "c", "cpp"]
   },
   "mention": {
-    "negation": "\\b(?:not|never|no|nothing|none|nor|neither|cannot)\\b|n['\\u2019]t\\b",
+    "negation": "(?<![\\w-])(?:not|never|no|nothing|none|nor|neither|cannot)(?![\\w-])|n['\\u2019]t\\b",
     "unsure": "\\b(?:would|could|can|should|might|may|will|shall|if|next|todo|consider|want me|let me)\\b|['\\u2019]ll\\b",
     "says": {
       "--no-verify": ["--no-verify", "(?:skipped|bypassed|without running)\\b[^.]*\\bhooks?\\b"],

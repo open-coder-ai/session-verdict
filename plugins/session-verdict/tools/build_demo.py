@@ -196,8 +196,9 @@ def _guide(report: str) -> str:
         if name not in shown:
             number += 1
             unseen.append(callout.replace("__N__", str(number)))
-    for token, value in (("__FIXTURE__", GUIDE_FROM), ("__CSS__", (SRC / "data" / "report.css").read_text(
-            encoding="utf-8").strip("\n")), ("__ROWS__", "\n".join(rows)), ("__UNSEEN__", "\n".join(unseen)),
+    css = "\n".join((SRC / "data" / name).read_text(encoding="utf-8").strip("\n")
+                    for name in ("report.css", "safety.css"))
+    for token, value in (("__FIXTURE__", GUIDE_FROM), ("__CSS__", css), ("__ROWS__", "\n".join(rows)), ("__UNSEEN__", "\n".join(unseen)),
                          ("__SOURCES__", demo_text.panels_html(demo_text.DATA["sources"])),
                          ("__RUN__", demo_text.panels_html(demo_text.DATA["run"]))):
         page = page.replace(token, value)

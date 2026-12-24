@@ -405,13 +405,15 @@ def safety_parts(found: Safety) -> tuple[list[tuple[str, str, str]], list[str]]:
     words = _SAFETY["text"]
     if found.failed:
         return [], [words["failed"]]
-    rows = []
+    groups: dict[bool, list] = {False: [], True: []}
     for line in found.lines:
-        where = f"`{inline(untrusted(line.what))}` ({inline(untrusted(line.at))}"
-        where += f", and {line.more} more place{'s' * (line.more != 1)}" if line.more else ""
-        where += "; the call failed)" if line.failed else ")"
-        rows.append(("mentioned" if line.mentioned else "not mentioned", _SAFETY["ids"][line.id], where))
-    rows += [("said, not shown", plain(untrusted(claim)), words["claim_why"]) for claim in found.claims]
+        at = inline(untrusted(line.at))
+        at = f"{line.more + 1} times, first at {at}" if line.more else at
+        where = f"`{inline(untrusted(line.what))}` ({at}{'; the call failed' if line.failed else ''})"
+        tag = "mentioned" if line.mentioned else "not mentioned"
+        groups[line.mentioned].append((tag, plain(untrusted(line.title)), where))
+    claims = [("said, not shown", plain(untrusted(claim)), words["claim_why"]) for claim in found.claims]
+    rows = [*groups[False], *claims, *groups[True]]
     tail = [f"{words['more'].replace('__N__', str(n))[:-1]}: {_SAFETY['ids'][key]}." for key, n in found.cut]
     if not rows:
         return [], [words["none"], *found.notes]

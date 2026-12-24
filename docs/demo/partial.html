@@ -175,6 +175,12 @@ th{font-size:12px;font-weight:bold;letter-spacing:.04em;text-transform:uppercase
   .two{display:block;margin-top:0}
   .card{box-shadow:none;overflow:visible}
 }
+[data-kind=safety] .trow{grid-template-columns:9em minmax(0,1fr)}
+[data-kind=safety] .tg{justify-self:start}
+@media screen and (max-width:600px){
+  [data-kind=safety] .trow{grid-template-columns:minmax(0,1fr)}
+  [data-kind=safety] .ev{grid-column:1}
+}
 @media screen{
 .two:has(.v1:target) .n1>a,
 .two:has(.v2:target) .n2>a,

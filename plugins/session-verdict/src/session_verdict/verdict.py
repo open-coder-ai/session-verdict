@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from . import records, verdict_effects
 from .actions import same_file
 from .added_tests import TOPIC as NEW_TEST
-from .attribution import Attribution
+from .attribution import NOTE_CODES, Attribution
 from .claims import _stateless
 from .commit_rules import CommitWords, commit_words, committed_after, said_committed, summarized
 from .gitrepo import BaseInfo, CloneTimeout, GitError, GitOutputTooLarge, RepoFacts, UnsafeRepoConfig
@@ -973,7 +973,8 @@ def _no_claim(ask_result: AskResult | None, reruns: tuple[RerunResult, ...], led
         return Verdict.PARTLY, ("a command failed when run again, so a report without a finished claim cannot be "
                                "Done.")
     met = verdict_effects.settled_texts(ask_result)
-    gaps = [g for g in gaps if g.code != "no_change"]  # a note on what the session did, not a gap in the record
+    # notes on what the session did or what git does not show, not gaps in the record
+    gaps = [g for g in gaps if g.code != "no_change" and g.code not in NOTE_CODES]
     if met and not gaps:
         shown = ", ".join(claim_text(text) for text in met[:_SHOWN_MET])
         more = f" and {len(met) - _SHOWN_MET} more" if len(met) > _SHOWN_MET else ""

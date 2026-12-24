@@ -32,7 +32,7 @@
     "reads_files": "it looks at your files but runs none of your functions; we only break code",
     "nothing_to_break": "we know no way to break what it runs",
     "only_crashes": "every break we tried made the code itself crash, so none says what the test checks",
-    "failed_on_crashes": "it failed only where the code crashed, and no break gave it a wrong value it could see",
+    "one_break": "it compares with stored files and only one break reached it",
     "programs": "it runs none of your functions but starts other programs",
     "test_code": "it runs only code kept with the tests",
     "time": "the time limit for the whole run was reached",

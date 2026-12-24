@@ -9,9 +9,9 @@ from pathlib import Path
 
 from .. import rerun
 from ..setting import Step
-from .breaks import candidates
+from .breaks import Break, candidates
 from .find import Test, parse
-from .reason import calls_test_code, imported_values, looks_at_files, names_in, reason, test_node
+from .reason import calls_test_code, imported_values, looks_at_files, names_in, read_by_checks, reason, test_node
 
 _HERE = Path(__file__).resolve().parent
 _LAUNCH = _HERE.parent / "launch.py"
@@ -175,6 +175,27 @@ class Judge:
     def _left(self) -> float:
         return self.job["deadline"] - time.time()
 
+    def _timeout(self, slowest: float) -> int:
+        return int(min(self.limits["seconds_per_run"], max(self.limits["least_seconds_per_run"],
+                                                           slowest * self.limits["slower_than_unbroken"])) + 0.999)
+
+    def _emptied(self, test: Test, row: dict, stored: list, slowest: float) -> dict | None:
+        """For a test that runs none of the functions: empty the files it reads, one at a time.
+
+        It can only show that the test notices; a test that does not is not listed for it.
+        """
+        for path in stored[: self.limits["max_functions"]]:
+            target = self.copy.tree / path
+            if self._left() <= 0 or target.is_symlink() or not target.is_file() or not target.stat().st_size:
+                continue
+            made = Break("file", f"`{path}` is emptied", path, b"")
+            target.write_bytes(made.source)
+            row["tried"] += 1
+            if self._run(test, max(1, int(min(self._timeout(slowest), self._left()) + 0.999)))[0] == "fail":
+                row["status"], row["noticed"] = "noticed", made.what
+                return row
+        return None
+
     def judge(self, test: Test) -> dict:
         """The row for one test."""
         row = {"file": test.path, "line": test.line, "name": test.shown, "status": "not_judged", "why": None,
@@ -217,14 +238,15 @@ class Judge:
             except OSError:
                 return None
 
+        stored = [p for p in facts["opened"] if p != test.path and not p.endswith(".py")]
         changed = {tuple(c) for c in self.job["changed"]}
         todo, ran_code = candidates(ran, facts["modules"], read, changed, names_in(module, node),
-                                    imported_values(module, node), self.limits)
+                                    imported_values(module, node), read_by_checks(module, node), self.limits)
         if not ran_code and not any(b.kind == "value" for b in todo):
             if unseen:
                 return give_up("unseen")
             if looks_at_files(node) or any(p != test.path for p in facts["opened"]):
-                return give_up("reads_files")
+                return self._emptied(test, row, stored, slowest) or give_up("reads_files")
             if facts["spawned"]:
                 return give_up("programs")
             if calls_test_code(module, node, set(facts["test_modules"])):
@@ -234,8 +256,7 @@ class Judge:
         if not todo:
             return give_up("unseen" if unseen else "nothing_to_break")
 
-        timeout = int(min(most, max(self.limits["least_seconds_per_run"],
-                                    slowest * self.limits["slower_than_unbroken"])) + 0.999)
+        timeout = self._timeout(slowest)
         limit, runs, out_of_time = self.limits["breaks"], 0, False
         for made in todo:
             if row["tried"] >= limit or runs >= limit + 4:
@@ -266,9 +287,16 @@ class Judge:
         if unseen:
             return give_up("unseen")
         if not row["survived"]:
+            if row["only_raise"] and reason(module, node) == "other":
+                row["status"], row["noticed"] = "noticed", "the code crashing"
+                return row
             return give_up("only_crashes" if row["only_raise"] else "nothing_to_break")
         why = reason(module, node)
         if row["only_raise"] and why == "other":
-            return give_up("failed_on_crashes")  # it can fail, and no break gave it a wrong value to see
+            # it has checks that can fail, and it did fail under a break
+            row["status"], row["noticed"] = "noticed", "the code crashing"
+            return row
+        if (stored or looks_at_files(node)) and len(row["survived"]) < 2:
+            return give_up("one_break")
         row["status"], row["reason"] = "missed", why
         return row

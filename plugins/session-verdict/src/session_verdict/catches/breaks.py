@@ -173,12 +173,12 @@ def _placed(found: Break, path: str) -> Break:
 
 
 def candidates(ran: list, modules: list, read, changed: set, names: set, values_of: set,
-               limits: dict) -> tuple[list, bool]:
+               read_first: set, limits: dict) -> tuple[list, bool]:
     """(breaks in the order to try them, whether any function of the code ran).
 
     `ran` is (phase, path, line) in the order first run; `modules` the repository's modules the test loaded; `read`
     gives a file's bytes; `changed` the (path, function) pairs changed since the base; `names` what the test names;
-    `values_of` the (module, name) pairs it imports.
+    `values_of` the (module, name) pairs it imports; `read_first` the names its checks read.
     """
     lines: dict[str, dict[int, tuple[int, int]]] = {}
     for order, (phase, path, line) in enumerate(ran):
@@ -211,7 +211,7 @@ def candidates(ran: list, modules: list, read, changed: set, names: set, values_
                 mine[name] = (min(at, entry[0]), node, entry[2] | {line})
         for name, (at, node, ran_lines) in mine.items():
             called = node.name in names or (node.name == "__init__" and name.split(".")[-2:][0] in names)
-            key = ((path, name) not in changed, not called, at)
+            key = (node.name not in read_first, (path, name) not in changed, not called, at)
             hit.append((key, path, node, ran_lines))
     hit.sort(key=lambda h: h[0])
 

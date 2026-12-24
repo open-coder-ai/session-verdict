@@ -104,12 +104,71 @@ def _swallows(node) -> bool:
     return False
 
 
-def _stand_in(node) -> bool:
-    replaced = any(isinstance(n, ast.Call) and _call_name(n) in ("patch", "object", "setattr", "MagicMock", "Mock",
-                                                                  "create_autospec", "AsyncMock")
-                   for n in ast.walk(node))
-    return replaced and any(isinstance(n, ast.Call) and _call_name(n) in ("MagicMock", "Mock", "patch", "setattr",
-                                                                          "AsyncMock") for n in ast.walk(node))
+_MOCKS = frozenset({"MagicMock", "Mock", "AsyncMock", "create_autospec", "NonCallableMock"})
+
+
+def _replaced(node) -> set[str]:
+    """The names the test patches: `patch("a.b.X")`, `patch.object(o, "X")`, `setattr(o, "X", ...)`."""
+    found = set()
+    for n in ast.walk(node):
+        if isinstance(n, ast.Call) and _call_name(n) in ("patch", "object", "setattr"):
+            for arg in n.args[:2]:
+                if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                    found.add(arg.value.rsplit(".", 1)[-1])
+                    break
+    return found
+
+
+def _stand_in(node, checks: list) -> bool:
+    """The test calls the very thing it replaced, or checks nothing but a mock it made and gave to no one.
+
+    A patched limit or a patched neighbour the code reads is not a stand-in for the code.
+    """
+    called = {_call_name(n) for n in ast.walk(node) if isinstance(n, ast.Call)}
+    if _replaced(node) & called:
+        return True
+    mocks = {t.id for n in ast.walk(node) if isinstance(n, ast.Assign) and _call_name(n.value) in _MOCKS
+             for t in n.targets if isinstance(t, ast.Name)}
+    handed = {a.id for n in ast.walk(node) if isinstance(n, ast.Call)
+              for a in [*n.args, *(k.value for k in n.keywords)] if isinstance(a, ast.Name)}
+    if not mocks or mocks & handed:
+        return False
+
+    def reads(check) -> set[str]:
+        parts = [check.test] if isinstance(check, ast.Assert) else [check.func, *check.args]
+        return {n.id for part in parts for n in ast.walk(part) if isinstance(n, ast.Name)} - {"self", "pytest"}
+
+    return all(reads(c) and reads(c) <= mocks for c in checks)
+
+
+def read_by_checks(tree: ast.Module, node) -> set[str]:
+    """The functions and attributes whose results the checks read, followed back through the test's assignments."""
+    def names(expr) -> set[str]:
+        return {n.id for n in ast.walk(expr) if isinstance(n, ast.Name)} \
+            | {n.attr for n in ast.walk(expr) if isinstance(n, ast.Attribute)}
+
+    found = set()
+    for check in _checks(tree, node):
+        found |= names(check)
+    given: dict[str, set[str]] = {}
+    for n in ast.walk(node):
+        if isinstance(n, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.NamedExpr)) and n.value is not None:
+            for target in n.targets if isinstance(n, ast.Assign) else [n.target]:
+                for name in names(target):
+                    given.setdefault(name, set()).update(names(n.value))
+        elif isinstance(n, (ast.For, ast.comprehension)):
+            for name in names(n.target):
+                given.setdefault(name, set()).update(names(n.iter))
+        elif isinstance(n, ast.withitem) and n.optional_vars is not None:
+            for name in names(n.optional_vars):
+                given.setdefault(name, set()).update(names(n.context_expr))
+    todo = list(found)
+    while todo:
+        for more in given.get(todo.pop(), ()):
+            if more not in found:
+                found.add(more)
+                todo.append(more)
+    return found
 
 
 def _own_values(node, checks: list) -> bool:
@@ -155,7 +214,7 @@ def reason(tree: ast.Module, node) -> str:
         return "no_check"
     if _swallows(node):
         return "swallowed"
-    if _stand_in(node):
+    if _stand_in(node, checks):
         return "stand_in"
     if all(_cannot_fail(c) for c in checks):
         return "cannot_fail"

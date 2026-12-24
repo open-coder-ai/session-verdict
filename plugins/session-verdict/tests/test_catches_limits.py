@@ -1,4 +1,5 @@
 """`session-verdict tests` against tests that hang, fork, write, flood and read files, and its other limits."""
+import ast
 import importlib.util
 import json
 import os
@@ -125,3 +126,22 @@ def test_a_child_python_is_recognised_from_a_list_or_a_command_line(args, unfoll
     probe = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(probe)
     assert probe._unfollowed(None, args, None) is unfollowed
+
+
+@pytest.mark.parametrize("body,expected", [
+    ("    monkeypatch.setattr(records, 'MAX_LINE', 3)\n    assert check() == 1\n", "other"),
+    ("    monkeypatch.setattr(git, '_run', boom)\n    assert check() == 1\n", "other"),
+    ("    monkeypatch.setattr(shop, 'total', lambda x: 6)\n    assert shop.total([]) == 6\n", "stand_in")])
+def test_only_a_stand_in_for_what_is_called_counts_as_one(body, expected):
+    from session_verdict.catches import reason
+
+    tree = ast.parse("def test_a(monkeypatch):\n" + body)
+    assert reason.reason(tree, tree.body[0]) == expected
+
+
+def test_what_the_checks_read_is_followed_back_through_assignments():
+    from session_verdict.catches import reason
+
+    tree = ast.parse("def test_a():\n    made = build()\n    other()\n    text = made.page\n    assert 'x' in text\n")
+    found = reason.read_by_checks(tree, tree.body[0])
+    assert {"build", "page"} <= found and "other" not in found

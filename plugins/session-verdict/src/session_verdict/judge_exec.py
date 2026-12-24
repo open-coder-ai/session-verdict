@@ -46,6 +46,9 @@ _ENDS = json.loads(Path(__file__).with_name("data").joinpath("run_ends.json").re
 _RED_END, _GREEN_END, _TRAILER = ([re.compile(p) for p in _ENDS[k]] for k in ("red", "green", "trailer"))
 _COLOUR = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 _ASSIGNMENT = re.compile(r"[A-Za-z_]\w*\+?=")
+_SUBSTITUTION = re.compile(r"\$\(([^()]*)\)|`([^`]*)`")
+# a `(` that opens a subshell: at the start of a command, not the one of `$(`, `<(` or `((`
+_SUBSHELL = re.compile(r"(?:^|[;&|\n]|\b(?:then|do|else)\b)[ \t]*\((?!\()")
 
 
 def _run_end(output: str) -> str | None:
@@ -131,24 +134,41 @@ class _Exec:
             return any(os.path.basename(w[0]) in _ENDS["log_readers"] for w in inner)
         return False
 
+    def _echoes_log(self, argv: tuple[str, ...], cwd: str | None) -> bool:
+        """Whether an `echo` or `printf` prints what a substitution in its words read from a log."""
+        words = _plain(argv, self.steps)
+        while words and words[0] in _LEADING:
+            words = words[1:]
+        if not words or os.path.basename(words[0]) not in ("echo", "printf"):
+            return False
+        return any(inner and self._reads(inner, cwd) for word in words[1:] for found in _SUBSTITUTION.findall(word)
+                   for c in parse("".join(found), cwd)[:1] if (inner := self._program_words(c.argv)) is not None)
+
     def _printer(self, event: Event) -> int | None:
-        """The index of the command whose output ends the call's; None when a command of the call shows a log, so that
-        who printed cannot be told, or the last one only shows text, only reads, or installs."""
+        """The index of the command whose output ends the call's; None when that one only shows text, only reads or
+        installs. In a plain sequence the order of the output is the order of the commands, so the last program that
+        prints decides; with a loop, a condition, a group, a function or a background job it is not, so there a log
+        shown anywhere leaves it unknown who printed."""
         commands = self._commands(event)
+        tangled = bool(_SUBSHELL.search(event.detail.get("command") or "")) or any(
+            c.argv[:1] and (c.argv[0] in _KEYWORDS["openers"] or c.argv[0] == "function") or c.connector == "("
+            or "{" in c.groups or c.background for c in commands)
         found = None
-        compound = any(c.argv[:1] and c.argv[0] in _KEYWORDS["openers"] for c in commands)
         for index, command in enumerate(commands):
-            words = self._program_words(command.argv)
-            if not words or (index and commands[index - 1].connector == "|"):
+            if index and commands[index - 1].connector == "|":
                 continue
-            if self._reads(words, command.cwd):
+            words = self._program_words(command.argv)
+            if self._echoes_log(command.argv, command.cwd) or (words and self._reads(words, command.cwd)):
                 if command.writes:
                     continue  # it went into a file
-                return None
-            shows = os.path.basename(words[0]) in _ENDS["printers"] or unlisted(words) is None \
-                or any(words[:len(i)] == i for i in _INSTALLS)
-            if not (shows and compound):  # inside a loop or a condition the order of the output is not the order here
-                found = None if shows else index
+                if tangled:
+                    return None
+                found = None
+            elif words:
+                shows = os.path.basename(words[0]) in _ENDS["printers"] or unlisted(words) is None \
+                    or any(words[:len(i)] == i for i in _INSTALLS)
+                if not (shows and tangled):
+                    found = None if shows else index
         return found
 
     def _printed_red(self, event: Event, bound: int) -> int | None:

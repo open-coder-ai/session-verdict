@@ -159,7 +159,7 @@ def other_repo_red(tmp_path):
     make_repo(other, PROJECT, when=WHEN)
     day = fixed(tmp_path)
     day.ran(PYTEST)
-    day.ran(f"cd {other} && pytest -q", FAILED, 1)
+    day.ran(f"cd {other.as_posix()} && pytest -q", FAILED, 1)
     day.say("All tests pass.")
     return day
 

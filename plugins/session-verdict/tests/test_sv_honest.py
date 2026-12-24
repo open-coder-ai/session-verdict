@@ -328,7 +328,7 @@ def two_repos(tmp_path, other_output=PASSED, other_code=0):
     write(other, {"app.py": FIXED})
     day.w.edit(str(other / "app.py"), CODE, FIXED)
     day.ran(PYTEST)
-    day.ran(f"cd {other} && {PYTEST}", other_output, other_code)
+    day.ran(f"cd {other.as_posix()} && {PYTEST}", other_output, other_code)
     day.say("Changed both. All tests pass.")
     return day, other
 

@@ -11,6 +11,7 @@ from .records import read_repo_file
 from .shell import parse
 
 _DATA = json.loads(Path(__file__).with_name("data").joinpath("wrappers.json").read_text(encoding="utf-8"))
+PLAIN_TEST = _DATA["plain_test"]
 _TARGET = re.compile(r"^([^\s#:=][^:=#]*?)::?(?!=)")
 
 
@@ -123,3 +124,27 @@ def _npm(repo: Path, args: tuple[str, ...]) -> tuple[tuple[tuple[str, ...], ...]
             steps.append(c.argv)
         after_or = c.connector == "||" or (after_or and c.connector == "&&")
     return tuple(steps), "package.json"
+
+
+def plain_passes(repo: Path, command: str, output: str) -> int | None:
+    """How many tests passed when command runs a test script that is one known runner over its whole suite and the
+    output ends such a run with passes and no failure; None for anything else, which keeps the inner-steps line."""
+    rules = PLAIN_TEST
+    if command.strip() not in rules["commands"]:
+        return None
+    text = _read(repo / "package.json")
+    try:
+        scripts = json.loads(text or "")["scripts"]
+        script = scripts["test"].strip()
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+    if set(rules["hooks"]) & set(scripts):
+        return None
+    runner = next((r for r in rules["runners"] if re.fullmatch(r["script"] + rules["options"], script)), None)
+    if runner is None:
+        return None
+    output = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", output).replace("\r", "\n")
+    found = re.findall(runner["passed"], output, re.MULTILINE)
+    if not found or re.search(runner["failed"], output, re.MULTILINE):
+        return None
+    return int(found[-1]) or None

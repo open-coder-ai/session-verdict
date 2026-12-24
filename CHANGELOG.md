@@ -1,5 +1,21 @@
 # Changes
 
+## 0.2.92
+
+- A green `npm test` reads Done from the record alone when the package's test script is one test runner over its
+  whole suite (`node --test`, `jest`, `vitest run`, `mocha`), its output shows passes and no failure, and neither the
+  package files nor the runner's settings changed in the session.
+- A report that says a linter, a type checker or a build is clean, and shows it, reads Done in a project with no test
+  command. The report says that no test command was found.
+- A pytest run that names its folders (`pytest tests`) answers an earlier red run when those folders hold every test
+  file and every failure the red run named, and at least as many tests passed.
+- In a summarized session, a commit is asked for by what was typed before the summary and by a closing message that
+  speaks of one, as far as both are read.
+- A project with no commit yet reads Can't tell and names the missing commit.
+- For a report in a language the check does not read, a failed run is named and the page says the report was not read.
+- A plain test command run through PowerShell is read by what it printed. One that could not be read is named.
+- Other git projects the session changed files in are named as not checked.
+
 ## 0.2.90
 
 - A test run started by `make`, a script, `sh -c` or a task runner now counts as failed when its output ends in a

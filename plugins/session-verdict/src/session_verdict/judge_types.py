@@ -84,6 +84,7 @@ class _Run:
     outside: bool = False  # the command ran in a folder, or on paths, outside the repo: not a run of its tree
     elsewhere: bool = False  # positively another folder (a copy, outside): may be set aside by a project pass
     printed: bool = False  # no known test runner: a failing run because its output ends in a failing test summary
+    whole: tuple[str, ...] = ()  # the words to compare, when the run named folders that hold the whole suite
 
 
 # a target's answer: level, evidence, reason, the session run it rests on, notes

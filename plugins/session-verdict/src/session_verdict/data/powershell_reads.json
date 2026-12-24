@@ -1,5 +1,8 @@
 {
   "note": "PowerShell cmdlets that only read or shape what they were given. A statement made only of these, with plain arguments (no variable, bracket, redirect, call operator, backtick or script block), is read as having no effect. Aliases are not listed.",
+  "plain_test_note": "A PowerShell call that is one test command with plain words (no variable, quote, bracket, redirect, pipe or second statement) reads the same in any shell once `\\` is `/`. Only what it prints is trusted, and only while no earlier call may have changed the shell: its folder, variables or names.",
+  "plain_test": "(?:(?:\\.?[\\w-]+[\\\\/])*python3?(?:\\.exe)? -m (?:pytest|unittest)|pytest|npm (?:run )?test|go test|cargo test|dotnet test)(?: [\\w./\\\\:=,-]+)*",
+  "test_words": "\\b(?:pytest|unittest|jest|vitest|tox|test)\\b",
   "cmdlets": [
     "Format-List", "Format-Table", "Get-ChildItem", "Get-Content", "Get-Item", "Get-Location", "Measure-Object",
     "Out-String", "Resolve-Path", "Select-Object", "Select-String", "Sort-Object", "Test-Path"

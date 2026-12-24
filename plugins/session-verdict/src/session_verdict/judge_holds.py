@@ -69,6 +69,7 @@ class _Holds:
             return None
         failed = left[0]
         if any(not r.narrowed and not r.outside and (r.event.seq, r.index) > (failed.event.seq, failed.index)
+               and self._same_program(failed, r)
                and self._outcome(r, end)[0] == "pass" for r in runs):
             return None
         command, where = self._shown(failed)

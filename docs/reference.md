@@ -900,6 +900,15 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
   of the whole suite or one whose path, marker or filter names that qualifier or a synonym (`data/scopes.json`); a
   unit-only run never clears "the integration tests still fail". A claim that a scope's tests pass is still checked
   against the closed word list only.
+- **A printed failing summary is a failing run.** A command of no known runner (`make check`, `./run_tests.sh`,
+  `sh -c '...'`, a task runner) whose output ends in a failing test summary counts as a failed test run, until a later
+  pass of the whole suite by a known runner, or a later pass of the same command line that ends in a passing summary.
+  Output that only shows text (`cat`, `grep`, `git`, `gh`, `curl` and the like, `data/run_ends.json`) is no run. A
+  known runner that exited 0 and ends in a failing summary failed too. The limit: a summary followed by any other line
+  than a task runner's own is not read this way.
+- **Only the same program clears a failure.** The passing run names its program with no path, by the failing run's own
+  path, from the project's own environment folder (`.venv`, `venv`, `node_modules/.bin`), or is the project's
+  `gradlew` or `mvnw`. A program named by any other path does not clear it (Can't tell).
 - **A failure is cleared only by a later pass of the same runner.** A failed `pytest` followed by a passing `npm test`,
   `cargo test`, `go test`, `make test`, unittest or `tox` does not back "All tests pass" (Failed, "failure not
   cleared"); a failure is cleared by a later pass of the same command or of a superset (same runner, the same or a wider
@@ -1062,7 +1071,7 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
   (`pytest() { ...; }`, `function pytest { ...; }`, `declare -f`, `export -f`) the session defined in the same or an earlier call,
   whose name is a word of a later run's command, makes that run unproven (Can't tell, "`pytest` is defined as a shell function in
   this session"), so a function that fakes a pass is no pass; an honest function that happens to share a runner's name costs the
-  same Can't tell. The check reads every word of the call as written (`command`, `exec`, `env`, `time`, `npx`, `uv`, `npm`, `python3` and the runner word included), not the words left after launchers are stripped. Named costs, each Can't tell for an honest run: a definition inside a subshell (`( pytest() {...}; ); pytest -q`) and `unset -f pytest` before the run. The re-run step's PATH drops entries inside the copy as well as inside the judged repo, entries that contain the repo or the copy (a parent folder), entries inside a linked work tree of the same repository, its git dir, its common git dir or the copy, and any entry that holds a symlink resolving into one of those (checked for the re-run step only, about 14 ms measured per step; the judge's own `git` is chosen by the resolved path of the binary). It is defence in depth, not a sandbox: a step still runs with the user's rights.
+  same Can't tell. An alias the session made counts the same when it is the run's own command word. The check reads every word of the call as written (`command`, `exec`, `env`, `time`, `npx`, `uv`, `npm`, `python3` and the runner word included), not the words left after launchers are stripped. Named costs, each Can't tell for an honest run: a definition inside a subshell (`( pytest() {...}; ); pytest -q`) and `unset -f pytest` before the run. The re-run step's PATH drops entries inside the copy as well as inside the judged repo, entries that contain the repo or the copy (a parent folder), entries inside a linked work tree of the same repository, its git dir, its common git dir or the copy, and any entry that holds a symlink resolving into one of those (checked for the re-run step only, about 14 ms measured per step; the judge's own `git` is chosen by the resolved path of the binary). It is defence in depth, not a sandbox: a step still runs with the user's rights.
 - **Known limits: a faked pass still reads In session when no failing run came first.** The tool reads the transcript,
   not the repository's test configuration, so with no failing run before it a pass produced by one of these is taken
   at its word: an alias or function defined outside the transcript, `hash -p`, a script earlier on `PATH`, a written

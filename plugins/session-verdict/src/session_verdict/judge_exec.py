@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import os
 import posixpath
 import re
+from pathlib import Path
 
-from .judge_data import _EXPANSION_ASSIGN, _KEYWORDS, _LEADING, _NEVER_RAN, _SET_WORD
+from .judge_data import _EXPANSION_ASSIGN, _INSTALLS, _KEYWORDS, _LEADING, _NEVER_RAN, _SET_WORD
 from .judge_errexit import _errexit, _errexit_states, _neutral, _plain, _set_pipefail
 from .judge_names import _narrowed
 from .judge_picks import _own_args, _runs_no_test
@@ -14,6 +16,7 @@ from .judge_text import _odd_assignment
 from .judge_types import _Run, _Target
 from .model import Actor, Capture, Event, Kind
 from .readers import EXIT_EVIDENCE
+from .readonly import unlisted
 from .shell import (
     SimpleCommand,
     assigned_only,
@@ -38,6 +41,21 @@ _KILL = re.compile(r"\s(?:-s|--signal|-k|--kill-after)\b")
 _SHELL_LOCAL = re.compile(r"(?!npm_|yarn_|pnpm_|cargo_)(?!\w*_proxy$)[a-z][a-z0-9_]*")
 # what would pass a plain assignment on to a run
 _EXPORTS = re.compile(r"\b(?:export|declare|typeset|allexport)\b|\bset\s+-[a-zA-Z]*a")
+_ENDS = json.loads(Path(__file__).with_name("data").joinpath("run_ends.json").read_text(encoding="utf-8"))
+_RED_END, _GREEN_END, _TRAILER = ([re.compile(p) for p in _ENDS[k]] for k in ("red", "green", "trailer"))
+_COLOUR = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+def _run_end(output: str) -> str | None:
+    """"red" or "green" by the final verdict line the output ends in, past the lines a task runner adds; else None."""
+    for line in reversed(_COLOUR.sub("", output[-_ENDS["read_chars"]:]).replace("\r", "\n").split("\n")):
+        if any(p.search(line) for p in _RED_END):
+            return "red"
+        if any(p.search(line) for p in _GREEN_END):
+            return "green"
+        if not any(p.search(line) for p in _TRAILER):
+            return None
+    return None
 
 
 class _Exec:
@@ -85,7 +103,43 @@ class _Exec:
                     outside = elsewhere or event.actor is not Actor.CHILD and self._outside_repo(event, command, argv)
                     runs.append(_Run(event, index, narrowed or self._moved_into_folder(event, command), option, fn,
                                      outside, elsewhere))
+            if any(t.topic == "test" or (t.step is not None and runner_topic(t.step.argv) == "test") for t in targets) \
+                    and (index := self._printed_red(event, bound)) is not None:
+                runs.append(_Run(event, index, False, printed=True))
         return runs
+
+    def _printer(self, event: Event) -> int | None:
+        """The index of the command whose output ends the call's: the last one that prints and is no pipe's later
+        stage; None when it only shows text somebody else wrote, only reads, or installs."""
+        commands = self._commands(event)
+        for index in range(len(commands) - 1, -1, -1):
+            argv = _plain(commands[index].argv, self.steps)
+            if not argv or (index and commands[index - 1].connector == "|") \
+                    or os.path.basename(argv[0]) in _ENDS["silent"]:
+                continue
+            if os.path.basename(argv[0]) in _ENDS["printers"] or unlisted(argv) is None \
+                    or any(argv[:len(i)] == i for i in _INSTALLS):
+                return None
+            return index
+        return None
+
+    def _printed_red(self, event: Event, bound: int) -> int | None:
+        """The command of a call with no known test runner whose output ends in a failing test summary, when it ran in
+        the project; None else."""
+        if _run_end(self._run_output(event, bound)) != "red":
+            return None
+        commands = self._commands(event)
+        for command in commands:
+            argv = _plain(command.argv, self.steps)
+            if runner_topic(argv) == "test" or ((hidden := launched(argv)) is not None
+                                                and runner_topic(hidden[1]) == "test"):
+                return None  # a known runner is judged as its own run
+        index = self._printer(event)
+        if index is None or (event.actor is not Actor.CHILD and (
+                self._elsewhere(commands[index], commands[index].argv, event.detail.get("command") or "")
+                or self._outside_repo(event, commands[index], commands[index].argv))):
+            return None
+        return index
 
     def _names_every_test(self, argv: tuple[str, ...], command: SimpleCommand) -> bool:
         """Whether a unittest or pytest run from the repo's top names every test file of the project, so that naming
@@ -130,15 +184,20 @@ class _Exec:
             p is None or self._under(os.path.join(base, native_path(p))) is None for p in paths)
 
     def _function_named(self, event: Event, command: SimpleCommand) -> str:
-        """The first word of the command that the session defined as a shell function in this or an earlier call, else empty."""
+        """The first word of the command that the session defined as a shell function in this or an earlier call, or its
+        command word when the session made an alias of that name; else empty."""
         defined: set[str] = set()
+        aliases: set[str] = set()
         for other in self.events:
             if other.seq > event.seq:
                 break
             if other.kind is Kind.SHELL:
                 defined.update(self._functions(other))
+                aliases.update(a.partition("=")[0] for c in self._commands(other) if c.argv[:1] == ("alias",)
+                               for a in c.argv[1:] if "=" in a)
         written = used_words(event.detail.get("command") or "")
-        return next((w for w in (*command.argv, *sorted(written)) if w in defined), "")
+        named = next((w for w in (*command.argv, *sorted(written)) if w in defined), "")
+        return named or next((w for w in command.argv[:1] if w in aliases), "")
 
     def _functions(self, event: Event) -> tuple[str, ...]:
         """The shell function names the event's command line defines, parsed once."""
@@ -229,6 +288,8 @@ class _Exec:
 
     def _decided(self, run: _Run, bound: int) -> tuple[str, int | None]:
         """_outcome before the run's environment is looked at."""
+        if run.printed:
+            return "fail", None
         event, commands = run.event, self._commands(run.event)
         # the line's last command owns the exit code; through "&&" links (never "|") only an exit 0 proves a pass;
         # a backgrounded runner owns none, nor does a last command something unparsed follows
@@ -256,6 +317,11 @@ class _Exec:
                 done_missing, code = True, None
             else:
                 code = done.detail.get("exit_code")
+        # a failing final summary beats exit 0, unless a later command of the call may have printed it
+        if code == 0 and runner_topic(self._argv(run)) == "test" \
+                and all(_neutral(c.argv) for c in commands[run.index + 1:]) \
+                and _run_end(self._run_output(event, bound)) == "red":
+            return "fail", None
         if isinstance(code, int) and stops and (code == 0 or (last and not self._shares_status(run))):
             return ("pass" if code == 0 else "never_ran" if code in _NEVER_RAN else "fail"), code
         output = event.detail.get("output") or ""

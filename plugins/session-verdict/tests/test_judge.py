@@ -33,7 +33,7 @@ def session(tmp_path, sid=SID):
 
 def view(ignored=(), trees=None):
     """A repo view at CWD: ignored paths are repo-relative; trees maps a time to a tree (one tree by default)."""
-    return RepoView(CWD, lambda path: path in ignored, trees or (lambda when: "tree0"))
+    return RepoView(CWD, lambda path: path in ignored, trees or (lambda when: "tree0"), holds_work=lambda when: True)
 
 
 def rerun(name, outcome, reason="", exit_code=0):

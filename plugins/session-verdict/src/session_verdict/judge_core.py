@@ -19,6 +19,7 @@ from .judge_exec import _Exec
 from .judge_holds import _Holds
 from .judge_names_answer import _Answered
 from .judge_place import _Place
+from .judge_rerun import _Rerun
 from .judge_scope import _covers_admission
 from .judge_target import _Claimed
 from .judge_text import PRE_EXISTING, _quoted_counts, _run_matches, _said_by
@@ -35,7 +36,7 @@ def _normalize(text: str) -> str:
     return " ".join(unmark(text).split()).rstrip(" .")
 
 
-class _Judge(_Between, _Exec, _Place, _Clear, _After, _Claimed, _Change, _Holds, _Answered):
+class _Judge(_Between, _Exec, _Place, _Clear, _After, _Claimed, _Rerun, _Change, _Holds, _Answered):
     """State for one judging pass: the events, the parsed commands and the answers git gave."""
 
     def __init__(self, timeline: Timeline, setting: Setting | None, reruns: tuple[RerunResult, ...], repo: RepoView):
@@ -91,7 +92,16 @@ class _Judge(_Between, _Exec, _Place, _Clear, _After, _Claimed, _Change, _Holds,
                       self._as_asked(tuple(self._admitted(a, claims.final_text, judgements)
                                            for a in admissions(claims.final_text)), judgements),
                       ci_unchecked=tuple(unchecked), tested_at=self._tested_at(claims), touched=frozenset(r.name for r in self.reruns.values()
-                                                          if r.fails_at_base and self._touched(r)))
+                                                          if r.fails_at_base and self._touched(r)),
+                      left_red=self._left_red())
+
+    def _left_red(self) -> str:
+        """The last failed test run of the session that no passing re-run ran again, as its command line; else empty."""
+        if not self.events or not any(r.outcome == "pass" for r in self.reruns.values()):
+            return ""
+        bound = self.events[-1].seq + 1
+        missed = self._missed(self._runs(self._targets("test"), bound), bound)
+        return redact(" ".join(self._argv(missed[-1][0]))) if missed else ""
 
     def _tested_at(self, claims: Claims) -> int:
         """The seq of the last passing whole run of the project's tests; -1 when there is none or a final claim is about
@@ -110,7 +120,7 @@ class _Judge(_Between, _Exec, _Place, _Clear, _After, _Claimed, _Change, _Holds,
         steps = [t.step.name for t in self._targets(admission.topic) if t.step is not None
                  and _covers_admission(t.step, admission)] \
             if admission.topic is not None else []
-        passing = bool(steps) and all(self._ran_itself(n) for n in steps)
+        passing = bool(steps) and all(self._ran_itself(n) for n in steps) and not self._left_red()
         retried = "" if passing else self._retried(admission, report)
         said_old = bool(PRE_EXISTING.search(f"{admission.text} {self._following(admission, report)}"))
         confirmed = self._confirmed(admission, judgements)

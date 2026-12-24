@@ -12,6 +12,12 @@ time the tests take, the environment they need, and that the clean copy executes
 re-run is not asked for, the report's footer says: "Tests were not re-run (run with --rerun to re-run them in a copy of
 the repository)." The rest of this section describes the re-run when it is asked for.
 
+**What a new run clears.** A run of the session that failed and never passed later counts as cleared by the re-run only
+when a configured command of the same runner ran it again in the same folder (or the top folder's run includes that
+folder's failing tests by name), showed that tests ran, and the commit checked holds the work that run tested.
+Otherwise the claim is judged from the session record, and the report names the command. The footer names the branch
+and commit the re-run ran on.
+
 session-verdict asks nothing of your repo. It never asks for, creates or writes a file there: its outputs stay in its
 own state folder. The commands to re-run come from the first of these that applies, and the report names which one:
 

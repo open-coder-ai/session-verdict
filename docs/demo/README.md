@@ -165,6 +165,7 @@ Nothing found for checks off, wider access, keys, data sent, downloads, packages
 
 Running tests again runs your project's own code on this computer. Clean-up afterwards may be incomplete.\
 Commands from `.session-verdict.json` in the starting commit.\
+The new run was on a copy of branch main at commit 696b191, plus any files not yet committed.\
 Session e1a1... | project branch main | head 696b191 | tree 7f29c1b | base c178823 (from `--base`) | run independently\
 Report format 1 | record: …/state/session-verdict/e1a1.../record.json\
 Made by Session verdict (demo build)

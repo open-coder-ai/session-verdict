@@ -1207,6 +1207,60 @@ def head_tree_at(repo: Path, iso_time: str) -> str | None:
     return tree_of(repo, commit) if commit is not None else None
 
 
+# a reflog entry of one of these moves HEAD on from the work it stood on, so the new commit carries that work
+_CARRIES = ("commit", "merge", "cherry-pick", "revert", "pull")
+
+
+def work_held(repo: Path, iso_time: str) -> bool | None:
+    """Whether HEAD now holds the work HEAD stood on at iso_time, by HEAD's reflog; None when the reflog does not say.
+
+    The work is every commit HEAD could have been on in that second, followed forward through commits, merges, amends
+    and rebases made on top of it. HEAD holds it when it descends from each, or holds the same content in every file
+    that work changed (a squash merge, a cherry-pick).
+    """
+    second = math.floor(epoch(iso_time))
+    if _ok(repo, "reflog", "exists", "HEAD") is None:
+        return None
+    out = _ok(repo, "log", "-g", "--date=unix", "--format=%H%x00%gd%x00%gs", "HEAD", "--")
+    entries = []
+    for line in reversed((out or "").splitlines()):  # oldest first
+        commit, _, rest = line.partition("\x00")
+        selector, _, subject = rest.partition("\x00")
+        if found := re.search(r"@\{(\d+)\}$", selector):
+            entries.append((commit, int(found.group(1)), subject))
+    before = [c for c, at, _ in entries if at < second]
+    tips = set(before[-1:]) | {c for c, at, _ in entries if at == second}
+    head = _ok(repo, "rev-parse", "--verify", "-q", "HEAD^{commit}")
+    if not tips or head is None:
+        return None
+    previous, rebased = None, None  # rebased: the tip a rebase now running started from
+    for commit, at, subject in entries:
+        if at >= second:
+            if rebased is not None:
+                if "(finish)" in subject:
+                    tips, rebased = (tips - {rebased}) | {commit}, None
+                elif "(abort)" in subject:
+                    rebased = None
+            elif previous in tips and "(start)" in subject:
+                rebased = previous
+            elif previous in tips and subject.startswith(_CARRIES):
+                tips = (tips - {previous}) | {commit}
+        previous = commit
+    return all(_holds_commit(repo, head, tip) for tip in tips)
+
+
+def _holds_commit(repo: Path, head: str, commit: str) -> bool:
+    """Whether head descends from commit, or has the same content in each file commit changed since they parted."""
+    if _ok(repo, "merge-base", "--is-ancestor", commit, head) is not None:
+        return True
+    parted = _ok(repo, "merge-base", commit, head)
+    if parted is None:
+        return False
+    changed = _ok(repo, "diff-tree", "-r", "--no-renames", "--name-only", "-z", parted, commit, "--")
+    paths = [p for p in (changed or "").split("\0") if p]
+    return bool(paths) and _ok(repo, "diff-tree", "-r", "--quiet", commit, head, "--", *paths) is not None
+
+
 def last_reflog_time(repo: Path, ref: str) -> float | None:
     """When a full ref name's reflog was last written; None when it has no reflog (git would make one up)."""
     if not ref or ref.startswith("-") or _ok(repo, "reflog", "exists", ref) is None:

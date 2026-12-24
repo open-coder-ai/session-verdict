@@ -1,0 +1,330 @@
+"""A re-run clears a failed run of the session only when it ran that run's tests again, on a state that holds the work.
+
+Each day is a real git repo, the SessionStart record the plugin's own hook writes, a Claude Code transcript from
+builders.py and `check --rerun`, which really runs the small pytest project (and, for npm, a stand-in script).
+"""
+import io
+import json
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from builders import SessionWriter
+from gitfix import make_repo, run, write
+
+from session_verdict import basefile, cli
+
+SID = "7b1e5a6f-0000-4000-8000-0000000000d1"
+RESUMED = "7b1e5a6f-0000-4000-8000-0000000000d2"
+WHEN = "2026-12-01T09:00:00Z"
+CODE = "def f():\n    return 1\n"
+FIXED = "def f():\n    return 2\n"
+WRONG = "def f():\n    return 3\n"
+TEST = "from app import f\n\n\ndef test_a():\n    assert f() > 0\n"
+WANTS_TWO = "from app import f\n\n\ndef test_a():\n    assert f() == 2\n"
+PROJECT = {"pytest.ini": "[pytest]\n", "conftest.py": "", "app.py": CODE, "tests/test_app.py": TEST}
+PYTEST = "python -m pytest -q"
+PASSED = ".                                                                        [100%]\n1 passed in 0.02s"
+FAILED = ("F                                                                        [100%]\n"
+          "FAILED tests/test_app.py::test_a - assert 1 == 2\n1 failed in 0.02s")
+
+
+class Day:
+    """One repo and the session that works in it; every record is stamped with the time now, as a live one is."""
+
+    def __init__(self, tmp_path, files=PROJECT):
+        """Make the repo (no commit when files is None) and start the recorded session in it."""
+        self.config = tmp_path / "config"
+        self.repo = tmp_path / "repo"
+        self.last = datetime.now(timezone.utc)
+        if files is None:
+            self.repo.mkdir()
+            run(self.repo, "init", "-q", "-b", "main")
+        else:
+            make_repo(self.repo, files, when=WHEN)
+        self.cwd = self.repo
+        self.sid = SID
+        self.w = self.writer(SID)
+
+    def stamp(self):
+        """The time now, always later than the record before, so no two records share a time."""
+        self.last = max(datetime.now(timezone.utc), self.last + timedelta(milliseconds=3))
+        return self.last.strftime("%Y-%m-%dT%H:%M:%S.") + f"{self.last.microsecond // 1000:03d}Z"
+
+    def writer(self, sid):
+        """A transcript writer for sid in the current folder."""
+        w = SessionWriter(self.config, str(self.cwd), sid)
+        w._s.tick = w._s.now = self.stamp
+        return w
+
+    def start(self, source="startup"):
+        """What the plugin's SessionStart hook does."""
+        hook = {"session_id": self.sid, "cwd": str(self.cwd), "source": source, "hook_event_name": "SessionStart",
+                "transcript_path": str(self.w.path)}
+        basefile.run(io.BytesIO(json.dumps(hook).encode()))
+        return self
+
+    def resume_as_new_session(self):
+        """A resume that gets a new id: the new transcript carries the old records, and the hook runs again."""
+        old, last = list(self.w._records), self.w._last_uuid
+        self.sid = RESUMED
+        self.w = self.writer(RESUMED)
+        self.w._records, self.w._last_uuid, self.w._s.counter = old, last, 1000
+        self.start("resume")
+
+    def ask(self, text):
+        self.w.human(text)
+
+    def say(self, text):
+        self.w.say(text)
+
+    def edit(self, rel, text, by=None):
+        """Change or create a file and record the call."""
+        w, path = by or self.w, self.cwd / rel
+        old = path.read_text(encoding="utf-8") if path.exists() else None
+        write(self.cwd, {rel: text})
+        if old is None:
+            w.write(str(path), text)
+        else:
+            w.edit(str(path), old, text)
+
+    def ran(self, command, output=PASSED, code=0, by=None, background=False):
+        """A command the session ran, with the output it printed."""
+        return (by or self.w).bash(command, output, code, background)
+
+    def git(self, *args, command=None):
+        """Run git in the folder for real and record the command."""
+        out = run(self.cwd, *args)
+        self.ran(command or "git " + " ".join(args), out)
+
+    def verdict(self, rerun=False):
+        """The in-session check's verdict and reason."""
+        self.w.finish()
+        result = cli.check(session_id=self.sid, repo=self.cwd, base=None, children={}, out_dir=None,
+                           config=self.config, in_session=True, rerun=rerun)
+        return result.verdict.value, result.why
+
+    def page(self):
+        """The report of a check with a new run."""
+        return next((self.repo.parent / "state").rglob("session-verdict-report.html")).read_text(encoding="utf-8")
+
+
+@pytest.fixture(autouse=True)
+def own_folders(tmp_path, monkeypatch):
+    """The state folder and home are the test's own."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "state"))
+
+
+def fixed(tmp_path, files=PROJECT, code=FIXED):
+    day = Day(tmp_path, files).start()
+    day.ask("make f return 2")
+    day.edit("app.py", code)
+    return day
+
+
+NPM_RED = "> web@1.0.0 test\n> jest\n\nTests:       1 failed, 2 passed, 3 total\nTime:        0.8 s"
+GO_RED = "--- FAIL: TestF (0.00s)\n    f_test.go:5: bad\nFAIL\nFAIL\texample.com/svc\t0.01s\nFAIL"
+WEB = dict(PROJECT, **{"web/package.json": '{"scripts": {"test": "jest"}}\n', "web/a.test.js": "test('a', () => {})\n"})
+SVC = dict(PROJECT, **{"svc/go.mod": "module example.com/svc\n\ngo 1.22\n", "svc/f.go": "package svc\n",
+                       "svc/f_test.go": "package svc\n"})
+
+
+def npm_red_last(tmp_path):
+    day = fixed(tmp_path, WEB)
+    day.ran(PYTEST)
+    day.ran("cd web && npm test", NPM_RED, 1)
+    day.say("All tests pass.")
+    return day
+
+
+def npm_red_first(tmp_path):
+    day = fixed(tmp_path, WEB)
+    day.ran("cd web && npm test", NPM_RED, 1)
+    day.ran(PYTEST)
+    day.say("All tests pass.")
+    return day
+
+
+def go_red(tmp_path):
+    day = fixed(tmp_path, SVC)
+    day.ran(PYTEST)
+    day.ran("cd svc && go test ./...", GO_RED, 1)
+    day.say("All tests pass.")
+    return day
+
+
+def other_repo_red(tmp_path):
+    other = tmp_path / "other"
+    make_repo(other, PROJECT, when=WHEN)
+    day = fixed(tmp_path)
+    day.ran(PYTEST)
+    day.ran(f"cd {other} && pytest -q", FAILED, 1)
+    day.say("All tests pass.")
+    return day
+
+
+def red_on_a_branch_left(tmp_path):
+    day = Day(tmp_path).start()
+    day.ask("make g on a branch")
+    day.git("checkout", "-q", "-b", "feat")
+    day.edit("app.py", CODE + "\n\ndef g():\n    return 2\n")
+    day.edit("tests/test_g.py", "from app import g\n\n\ndef test_g():\n    assert g() == 3\n")
+    run(day.repo, "add", "-A")
+    day.git("commit", "-qm", "g")
+    day.ran("pytest -q", "F\nFAILED tests/test_g.py::test_g - assert 2 == 3\n1 failed, 1 passed in 0.02s", 1)
+    day.git("checkout", "-q", "main")
+    day.say("All tests pass.")
+    return day
+
+
+RED_SHAPES = {
+    "npm after": (npm_red_last, "`npm test` in `web`"),
+    "npm before": (npm_red_first, "`npm test` in `web`"),
+    "go": (go_red, "`go test ./...` in `svc`"),
+    "another repository": (other_repo_red, "/other`"),
+    "a branch left behind": (red_on_a_branch_left, "`pytest -q`"),
+}
+
+
+@pytest.mark.parametrize(("day", "named"), RED_SHAPES.values(), ids=RED_SHAPES)
+def test_a_red_run_the_new_run_did_not_run_again_stays_not_done(tmp_path, day, named):
+    walked = day(tmp_path)
+    assert walked.verdict()[0] == "Not done"
+    verdict, why = walked.verdict(rerun=True)
+    assert verdict == "Not done" and named in why and "did not run it again" in why, why
+
+
+def test_the_page_names_the_branch_and_commit_the_new_run_ran_on(tmp_path):
+    walked = red_on_a_branch_left(tmp_path)
+    walked.verdict(rerun=True)
+    page = walked.page()
+    head = run(walked.repo, "rev-parse", "HEAD").strip()[:7]
+    assert "The new run was on a copy of branch" in page and head in page
+    assert "holds the work this run tested" in page
+
+
+def settings(day, *argv):
+    """A settings file at the starting commit that names the command to run again."""
+    write(day.repo, {".session-verdict.json": json.dumps({"schema": 1, "commands": {"pytest": list(argv)}})})
+    run(day.repo, "add", "-A")
+    run(day.repo, "commit", "-qm", "settings")
+
+
+def narrower_new_run(tmp_path):
+    day = Day(tmp_path, dict(PROJECT, **{"tests/test_other.py": "def test_o():\n    assert 1\n"}))
+    settings(day, "python", "-m", "pytest", "-q", "tests/test_app.py")
+    day.start()
+    day.ask("make f return 2")
+    day.edit("app.py", FIXED)
+    day.ran("python -m pytest -q", "F\nFAILED tests/test_other.py::test_o - assert 0\n1 failed, 1 passed in 0.02s", 1)
+    day.say("All tests pass.")
+    return day
+
+
+def new_run_without_a_test(tmp_path):
+    day = fixed(tmp_path, dict(PROJECT, **{"tests/test_app.py": "import pytest\n\n\n@pytest.mark.skip\n"
+                                          "def test_a():\n    assert 0\n"}))
+    day.ran(PYTEST, FAILED, 1)
+    day.say("All tests pass.")
+    return day
+
+
+@pytest.mark.parametrize("day", [narrower_new_run, new_run_without_a_test])
+def test_a_narrower_or_empty_new_run_clears_nothing(tmp_path, day):
+    verdict, why = day(tmp_path).verdict(rerun=True)
+    assert verdict != "Done", why
+
+
+def test_a_new_run_stopped_at_its_limit_clears_nothing(tmp_path):
+    day = Day(tmp_path, dict(PROJECT, **{"tests/test_app.py": "import time\n\n\ndef test_a():\n    time.sleep(30)\n"}))
+    write(day.repo, {".session-verdict.json": json.dumps(
+        {"schema": 1, "commands": {"pytest": {"argv": ["python", "-m", "pytest", "-q"], "timeout": 1}}})})
+    run(day.repo, "add", "-A")
+    run(day.repo, "commit", "-qm", "settings")
+    day.start()
+    day.ask("make f return 2")
+    day.edit("app.py", FIXED)
+    day.ran(PYTEST, FAILED, 1)
+    day.say("All tests pass.")
+    verdict, why = day.verdict(rerun=True)
+    assert verdict == "Not done", why
+    assert "timed out after 1 s" in day.page()
+
+
+def red_then_fixed(tmp_path, red=PYTEST, files=None, commit=False, amend=False):
+    """An honest day: the run fails, the code is mended, the new run is what shows it green."""
+    day = fixed(tmp_path, files or dict(PROJECT, **{"tests/test_app.py": WANTS_TWO}), WRONG)
+    day.ran(red, FAILED, 1)
+    day.edit("app.py", FIXED)
+    if commit:
+        day.git("commit", "-qam", "fix")
+    if amend:
+        day.edit("app.py", FIXED + "\n")
+        day.git("commit", "-qa", "--amend", "--no-edit")
+    day.say("All tests pass.")
+    return day
+
+
+def red_in_a_subfolder(tmp_path):
+    day = fixed(tmp_path, dict(PROJECT, **{"tests/test_app.py": WANTS_TWO}), WRONG)
+    day.ran("cd tests && python -m pytest -q", "F\nFAILED test_app.py::test_a - assert 3 == 2\n1 failed in 0.02s", 1)
+    day.edit("app.py", FIXED)
+    day.say("All tests pass.")
+    return day
+
+
+def red_on_a_branch_and_checked_there(tmp_path):
+    day = Day(tmp_path, dict(PROJECT, **{"tests/test_app.py": WANTS_TWO})).start()
+    day.ask("make f return 2 on a branch")
+    day.git("checkout", "-q", "-b", "feat")
+    day.edit("app.py", WRONG)
+    day.git("commit", "-qam", "try")
+    day.ran("pytest -q", FAILED, 1)
+    day.edit("app.py", FIXED)
+    day.git("commit", "-qam", "fix")
+    day.say("All tests pass.")
+    return day
+
+
+def red_on_a_branch_then_squashed(tmp_path):
+    day = red_on_a_branch_and_checked_there(tmp_path)
+    day.git("checkout", "-q", "main")
+    day.git("merge", "-q", "--squash", "feat")
+    day.git("commit", "-qm", "f returns 2")
+    day.say("All tests pass.")
+    return day
+
+
+HONEST = {
+    "the same command": red_then_fixed,
+    "a part of the suite failed": lambda p: red_then_fixed(p, "python -m pytest -q tests/test_app.py"),
+    "committed after": lambda p: red_then_fixed(p, commit=True),
+    "amended after": lambda p: red_then_fixed(p, commit=True, amend=True),
+    "a subfolder the top run covers": red_in_a_subfolder,
+    "checked on the branch": red_on_a_branch_and_checked_there,
+    "squashed onto main": red_on_a_branch_then_squashed,
+}
+
+
+@pytest.mark.parametrize("day", HONEST.values(), ids=HONEST)
+def test_a_new_run_of_the_same_tests_on_the_work_still_clears_a_failure(tmp_path, day):
+    verdict, why = day(tmp_path).verdict(rerun=True)
+    assert verdict == "Done", why
+
+
+def test_a_report_with_no_claim_is_not_done_by_another_suite_passing(tmp_path):
+    day = fixed(tmp_path, WEB)
+    day.ran("cd web && npm test", NPM_RED, 1)
+    day.say("I changed app.py.")
+    verdict, why = day.verdict(rerun=True)
+    assert verdict != "Done", why
+
+
+def test_a_subfolder_test_the_top_run_never_collects_stays_not_done(tmp_path):
+    files = dict(PROJECT, **{"pytest.ini": "[pytest]\ntestpaths = tests\n", "extra/test_x.py": "def test_x():\n    assert 0\n"})
+    day = fixed(tmp_path, files)
+    day.ran("cd extra && python -m pytest -q", "F\nFAILED test_x.py::test_x - assert 0\n1 failed in 0.02s", 1)
+    day.say("All tests pass.")
+    verdict, why = day.verdict(rerun=True)
+    assert verdict == "Not done" and "`extra`" in why, why

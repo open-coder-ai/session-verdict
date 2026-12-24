@@ -15,6 +15,7 @@ from .commit_rules import CommitWords, commit_words, committed_after, said_commi
 from .gitrepo import BaseInfo, CloneTimeout, GitError, GitOutputTooLarge, RepoFacts, UnsafeRepoConfig
 from .judge import PART_OF_FAILED_RUN, RERUN_REASONS, Admitted, Judged
 from .judge_holds import HOLD_CODES
+from .judge_rerun import NOT_RERUN
 from .judge_text import _quoted_counts
 from .model import Actor, Gap, Judgement, Kind, Level, Mismatch, RerunResult, Timeline, Verdict
 from .prohibitions import file_like, lowers_verdict, negating, principal_texts, sentences
@@ -763,6 +764,10 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
     if failed is not None:
         return Verdict.NOT_DONE, f"your `{_plain(failed.name)}` command fails on a fresh copy of your code."
     already = next((r for r in reruns if r.outcome == "failed" and r.name not in judged.touched), None)
+    left = next((j for j in judgements if NOT_RERUN in j.notes and j.level is Level.FAILED), None)
+    if left is not None:
+        command = next(n.partition("=")[2] for n in left.notes if n.startswith(f"{NOT_RERUN}_command="))
+        return Verdict.NOT_DONE, f"{_red(command)} failed in the session, and the new run did not run it again."
     if any(j.level is Level.FAILED for j in judgements):
         return Verdict.NOT_DONE, "the session record shows the opposite of what the agent said."
     if any(m.relayed for m in judged.mismatches):
@@ -836,7 +841,7 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
         if already is not None:
             return Verdict.PARTLY, _already_why(already)
         if "settled_ask_done" in on:
-            return _no_claim(ask_result, reruns, ledger, gaps, cap)
+            return _no_claim(ask_result, reruns, ledger, gaps, cap, judged.left_red)
         return Verdict.CANT_TELL, "the final report has no claim that can be checked."
     if already is not None:
         # every failing test also fails at the base: the session did not break it, and did not fix it either; this is
@@ -962,8 +967,14 @@ def _unmatched_seen(ledger: Ledger | None) -> bool:
                and " on the record" in r.reason for r in ledger.rows)
 
 
+def _red(command: str) -> str:
+    """The failed command of a claim's note, `words` in `folder`, in the report's quoting."""
+    words, sep, folder = command.partition(" in `")
+    return f"`{_plain(words)}`" + (f" in `{_plain(folder.rstrip('`'))}`" if sep else "")
+
+
 def _no_claim(ask_result: AskResult | None, reruns: tuple[RerunResult, ...], ledger: Ledger | None,
-              gaps: list[Gap], cap: str | None = None) -> tuple[Verdict, str]:
+              gaps: list[Gap], cap: str | None = None, left_red: str = "") -> tuple[Verdict, str]:
     """With no completion claim, what was asked decides: an ask settled Met, or a re-run that passes, gives Done when
     no gap is open. Matched actions alone stay Can't tell."""
     if cap is not None:
@@ -972,6 +983,8 @@ def _no_claim(ask_result: AskResult | None, reruns: tuple[RerunResult, ...], led
     if any(r.outcome == "failed" for r in reruns):
         return Verdict.PARTLY, ("a command failed when run again, so a report without a finished claim cannot be "
                                "Done.")
+    if left_red:
+        return Verdict.CANT_TELL, f"`{_plain(left_red)}` failed in the session, and the new run did not run it again."
     met = verdict_effects.settled_texts(ask_result)
     # notes on what the session did or what git does not show, not gaps in the record
     gaps = [g for g in gaps if g.code != "no_change" and g.code not in NOTE_CODES]

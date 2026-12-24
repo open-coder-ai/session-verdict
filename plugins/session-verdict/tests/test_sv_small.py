@@ -130,8 +130,8 @@ def after_a_failure(tmp_path, green, *between):
     "c:/python312/Scripts/pytest.exe -q",
     "'C:/Program Files/Python312/python.exe' -m pytest -q",
     "'C:/Program Files (x86)/Python311-32/python.exe' -m pytest -q",
-    "C:/Users/a/AppData/Local/Programs/Python/Python312/python.exe -m pytest -q",
-    "C:/Users/a/AppData/Local/Programs/Python/Launcher/py.exe -m pytest -q",
+    "'C:/Users/Sample User/AppData/Local/Programs/Python/Python312/python.exe' -m pytest -q",
+    "'C:/Users/Sample User/AppData/Local/Programs/Python/Launcher/py.exe' -m pytest -q",
     "C:/Windows/py.exe -m pytest -q",
     "C:/hostedtoolcache/windows/Python/3.12.1/x64/python.exe -m pytest -q",
     "/c/Python312/python.exe -m pytest -q",
@@ -142,7 +142,7 @@ def test_a_pass_from_a_windows_python_folder_clears_a_failure(tmp_path, windows,
 
 @pytest.mark.parametrize("green", [
     "C:/Temp/Python312/python.exe -m pytest -q",
-    "C:/Users/a/Downloads/python.exe -m pytest -q",
+    "'C:/Users/Sample User/Downloads/python.exe' -m pytest -q",
     "C:/Python312/other/python.exe -m pytest -q",
     "C:/Python312/../Temp/python.exe -m pytest -q",
 ])

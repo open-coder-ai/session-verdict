@@ -25,6 +25,8 @@ class RepoView:
     defined_before: Callable[[str], bool | None] = lambda _name: None
     # whether the change adds a test; None when not known
     adds_test: Callable[[], bool | None] = lambda: None
+    # whether HEAD holds the work HEAD stood on at a time; None when not known
+    holds_work: Callable[[str], bool | None] = lambda _at: None
 
 
 @dataclass(frozen=True)
@@ -59,6 +61,7 @@ class Judged:
     touched: frozenset[str] = frozenset()  # re-runs whose failing tests the session changed: not an old failure
     ci_unchecked: tuple[Claim, ...] = ()  # CI claims the session never looked into: noted, not judged
     tested_at: int = -1  # the last passing whole run of the project, when every final claim is about tests
+    left_red: str = ""  # a failed test run of the session that the re-run did not run again, as its command line
 
 
 @dataclass(frozen=True)

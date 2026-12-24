@@ -22,6 +22,7 @@ from .gitrepo import (
     hunks_since,
     is_ignored,
     last_reflog_time,
+    work_held,
 )
 from .judge import RepoView
 from .model import Event, Gap, Judgement, Kind, Status, Timeline
@@ -85,6 +86,13 @@ def _adds_test(top: Path, base: str | None) -> bool | None:
         return None
 
 
+def _work_held(top: Path, when: str) -> bool | None:
+    try:
+        return work_held(top, when)
+    except (GitError, OSError, ValueError):
+        return None
+
+
 def repo_view(top: Path, unsafe: GitError | None, has_commits: bool = True, base: str | None = None) -> RepoView:
     """The repo as the judge sees it; unsafe or failed git: no git, every answer None; no commits: no tree. `base` is
     the commit the changed paths are counted from."""
@@ -95,7 +103,7 @@ def repo_view(top: Path, unsafe: GitError | None, has_commits: bool = True, base
     return RepoView(str(top), lambda rel: is_ignored(top, rel), lambda when: head_tree_at(top, when),
                     changed=_changed_since(top, base), test_files=lambda: _test_files(top, base),
                     defined_before=lambda name: _defined_before(top, base, name),
-                    adds_test=lambda: _adds_test(top, base))
+                    adds_test=lambda: _adds_test(top, base), holds_work=lambda when: _work_held(top, when))
 
 
 def _inside(path: str, root: str) -> bool:

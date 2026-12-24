@@ -493,6 +493,10 @@ def _footer(outcome: Outcome) -> str:
     run = ("\nRunning tests again runs your project's own code on this computer. Clean-up afterwards may be "
            "incomplete.") if outcome.reruns else ""
     run += f"\n{outcome.commands}" if outcome.reruns and outcome.commands else ""
+    if outcome.reruns:
+        on = f"branch {_value(f.branch)}" if f.branch is not None else "no branch"
+        at = plain(short_id("commit", redact(f.head))) if f.head is not None else "none"
+        run += f"\nThe new run was on a copy of {on} at commit {at}, plus any files not yet committed."
     if not outcome.rerun_asked:
         run += "\nTests did not run again. Add `--rerun` to run them on a copy of your project."
     source = f"\nSession record read from the file {_value(f.read_from)}." if f.read_from is not None else ""

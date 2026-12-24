@@ -2,6 +2,9 @@
 
 ## 0.2.91
 
+- With `--rerun`, a failed run of the session counts as cleared when the new run ran those tests again, on a commit
+  that holds that work; otherwise the claim is judged from the record and the page names the command. The page also
+  names the branch and commit the new run ran on.
 - The record made when a session starts asks git four times where it asked eight, so a slow git is more likely to
   finish inside the five seconds.
 - On Windows, a pass from a Python installed for the system or the user, named by its full path, clears a failure like

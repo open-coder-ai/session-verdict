@@ -155,5 +155,14 @@
       "vb"
     ]
   },
-  "max_wrapper_bytes": 1048576
+  "max_wrapper_bytes": 1048576,
+  "max_dated_entries": 300,
+  "max_hidden_files": 1000,
+  "max_asked_ignored": 200,
+  "max_hidden_bytes": 268435456,
+  "not_work": {
+    "note": "Ignored files a tool writes as it works: caches, logs, build output, coverage and test results. A recorded write to one is not named. `folders` are folder names anywhere in the path, `files` are file-name patterns.",
+    "folders": ["__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".cache", "cache", "caches", "node_modules", "target", "build", "dist", "out", ".next", ".gradle", ".tox", ".nox", ".eggs", "*.egg-info", "coverage", "htmlcov", ".nyc_output", "test-results", "logs", "log", "tmp", ".venv", "venv", "site-packages", ".session-verdict"],
+    "files": ["*.pyc", "*.pyo", "*.log", "*.log.*", "*.tmp", "*.swp", "*.pid", ".DS_Store", ".coverage", ".coverage.*", "coverage.xml", "coverage.json", "lcov.info", "junit*.xml", "*.tsbuildinfo", ".eslintcache"]
+  }
 }

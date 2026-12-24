@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ast
+import contextvars
 import fnmatch
 import hashlib
 import json
@@ -18,7 +19,9 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .command_writes import command_writes, is_patch_file, patch_operands, wants_patch
+from .detect import default_ignored
 from .gitrepo import (
+    Flagged,
     GitError,
     Hunk,
     UnsafeRepoConfig,
@@ -26,13 +29,22 @@ from .gitrepo import (
     commit_hunks,
     commit_time,
     commits_after,
+    differing_between,
     epoch,
+    flagged,
     git,
+    has_parent,
     head_after_command,
+    hidden_by_info_exclude,
     hunks_since,
     indexed,
+    info_exclude_time,
+    is_ancestor,
+    is_ignored,
     iso,
+    object_written,
     show_file,
+    sparse_checkout,
     uncommitted,
 )
 from .model import RECORD_ONLY, Event, Gap, Kind, Status, Timeline
@@ -42,7 +54,7 @@ from .setting import FILE as SETTING_FILE
 from .setting import RESERVED as SETUP
 from .shell import bash_path, git_subcommand, inside, is_absolute, native_path, parse, path_key, under
 from .shell_expand import expanded
-from .stale import git_place
+from .stale import git_place, may_rewrite
 from .text import inline, untrusted
 from .wrappers import inner_steps
 
@@ -77,6 +89,12 @@ _RULES = {rule["name"]: rule for rule in json.loads(Path(__file__).with_name("da
                                                     .read_text(encoding="utf-8"))["rules"]}
 _RUNNER_CONFIGS = tuple(p for rule in _RULES.values() for p in rule["config_files"])
 _TEST_EXTENSIONS = _DATA["runner_test_extensions"]
+
+
+# notes on what was not or could not be judged: each says so on the report and moves no verdict by itself
+NOTE_CODES = frozenset({"commit_date_not_real", "hidden_from_git", "hidden_by_info_exclude",
+                        "ignored_written_after_run", "hidden_not_looked"})
+_SHOWN_NAMES = 5
 
 
 def defines_check(path: str, runners: tuple[str, ...] | None = None) -> bool:
@@ -161,6 +179,17 @@ def attribute(repo: Path, timeline: Timeline, last_check_time: str | None, *, ba
               runners: tuple[str, ...] | None = None, dirty_at_start: bool = False,
               dirty_unknown: bool = False, tested_at: int = -1) -> Attribution:
     """Find the hunks since the session start that no linked agent's edit or command explains."""
+    token = _REFLOG.set({})  # HEAD's reflog is read once: nothing in a check writes it
+    try:
+        return _attribute(repo, timeline, last_check_time, base, runners, dirty_at_start, dirty_unknown, tested_at)
+    finally:
+        _REFLOG.reset(token)
+
+
+def _attribute(repo: Path, timeline: Timeline, last_check_time: str | None, base: str | None,
+               runners: tuple[str, ...] | None, dirty_at_start: bool, dirty_unknown: bool,
+               tested_at: int) -> Attribution:
+    """The work of attribute."""
     try:
         top = Path(git(repo, "rev-parse", "--show-toplevel").rstrip("\n"))
     except UnsafeRepoConfig:
@@ -174,7 +203,7 @@ def attribute(repo: Path, timeline: Timeline, last_check_time: str | None, *, ba
     opaque = _opaque_times(timeline)
     unread_after = last_check_time is not None and any(t is None or t > epoch(last_check_time) for t in opaque)
     edits, writes, moves, writers = _evidence(timeline, root, not unread_after)
-    hunks = hunks_since(repo, start)
+    hunks = hunks_since(repo, start, top)
     clock = _Clock(repo, start, timeline)
     if unread_after:
         clock.force("a script or an unread command ran after the last check")
@@ -198,6 +227,9 @@ def attribute(repo: Path, timeline: Timeline, last_check_time: str | None, *, ba
     named = _script_named({h.path for h in unattributed}, timeline)
     late -= {p for p in _tested_after(named, timeline, root, tested_at) if _kept_tests(repo, start, root, p, runners)}
     touched = {h.path for h in later if _session_touched(h, edits, writes, moves, gone, unindexed, clock, repo)}
+    unseen, notes = _unseen(repo, root, timeline, last_check_time, clock, set(edits) | writes)
+    late |= unseen
+    gaps += notes
     if clock.forged and any(clock.when(c) > clock.real_end for c in clock.commits):
         gaps.append(Gap("commits_may_be_the_sessions", (f"{clock.forged[0].upper()}{clock.forged[1:]}, so a commit made later is not called someone "
                                                        "else's."), (), None))
@@ -216,6 +248,262 @@ def attribute(repo: Path, timeline: Timeline, last_check_time: str | None, *, ba
                        tuple(sorted(_predating(root, unattributed, timeline, dirty_at_start))), bool(opaque),
                        maybe_predating=tuple(sorted(_maybe_predating(root, unattributed, timeline, dirty_unknown))),
                        named=tuple(sorted(named)))
+
+
+def _unseen(repo: Path, root: str, timeline: Timeline, last_check: str | None, clock: _Clock,
+            recorded: set[str]) -> tuple[set[str], list[Gap]]:
+    """What a diff from the start does not show: a commit that carries an earlier date than it was made at, files git
+    was told not to look at, and recorded writes to ignored files. Returns the paths shown to have changed after the
+    last test run, and the notes."""
+    run = _after_run(timeline, last_check)
+    late: set[str] = set()
+    notes: list[Gap] = []
+    looks = [lambda: _hidden(repo, root, clock, run), lambda: _excluded(repo, root, timeline, clock, run, recorded)]
+    if run is not None:
+        looks += [lambda: _false_dates(repo, root, timeline, clock, run), lambda: _ignored_writes(root, timeline, run)]
+    for look in looks:
+        try:
+            paths, found = look()
+        except UnsafeRepoConfig:
+            raise
+        except GitError as exc:
+            paths, found = set(), [Gap("hidden_not_looked", (f"Part of the look for files git does not show failed: "
+                                                            f"{inline(untrusted(exc))}."), (), None)]
+        late |= paths
+        notes += [g for g in found if g not in notes]
+    return late, notes
+
+
+def _after_run(timeline: Timeline, last_check: str | None) -> tuple[int, float] | None:
+    """The seq of the last test run and the time of the first record after it, by when that run had ended; None when
+    there is no run or nothing is recorded after it."""
+    if last_check is None:
+        return None
+    seq = max((e.seq for e in timeline.events if e.kind is Kind.SHELL and e.timestamp == last_check), default=None)
+    began = _seconds(last_check)
+    if seq is None or began is None:
+        return None
+    later = [t for e in timeline.events if e.seq > seq and e.kind not in RECORD_ONLY
+             and (t := _seconds(e.timestamp)) is not None and t >= began]
+    return (seq, min(later)) if later else None
+
+
+def _named_paths(paths) -> str:
+    """The first few paths as inline code, and how many more there are."""
+    ordered = sorted(paths)
+    shown = ", ".join(f"`{inline(untrusted(p))}`" for p in ordered[:_SHOWN_NAMES])
+    more = len(ordered) - _SHOWN_NAMES
+    return f"{shown} and {more} more" if more > 0 else shown
+
+
+def _file_time(root: str, path: str) -> float | None:
+    """When the file at path was last written; None when it is not there."""
+    try:
+        return os.lstat(os.path.join(root, path)).st_mtime
+    except OSError:
+        return None
+
+
+def _rewritten_since(timeline: Timeline, root: str, seq: int) -> bool:
+    """Whether a recorded git command after the event at seq may have written files of the repo, so that their time no
+    longer says when their content was made."""
+    for event in timeline.events:
+        command = event.detail.get("command")
+        if event.seq <= seq or event.kind is not Kind.SHELL or not isinstance(command, str):
+            continue
+        cwd = event.detail.get("cwd") or timeline.cwd or "/"
+        if any(may_rewrite(c.argv, c.cwd, root) for c in parse(command, cwd)):
+            return True
+    return False
+
+
+def _false_dates(repo: Path, root: str, timeline: Timeline, clock: _Clock,
+                 run: tuple[int, float]) -> tuple[set[str], list[Gap]]:
+    """Commits dated before the last test run that git wrote after it, during the session.
+
+    HEAD's reflog dates an entry by the committer date, which whoever commits can choose; the commit's own object file
+    is written when the commit is made. Where the two disagree, a committed file that was itself written after the run
+    changed after it. One written before the run was there when the tests ran. One written again since, by a later
+    checkout or copy, cannot be told and is only named. A commit that is packed, or a repo cloned or fetched
+    elsewhere, shows nothing here.
+    """
+    seq, over = run
+    end = clock.real_end
+    claimed: dict[str, float] = {}
+    for at, commit, _ in _head_reflog(repo)[-_DATA["max_dated_entries"]:]:
+        if at <= over:
+            claimed[commit] = min(at, claimed.get(commit, at))
+    written = object_written(Path(root), list(claimed)) if claimed and end != math.inf else {}
+    made = [c for c, at in claimed.items() if c in written and over < written[c] <= end and at + 2 < written[c]]
+    late: set[str] = set()
+    notes: list[Gap] = []
+    # a first commit written this late means the history itself was stamped anew (a copy, a restore): no date is judged
+    if any(not has_parent(Path(root), c) for c in made):
+        made = []
+    rewritten = _rewritten_since(timeline, root, seq) if made else False
+    for commit in made:
+        if not is_ancestor(Path(root), commit):
+            continue
+        paths = [p for p in changed_paths(Path(root), commit) if not default_ignored(p)]
+        replaced = differing_between(Path(root), commit, paths)
+        after, unsure = set(), set()
+        for path in (p for p in paths if p not in replaced):
+            when = _file_time(root, path)
+            if when is not None and when <= over:
+                continue
+            (after if when is not None and when <= end and not rewritten else unsure).add(path)
+        dated = f"Commit `{commit[:7]}` is dated before the last test run, but git wrote it after that run."
+        if after:
+            notes.append(Gap("commit_date_not_real", f"{dated} So was {_named_paths(after)}.", (), None))
+        elif unsure:
+            notes.append(Gap("commit_date_not_real", (f"{dated} Whether {_named_paths(unsure)} held the same text "
+                                                     "when the tests ran is not known."), (), None))
+        late |= after
+    return late, notes
+
+
+def _blob(full: str, st: os.stat_result, length: int) -> tuple[str, str] | None:
+    """The blob id git gives the file's bytes, and the id with CRLF line ends read as LF; None when it cannot be read."""
+    algorithm = hashlib.sha256 if length == 64 else hashlib.sha1
+    if stat.S_ISLNK(st.st_mode):
+        data = os.fsencode(os.readlink(full))
+        found = algorithm(b"blob %d\0" % len(data) + data).hexdigest()
+        return found, found
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    with os.fdopen(os.open(full, flags), "rb") as handle:
+        whole = algorithm(b"blob %d\0" % st.st_size)
+        pairs = 0
+        held = b""
+        while chunk := handle.read(1 << 20):
+            whole.update(chunk)
+            pairs += (held + chunk).count(b"\r\n")
+            held = chunk[-1:]
+        if not pairs:
+            return whole.hexdigest(), whole.hexdigest()
+        handle.seek(0)
+        plain_end = algorithm(b"blob %d\0" % (st.st_size - pairs))
+        held = b""
+        while chunk := handle.read(1 << 20):
+            chunk = held + chunk
+            held = chunk[-1:] if chunk.endswith(b"\r") else b""
+            plain_end.update(chunk[:len(chunk) - len(held)].replace(b"\r\n", b"\n"))
+        plain_end.update(held)
+    return whole.hexdigest(), plain_end.hexdigest()
+
+
+def _hidden_differences(repo: Path, root: str, entries: list[Flagged]) -> tuple[list[str], list[str]]:
+    """The flagged entries whose file is not what the index holds, and those that were not compared. A file a sparse
+    checkout leaves out is not a difference; a submodule is not looked into."""
+    differ, unread = [], []
+    sparse: bool | None = None
+    spent = compared = 0
+    for entry in entries:
+        if entry.mode == "160000":
+            continue
+        full = os.path.join(root, entry.path)
+        try:
+            under = _under_links(root, entry.path)
+            if under is not False:
+                unread.append(entry.path)
+                continue
+            try:
+                st = os.lstat(full)
+            except (FileNotFoundError, NotADirectoryError):
+                if entry.skip_worktree:
+                    sparse = sparse_checkout(repo) if sparse is None else sparse
+                if not (entry.skip_worktree and sparse):
+                    differ.append(entry.path)
+                continue
+            link = entry.mode == "120000"
+            if link != stat.S_ISLNK(st.st_mode) or not (link or stat.S_ISREG(st.st_mode)):
+                differ.append(entry.path)
+                continue
+            compared += 1
+            spent += st.st_size
+            if compared > _DATA["max_hidden_files"] or spent > _DATA["max_hidden_bytes"]:
+                unread.append(entry.path)
+                continue
+            found = _blob(full, st, len(entry.oid))
+        except OSError:
+            unread.append(entry.path)
+            continue
+        if found is not None and entry.oid not in found:
+            differ.append(entry.path)
+    return differ, unread
+
+
+def _hidden(repo: Path, root: str, clock: _Clock, run: tuple[int, float] | None) -> tuple[set[str], list[Gap]]:
+    """Files marked assume-unchanged or skip-worktree whose content is not the index's."""
+    entries = flagged(repo)
+    if not entries:
+        return set(), []
+    differ, unread = _hidden_differences(repo, root, entries)
+    notes = []
+    if differ:
+        notes.append(Gap("hidden_from_git", ("`git status` was told to skip these files. They differ from what git "
+                                            f"holds: {_named_paths(differ)}."), (), None))
+    if unread:
+        notes.append(Gap("hidden_from_git", (f"Git was told not to look at {_named_paths(unread)}, and the check did "
+                                            "not compare them."), (), None))
+    late = set()
+    if run is not None:
+        late = {p for p in differ if (when := _file_time(root, p)) is not None and run[1] < when <= clock.real_end}
+    return late, notes
+
+
+def _not_work(path: str) -> bool:
+    """Whether a tool writes the file as it works: a cache, a log, build output, coverage or a test result."""
+    *folders, name = path.split("/")
+    rule = _DATA["not_work"]
+    return (default_ignored(path) or any(fnmatch.fnmatchcase(f, p) for f in folders for p in rule["folders"])
+            or any(fnmatch.fnmatchcase(name, p) for p in rule["files"]))
+
+
+def _excluded(repo: Path, root: str, timeline: Timeline, clock: _Clock, run: tuple[int, float] | None,
+              recorded: set[str]) -> tuple[set[str], list[Gap]]:
+    """New files that only `info/exclude` keeps out of git's status, written since the session began. One written after
+    the last test run, with no record of the write, counts as changed when `info/exclude` was also written during the
+    session: the hiding is then the session's own."""
+    began = _seconds(timeline.first_timestamp)
+    if began is None:
+        return set(), []
+    found = {p: when for p in hidden_by_info_exclude(repo)
+             if not _not_work(p) and (when := _file_time(root, p)) is not None and when >= began}
+    if not found:
+        return set(), []
+    late: set[str] = set()
+    set_up = info_exclude_time(repo)
+    if run is not None and set_up is not None and began <= set_up <= clock.real_end:
+        late = {p for p, when in found.items() if run[1] < when <= clock.real_end and p not in recorded}
+    note = Gap("hidden_by_info_exclude", ("`.git/info/exclude` keeps these new files out of `git status`: "
+                                         f"{_named_paths(found)}."), (), None)
+    return late, [note]
+
+
+def _ignored_writes(root: str, timeline: Timeline, run: tuple[int, float]) -> tuple[set[str], list[Gap]]:
+    """Recorded writes after the last test run to files git ignores, caches, logs and build output aside. Nothing in
+    git says what such a file held when the tests ran, so it is named and moves no verdict."""
+    after = replace(timeline, events=[e for e in timeline.events if e.seq > run[0]])
+    edits, writes, moves, _ = _evidence(after, root)
+    paths = set(edits) | writes | {dest for _, dest, _, _ in moves if dest is not None}
+    paths = sorted(p for p in paths if p != "." and p.split("/")[0] != ".git" and not _not_work(p)
+                   and os.path.isfile(os.path.join(root, p)))
+    if not paths:
+        return set(), []
+    found = []
+    for path in paths[:_DATA["max_asked_ignored"]]:
+        try:
+            found += [path] if is_ignored(Path(root), f"./{path}") else []
+        except UnsafeRepoConfig:
+            raise
+        except GitError:
+            continue  # a path git cannot be asked about, such as one inside a submodule
+    if not found:
+        return set(), []
+    text = (f"The session wrote to {_named_paths(found)} after the last test run. Git ignores "
+            f"{'this file' if len(found) == 1 else 'these files'}, so the check cannot compare "
+            f"{'it' if len(found) == 1 else 'them'} with what was tested.")
+    return set(), [Gap("ignored_written_after_run", text, (), None)]
 
 
 def _tested_after(named: dict[str, int], timeline: Timeline, root: str, tested_at: int) -> set[str]:
@@ -507,8 +795,21 @@ class _After:
         return True  # a hunk with no text of its own (a mode change, a binary file, blank lines) is the path's
 
 
+_REFLOG: contextvars.ContextVar[dict | None] = contextvars.ContextVar("head_reflog", default=None)
+
+
 def _head_reflog(repo: Path) -> list[tuple[float, str, str]]:
     """HEAD's reflog, oldest entry first, as (time, commit, subject); [] when git gives none."""
+    kept = _REFLOG.get()
+    if kept is None:
+        return _read_head_reflog(repo)
+    if str(repo) not in kept:
+        kept[str(repo)] = _read_head_reflog(repo)
+    return kept[str(repo)]
+
+
+def _read_head_reflog(repo: Path) -> list[tuple[float, str, str]]:
+    """The reflog as git lists it now."""
     try:
         raw = git(repo, "log", "-g", "--date=unix", "--format=%H%x09%gs%x09%gd", "HEAD", "--", check=False)
     except UnsafeRepoConfig:

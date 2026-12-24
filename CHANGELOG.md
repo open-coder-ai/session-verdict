@@ -2,6 +2,8 @@
 
 ## 0.2.89
 
+- One command that Session verdict cannot read no longer ends the check. The report names it and says the fault is
+  Session verdict's, and the verdict is then never Done or Partly done. Any other fault prints Can't tell and one line.
 - "Touches safety" no longer says the commit checks are skipped when `core.hooksPath` points at a folder inside the
   project. It says so for `/dev/null`, an empty value, a folder outside the project, and an unset after the session had
   pointed it at its own folder.

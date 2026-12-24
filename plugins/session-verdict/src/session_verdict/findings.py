@@ -288,7 +288,7 @@ def wrapper_gaps(timeline: Timeline, judgements: tuple[Judgement, ...], top: Pat
 def unparsed_shell_gaps(timeline: Timeline) -> list[Gap]:
     """One gap for the shell commands too large to read; what they ran or wrote is unknown."""
     lines = [e.source.line for e in sorted(timeline.events, key=lambda e: e.seq)
-             if e.kind is Kind.SHELL and any(c.unparsed for c in _commands(e, timeline))]
+             if e.kind is Kind.SHELL and "unread" not in e.detail and any(c.unparsed for c in _commands(e, timeline))]
     if not lines:
         return []
     shown = ", ".join(str(n) for n in lines[:5]) + (", ..." if len(lines) > 5 else "")

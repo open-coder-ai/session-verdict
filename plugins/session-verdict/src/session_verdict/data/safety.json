@@ -55,6 +55,7 @@
     "no_base": "The changed lines were not looked at: there is no starting commit to compare with.",
     "cut": "Some changed lines were not looked at: the change is too large.",
     "failed": "This list could not be built, so nothing was looked at. The verdict stays the same.",
+    "unread": "Not looked at: the command at record line __N__ could not be read.",
     "claim_why": "no test in the session tries the refused case",
     "more": "__N__ more of this kind are not listed."
   },

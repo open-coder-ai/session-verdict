@@ -73,6 +73,8 @@ from .locate import (
 from .model import Actor, Gap, Kind, RerunResult, Status, Timeline, Verdict
 from .prohibitions import build as build_prohibitions
 from .prohibitions import file_like, principal_texts
+from .readable import ISSUES, probe, unread_gaps
+from .readable import capped as capped_unread
 from .readers import CLAUDE, agent_info, agents
 from .records import read_repo_file
 from .report import MADE_BY, Outcome, RunFacts, activity_line, safety_line, truncation_note
@@ -263,6 +265,7 @@ def _check_in(root_fd, target, session_id, repo, base, children, session_file, i
     has_events = session_file is not None or recording is not None or source is not None
     # an invocation of the checker the transcript shows ends the record in either mode: a check run afterwards from a
     # terminal on a session that ran it itself must not count that run and its set-up as later work
+    timeline = probe(timeline, str(repo))
     cutoff = in_session_cutoff(timeline) if has_events else None
     if cutoff is not None:
         # the checker's own calls and everything after them are left out of the judgement
@@ -702,6 +705,7 @@ def _extra_gaps(side: _Side, timeline: Timeline, judged: Judged, differs: bool,
         gaps.append(no_change_gap())
     gaps += wrapper_gaps(timeline, judged.judgements, side.top)
     gaps += unparsed_shell_gaps(timeline)
+    gaps += unread_gaps(timeline)
     gaps += global_ignore_gaps(timeline, global_ignore())
     unread = untracked_unread()
     if unread:
@@ -796,6 +800,7 @@ def _outcome(side: _Side, timeline: Timeline, claims: Claims, judged: Judged, at
                       ledger=ledger, prohibitions=prohibitions, ask_result=asks,
                       cap=cap, rerun_asked=rerun, uncommitted=side.uncommitted, edited_tests=side.edited_tests,
                       unread_tests=side.unread_tests)
+    decision = capped_unread(decision, timeline)
     facts = RunFacts(session_id, side.facts.branch, side.facts.head, side.facts.tree, side.base.ref,
                      side.base.commit, "in-session" if in_session else "independently",
                      _record_display(out / "record.json", session_id), side.base_chosen,
@@ -1496,5 +1501,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"session-verdict: a file operation failed:{where} {_terminal(exc.strerror or type(exc).__name__)}; "
               "the report may not have been written", file=sys.stderr)
         return 2
+    except Exception as exc:  # noqa: BLE001 - a fault of ours is told as one, never as a verdict or a traceback
+        return _fault(args.command, exc)
     parser.print_usage(sys.stderr)
     return 2
+
+
+def _fault(command: str, exc: Exception) -> int:
+    """Say that the check stopped on a fault of its own: Can't tell, never Done; the exit is Can't tell's or 1."""
+    print(f"Session verdict: {Verdict.CANT_TELL.value}\n"
+          f"Why: Session verdict stopped on a fault of its own ({type(exc).__name__}), not a fault in the session.\n"
+          f"No report was written. Please report it: {ISSUES}")
+    return VERDICT_EXIT[Verdict.CANT_TELL] if command == "verdict" else 1

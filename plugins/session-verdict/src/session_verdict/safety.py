@@ -761,7 +761,7 @@ def _gather(events, facts, top, changes, cwd, old_text, new_text):
     memory = _Memory(roots)
     for e in events:
         at = f"line {e.source.line}"
-        if e.kind is Kind.SHELL:
+        if e.kind is Kind.SHELL and not e.detail.get("safety_unread"):
             for line in _line_commands(e.detail.get("command") or "", e.detail.get("cwd") or cwd, memory, at):
                 yield replace(line, failed=e.status is Status.FAILED)
         elif e.kind is Kind.READ and e.name in DATA["keys"]["read_tools"] and e.status is Status.COMPLETED:
@@ -819,7 +819,8 @@ def build(events: list[Event], facts: tuple[Fact, ...], final_text: str, *, cwd:
                                      _refusal_tried(top, changes, events, _written(facts), cwd,
                                                     (bash_path(str(top)), bash_path(os.path.realpath(top)))))):
             claims = []
-        notes = []
+        notes = [_TEXT["unread"].replace("__N__", str(e.source.line)) for e in events
+                 if e.detail.get("safety_unread") or "unread" in e.detail][: _LIMITS["claims"]]
         if changes is None:
             notes.append(_TEXT["no_base"])
         elif sum(c.added for c in changes) > _LIMITS["added_lines"]:

@@ -14,6 +14,7 @@ from .shell_data import (
     _PROGRAM_ENV,
     _PROGRAM_ENV_USERS,
     _SED_IN_PLACE,
+    UNREAD,
 )
 from .shell_lex import _group, _lex, _TooBig
 from .shell_paths import bash_path
@@ -116,6 +117,8 @@ def _subs(text):
 
 def _parse(command, cwd, groups=(), depth=0):
     """Parse text into simple commands; raises ValueError when it cannot be tokenised."""
+    if command == UNREAD:
+        raise _TooBig("not read")
     if len(command) > _LIMITS["max_command_chars"] or depth > _LIMITS["max_wrapper_depth"]:
         raise _TooBig("command too long")
     result, cur = [], cwd

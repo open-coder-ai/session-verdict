@@ -1,6 +1,6 @@
 # Changes
 
-## 0.2.92
+## 0.2.91
 
 - A green `npm test` reads Done from the record alone when the package's test script is one test runner over its
   whole suite (`node --test`, `jest`, `vitest run`, `mocha`), its output shows passes and no failure, and neither the
@@ -14,7 +14,8 @@
 - A project with no commit yet reads Can't tell and names the missing commit.
 - For a report in a language the check does not read, a failed run is named and the page says the report was not read.
 - A plain test command run through PowerShell is read by what it printed. One that could not be read is named.
-- Other git projects the session changed files in are named as not checked.
+- Other git projects the session changed files in are named as not checked; the Why line leaves out those in a
+  temporary folder.
 
 ## 0.2.90
 

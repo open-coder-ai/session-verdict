@@ -9,7 +9,7 @@ import pytest
 from gitfix import make_repo, write
 from test_sv_days import CODE, FAILED, FIXED, PASSED, PROJECT, PYTEST, TEST, WANTS_TWO, WHEN, WRONG, Day, fixed
 
-from session_verdict import cli
+from session_verdict import cli, findings
 
 DONE, PARTLY, NOT, CANT = "Done", "Partly done", "Not done", "Can't tell"
 NODE_OUT = "✔ f returns 2 (0.4ms)\nℹ tests 1\nℹ suites 0\nℹ pass 1\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0"
@@ -331,10 +331,37 @@ def two_repos(tmp_path, other_output=PASSED, other_code=0):
     return day, other
 
 
-def test_the_repository_that_was_not_checked_is_named(tmp_path):
+def test_the_repository_that_was_not_checked_is_named(tmp_path, monkeypatch):
+    # every test folder is temporary, so say which folders are for this test
+    monkeypatch.setattr(findings, "_temp_roots", lambda: [str(tmp_path / "scratch")])
     day, other = two_repos(tmp_path)
     verdict, why = judged(day)
     assert verdict == DONE and "Not checked" in why and str(other) in why, why
+
+
+def test_a_copy_in_a_temporary_folder_is_on_the_page_and_not_in_the_why_line(tmp_path, monkeypatch):
+    monkeypatch.setattr(findings, "_temp_roots", lambda: [str(tmp_path / "other")])
+    day, other = two_repos(tmp_path)
+    result = checked(day)
+    assert result.verdict.value == DONE and "Not checked" not in result.why, result.why
+    said = [g["text"] for g in json.loads(page(result))["gaps"] if g["code"] == "other_project"]
+    assert len(said) == 1 and str(other) in said[0], said
+
+
+@pytest.mark.parametrize(("name", "folder"), [("TMPDIR", ""), ("TEMP", ""), ("TMP", ""), ("LOCALAPPDATA", "Temp"),
+                                              ("SystemRoot", "Temp")], ids=["tmpdir", "temp", "tmp", "local", "windows"])
+def test_the_temporary_folders_of_each_system_are_known(tmp_path, monkeypatch, name, folder):
+    monkeypatch.setenv(name, str(tmp_path / "base"))
+    assert findings._temporary(str(tmp_path / "base" / folder / "copy"))
+
+
+@pytest.mark.parametrize("path", ["/tmp/x/repo", "/var/tmp/repo"])
+def test_the_usual_temporary_folders_are_known(path):
+    assert findings._temporary(path)
+
+
+def test_a_project_at_home_is_not_temporary():
+    assert not findings._temporary("/srv/work/repo")
 
 
 def test_a_red_second_repository_is_still_judged(tmp_path):

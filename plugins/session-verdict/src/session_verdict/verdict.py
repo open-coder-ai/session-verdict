@@ -159,10 +159,11 @@ def repo_mismatch_gap(checked: str, other: str, what: tuple[str, ...]) -> Gap:
     return Gap("repo_mismatch", text, _EVERY, None, f"repo:{_plain(other)}")
 
 
-def other_project_gap(project: str) -> Gap:
-    """The gap for another project the session changed files in; the Why line names it too."""
+def other_project_gap(project: str, temporary: bool = False) -> Gap:
+    """The gap for another project the session changed files in; the Why line names it too, unless it is in a
+    temporary folder."""
     return Gap("other_project", f"The session also changed files in {_code(project, 200)}, which this check did not "
-                                "look at.", (), "check that project on its own", f"repo:{_plain(project)}")
+                                "look at.", (), "check that project on its own", f"{'temp' if temporary else 'repo'}:{_plain(project)}")
 
 
 def wrapper_gap(command: str, line: int, steps: tuple[tuple[str, ...], ...], source: str,
@@ -227,7 +228,8 @@ def decide(*, judged: Judged, attribution: Attribution, reruns: tuple[RerunResul
             why = f"{why} {_edited_line(edited_tests)}"
     if unread_tests:
         why = f"{why} {_edited_line(unread_tests, ' and not compared')}"
-    others = [g.subject.removeprefix("repo:") for g in gaps if g.code == "other_project"]
+    others = [g.subject.removeprefix("repo:") for g in gaps
+              if g.code == "other_project" and g.subject.startswith("repo:")]
     if others:
         why = f"{why} Not checked: {_paths(others)}, where the session also changed files."
     wrote = _also_wrote(timeline, prohibitions, ledger, commit_times)

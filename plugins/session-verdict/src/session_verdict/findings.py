@@ -5,6 +5,7 @@ import fnmatch
 import json
 import os
 import re
+import tempfile
 from pathlib import Path
 
 from .added_tests import adds_test
@@ -321,6 +322,21 @@ def _scripts_as_started(timeline: Timeline, shells: list[Event], top: Path, base
     return not any(re.search(PLAIN_TEST["writers"], e.detail.get("command") or "") for e in shells)
 
 
+def _temp_roots() -> list[str]:
+    """The system's temporary folders: this process's, those the environment names, and each system's usual ones."""
+    named = [os.environ.get(name) for name in ("TMPDIR", "TEMP", "TMP")]
+    under = [os.path.join(base, "Temp") for name in ("LOCALAPPDATA", "SystemRoot") if (base := os.environ.get(name))]
+    usual = ["/tmp", "/var/tmp", "/var/folders"] if os.sep == "/" else []
+    return [tempfile.gettempdir(), *usual, *under, *(n for n in named if n)]
+
+
+def _temporary(path: str) -> bool:
+    """Whether a folder lies in a temporary folder, where a copy of a project is a throwaway."""
+    real = os.path.normcase(os.path.realpath(path)) + os.sep
+    return any(real.startswith(os.path.normcase(os.path.realpath(root)).rstrip(os.sep) + os.sep)
+               for root in _temp_roots())
+
+
 def other_project_gaps(timeline: Timeline, top: Path) -> list[Gap]:
     """One line for each other git project the agents changed files in: this check did not look there."""
     root = os.path.realpath(top)
@@ -341,7 +357,7 @@ def other_project_gaps(timeline: Timeline, top: Path) -> list[Gap]:
             project = next((str(p) for p in Path(path).parents if os.path.exists(p / ".git")), None)
             if project is not None and project != root:
                 found[project] = None
-    return [other_project_gap(project) for project in found]
+    return [other_project_gap(project, _temporary(project)) for project in found]
 
 
 def unparsed_shell_gaps(timeline: Timeline) -> list[Gap]:

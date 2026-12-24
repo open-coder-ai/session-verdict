@@ -12,6 +12,7 @@ import json
 import os
 import re
 import runpy
+import shlex
 import sys
 
 _PYTHON = re.compile(r"(python|pypy)[\d.]*(\.exe)?$", re.IGNORECASE)
@@ -24,6 +25,25 @@ def _load(name: str, path: str):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def _unfollowed(executable, args, env) -> bool:
+    """Whether a child process is a Python that will not note its lines: isolated, or without the variable."""
+    if isinstance(args, (str, bytes)):  # Windows reports one command line, not a list
+        try:
+            words = [w.strip('"') for w in shlex.split(os.fsdecode(args), posix=False)]
+        except ValueError:
+            return False
+    else:
+        words = [os.fsdecode(a) for a in args]
+    if not words or not _PYTHON.match(re.split(r"[\\/]", os.fsdecode(executable or words[0]))[-1]):
+        return False
+    flags = []
+    for word in words[1:]:
+        if not word.startswith("-") or word in ("-c", "-m"):
+            break
+        flags.append(word)
+    return any(_ISOLATING.match(f) for f in flags) or (env is not None and "SVC_TRACE" not in env)
 
 
 def _watch(tracer, tree: str, opened: set):
@@ -47,17 +67,8 @@ def _watch(tracer, tree: str, opened: set):
                 tracer.mark("P")
             elif event == "subprocess.Popen":
                 tracer.mark("P")
-                argv, env = args[1], args[3]
-                argv = [argv] if isinstance(argv, (str, bytes)) else list(argv)
-                words = [os.fsdecode(a) for a in argv]
-                if words and _PYTHON.match(os.path.basename(os.fsdecode(args[0] or words[0]))):
-                    flags = []
-                    for word in words[1:]:
-                        if not word.startswith("-") or word in ("-c", "-m"):
-                            break
-                        flags.append(word)
-                    if any(_ISOLATING.match(f) for f in flags) or (env is not None and "SVC_TRACE" not in env):
-                        tracer.mark("U")
+                if _unfollowed(args[0], args[1], args[3]):
+                    tracer.mark("U")
 
     sys.addaudithook(hook)
 

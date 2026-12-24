@@ -1,4 +1,5 @@
 """`session-verdict tests` against tests that hang, fork, write, flood and read files, and its other limits."""
+import importlib.util
 import json
 import os
 import shutil
@@ -110,3 +111,17 @@ def test_a_commit_that_is_not_there_is_refused_before_anything_runs(tmp_path, si
     repo, _ = project(tmp_path, {"shop.py": made("shop.py")}, {})
     done = run_command(repo, since, timeout=90)
     assert done.returncode == 2 and "runs this repository" not in done.stderr, done.stderr
+
+
+@pytest.mark.parametrize("args,unfollowed", [
+    ('"C:\\Program Files\\Python\\python.exe" -I -c "import shop"', True),
+    ('C:\\py\\python.exe -c "import shop"', False),
+    (["/usr/bin/python3", "-I", "-c", "pass"], True),
+    (["/usr/bin/python3", "script.py", "-I"], False),
+    ('git log -I', False)])
+def test_a_child_python_is_recognised_from_a_list_or_a_command_line(args, unfollowed):
+    path = Path(__file__).resolve().parent.parent / "src" / "session_verdict" / "catches" / "probe.py"
+    spec = importlib.util.spec_from_file_location("sv_probe", path)
+    probe = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(probe)
+    assert probe._unfollowed(None, args, None) is unfollowed

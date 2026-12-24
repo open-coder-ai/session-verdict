@@ -37,6 +37,12 @@ For another session, use `session-verdict list`, then `session-verdict check --s
 
 Windows runs: the tests pass on a Windows CI runner, and the start hook and the check have been seen working once in a real Claude Code desktop app session on native Windows (2026-12-23, session-verdict 0.2.85, Claude Code 2.1.355). WSL runs the Linux path ([limits](docs/reference.md#windows)). The repo is a plugin marketplace for other agents too ([install table](docs/reference.md#install-in-an-agent-and-from-a-clone)).
 
+> **Is it a stranger's code?** Take care before you use this plugin on it. Code you don't know can hold text and files made to trick tools and AI agents, not only people. Session verdict reads the session's record and the project and is built not to run the project's code, unless you ask it to run the tests again with `--rerun`; its GitHub Action always does. "Done" means the work was shown; it doesn't say that the code is safe.
+>
+> - Know where the code comes from and what it is, before you start.
+> - Open it in a throwaway place, such as a container or a cloud session, not beside your own files and keys.
+> - Keep this plugin up to date.
+
 ## How it works
 
 <img src="docs/assets/flow.svg" width="100%"

@@ -576,7 +576,7 @@ def _writes(ctx: _Ctx) -> list[Fact]:
 
 def _inline_code(head: str, args: tuple[str, ...]) -> bool:
     """Whether an interpreter is given its code on the command line (`python -c "..."`), which can write anything."""
-    return re.sub(r"[\d.]+$", "", head) in _INLINE and any(a in ("-c", "-e") or a.startswith(("-c", "-e")) and
+    return re.sub(r"(?<![\d.])[\d.]+$", "", head) in _INLINE and any(a in ("-c", "-e") or a.startswith(("-c", "-e")) and
                                                            len(a) > 2 and not a.startswith("--") for a in args)
 
 

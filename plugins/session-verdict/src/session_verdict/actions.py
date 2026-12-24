@@ -381,7 +381,7 @@ def _shell_facts(event: Event, u: Unwrapped) -> tuple[list[Fact], bool]:
 
 def _runs_script(head: str, args: tuple[str, ...]) -> bool:
     """Whether the command runs an interpreter on a file or on text from stdin, so what it does is not on the page."""
-    if re.sub(r"[\d.]+$", "", head) not in _INTERPRETERS or {"-c", "-m", "-e"} & set(args):
+    if re.sub(r"(?<![\d.])[\d.]+$", "", head) not in _INTERPRETERS or {"-c", "-m", "-e"} & set(args):
         return False
     return any(a == "-" or not a.startswith("-") for a in args)
 

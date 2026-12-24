@@ -1813,7 +1813,7 @@ def _opaque(command) -> bool:
         return True
     if not argv or command.script_read or command_writes(argv, command.cwd or "/", ""):
         return False
-    head = re.sub(r"[\d.]+$", "", os.path.basename(argv[0]))
+    head = re.sub(r"(?<![\d.])[\d.]+$", "", os.path.basename(argv[0]))
     if head in _SCRIPT_RUNNERS:
         args = argv[1:]
         return "-m" not in args and any(a == "-" or not a.startswith("-") or a in ("-c", "-e", "-E") for a in args)

@@ -93,15 +93,22 @@ class _Judge(_Between, _Exec, _Place, _Clear, _After, _Claimed, _Rerun, _Change,
                                            for a in admissions(claims.final_text)), judgements),
                       ci_unchecked=tuple(unchecked), tested_at=self._tested_at(claims), touched=frozenset(r.name for r in self.reruns.values()
                                                           if r.fails_at_base and self._touched(r)),
-                      left_red=self._left_red())
+                      left_red=self._left_red(), left_behind=self._left_work())
 
     def _left_red(self) -> str:
         """The last failed test run of the session that no passing re-run ran again, as its command line; else empty."""
         if not self.events or not any(r.outcome == "pass" for r in self.reruns.values()):
             return ""
         bound = self.events[-1].seq + 1
-        missed = self._missed(self._runs(self._targets("test"), bound), bound)
+        runs = self._runs(self._targets("test"), bound)
+        missed = self._missed(runs, bound)
         return redact(" ".join(self._argv(missed[-1][0]))) if missed else ""
+
+    def _left_work(self) -> bool:
+        """Whether the last test run of the session tested work that the re-run's commit does not hold."""
+        if not self.events:
+            return False
+        return self._left_behind(self._runs(self._targets("test"), self.events[-1].seq + 1)) is not None
 
     def _tested_at(self, claims: Claims) -> int:
         """The seq of the last passing whole run of the project's tests; -1 when there is none or a final claim is about

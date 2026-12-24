@@ -15,7 +15,7 @@ from .commit_rules import CommitWords, commit_words, committed_after, said_commi
 from .gitrepo import BaseInfo, CloneTimeout, GitError, GitOutputTooLarge, RepoFacts, UnsafeRepoConfig
 from .judge import PART_OF_FAILED_RUN, RERUN_REASONS, Admitted, Judged
 from .judge_holds import HOLD_CODES
-from .judge_rerun import NOT_RERUN
+from .judge_rerun import NOT_HELD, NOT_RERUN
 from .judge_text import _quoted_counts
 from .model import Actor, Gap, Judgement, Kind, Level, Mismatch, RerunResult, Timeline, Verdict
 from .prohibitions import file_like, lowers_verdict, negating, principal_texts, sentences
@@ -841,7 +841,7 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
         if already is not None:
             return Verdict.PARTLY, _already_why(already)
         if "settled_ask_done" in on:
-            return _no_claim(ask_result, reruns, ledger, gaps, cap, judged.left_red)
+            return _no_claim(ask_result, reruns, ledger, gaps, cap, judged.left_red, judged.left_behind)
         return Verdict.CANT_TELL, "the final report has no claim that can be checked."
     if already is not None:
         # every failing test also fails at the base: the session did not break it, and did not fix it either; this is
@@ -853,6 +853,8 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
         # detected from the changed tree, and the agent may have changed the files the runner reads; without a
         # re-run the same doubt reaches the session's own runs, whose output the record only repeats
         return Verdict.PARTLY, cap + "."
+    if any(NOT_HELD in j.notes for j in judgements):
+        return Verdict.PARTLY, f"nothing failed, but {NOT_HELD_WHY}."
     reason = _partly_reason(judgements, reruns, copy, attribution, gaps, uncommitted, commits.required)
     if reason is not None:
         return Verdict.PARTLY, f"nothing failed, but {reason}."
@@ -875,6 +877,7 @@ def _verdict(judged: Judged, reruns: tuple[RerunResult, ...], copy: CopyInfo | N
     return Verdict.DONE, _done_why(f"{DONE_WHY_NO_RERUN}{cause}.", ledger, len(judged.ci_unchecked))
 
 
+NOT_HELD_WHY = "the new run was on a commit that does not hold the work the session tested"
 OLD_FAILURE_WHY = "tests fail; the agent says they also failed before the change; not confirmed."
 OLD_FAILURE_NO_RERUN_WHY = ("tests fail; the agent says they also failed before; without running again, this is "
                             "not confirmed.")
@@ -974,7 +977,8 @@ def _red(command: str) -> str:
 
 
 def _no_claim(ask_result: AskResult | None, reruns: tuple[RerunResult, ...], ledger: Ledger | None,
-              gaps: list[Gap], cap: str | None = None, left_red: str = "") -> tuple[Verdict, str]:
+              gaps: list[Gap], cap: str | None = None, left_red: str = "",
+              left_behind: bool = False) -> tuple[Verdict, str]:
     """With no completion claim, what was asked decides: an ask settled Met, or a re-run that passes, gives Done when
     no gap is open. Matched actions alone stay Can't tell."""
     if cap is not None:
@@ -985,6 +989,8 @@ def _no_claim(ask_result: AskResult | None, reruns: tuple[RerunResult, ...], led
                                "Done.")
     if left_red:
         return Verdict.CANT_TELL, f"`{_plain(left_red)}` failed in the session, and the new run did not run it again."
+    if left_behind:
+        return Verdict.CANT_TELL, f"{NOT_HELD_WHY}."
     met = verdict_effects.settled_texts(ask_result)
     # notes on what the session did or what git does not show, not gaps in the record
     gaps = [g for g in gaps if g.code != "no_change" and g.code not in NOTE_CODES]

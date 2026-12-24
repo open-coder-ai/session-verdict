@@ -65,6 +65,8 @@ class _Claimed:
         name = target.step.name
         if rerun.outcome == "pass" and (missed := self._not_run_again(claim)):
             return self._stays(record, missed)
+        if rerun.outcome == "pass" and (behind := self._left_behind(runs)) is not None:
+            return self._elsewhere_now(record, behind)
         if rerun.outcome == "pass":
             evidence = f"`{inline(redact(name))}` exit 0 on a fresh copy"
             if (skip := _skipped_count(claim, rerun.passed, rerun.skipped)) is not None:

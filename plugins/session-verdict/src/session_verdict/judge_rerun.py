@@ -22,6 +22,7 @@ from .testout import summarize
 from .text import inline, redact
 
 NOT_RERUN = "not_rerun"  # the note on a claim whose failed run the re-run did not run again
+NOT_HELD = "not_held"  # the note on a claim whose last run tested work the re-run's commit does not hold
 
 
 class _Rerun:
@@ -31,6 +32,20 @@ class _Rerun:
         if claim.scope == "subset" or not any(r.outcome == "pass" for r in self.reruns.values()):
             return []
         return self._missed(self._runs(self._targets(claim.topic), claim.event_seq), claim.event_seq)
+
+    def _left_behind(self, runs: list[_Run]) -> _Run | None:
+        """The last of the runs when HEAD surely does not hold the work it tested, so no new run is of that work."""
+        if not runs or not any(r.outcome == "pass" for r in self.reruns.values()):
+            return None
+        last = runs[-1]
+        return last if not self._another_place(last) and self.repo.holds_work(last.event.timestamp) is False else None
+
+    def _elsewhere_now(self, record: _Part, run: _Run) -> _Part:
+        """What a claim is when the new run was on a commit without the work: the record's answer, never confirmed."""
+        level = Level.STALE if record[0] in (Level.IN_SESSION, Level.CHECKED_NOW) else record[0]
+        command, _ = self._shown(run)
+        said = f"{record[1]}; the new run was on a commit that does not hold the work {command} tested"
+        return level, said, record[2], record[3], (*record[4], NOT_HELD)
 
     def _missed(self, runs: list[_Run], bound: int) -> list[tuple[_Run, str]]:
         """The failed runs among runs, not cleared in the session, that no passing re-run ran again, with why."""

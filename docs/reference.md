@@ -15,7 +15,8 @@ the repository)." The rest of this section describes the re-run when it is asked
 **What a new run clears.** A run of the session that failed and never passed later counts as cleared by the re-run only
 when a configured command of the same runner ran it again in the same folder (or the top folder's run includes that
 folder's failing tests by name), showed that tests ran, and the commit checked holds the work that run tested.
-Otherwise the claim is judged from the session record, and the report names the command. The footer names the branch
+Otherwise the claim is judged from the session record, and the report names the command. A passing run of the session on work that commit does not hold
+(a branch left behind) is not confirmed by the re-run either. The footer names the branch
 and commit the re-run ran on.
 
 session-verdict asks nothing of your repo. It never asks for, creates or writes a file there: its outputs stay in its

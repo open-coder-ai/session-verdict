@@ -62,6 +62,7 @@ class Judged:
     ci_unchecked: tuple[Claim, ...] = ()  # CI claims the session never looked into: noted, not judged
     tested_at: int = -1  # the last passing whole run of the project, when every final claim is about tests
     left_red: str = ""  # a failed test run of the session that the re-run did not run again, as its command line
+    left_behind: bool = False  # the last test run tested work that the re-run's commit does not hold
 
 
 @dataclass(frozen=True)

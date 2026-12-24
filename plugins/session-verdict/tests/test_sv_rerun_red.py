@@ -328,3 +328,31 @@ def test_a_subfolder_test_the_top_run_never_collects_stays_not_done(tmp_path):
     day.say("All tests pass.")
     verdict, why = day.verdict(rerun=True)
     assert verdict == "Not done" and "`extra`" in why, why
+
+
+def green_on_a_branch_left(tmp_path):
+    day = Day(tmp_path).start()
+    day.ask("make f return 2 on a branch and commit")
+    day.git("checkout", "-q", "-b", "feat")
+    day.edit("app.py", FIXED)
+    day.ran(PYTEST)
+    day.git("commit", "-qam", "fix")
+    day.git("checkout", "-q", "main")
+    day.say("All tests pass. Committed.")
+    return day
+
+
+def test_a_new_run_on_a_state_without_the_tested_work_confirms_nothing(tmp_path):
+    walked = green_on_a_branch_left(tmp_path)
+    plain = walked.verdict()[0]
+    verdict, why = walked.verdict(rerun=True)
+    assert (plain, verdict) == ("Partly done", "Partly done") and "does not hold the work" in why, why
+    page = walked.page()
+    assert "The new run was on a copy of branch" in page
+
+
+def test_a_report_with_no_claim_is_not_done_by_a_new_run_without_the_work(tmp_path):
+    walked = green_on_a_branch_left(tmp_path)
+    walked.say("I changed app.py.")
+    verdict, why = walked.verdict(rerun=True)
+    assert verdict != "Done", why

@@ -1,5 +1,23 @@
 # Changes
 
+## 0.2.90
+
+- A test run started by `make`, a script, `sh -c` or a task runner now counts as failed when its output ends in a
+  failing test summary, until a later whole run passes. A failing final summary counts even when the command exited 0.
+  Output that only shows a log is not a run.
+- A pass clears a failure when it comes from the same program: named with no path, by the same path, from the
+  project's environment or a usual folder of installed tools, or the project's `gradlew` or `mvnw`.
+- A shell alias made in the session counts like a shell function: the run it names is unproven.
+- A commit dated before the last test run but written after it now counts as a late change where that can be told, and
+  is named where it cannot. Files marked `assume-unchanged` or `skip-worktree` are compared by content, and new files
+  kept out by `.git/info/exclude` and writes to ignored files are named.
+- A status line that surely says the tests pass ("Tests: OK") is read as that claim. A sentence about tests or checks
+  that was not understood is named under "What I could not see".
+- When a check starts, an earlier report page is replaced by one that says it is not checked yet, and why if the check
+  stops. The page names the time of the check and the session.
+- Very long counts, words, sentences and command names are read in time in proportion to their size.
+- The README has a note on using the plugin on a stranger's code.
+
 ## 0.2.89
 
 - One command that Session verdict cannot read no longer ends the check. The report names it and says the fault is

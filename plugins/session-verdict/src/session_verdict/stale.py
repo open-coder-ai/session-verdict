@@ -97,3 +97,10 @@ def git_place(argv: tuple[str, ...], cwd: str | None) -> str | None:
     """The folder a git command runs in, its cwd moved by each `-C`; None when unknown or there is no subcommand."""
     at = _subcommand_at(argv)
     return None if at is None else _git_place(argv, at, cwd)
+
+
+def may_rewrite(argv: tuple[str, ...], cwd: str | None, root: str) -> bool:
+    """Whether a command is a git command that may write files of root's work tree, changed or not. After one, a file's
+    time does not say when its content was made."""
+    sub = git_subcommand(argv)
+    return sub is not None and git_effect(argv, sub, cwd, root) is not None

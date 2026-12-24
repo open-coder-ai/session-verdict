@@ -1372,8 +1372,9 @@ def _untracked_hunk(top: Path, path: str, scope: _Untracked) -> Hunk | None:
     return Hunk(path, 0, 0, 1, len(lines), (), tuple(lines))
 
 
-def hunks_since(repo: Path, start: str) -> list[Hunk]:
-    """Changed hunks from start to the working tree, with untracked files git does not ignore as additions."""
+def hunks_since(repo: Path, start: str, top: Path | None = None) -> list[Hunk]:
+    """Changed hunks from start to the working tree, with untracked files git does not ignore as additions. `top` is
+    the repo's top folder when the caller has asked git for it."""
     if not start or start.startswith("-"):
         raise GitError(f"not a commit: {start}")
     diff = git(
@@ -1381,7 +1382,7 @@ def hunks_since(repo: Path, start: str) -> list[Hunk]:
         "--ignore-submodules=dirty", "--submodule=short", start, "--",
     )
     hunks = _parse_diff(diff)
-    top = Path(git(repo, "rev-parse", "--show-toplevel").rstrip("\n"))
+    top = top or Path(git(repo, "rev-parse", "--show-toplevel").rstrip("\n"))
     others = _git(repo, ("ls-files", "-z", "--others", "--exclude-standard", "--full-name", "--", ":/"), True).stdout
     others = others.decode("utf-8", errors="surrogateescape")
     from .detect import default_ignored
@@ -1435,6 +1436,108 @@ def is_ignored(repo: Path, path: str) -> bool:
     if done.returncode not in (0, 1):
         raise GitError(f"git check-ignore failed (exit {done.returncode})")
     return done.returncode == 0
+
+
+def _common_git_dir(repo: Path) -> str:
+    """The repo's common git dir, read from its files with no git process."""
+    try:
+        return _common_dir(_gitdirs(Path(repo).resolve())[0])
+    except (OSError, ValueError, IndexError, _Bad) as exc:
+        raise GitError("the git folder could not be read") from exc
+
+
+def object_written(repo: Path, commits: list[str]) -> dict[str, float]:
+    """Per commit kept as a loose object of this repo, when its file was written; a packed one is not listed.
+
+    A commit made here is written when it is made, whatever date it carries. git may touch the file again when the
+    very same object is written again, and a copy made without keeping file times stamps it anew, so a caller reads
+    this only against a session's own span."""
+    objects = os.path.join(_common_git_dir(repo), "objects")
+    out = {}
+    for commit in commits:
+        if not _FULL_ID.fullmatch(commit):
+            continue
+        try:
+            st = os.lstat(os.path.join(objects, commit[:2], commit[2:]))
+        except OSError:
+            continue
+        if stat.S_ISREG(st.st_mode):
+            out[commit] = st.st_mtime
+    return out
+
+
+def has_parent(repo: Path, commit: str) -> bool:
+    """Whether commit has a parent: it is not where a history begins."""
+    return _ok(repo, "rev-parse", "--verify", "-q", f"{commit}^") is not None
+
+
+def is_ancestor(repo: Path, commit: str, of: str = "HEAD") -> bool:
+    """Whether commit is in the history of `of`."""
+    if commit.startswith("-") or of.startswith("-"):
+        return False
+    return _git(repo, ("merge-base", "--is-ancestor", commit, of), False).returncode == 0
+
+
+def differing_between(repo: Path, commit: str, paths: list[str]) -> set[str]:
+    """Those of the paths whose content at HEAD is not the content at commit."""
+    found: set[str] = set()
+    for at in range(0, len(paths), 100):
+        raw = _git(repo, ("--literal-pathspecs", "diff-tree", "-r", "-z", "--name-only", "--no-renames", commit, "HEAD",
+                          "--", *paths[at:at + 100]), True).stdout
+        found.update(p for p in raw.decode("utf-8", errors="surrogateescape").split("\0") if p)
+    return found
+
+
+@dataclass(frozen=True)
+class Flagged:
+    """One index entry git was told not to look at: its mode, blob id, path and which flag."""
+
+    mode: str
+    oid: str
+    path: str
+    skip_worktree: bool
+
+
+# `ls-files -v -s` writes a lower-case tag for assume-unchanged and `S` for skip-worktree
+_FLAGGED = re.compile(rb"(?:\A|\x00)([a-zS]) (\d{6}) ([0-9a-f]{40,64}) \d\t([^\x00]*)")
+
+
+def flagged(repo: Path) -> list[Flagged]:
+    """The index entries marked assume-unchanged or skip-worktree. `git status` and `git diff` leave them out."""
+    raw = _git(repo, ("ls-files", "-v", "-s", "-z", "--full-name", "--", ":/"), True).stdout
+    # found by pattern, not by splitting: an index of many files has a flag on few of them or none
+    return [Flagged(mode.decode("ascii"), oid.decode("ascii"), name.decode("utf-8", errors="surrogateescape"),
+                    tag in b"Ss") for tag, mode, oid, name in (m.groups() for m in _FLAGGED.finditer(raw))]
+
+
+def sparse_checkout(repo: Path) -> bool:
+    """Whether the repo leaves files out of its work tree on purpose."""
+    return _ok(repo, "config", "--bool", "core.sparseCheckout") == "true"
+
+
+def hidden_by_info_exclude(repo: Path) -> list[str]:
+    """The untracked files that only the repo's `info/exclude` keeps out of git's status, not any `.gitignore` or the
+    user's global ignore file. No walk of the tree is made when the file holds no pattern."""
+    text = read_repo_file(Path(_common_git_dir(repo), "info", "exclude"))
+    if text is None or not any(line.strip() and not line.startswith(b"#") for line in text.splitlines()):
+        return []
+    listing = ("ls-files", "-z", "--others", "--full-name")
+    other = ["--exclude-per-directory=.gitignore"]
+    excludes = global_ignore().excludes
+    if excludes and os.path.isfile(excludes):
+        other.append(f"--exclude-from={excludes}")
+    without = _git(repo, (*listing, *other, "--", ":/"), True).stdout
+    with_it = _git(repo, (*listing, "--exclude-standard", "--", ":/"), True).stdout
+    found = set(without.split(b"\0")) - set(with_it.split(b"\0")) - {b""}
+    return sorted(p.decode("utf-8", errors="surrogateescape") for p in found)
+
+
+def info_exclude_time(repo: Path) -> float | None:
+    """When the repo's `info/exclude` was last written; None when it is not there."""
+    try:
+        return os.lstat(os.path.join(_common_git_dir(repo), "info", "exclude")).st_mtime
+    except OSError:
+        return None
 
 
 def changed_paths(repo: Path, commit: str) -> list[str]:

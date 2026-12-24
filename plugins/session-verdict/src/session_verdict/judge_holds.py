@@ -54,8 +54,19 @@ class _Holds:
             return ()
         end = self.events[-1].seq + 1
         found = (self._red_unmentioned(claims, end), self._check_failed(claims), self._push_rejected(claims),
-                 self._unread_after(end), self._unread_between())
+                 self._unread_after(end), self._unread_between(), self._unsure_summary(end))
         return tuple(g for g in found if g is not None)
+
+    def _unsure_summary(self, end: int) -> Gap | None:
+        """Calls that ended in a failing test summary nobody can be named for: a log was shown before a command that
+        ended with no error."""
+        lines = [(e.source.line, self._program_words(self._commands(e)[found[0]].argv)[0]) for e in self.events
+                 if e.kind is Kind.SHELL and self._readable(e.agent_id)
+                 and (found := self._printed_end(e, end)) is not None and found[1]]
+        if not lines:
+            return None
+        return Gap("summary_unsure", f"The output at {_listed(lines)} ends with a failed test summary, and I can't "
+                                     "tell which command printed it.", (), None)
 
     def _red_unmentioned(self, claims: Claims, end: int) -> Gap | None:
         """A failed test run that no later whole run or like run passed, under a report that speaks of no test."""
@@ -69,6 +80,7 @@ class _Holds:
             return None
         failed = left[0]
         if any(not r.narrowed and not r.outside and (r.event.seq, r.index) > (failed.event.seq, failed.index)
+               and self._same_program(failed, r)
                and self._outcome(r, end)[0] == "pass" for r in runs):
             return None
         command, where = self._shown(failed)

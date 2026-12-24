@@ -4,8 +4,10 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import hashlib
+import html
 import json
 import os
+import re
 import stat
 import sys
 import time
@@ -59,6 +61,7 @@ from .gitrepo import (
     untracked_unread,
 )
 from .html_report import render_html
+from .html_report import shown_time as _shown_time
 from .judge import Judged, judge
 from .lineage import build_timeline
 from .locate import (
@@ -85,7 +88,7 @@ from .safety import Safety
 from .safety import build as build_safety
 from .session_start import made_by_session
 from .setting import Setting, load_setting, source_line, suggest
-from .text import controls, escape, inline, quote, short_id, untrusted
+from .text import controls, escape, inline, plain, quote, redact, short_id, untrusted
 from .vendors import witness
 from .verdict import (
     Decision,
@@ -102,9 +105,15 @@ from .verdict import _paths as _shown_paths
 
 # the report's file name, with the tool's name first: other tools write a report.html too
 REPORT_PAGE = "session-verdict-report.html"
+RECORD = "record.json"
 
 # the state folder and the report's session id when no session was read
 NO_SESSION = "no-session"
+_WITHDRAWN = b"<!-- session-verdict: not checked -->"  # how data/not_checked.html begins
+_WITHDRAWN_RECORD = b'{"not_checked": '  # how the record written over an earlier one begins
+_WRITE_TRIES = 20
+_SENTENCES_NAMED = 3  # unread sentences named one by one
+_SENTENCE_SHOWN = 160  # characters of an unread sentence that are shown
 NO_SESSION_WHY = "without the agent's session I can't check what you asked"
 _NO_SESSION_SEEN = ("No session was given, and none was found for this project. A session in a separate git "
                     "folder needs `--repo <worktree path>` or a session file path. Claude Code deletes session "
@@ -187,8 +196,17 @@ def check(*, session_id: str | None, repo: Path, base: str | None, children: dic
     With rerun False (the default) nothing the repository holds is executed and no copy of the tree is made: the
     judgement rests on the session's own record. With rerun True the configured commands are re-run in a copy.
     """
-    clock = _Clock()
     repo = Path(repo).absolute()
+    with _OldPages(_page_folders(session_id, source), repo, out_dir):
+        return _check(session_id=session_id, repo=repo, base=base, children=children, out_dir=out_dir, config=config,
+                      in_session=in_session, agent=agent, source=source, rerun=rerun, repo_named=repo_named)
+
+
+def _check(*, session_id: str | None, repo: Path, base: str | None, children: dict[str, Path], out_dir: Path | None,
+           config: Path, in_session: bool, agent: str, source: Path | None, rerun: bool,
+           repo_named: bool) -> CheckResult:
+    """The session located and the report folder chosen, then the check in it."""
+    clock = _Clock()
     require_git(repo)
     if not repo.is_dir():
         raise UsageError(f"the repo is not a folder: {repo}")
@@ -282,7 +300,7 @@ def _check_in(root_fd, target, session_id, repo, base, children, session_file, i
     attribution = _attribution(side, timeline, judged) if has_events else Attribution((), (), None, ())
     # only a top folder git named is compared: the folder given may be a subfolder of it
     differs = side.top_known and cwd_differs(timeline.cwd, side.top, timeline)
-    extra = _extra_gaps(side, timeline, judged, differs, attribution)
+    extra = _extra_gaps(side, timeline, judged, differs, attribution) + _unread_gaps(claims)
     clock.lap("judge")
     # a transcript that carries an earlier session id holds a reopened session's copied history; only an in-session
     # check reads it, since the earlier work it judges is then not covered by this session's base
@@ -302,7 +320,7 @@ def _check_in(root_fd, target, session_id, repo, base, children, session_file, i
         cut = json.loads(text)["truncated"]
         note = truncation_note(cut, MAX_ARTIFACT_BYTES, kept, total)
         outcome = dataclasses.replace(outcome, facts=dataclasses.replace(outcome.facts, record_note=note))
-    page = render_html(outcome).encode("utf-8", "backslashreplace")
+    page = render_html(outcome, _checked_at(clock.started)).encode("utf-8", "backslashreplace")
     record = text.encode("utf-8", "backslashreplace")
     clock.lap("render")
     # the state folders are opened from the state root's descriptor, link by link, so a swap after the vet cannot
@@ -310,7 +328,7 @@ def _check_in(root_fd, target, session_id, repo, base, children, session_file, i
     folder = _open_out(out) if root_fd is None else _open_state(root_fd, *_state_split(target))
     try:
         _write(folder, REPORT_PAGE, page)
-        _write(folder, "record.json", record)
+        _write(folder, RECORD, record)
         clock.lap("write")
         _write(folder, "run-info.json", run_info_json(clock.durations, clock.started).encode("utf-8"))
     finally:
@@ -318,6 +336,140 @@ def _check_in(root_fd, target, session_id, repo, base, children, session_file, i
     return CheckResult(outcome.decision.verdict, outcome.decision.why, out / REPORT_PAGE, out / "record.json",
                        hashlib.sha256(page).hexdigest(), activity_line(outcome.ledger, outcome.prohibitions),
                        safety_line(outcome.safety))
+
+
+def _page_folders(session: str | None, source: Path | None = None) -> tuple[str, ...]:
+    """The report folder names a check of this session can write to, worked out before the session is looked for."""
+    named = str(source) if source is not None else session
+    if named is None:
+        return (NO_SESSION,)
+    if source is None and valid_session_id(named) and not named.endswith(".jsonl"):
+        return (named,)
+    try:
+        path = Path(os.path.abspath(os.path.expanduser(named)))
+        where = hashlib.sha256(os.fsencode(os.path.realpath(path))).hexdigest()[:8]
+    except (OSError, ValueError):
+        return ()
+    return tuple(dict.fromkeys(f"file-{name}-{where}" for name in (path.stem, path.name)))
+
+
+class _OldPages:
+    """An earlier check's page and record are withdrawn while a new check runs, so they are never taken for this one's.
+
+    On entry each existing page and record.json of the folders named is replaced by one that says "not checked yet"
+    and holds no verdict; when the check stops, it says why. A check that ends well writes its own over them. Only a
+    file that is already there is touched: nothing else is made or written.
+    """
+
+    def __init__(self, folders: tuple[str, ...], repo: Path, out_dir: Path | None):
+        """Name the folders; nothing is opened yet."""
+        self.folders, self.repo, self.out_dir = folders, repo, out_dir
+        self.pages: list[Path] = []
+
+    def __enter__(self):
+        """Find the pages of an earlier check and withdraw them."""
+        if self.out_dir is not None:
+            found = [Path(self.out_dir).absolute() / REPORT_PAGE]
+        else:
+            key = _repo_key(self.repo)
+            found = [_out_dir(None, name) / REPORT_PAGE for folder in self.folders
+                     for name in (folder, f"{folder}-{key}")]
+        for page in found:
+            old = os.path.lexists(page) or os.path.lexists(page.with_name(RECORD))
+            if old and self._replace(page, "Not checked yet", "A check of this session started and has not ended.",
+                                     False):
+                self.pages.append(page)
+        return self
+
+    def __exit__(self, kind, exc, trace) -> bool:
+        """When the check stopped, the withdrawn pages say why; a report written meanwhile is left as it is."""
+        if exc is not None:
+            for page in self.pages:
+                self._replace(page, "Not checked", f"The check stopped: {_stop_reason(exc)}", True)
+        return False
+
+    def _replace(self, page: Path, head: str, why: str, only_withdrawn: bool) -> bool:
+        """Write "not checked" over the page and the record beside it; False, with one line on stderr, when they cannot
+        be replaced."""
+        try:
+            fd = self._folder(page.parent)
+            if fd is None:
+                return False
+            try:
+                for name, mark in ((REPORT_PAGE, _WITHDRAWN), (RECORD, _WITHDRAWN_RECORD)):
+                    if _is_there(fd, name) and not (only_withdrawn and not _starts(fd, name, mark)):
+                        _write(fd, name, _not_checked(name, head, why))
+            finally:
+                os.close(fd)
+        except (OSError, UsageError) as exc:
+            print(f"session-verdict: the page at {_terminal(str(page))} is from an earlier check and could not be "
+                  f"replaced ({_terminal(_stop_reason(exc))})", file=sys.stderr)
+            return False
+        return True
+
+    def _folder(self, out: Path) -> int | None:
+        """The report folder opened as the check opens it, vetted; None for another repo's plain folder."""
+        if self.out_dir is not None:
+            _refuse_inside(out, self.repo)
+            return fsops.open_dir(out)
+        root, parts = _state_split(out)
+        root_fd = _open_state_root(root, self.repo)
+        try:
+            plain_name = out.name in self.folders
+            if plain_name and _owned_folder(root_fd, root, parts[:-1], out.name, self.repo) != out.name:
+                return None
+            return _open_state(root_fd, root, parts)
+        finally:
+            os.close(root_fd)
+
+
+def _not_checked(name: str, head: str, why: str) -> bytes:
+    """What is written over an earlier check's page or record: not checked, why, and no verdict."""
+    if name == RECORD:
+        said = controls(escape(untrusted(why)))
+        return json.dumps({"not_checked": f"{head}. {said}"}).encode("ascii") + b"\n"
+    values = {"__HEAD__": head, "__WHY__": why, "__WHEN__": f"Written {_shown_time(iso(time.time()))}."}
+    template = (Path(__file__).with_name("data") / "not_checked.html").read_text(encoding="utf-8")
+    text = re.sub(r"__(?:HEAD|WHY|WHEN)__", lambda m: html.escape(controls(escape(untrusted(values[m.group()])))),
+                  template)
+    return text.encode("utf-8", "backslashreplace")
+
+
+def _is_there(folder: int, name: str) -> bool:
+    """Whether the folder holds name, a link included."""
+    try:
+        fsops.stat_at(name, folder)
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def _starts(folder: int, name: str, mark: bytes) -> bool:
+    """Whether the file begins with mark: it was withdrawn and no check has written it since."""
+    try:
+        fd = fsops.open_nofollow(name, os.O_RDONLY, folder)
+    except OSError:
+        return False
+    with os.fdopen(fd, "rb") as f:
+        return f.read(len(mark)) == mark
+
+
+def _stop_reason(exc: BaseException) -> str:
+    """Why a check stopped, in one line."""
+    if isinstance(exc, (UsageError, LocateError, GitTooOld)):
+        return str(exc)
+    if isinstance(exc, GitError):
+        return f"git failed: {exc}"
+    if isinstance(exc, OSError):
+        return f"a file operation failed: {exc.strerror or type(exc).__name__}"
+    if isinstance(exc, KeyboardInterrupt):
+        return "it was interrupted"
+    return f"a fault of its own ({type(exc).__name__})"
+
+
+def _checked_at(started: str) -> str | None:
+    """The time the page names for this check: when it started. A test of same-bytes pages leaves it out."""
+    return started
 
 
 def _asks(side: _Side, out: Path, timeline: Timeline, ledger) -> asks_mod.Asks:
@@ -714,6 +866,18 @@ def _extra_gaps(side: _Side, timeline: Timeline, judged: Judged, differs: bool,
     return tuple(gaps)
 
 
+def _unread_gaps(claims: Claims) -> tuple[Gap, ...]:
+    """What I could not see: each final-report sentence about tests or checks that was not understood, with its words.
+    It touches no claim, so the verdict does not change by it."""
+    said = [plain(redact(s if len(s) <= _SENTENCE_SHOWN else f"{s[:_SENTENCE_SHOWN]}...")) for s in claims.unread]
+    gaps = [Gap("sentence_not_read", f"I did not understand this sentence about tests or checks, so I did not check "
+                f"it: \u201c{s}\u201d.", (), None) for s in said[:_SENTENCES_NAMED]]
+    if len(said) > _SENTENCES_NAMED:
+        gaps.append(Gap("sentence_not_read", f"{len(said) - _SENTENCES_NAMED} more sentences about tests or checks "
+                        "were not understood.", (), None))
+    return tuple(gaps)
+
+
 def _record_display(record: Path, session_id: str) -> str:
     """The record path as the report shows it: the session folder shortened, the home folder as ~."""
     shown = record
@@ -1054,11 +1218,17 @@ def _probe_folder(fd: int, shown: Path) -> None:
 
 def _write(folder: int, name: str, data: bytes) -> None:
     """Replace name in the folder with data; a link or file already there is removed first, never followed."""
-    try:
-        fsops.unlink_at(name, folder)
-    except FileNotFoundError:
-        pass
-    fd = fsops.create_new(name, 0o600, folder)
+    for attempt in range(_WRITE_TRIES):
+        try:
+            fsops.unlink_at(name, folder)
+        except FileNotFoundError:
+            pass
+        try:
+            fd = fsops.create_new(name, 0o600, folder)
+            break
+        except FileExistsError:  # another check of the same session wrote it in between
+            if attempt == _WRITE_TRIES - 1:
+                raise
     with os.fdopen(fd, "wb") as f:
         f.write(data)
 
@@ -1300,27 +1470,41 @@ def _run_check(args: argparse.Namespace) -> int:
         raise UsageError(f"the repo is not a folder: {repo}")
     out_dir = Path(args.out) if args.out is not None else None
     if args.agent != CLAUDE:
-        source = _vendor_source(args.agent, args.session, repo)
-        if source is not None:
-            if children:
-                raise UsageError("--child takes a Claude Code transcript, and another agent's session takes none; "
-                                 "nothing was checked")
-            # a session file or folder of an agent that has a reader is read by it, whatever the allow-list says of
-            # the format's witnessing: the report names what was read
-            return _print_result(check(session_id=args.session, repo=repo, base=args.base, children=children,
-                                       out_dir=out_dir, config=config, in_session=False, agent=args.agent,
-                                       source=source, rerun=args.rerun, repo_named=args.repo is not None))
-        if session_id is not None and not valid_session_id(session_id):
-            raise UsageError("not a valid session id")
-        if info["witnessed"]:
-            raise UsageError(f'no session reader is built for agent "{args.agent}" yet; nothing was checked')
-        if args.session is not None and _recording(config, session_id, args.agent, children) is None \
-                and not _transcript_exists(config, session_id):
-            raise UsageError(f"no {args.agent} session was recorded: the session-verdict plugin's hooks were not "
-                             "running for it, so nothing was recorded")
-        result = check(session_id=session_id, repo=repo, base=args.base, children=children, out_dir=out_dir,
-                       config=config, in_session=args.in_session, agent=args.agent, rerun=args.rerun, repo_named=args.repo is not None)
-        return _print_result(result)
+        # a refusal below stops the check too, so the earlier page is withdrawn here already
+        with _OldPages(_page_folders(session_id), repo.absolute(), out_dir):
+            return _run_vendor(args, info, repo, config, out_dir, session_id, children)
+    return _run_claude(args, repo, config, out_dir, session_id, children)
+
+
+def _run_vendor(args: argparse.Namespace, info: dict, repo: Path, config: Path, out_dir: Path | None,
+                session_id: str | None, children: dict[str, Path]) -> int:
+    """`check` of another agent's session: its file or folder, or what its hooks recorded."""
+    source = _vendor_source(args.agent, args.session, repo)
+    if source is not None:
+        if children:
+            raise UsageError("--child takes a Claude Code transcript, and another agent's session takes none; "
+                             "nothing was checked")
+        # a session file or folder of an agent that has a reader is read by it, whatever the allow-list says of
+        # the format's witnessing: the report names what was read
+        return _print_result(check(session_id=args.session, repo=repo, base=args.base, children=children,
+                                   out_dir=out_dir, config=config, in_session=False, agent=args.agent,
+                                   source=source, rerun=args.rerun, repo_named=args.repo is not None))
+    if session_id is not None and not valid_session_id(session_id):
+        raise UsageError("not a valid session id")
+    if info["witnessed"]:
+        raise UsageError(f'no session reader is built for agent "{args.agent}" yet; nothing was checked')
+    if args.session is not None and _recording(config, session_id, args.agent, children) is None \
+            and not _transcript_exists(config, session_id):
+        raise UsageError(f"no {args.agent} session was recorded: the session-verdict plugin's hooks were not "
+                         "running for it, so nothing was recorded")
+    result = check(session_id=session_id, repo=repo, base=args.base, children=children, out_dir=out_dir,
+                   config=config, in_session=args.in_session, agent=args.agent, rerun=args.rerun, repo_named=args.repo is not None)
+    return _print_result(result)
+
+
+def _run_claude(args: argparse.Namespace, repo: Path, config: Path, out_dir: Path | None, session_id: str | None,
+                children: dict[str, Path]) -> int:
+    """`check` of a Claude Code session."""
     if args.last or args.pick:
         return _run_chosen(args, config, repo, out_dir)
     if session_id is None and list_candidates(config, repo.absolute()):

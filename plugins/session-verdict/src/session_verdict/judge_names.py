@@ -65,6 +65,11 @@ def _names_test(argv: tuple[str, ...]) -> bool:
     return any(t in _TEST_WORDS for w in argv if not w.startswith("-") for t in _tokens(os.path.basename(w)))
 
 
+def _other_place(argv: tuple[str, ...]) -> str:
+    """What to say of a passing run whose program was named by a path that may not clear a failure."""
+    return f"it runs `{inline(redact(argv[0]))}`, a program from another place than the failing run's"
+
+
 def _named(found) -> str:
     """The words in backticks, sorted."""
     return ", ".join(f"`{inline(redact(a))}`" for a in sorted(found))

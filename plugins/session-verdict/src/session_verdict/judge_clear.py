@@ -2,12 +2,29 @@
 
 from __future__ import annotations
 
+import os
+import posixpath
+import re
+
+from .command_writes import command_writes
 from .judge_data import _NEVER_RAN, PART_OF_FAILED_RUN
-from .judge_names import _ambiguous, _folders, _hides_errors, _holds, _identity, _named, _program, _reach
+from .judge_exec import _ENDS, _run_end
+from .judge_names import (
+    _ambiguous,
+    _folders,
+    _hides_errors,
+    _holds,
+    _identity,
+    _named,
+    _other_place,
+    _program,
+    _reach,
+)
 from .judge_picks import _config
 from .judge_text import _other_count, _passes, _short_count, _shown_passes, _skipped_count
 from .judge_types import _Part, _Run
-from .model import Actor, Capture, Claim, Level
+from .model import Actor, Capture, Claim, Kind, Level
+from .shell import is_absolute, native_path
 from .testout import summarize
 from .text import inline, plain, redact, short_id
 
@@ -27,13 +44,16 @@ class _Clear:
         for k, run in enumerate(runs):
             if self._outcome(run, bound)[0] != "fail":
                 continue
+            if run.printed:
+                found.append((run, self._cleared_printed(run, passes, bound), None, ""))
+                continue
             argv = self._argv(run)
             key, rank = _identity(argv)
             reach, config, cwd = _reach(argv), _config(argv), self._cwd(run)
             later = [p for p in passes if p[0] > k]
             same = [p[1] for p in later if p[2] == key and p[3] >= rank and p[4] <= reach
                     and not (p[5] and not run.narrowed) and p[6] == config and cwd is not None and p[7] == cwd
-                    and _holds(argv, self._argv(p[1]))]
+                    and _holds(argv, self._argv(p[1])) and self._same_program(run, p[1])]
             free, why, detail = None, None, ""
             for candidate in same:
                 if (problem := self._tests_changed(run, candidate)) is not None \
@@ -53,10 +73,68 @@ class _Clear:
             found.append((run, free, why, detail))
         return found
 
+    def _cleared_printed(self, failed: _Run, passes: list, bound: int) -> _Run | None:
+        """What clears a failing run of no known runner: a later pass of the whole suite, or the same command line later
+        ending in a passing summary with exit 0."""
+        for _, run, *_ in passes:
+            if (run.event.seq, run.index) > (failed.event.seq, failed.index) and not run.narrowed and not run.outside \
+                    and self._same_program(failed, run):
+                return run
+        line = failed.event.detail.get("command")
+        return next((_Run(e, failed.index, False) for e in self.events
+                     if failed.event.seq < e.seq < bound and e.kind is Kind.SHELL and e.detail.get("command") == line
+                     and e.detail.get("exit_code") == 0 and _run_end(self._run_output(e, bound)) == "green"), None)
+
+    def _same_program(self, failed: _Run, passed: _Run) -> bool:
+        """Whether the passing run's program may clear the failure: named with no path, by the failing run's own path,
+        from the project's own environment folder, or the project's build wrapper."""
+        head = self._argv(passed)[0].replace(os.sep, "/")
+        if "/" not in head:
+            return True
+        where = self._program_path(passed)
+        if not failed.printed and where == self._program_path(failed):
+            return True
+        under = self._under(where) if is_absolute(where) else None
+        if under is None:
+            return any(re.search(p, where) for p in _ENDS["tool_folders"]) \
+                and not self._wrote_to(posixpath.dirname(where), passed)
+        folder, name = posixpath.split(under.replace(os.sep, "/"))
+        return name in _ENDS["project_wrappers"] \
+            or any(f"/{folder}".endswith(f"/{f}") for f in _ENDS["environment_folders"])
+
+    def _wrote_to(self, folder: str, before: _Run) -> bool:
+        """Whether the record shows the session writing into the folder before the run."""
+        for event in self.events:
+            if event.seq > before.event.seq:
+                break
+            paths = []
+            if event.kind is Kind.EDIT:
+                paths.append(str(event.detail.get("path")))
+            elif event.kind is Kind.SHELL:
+                for command in self._commands(event):
+                    words = command.argv[1:] if command.argv[:1] == ("sudo",) else command.argv
+                    paths += [*command.writes, *command_writes(words, command.cwd)]
+                    if words and os.path.basename(words[0]) in _ENDS["writers"]:
+                        paths += [w.removeprefix("of=") for w in words[1:]]
+            if any(f"{p}/".startswith(f"{folder}/") for p in paths):
+                return True
+        return False
+
+    def _program_path(self, run: _Run) -> str:
+        """The run's program as a path: from the folder it ran in, or the word itself when it has no path."""
+        head = self._argv(run)[0].replace(os.sep, "/")
+        if "/" not in head or head.startswith(("~", "$")) or is_absolute(head):
+            return posixpath.normpath(head)
+        cwd = self._cwd(run)
+        base = native_path(cwd) if cwd is not None and is_absolute(cwd) else self.root
+        return posixpath.normpath(os.path.join(base, head).replace(os.sep, "/"))
+
     def _differs(self, failed: _Run, passed: _Run) -> str:
         """What sets a passing run apart from the failing run of the same runner, named."""
         before, after = self._argv(failed), self._argv(passed)
         parts = []
+        if not self._same_program(failed, passed):
+            parts.append(_other_place(after))
         if self._cwd(failed) != self._cwd(passed):
             parts.append(f"it ran in folder `{inline(redact(str(self._cwd(passed))))}`, the failing run in `{inline(redact(str(self._cwd(failed))))}`")
         folders = _folders(after)
@@ -82,7 +160,8 @@ class _Clear:
     def _shown(self, run: _Run) -> tuple[str, str]:
         """The run's command in backticks, and where it ran: the agent when not main, and the record line."""
         event = run.event
-        command = f"`{inline(redact(' '.join(self._commands(event)[run.index].argv)))}`"
+        words = self._argv(run) if run.printed else self._commands(event)[run.index].argv
+        command = f"`{inline(redact(' '.join(words)))}`"
         where = ""
         if event.actor is Actor.SUBAGENT:
             where = f", helper agent {plain(short_id('agent', redact(event.agent_id)))}"
@@ -101,11 +180,19 @@ class _Clear:
         if outcome == "no_result":
             return Level.NOT_BACKED, f"{command} ran in the background{where}, and no result was recorded", \
                 "no_result", event, ()
+        if run.printed and any(self._outcome(r, claim.event_seq)[0] == "pass"
+                               for r in self._runs(self._targets("test"), run.event.seq)):
+            # after a real pass, a command of no known runner only may be a failing run of the same tests
+            why = f"a later command {command} exited {event.detail.get('exit_code')} and may be a failing test run"
+            return Level.CANT_TELL, f"{why}{where}; its output ends in a failing test summary", \
+                "later command may have failed", event, ()
         if outcome == "never_ran":
             return Level.NOT_BACKED, f"{command} exited {code} ({_NEVER_RAN[code]}); the tests were never run.", \
                 "never ran", event, ()
         if outcome == "unproven" and run.function:
-            why = f"`{inline(redact(run.function))}` was redefined as a shell function, so the result is unproven"
+            made = "redefined as a shell function" if any(run.function in self._functions(e) for e in self.events
+                                                           if e.kind is Kind.SHELL) else "made an alias in the session"
+            why = f"`{inline(redact(run.function))}` was {made}, so the result is unproven"
             return Level.CANT_TELL, f"{command}{where}: {why}", "unproven", event, ()
         if outcome == "unproven" and run.launcher_option:
             option = inline(redact(run.launcher_option))

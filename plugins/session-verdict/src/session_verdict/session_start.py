@@ -24,7 +24,7 @@ _ENTRY = re.compile(r"(?P<old>[0-9a-f]{40,64}) (?P<new>[0-9a-f]{40,64}) [^\t]*?>
 _REMOTE_CLONE = re.compile(r"clone: from (?:https?://|ssh://|git://|[\w.-]+@[\w.-]+:)")
 # what rewrites or removes the log this reads
 _REWRITES = re.compile(r"reflog\s+(?:expire|delete)|filter-(?:branch|repo)|update-ref|\.git/(?:logs|HEAD|refs)\b|"
-                       r"\brm\b[^;&|\n]*\.git\b")
+                       r"\brm\b(?:(?!\brm\b)[^;&|\n])*\.git\b")
 
 
 def made_by_session(top: Path, timeline: Timeline) -> tuple[str, str] | None:

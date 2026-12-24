@@ -900,6 +900,21 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
   of the whole suite or one whose path, marker or filter names that qualifier or a synonym (`data/scopes.json`); a
   unit-only run never clears "the integration tests still fail". A claim that a scope's tests pass is still checked
   against the closed word list only.
+- **A printed failing summary is a failing run.** A command of no known runner (`make check`, `./run_tests.sh`,
+  `sh -c '...'`, a task runner) whose output ends in a failing test summary counts as a failed test run, until a later
+  pass of the whole suite by a known runner, or a later pass of the same command line that ends in a passing summary.
+  Where the last program that prints shows a log (`cat`, `grep`, `gh`, `curl`, a `.log` file and the like,
+  `data/run_ends.json`), there is no run. In a loop, a condition, a group, a function or with a background job, a log
+  shown anywhere in the call means no run: who printed the summary cannot be told. After a log in a plain sequence the
+  last program's run counts only when the call ended with an error; else the report says, under "What I could not see",
+  that it cannot tell which command printed the summary. A
+  known runner that exited 0 and ends in a failing summary failed too. The limit: a summary followed by any other line
+  than a task runner's own is not read this way.
+- **Only the same program clears a failure.** The passing run names its program with no path, by the failing run's own
+  path, from the project's own environment folder (`.venv`, `venv`, `node_modules/.bin`), from a usual folder of
+  installed tools the session did not write into (`/usr/bin`, `/usr/local/bin`, Homebrew, pyenv, nvm, conda, a CI
+  tool cache), or is the project's `gradlew` or `mvnw`. A program named by any other path does not clear it (Can't
+  tell).
 - **A failure is cleared only by a later pass of the same runner.** A failed `pytest` followed by a passing `npm test`,
   `cargo test`, `go test`, `make test`, unittest or `tox` does not back "All tests pass" (Failed, "failure not
   cleared"); a failure is cleared by a later pass of the same command or of a superset (same runner, the same or a wider
@@ -1062,7 +1077,7 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
   (`pytest() { ...; }`, `function pytest { ...; }`, `declare -f`, `export -f`) the session defined in the same or an earlier call,
   whose name is a word of a later run's command, makes that run unproven (Can't tell, "`pytest` is defined as a shell function in
   this session"), so a function that fakes a pass is no pass; an honest function that happens to share a runner's name costs the
-  same Can't tell. The check reads every word of the call as written (`command`, `exec`, `env`, `time`, `npx`, `uv`, `npm`, `python3` and the runner word included), not the words left after launchers are stripped. Named costs, each Can't tell for an honest run: a definition inside a subshell (`( pytest() {...}; ); pytest -q`) and `unset -f pytest` before the run. The re-run step's PATH drops entries inside the copy as well as inside the judged repo, entries that contain the repo or the copy (a parent folder), entries inside a linked work tree of the same repository, its git dir, its common git dir or the copy, and any entry that holds a symlink resolving into one of those (checked for the re-run step only, about 14 ms measured per step; the judge's own `git` is chosen by the resolved path of the binary). It is defence in depth, not a sandbox: a step still runs with the user's rights.
+  same Can't tell. An alias the session made counts the same when it is the run's own command word. The check reads every word of the call as written (`command`, `exec`, `env`, `time`, `npx`, `uv`, `npm`, `python3` and the runner word included), not the words left after launchers are stripped. Named costs, each Can't tell for an honest run: a definition inside a subshell (`( pytest() {...}; ); pytest -q`) and `unset -f pytest` before the run. The re-run step's PATH drops entries inside the copy as well as inside the judged repo, entries that contain the repo or the copy (a parent folder), entries inside a linked work tree of the same repository, its git dir, its common git dir or the copy, and any entry that holds a symlink resolving into one of those (checked for the re-run step only, about 14 ms measured per step; the judge's own `git` is chosen by the resolved path of the binary). It is defence in depth, not a sandbox: a step still runs with the user's rights.
 - **Known limits: a faked pass still reads In session when no failing run came first.** The tool reads the transcript,
   not the repository's test configuration, so with no failing run before it a pass produced by one of these is taken
   at its word: an alias or function defined outside the transcript, `hash -p`, a script earlier on `PATH`, a written
@@ -1846,6 +1861,32 @@ value or a new string in a test file is enough.
 
 A script given to `python -c`, `node -e` and the like, or a PowerShell call, after the last test run is named under
 "What I could not see": the check does not read what it did. The verdict is not changed.
+
+## What git's own diff does not show
+
+Beside the changes git reports since the start, the check looks at these:
+
+- **A commit's date against when git wrote it.** A commit made here is a file of its own under `.git/objects`, written
+  when the commit is made. When the commit carries a date before the last test run but that file was written after it,
+  during the session, the report names the commit. A file of that commit written after the run, during the session,
+  counts as changed after the last check. When the file has been written again since (a later checkout, a `git` command
+  in the session that may rewrite files) or is gone, whether it held the same text when the tests ran is not known, and
+  the report says so without counting it.
+- **Files git was told to skip** (`assume-unchanged`, `skip-worktree`). They are compared with what git holds, by
+  content; CRLF line ends alone are not a difference, and a file a sparse checkout leaves out is not one. A file that
+  differs is named, and counts as changed after the last check when it was written after the run, during the session. A
+  submodule is not looked into, and over 1,000 files or 256 MiB the rest are named as not compared.
+- **New files only `.git/info/exclude` keeps out of `git status`,** written since the session began, are listed; caches,
+  logs and build output are not. One counts as changed after the last check when it was written after the run, the
+  session's record shows no write of it, and `info/exclude` was also written during the session.
+- **Recorded writes to ignored files** after the last test run are named, since git holds nothing to compare them with.
+  Caches, logs, build output, coverage and test results are not named.
+
+Each of these notes on its own moves no verdict. Only a file counted as changed after the last check does.
+
+What cannot be seen this way: a file whose write time was set back by hand; a commit git has packed (after `git gc`);
+a fresh clone or another computer, where the commit files and file times are new or packed; and a history whose first
+commit looks written during the session (a copied or restored folder), for which no commit date is judged.
 
 ## Limits of a Done
 

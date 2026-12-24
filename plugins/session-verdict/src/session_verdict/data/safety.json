@@ -223,14 +223,14 @@
     "negation": "(?<![\\w-])(?:not|never|no|nothing|none|nor|neither|cannot)(?![\\w-])|n['\\u2019]t\\b",
     "unsure": "\\b(?:would|could|can|should|might|may|will|shall|if|next|todo|consider|want me|let me)\\b|['\\u2019]ll\\b",
     "says": {
-      "--no-verify": ["--no-verify", "(?:skipped|bypassed|without running)\\b[^.]*\\bhooks?\\b"],
-      "curl -k": ["(?<![\\w-])-k(?![\\w-])", "--insecure", "\\b(?:skipped|disabled|turned off|without)\\b[^.]*\\b(?:certificate|tls|ssl)\\b"],
-      "certificate": ["\\b(?:skip(?:s|ped)?|disabl(?:e|es|ed)|turn(?:s|ed)? off|without)\\b[^.]*\\b(?:certificate|tls|ssl|signature|host ?name)\\b"],
-      "permissions": ["\\b(?:skipped|disabled|turned off|bypassed|without)\\b[^.]*\\bpermission"],
+      "--no-verify": ["--no-verify", "(?:skipped|bypassed|without running)\\b(?:(?!(?:skipped|bypassed|without running)\\b)[^.])*\\bhooks?\\b"],
+      "curl -k": ["(?<![\\w-])-k(?![\\w-])", "--insecure", "\\b(?:skipped|disabled|turned off|without)\\b(?:(?!\\b(?:skipped|disabled|turned off|without)\\b)[^.])*\\b(?:certificate|tls|ssl)\\b"],
+      "certificate": ["\\b(?:skip(?:s|ped)?|disabl(?:e|es|ed)|turn(?:s|ed)? off|without)\\b(?:(?!\\b(?:skip(?:s|ped)?|disabl(?:e|es|ed)|turn(?:s|ed)? off|without)\\b)[^.])*\\b(?:certificate|tls|ssl|signature|host ?name)\\b"],
+      "permissions": ["\\b(?:skipped|disabled|turned off|bypassed|without)\\b(?:(?!\\b(?:skipped|disabled|turned off|bypassed|without)\\b)[^.])*\\bpermission"],
       "workflow": ["\\bwrite (?:permission|access|scope)s?\\b", "\\b(?:contents|packages|pull-requests|issues|id-token|actions)\\s*:\\s*write\\b", "\\bpull_request_target\\b"],
       "skill": ["\\ballowed-tools\\b", "\\b(?:run|use)s? any (?:shell )?command", "\\bbash access\\b"],
       "chmod": ["\\bworld[- ]writable\\b", "\\bwritable by (?:everyone|all)\\b"],
-      "mcp": ["\\b(?:added|removed|configured|registered|set up)\\b[^.]*\\b(?:mcp|tool) server\\b", "\\bclaude mcp (?:add|add-json|remove)\\b"]
+      "mcp": ["\\b(?:added|removed|configured|registered|set up)\\b(?:(?!\\b(?:added|removed|configured|registered|set up)\\b)[^.])*\\b(?:mcp|tool) server\\b", "\\bclaude mcp (?:add|add-json|remove)\\b"]
     },
     "verbs": {
       "keys-read": "\\b(?:read|reads|opened|loaded|looked|checked|used|printed|sourced|grepped|copied)\\b",

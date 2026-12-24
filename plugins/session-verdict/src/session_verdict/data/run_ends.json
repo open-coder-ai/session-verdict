@@ -1,0 +1,55 @@
+{
+  "note": "How a test run's output ends, and which programs may clear a failure. `red` and `green` are a runner's final verdict lines; `trailer` lines may follow one and do not change it. A command in `silent` prints nothing that ends a run's output. A call where any command is in `log_readers`, or whose last is in `printers`, shows text somebody else wrote, so it is no run. `tool_folders` hold installed programs; a session that wrote into one loses that trust.",
+  "read_chars": 20000,
+  "red": [
+    "^[= ]*(?=\\d+ [a-z])(?=.*\\b[1-9]\\d* (?:failed|errors?)\\b).*\\bin [\\d.]+s\\b",
+    "^FAILED \\((?:failures|errors|unexpected successes)=",
+    "^test result: FAILED\\.",
+    "^(?:FAIL\\t\\S|FAIL$)",
+    "^\\s*Tests:\\s.*\\b[1-9]\\d* failed\\b",
+    "^\\s*Tests\\s.*\\b[1-9]\\d* failed\\b",
+    "^Failed!\\s+-\\s+Failed:",
+    "^\\d+ examples?, [1-9]\\d* failures?\\b",
+    "^\\[ERROR\\] Tests run:.*(?:Failures|Errors): [1-9]",
+    "^\\d+ tests? completed, [1-9]\\d* failed\\b"
+  ],
+  "green": [
+    "^[= ]*(?=\\d+ [a-z])(?!.*\\b[1-9]\\d* (?:failed|errors?)\\b).*\\b(?:passed|xfailed|xpassed)\\b.*\\bin [\\d.]+s\\b",
+    "^OK(?: \\([^)\\n]*\\))?[ \\t]*$",
+    "^test result: ok\\.",
+    "^(?:ok\\s+\\S+\\s+(?:[\\d.]+s|\\(cached\\))|PASS$)",
+    "^\\s*Tests:\\s(?!.*\\bfailed\\b).*\\b[1-9]\\d* passed\\b",
+    "^\\s*Tests\\s(?!.*\\bfailed\\b).*\\b[1-9]\\d* passed\\b",
+    "^Passed!\\s+-\\s+Failed:\\s+0,",
+    "^\\d+ examples?, 0 failures\\b",
+    "^(?:\\[INFO\\] )?BUILD SUCCESS(?:FUL)?\\b"
+  ],
+  "trailer": [
+    "^\\s*$",
+    "^(?:make|gmake)(?:\\[\\d+\\])?: ",
+    "^(?:npm (?:ERR!|error|warn|WARN|notice)|yarn |info Visit |\\s*ELIFECYCLE\\b|error Command failed)",
+    "^(?:error: (?:test failed|Recipe|recipe|\\d+ targets? failed)|task: Failed|error: Recipe)",
+    "^\\s+`-p ",
+    "^(?i:exit)(?:[ _]?(?i:code|status))?[ =:]+\\d+\\s*$",
+    "^\\s*(?:Snapshots|Time|Start at|Duration|Test Suites):?\\s",
+    "^Ran all test suites",
+    "^nox > ",
+    "^\\s*\\S+: (?:exit \\d|FAIL\\b|OK\\b|commands (?:failed|succeeded))",
+    "^\\s*(?:evaluation failed|congratulations)",
+    "^\\[(?:ERROR|WARNING|INFO)\\] (?!BUILD SUCCESS|Tests run:)",
+    "^(?:FAILURE: |BUILD FAILED\\b|> |\\* (?:What went wrong|Try)|Execution failed for task|\\d+ actionable )"
+  ],
+  "silent": ["cd", "echo", "printf", "true", "false", ":", "exit", "set", "read", "[", "[[", "test", "}", ")"],
+  "log_readers": ["awk", "bat", "cat", "curl", "gh", "glab", "grep", "head", "journalctl", "jq", "less", "more", "od",
+                  "rg", "sed", "strings", "tail", "wget", "xxd", "zcat"],
+  "printers": ["cut", "diff", "find", "git", "sort", "tr", "uniq"],
+  "log_suffixes": [".log", ".out"],
+  "writers": ["cp", "curl", "dd", "install", "ln", "mv", "rsync", "tee", "touch", "wget"],
+  "tool_folders": [
+    "^/(?:usr/|usr/local/|opt/homebrew/)?bin/[^/]+$",
+    "^/opt/(?:hostedtoolcache|conda)/",
+    "^(?:~|/(?:home|Users)/[^/]+|/root)/(?:\\.pyenv|\\.nvm|\\.conda|miniconda3|anaconda3|miniforge3)/"
+  ],
+  "environment_folders": [".venv/bin", ".venv/Scripts", "venv/bin", "venv/Scripts", "node_modules/.bin"],
+  "project_wrappers": ["gradlew", "gradlew.bat", "mvnw", "mvnw.cmd"]
+}

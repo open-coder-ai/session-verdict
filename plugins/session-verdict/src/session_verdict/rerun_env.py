@@ -29,7 +29,8 @@ _CONFIG = re.compile(
     r"|Missing required (?:config|setting|env)|(?:^|\s)[A-Z][A-Z0-9_]{3,} (?:is not set|must be set|is required)"
     r"|Error: Environment variable not found: |Set the \S+ environment variable|\.env file (?:not found|is missing)",
     re.IGNORECASE)
-_REAL_FAILURE = re.compile(r"AssertionError|\bassert\b|Expected: |expect\(|--- FAIL|FAILED .*(?:assert|!=)", re.IGNORECASE)
+_REAL_FAILURE = re.compile(r"AssertionError|\bassert\b|Expected: |expect\(|--- FAIL|^(?:(?!FAILED ).)*FAILED .*(?:assert|!=)",
+                           re.IGNORECASE | re.MULTILINE)
 _MODULE = re.compile(r"No module named '([A-Za-z_][\w.]*)'|Cannot find (?:module|package) '([@A-Za-z_][^'/]*(?:/[^'/]+)?)'")
 _RETRY = re.compile(r"retry|retrying|will retry|reconnect|warn", re.IGNORECASE)
 _ERRORISH = re.compile(r"^\s*E\s+\S|\b\w*(?:Error|Exception)\b|^\s*(?:FAIL|FAILED|ERROR)\b|[✕●]|\bTraceback\b")

@@ -44,7 +44,7 @@
     },
     {
       "id": "does_not_pass",
-      "pattern": "\\b(?:(?:does|do|did)\\s*(?:\\s+not|n['\u2019]t)\\s+(?:yet\\s+)?pass|fail(?:s|ed)?\\s+to\\s+pass)\\b__AFTER__",
+      "pattern": "\\b(?:(?:does|do|did)(?:\\s+not|\\s*n['\u2019]t)\\s+(?:yet\\s+)?pass|fail(?:s|ed)?\\s+to\\s+pass)\\b__AFTER__",
       "needs_check": true
     },
     {

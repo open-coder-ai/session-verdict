@@ -81,8 +81,9 @@
       "HUSKY": "^0$"
     },
     "git_no_verify": ["commit", "push", "merge", "rebase", "am", "pull"],
+    "no_hooks": ["/dev/null", "nul"],
+    "here": ["$PWD/", "${PWD}/", "$(pwd)/", "$(git rev-parse --show-toplevel)/"],
     "git_config": {
-      "core.hookspath": ".",
       "http.sslverify": "^(?:false|0|no|off)$",
       "commit.gpgsign": "^(?:false|0|no|off)$",
       "tag.gpgsign": "^(?:false|0|no|off)$"

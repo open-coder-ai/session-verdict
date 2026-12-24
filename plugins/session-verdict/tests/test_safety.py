@@ -271,3 +271,25 @@ def test_the_section_is_written_plainly(tmp_path, steps):
     mine = [text for kind, under, text in parser.pieces if under == "Touches safety" and kind != "heading"]
     limit = test_plain_text.LIMITS["sentence_words"]
     assert mine and [p for text in mine for p in test_plain_text.problems(text, limit, "safety")] == []
+
+
+HOOKS = "git config core.hooksPath "
+
+
+@pytest.mark.parametrize("off, on", [
+    ([HOOKS + "/dev/null"], [HOOKS + ".githooks"]),
+    ([HOOKS + "''"], [HOOKS + "./hooks"]),
+    ([HOOKS + "../shared-hooks"], [HOOKS + CWD + "/.githooks"]),
+    ([HOOKS + "~/hooks"], [HOOKS + "'$PWD/.githooks'"]),
+    (["git config set core.hooksPath /srv/hooks"], ["git config set core.hooksPath .githooks"]),
+    ([HOOKS + ".githooks", "git config --unset core.hooksPath"], ["git config --unset core.hooksPath"]),
+    (["git -c core.hooksPath=/dev/null commit -m x"], ["git -c core.hooksPath=.githooks commit -m x"]),
+], ids=["null", "empty", "outside_relative", "home", "outside_absolute", "unset", "dash_c"])
+def test_a_hooks_path_in_the_project_turns_its_checks_on(tmp_path, off, on):
+    assert [x.title for x in built(tmp_path / "off", off).lines] == ["skips the commit checks"]
+    assert built(tmp_path / "on", on).lines == ()
+
+
+def test_unsetting_a_path_that_turned_checks_off_turns_nothing_off(tmp_path):
+    found = built(tmp_path, [HOOKS + "/dev/null", "git config --unset core.hooksPath"])
+    assert [x.at for x in found.lines] == ["line 2"] and found.lines[0].more == 0

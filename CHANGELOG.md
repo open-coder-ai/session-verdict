@@ -1,5 +1,11 @@
 # Changes
 
+## 0.2.89
+
+- "Touches safety" no longer says the commit checks are skipped when `core.hooksPath` points at a folder inside the
+  project. It says so for `/dev/null`, an empty value, a folder outside the project, and an unset after the session had
+  pointed it at its own folder.
+
 ## 0.2.88
 
 - A session where the agent ran `git --version` (or `git` with no command) can be checked again; since 0.2.82 the check

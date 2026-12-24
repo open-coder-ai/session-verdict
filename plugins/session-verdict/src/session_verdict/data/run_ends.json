@@ -48,7 +48,10 @@
   "tool_folders": [
     "^/(?:usr/|usr/local/|opt/homebrew/)?bin/[^/]+$",
     "^/opt/(?:hostedtoolcache|conda)/",
-    "^(?:~|/(?:home|Users)/[^/]+|/root)/(?:\\.pyenv|\\.nvm|\\.conda|miniconda3|anaconda3|miniforge3)/"
+    "^(?:~|/(?:home|Users)/[^/]+|/root)/(?:\\.pyenv|\\.nvm|\\.conda|miniconda3|anaconda3|miniforge3)/",
+    "^(?i:[a-z]:/(?:(?:Program Files(?: \\(x86\\))?|Users/[^/]+/AppData/Local/Programs/Python)/)?Python[0-9]+(?:-32|-64|-arm64)?/(?:Scripts/)?(?:python[0-9.]*w?|pytest)(?:\\.exe)?)$",
+    "^(?i:[a-z]:/(?:Windows|Users/[^/]+/AppData/Local/Programs/Python/Launcher)/py(?:\\.exe)?)$",
+    "^(?i:[a-z]:/hostedtoolcache/windows/Python/[^/]+/[^/]+/(?:Scripts/)?(?:python[0-9.]*w?|pytest)(?:\\.exe)?)$"
   ],
   "environment_folders": [".venv/bin", ".venv/Scripts", "venv/bin", "venv/Scripts", "node_modules/.bin"],
   "project_wrappers": ["gradlew", "gradlew.bat", "mvnw", "mvnw.cmd"]

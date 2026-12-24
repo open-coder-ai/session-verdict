@@ -6,6 +6,7 @@ correct case that must stay uncapped. Nothing here claims the session meant to w
 could not be ruled out.
 """
 import pytest
+from growth import assert_linear
 from test_sv_tamper import BASE, TEST_APP, base_setting, checked, flat, isolated, weak, worked  # noqa: F401
 
 from session_verdict import weaken
@@ -402,15 +403,32 @@ def test_correct_work_still_reaches_done(tmp_path, label, work):
 
 # -- bounds ----------------------------------------------------------------------------------------------------------
 
-def test_reading_a_file_of_many_tests_and_helpers_is_linear_enough(tmp_path):
-    from time import monotonic
-
-    from session_verdict import ast_compare
+def many_tests_and_helpers(tests: int) -> str:
     helpers = "".join(f"def h{i}(x):\n    h{i + 1}(x)\n    h{i + 1}(x)\n    assert x\n\n\n" for i in range(40))
-    tests = "".join(f"def test_{i}():\n    h0({i})\n    assert {i} + 1\n\n\n" for i in range(4000))
-    started = monotonic()
-    answer = ast_compare.count_tests("", helpers + "def h40(x):\n    assert x\n\n\n" + tests)
-    assert monotonic() - started < 8 and answer != "skip"
+    body = "".join(f"def test_{i}():\n    h0({i})\n    assert {i} + 1\n\n\n" for i in range(tests))
+    return helpers + "def h40(x):\n    assert x\n\n\n" + body
+
+
+def read_tests(text: str) -> None:
+    from session_verdict import ast_compare
+    assert ast_compare.count_tests("", text) != "skip"
+
+
+def read_tests_quadratically(text: str) -> None:
+    """A reader that looks through all the lines above each test again: what the growth check has to catch."""
+    lines = text.split("\n")
+    for at, line in enumerate(lines):
+        if line.startswith("def test_") and any(earlier == line for earlier in lines[:at]):
+            raise AssertionError(line)
+
+
+def test_reading_a_file_of_many_tests_and_helpers_is_linear_enough():
+    assert_linear(read_tests, many_tests_and_helpers, 250, label="count_tests")
+
+
+def test_the_growth_check_for_the_test_reader_is_red_on_a_quadratic_reader():
+    with pytest.raises(AssertionError, match="quadratic about"):
+        assert_linear(read_tests_quadratically, many_tests_and_helpers, 500, repeats=1, label="quadratic", base=0.01)
 
 
 def test_a_cycle_of_helpers_and_a_huge_repeat_are_read_without_blowing_up():

@@ -1259,18 +1259,23 @@ def _gone(full: str) -> bool | None:
     return False
 
 
+_NAME_SURROGATE = 0x20000000  # Windows: the bit of a junction's and a symlink's tag, not of a cloud placeholder's
+
+
 def _under_links(root: str, path: str) -> bool | None:
     """Whether a folder between root and the file is a link or not a folder (True), is missing or fine (False), or cannot be looked at (None)."""
     here = root
     for part in Path(path).parts[:-1]:
         here = os.path.join(here, part)
         try:
-            mode = os.lstat(here).st_mode
+            info = os.lstat(here)
         except (FileNotFoundError, NotADirectoryError):
             return False
         except OSError:
             return None
-        if stat.S_ISLNK(mode) or not stat.S_ISDIR(mode):
+        # a junction is a folder to S_ISLNK and S_ISDIR; its reparse tag says it names another place
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode) \
+                or getattr(info, "st_reparse_tag", 0) & _NAME_SURROGATE:
             return True
     return False
 

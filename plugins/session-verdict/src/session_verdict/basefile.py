@@ -57,6 +57,7 @@ _SOURCE = re.compile(r"[a-z_]{1,32}")
 _HEX40 = re.compile(r"[0-9a-f]{40}")
 _KEY = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
+_HEAD_COMMIT = "HEAD^{commit}"
 # the only texts a `note` can hold; none carries text from git or from the repo, except a vetted config key
 NOTE_NOT_REPO = "the folder is not inside a git project"
 NOTE_NO_COMMITS = "the project has no commits yet"
@@ -326,14 +327,22 @@ def _repo_entry(cwd: Path, clock: _Clock) -> tuple[dict | None, str | None]:
     try:
         gitrepo._TIMEOUT = clock.left()
         require_git(cwd)
-        if run("rev-parse", "--is-inside-work-tree", check=False).strip() != "true":
+        # one rev-parse for what took five calls: a git that is slow to start then still ends inside the deadline
+        lines = run("rev-parse", "--is-inside-work-tree", "--path-format=absolute", "--show-toplevel",
+                    "--git-common-dir", _HEAD_COMMIT, "--abbrev-ref", "HEAD", check=False).split("\n")[:-1]
+        if lines[:1] != ["true"]:
             return None, NOTE_NOT_REPO
-        top = run("rev-parse", "--show-toplevel").rstrip("\n")
-        common = run("rev-parse", "--path-format=absolute", "--git-common-dir").rstrip("\n")
-        head = run("rev-parse", "--verify", "-q", "HEAD^{commit}", check=False).strip()
+        if lines[-1] == _HEAD_COMMIT:  # git prints back the revision it cannot resolve, and nothing after it
+            return None, NOTE_NO_COMMITS
+        if len(lines) < 5:
+            return None, NOTE_GIT_FAILED
+        top, common, head, branch = lines[1], lines[2], lines[-2], lines[-1]
+        if len(lines) > 5:  # a folder name with a line break in it: the two paths are asked for one at a time
+            top = run("rev-parse", "--show-toplevel").rstrip("\n")
+            common = run("rev-parse", "--path-format=absolute", "--git-common-dir").rstrip("\n")
         if not _HEX40.fullmatch(head):
-            return None, NOTE_GIT_FAILED if head else NOTE_NO_COMMITS
-        branch = run("symbolic-ref", "-q", "--short", "HEAD", check=False).strip() or None
+            return None, NOTE_GIT_FAILED
+        branch = None if branch == "HEAD" else branch  # detached
         count = run("rev-list", "-g", "--count", "HEAD", check=False).strip()
         dirty = bool(run("status", "--porcelain", "--ignore-submodules=all").strip())
     except _Late:

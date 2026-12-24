@@ -1,5 +1,14 @@
 # Changes
 
+## 0.2.91
+
+- The record made when a session starts asks git four times where it asked eight, so a slow git is more likely to
+  finish inside the five seconds.
+- On Windows, a pass from a Python installed for the system or the user, named by its full path, clears a failure like
+  one from any other usual tool folder.
+- On Windows, a file marked `assume-unchanged` or `skip-worktree` below a junction is named as not compared, where the
+  file the junction led to was compared.
+
 ## 0.2.90
 
 - A test run started by `make`, a script, `sh -c` or a task runner now counts as failed when its output ends in a

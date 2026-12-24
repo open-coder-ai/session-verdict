@@ -32,6 +32,12 @@ from .text import inline, plain, redact, short_id
 _NO_LATER_CHANGE = "no later change recorded"
 
 
+def _one_spelling(path: str) -> str:
+    """A drive path (Windows) in one form, so a write is seen whatever its slashes and case; any other path as it is."""
+    native = native_path(path).replace("\\", "/")
+    return native.casefold() if native[1:2] == ":" else path
+
+
 class _Clear:
     def _clearing(self, runs: list[_Run], bound: int) -> list[tuple[_Run, _Run | None, str | None, str]]:
         """Each failed run with the first later pass of the same command, and why none (tests, background, command, runner)."""
@@ -116,7 +122,7 @@ class _Clear:
                     paths += [*command.writes, *command_writes(words, command.cwd)]
                     if words and os.path.basename(words[0]) in _ENDS["writers"]:
                         paths += [w.removeprefix("of=") for w in words[1:]]
-            if any(f"{p}/".startswith(f"{folder}/") for p in paths):
+            if any(f"{_one_spelling(p)}/".startswith(f"{_one_spelling(folder)}/") for p in paths):
                 return True
         return False
 
@@ -124,7 +130,8 @@ class _Clear:
         """The run's program as a path: from the folder it ran in, or the word itself when it has no path."""
         head = self._argv(run)[0].replace(os.sep, "/")
         if "/" not in head or head.startswith(("~", "$")) or is_absolute(head):
-            return posixpath.normpath(head)
+            # Git Bash's `/c/x` and `C:/x` name one place on Windows
+            return posixpath.normpath(native_path(head).replace("\\", "/"))
         cwd = self._cwd(run)
         base = native_path(cwd) if cwd is not None and is_absolute(cwd) else self.root
         return posixpath.normpath(os.path.join(base, head).replace(os.sep, "/"))

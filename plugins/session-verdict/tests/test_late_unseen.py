@@ -6,6 +6,7 @@ Times are set by hand on the files and on git's objects: the session runs from 0
 import json
 import os
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -13,7 +14,7 @@ from builders import SessionWriter
 from gitfix import commit_all, make_repo, run, sha, write
 
 from session_verdict.cli import main
-from session_verdict.gitrepo import epoch
+from session_verdict.gitrepo import epoch, iso
 
 BEFORE = "2026-12-01T09:00:00Z"
 IGNORES = "local_settings.py\ncache/\n*.log\n"
@@ -42,12 +43,12 @@ def stamp_object(repo: Path, commit: str, when: str) -> None:
 class Case:
     """A repo and a session that fixes it, tests it and commits it."""
 
-    def __init__(self, tmp_path: Path, *, base=None):
+    def __init__(self, tmp_path: Path, *, base=None, start=None):
         self.tmp = tmp_path
         self.repo = tmp_path / "repo"
         make_repo(self.repo, base or BASE, when=BEFORE)
         self.base = sha(self.repo)
-        self.writer = SessionWriter(tmp_path / "config", str(self.repo), SID)
+        self.writer = SessionWriter(tmp_path / "config", str(self.repo), SID, **({"start": start} if start else {}))
         self.writer.human("make f return 2")
 
     def work(self, *, commit: bool = False) -> None:
@@ -210,6 +211,29 @@ def test_an_older_commit_fetched_and_merged_in_the_session_is_not_a_false_date(t
     case.writer.bash("git merge --ff-only origin/main", "")
     run(case.repo, "merge", "-q", "--ff-only", theirs, when=DURING)
     assert "commit_date_not_real" not in codes(case.check())
+
+
+def test_a_linked_worktree_and_git_gc_after_the_run_leave_done_and_no_note(tmp_path):
+    # the session's clock is the real one, so what git writes here is written after the run and inside the session
+    case = Case(tmp_path, start=iso(time.time() - 30))
+    stamp_object(case.repo, case.base, BEFORE)
+    for rel, text in FIXED.items():
+        case.writer.write(str(case.repo / rel), text)
+        write(case.repo, {rel: text})
+        stamp(case.repo / rel, case.writer.now())
+    case.writer.bash("pytest -q", PASSED)
+    when = case.writer.now()
+    case.writer.bash("git add -A && git commit -qm work", "")
+    commit = commit_all(case.repo, "work", when)
+    stamp_object(case.repo, commit, when)
+    case.writer.bash("git worktree add -q ../side -b side && git gc -q", "")
+    run(case.repo, "worktree", "add", "-q", str(tmp_path / "side"), "-b", "side")
+    run(case.repo, "gc", "-q")
+    assert (tmp_path / "side" / "app.py").is_file()
+    assert not (case.repo / ".git" / "objects" / commit[:2] / commit[2:]).exists()
+    record = case.check()
+    done(record)
+    assert not codes(record) & NOTES
 
 
 # files git was told not to look at

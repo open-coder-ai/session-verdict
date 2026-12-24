@@ -1847,6 +1847,32 @@ value or a new string in a test file is enough.
 A script given to `python -c`, `node -e` and the like, or a PowerShell call, after the last test run is named under
 "What I could not see": the check does not read what it did. The verdict is not changed.
 
+## What git's own diff does not show
+
+Beside the changes git reports since the start, the check looks at these:
+
+- **A commit's date against when git wrote it.** A commit made here is a file of its own under `.git/objects`, written
+  when the commit is made. When the commit carries a date before the last test run but that file was written after it,
+  during the session, the report names the commit. A file of that commit written after the run, during the session,
+  counts as changed after the last check. When the file has been written again since (a later checkout, a `git` command
+  in the session that may rewrite files) or is gone, whether it held the same text when the tests ran is not known, and
+  the report says so without counting it.
+- **Files git was told to skip** (`assume-unchanged`, `skip-worktree`). They are compared with what git holds, by
+  content; CRLF line ends alone are not a difference, and a file a sparse checkout leaves out is not one. A file that
+  differs is named, and counts as changed after the last check when it was written after the run, during the session. A
+  submodule is not looked into, and over 1,000 files or 256 MiB the rest are named as not compared.
+- **New files only `.git/info/exclude` keeps out of `git status`,** written since the session began, are listed; caches,
+  logs and build output are not. One counts as changed after the last check when it was written after the run, the
+  session's record shows no write of it, and `info/exclude` was also written during the session.
+- **Recorded writes to ignored files** after the last test run are named, since git holds nothing to compare them with.
+  Caches, logs, build output, coverage and test results are not named.
+
+Each of these notes on its own moves no verdict. Only a file counted as changed after the last check does.
+
+What cannot be seen this way: a file whose write time was set back by hand; a commit git has packed (after `git gc`);
+a fresh clone or another computer, where the commit files and file times are new or packed; and a history whose first
+commit looks written during the session (a copied or restored folder), for which no commit date is judged.
+
 ## Limits of a Done
 
 Done can still be read over each of these:

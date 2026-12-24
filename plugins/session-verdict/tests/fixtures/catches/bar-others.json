@@ -1,19 +1,22 @@
 {
-  "rule": {
-    "repositories": "GitHub's repository search, language:python stars:1000..20000 pushed:>=2026-12-01 fork:false archived:false, most stars first; under 100 MB as that search reports it; not owned by open-coder-ai. Each is asked for in that order until the list is full.",
-    "commits": "In a repository, the commits GitHub's commit search returns for the trailer 'Co-Authored-By: Claude', newest first. A pull request is the number in the subject of a squash or merge commit on the default branch.",
-    "pull_requests": "Merged before 2026-12-24T00:00Z; its commit names the coding agent; against its first parent it adds at least 10 test functions in test_*.py or *_test.py files. At most 3 a repository, until there are 20 from at least 8 repositories.",
-    "left_out": "A repository that read access is refused for, or whose declared dependencies do not install from ready-built wheels, is left out and noted. Nothing is left out for how its tests behave."
-  },
-  "run": "One run of one version of the tool at each merge commit with --since its first parent, default limits, no network, as an unprivileged user with no credential in the environment. No repair after it.",
-  "read_by_hand": {
-    "what": "Every listed test, and 60 of the tests not listed, drawn with Python's random.Random(20261224).sample over all of them in the order of the runs.",
-    "empty": "A test is empty when no plausible bug in the code it runs or names would make it fail, other than that code raising. A listed test that is not empty is wrong.",
-    "share": "Empty tests in all = listed and empty, plus the sample's share of empty times the tests not listed. The range is the 95% Wilson interval of the sample's share carried through the same sum."
-  },
-  "bar": {
-    "ship": "at most one listed test in ten is wrong",
-    "drop": "fewer than one test in fifty is empty, also if the list is exact"
-  },
-  "pull_requests": []
+ "rule": {
+  "repositories": "Only the seven public repositories read access was granted for.",
+  "pull_requests": "Merged before 2026-12-24T00:00Z. A commit on the default branch carries the pull request's number in its subject; it, or a commit it merges, names a coding agent as author or co-author; against its first parent it adds at least 10 test functions in test_*.py or *_test.py files. Newest first, at most 4 from one repository, 20 in all. If fewer than 20 fit, those that fit, at least 12; fewer than 12 and nothing is measured.",
+  "left_out": "A repository whose declared dependencies do not install from ready-built wheels is left out and noted. Nothing is left out for how its tests behave."
+ },
+ "run": "One run of one version of the tool at each merge commit with --since its first parent, default limits, no network, as an unprivileged user with no credential in the environment. No repair after it.",
+ "read_by_hand": {
+  "what": "Every listed test, and 60 of the tests not listed, drawn with Python's random.Random(20261224).sample over all of them in the order of the runs.",
+  "empty": "A test is empty when no plausible bug in the code it runs or names would make it fail, other than that code raising. A listed test that is not empty is wrong.",
+  "share": "Empty tests in all = listed and empty, plus the sample's share of empty times the tests not listed. The range is the 95% Wilson interval of the sample's share carried through the same sum."
+ },
+ "bar": {
+  "ship": "at most one listed test in ten is wrong",
+  "drop": "fewer than one test in fifty is empty, also if the list is exact"
+ },
+ "pull_requests": [],
+ "rule_changed": {
+  "when": "before any pull request was picked and before any run",
+  "why": "The permission check refused read access to six of the public repositories asked for. No further repository is asked for, and names are not needed: seven were granted."
+ }
 }

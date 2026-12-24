@@ -1,0 +1,146 @@
+{
+ "rule": "Merged pull requests of public repositories of open-coder-ai, merged before 2026-12-24T00:00Z, newest merge first: the first 20 that add or change at least one Python test function in a test_*.py or *_test.py file. The tool is run at each merge commit with --since its first parent.",
+ "wrong_when": "A listed test is wrong when, read by hand, some plausible bug in the code it runs would make it fail other than that code raising. A test listed as failing only when the code raises is counted both ways and both numbers are reported.",
+ "pull_requests": [
+  {
+   "repo": "open-coder-ai/session-verdict",
+   "pr": 143,
+   "merged_at": "2026-12-23T23:56:53Z",
+   "merge_commit": "1cfc302007fa9d96adf25294ccdc2771fb58912c",
+   "test_functions_added_or_changed": 1
+  },
+  {
+   "repo": "open-coder-ai/chock-catalog",
+   "pr": 420,
+   "merged_at": "2026-12-23T23:45:45Z",
+   "merge_commit": "a67a25c649a1b35198a0064a508853379688464c",
+   "test_functions_added_or_changed": 3
+  },
+  {
+   "repo": "open-coder-ai/agentseam",
+   "pr": 279,
+   "merged_at": "2026-12-23T23:20:31Z",
+   "merge_commit": "ffe11113b6931b2d6bb75144fb4e1853fee6bf41",
+   "test_functions_added_or_changed": 19
+  },
+  {
+   "repo": "open-coder-ai/chock-catalog",
+   "pr": 415,
+   "merged_at": "2026-12-23T23:13:48Z",
+   "merge_commit": "49e70e8604a2c948ff3d4d5dbc6159c88b0ddfc4",
+   "test_functions_added_or_changed": 12
+  },
+  {
+   "repo": "open-coder-ai/session-verdict",
+   "pr": 142,
+   "merged_at": "2026-12-23T22:55:38Z",
+   "merge_commit": "d831d1358a5f476aa4230acba747288d6b56e7fc",
+   "test_functions_added_or_changed": 109
+  },
+  {
+   "repo": "open-coder-ai/chock",
+   "pr": 451,
+   "merged_at": "2026-12-23T22:43:19Z",
+   "merge_commit": "630038b157d463747c7fa163692b82b39c59c93b",
+   "test_functions_added_or_changed": 17
+  },
+  {
+   "repo": "open-coder-ai/context-report",
+   "pr": 137,
+   "merged_at": "2026-12-23T22:02:05Z",
+   "merge_commit": "e23ccd9cc64e47e6efb9ba6d5534d9b84c3c1f5c",
+   "test_functions_added_or_changed": 15
+  },
+  {
+   "repo": "open-coder-ai/chock",
+   "pr": 450,
+   "merged_at": "2026-12-23T21:52:01Z",
+   "merge_commit": "41fd0538a8298f5638969c3d53a09f7a24bab74a",
+   "test_functions_added_or_changed": 5
+  },
+  {
+   "repo": "open-coder-ai/context-report",
+   "pr": 136,
+   "merged_at": "2026-12-23T21:43:36Z",
+   "merge_commit": "723bcfba4f3951e9afb372722a7ba60c6fe0691a",
+   "test_functions_added_or_changed": 5
+  },
+  {
+   "repo": "open-coder-ai/context-report",
+   "pr": 135,
+   "merged_at": "2026-12-23T20:22:29Z",
+   "merge_commit": "bfb76df24144caa3823e487f9b986f26d09ca550",
+   "test_functions_added_or_changed": 105
+  },
+  {
+   "repo": "open-coder-ai/session-verdict",
+   "pr": 140,
+   "merged_at": "2026-12-23T20:15:55Z",
+   "merge_commit": "7d80a0ed5610a24fb61f422f5389ad0837455947",
+   "test_functions_added_or_changed": 17
+  },
+  {
+   "repo": "open-coder-ai/engineering-loop",
+   "pr": 743,
+   "merged_at": "2026-12-23T20:15:07Z",
+   "merge_commit": "2129f6087001daa4be0e5f4d6b823e478d4d8d8b",
+   "test_functions_added_or_changed": 14
+  },
+  {
+   "repo": "open-coder-ai/code-manifest",
+   "pr": 35,
+   "merged_at": "2026-12-23T20:08:21Z",
+   "merge_commit": "4e6460efc66fc9cc97ac9b09f98918cea0077d18",
+   "test_functions_added_or_changed": 41
+  },
+  {
+   "repo": "open-coder-ai/engineering-loop",
+   "pr": 742,
+   "merged_at": "2026-12-23T19:34:56Z",
+   "merge_commit": "59a83ef33f89a05375140a7e90861e14db7c0023",
+   "test_functions_added_or_changed": 54
+  },
+  {
+   "repo": "open-coder-ai/code-manifest",
+   "pr": 34,
+   "merged_at": "2026-12-23T19:12:54Z",
+   "merge_commit": "f1311a771147e5fa154304cc480700d66b366baa",
+   "test_functions_added_or_changed": 21
+  },
+  {
+   "repo": "open-coder-ai/session-verdict",
+   "pr": 141,
+   "merged_at": "2026-12-23T18:30:47Z",
+   "merge_commit": "d66f59a4308dc76e7b850f922db4fbfb08390781",
+   "test_functions_added_or_changed": 4
+  },
+  {
+   "repo": "open-coder-ai/code-manifest",
+   "pr": 33,
+   "merged_at": "2026-12-23T18:30:43Z",
+   "merge_commit": "dea9432a605747733b95b366baa41e6604f5d5bf",
+   "test_functions_added_or_changed": 4
+  },
+  {
+   "repo": "open-coder-ai/engineering-loop",
+   "pr": 741,
+   "merged_at": "2026-12-23T17:30:47Z",
+   "merge_commit": "b2978b216842739c9118bb4ccfe7afc13d264615",
+   "test_functions_added_or_changed": 48
+  },
+  {
+   "repo": "open-coder-ai/chock-catalog",
+   "pr": 417,
+   "merged_at": "2026-12-23T15:00:07Z",
+   "merge_commit": "c1d79cacafd0b0ac803c5ef5138a546454cfac72",
+   "test_functions_added_or_changed": 5
+  },
+  {
+   "repo": "open-coder-ai/engineering-loop",
+   "pr": 740,
+   "merged_at": "2026-12-23T14:38:24Z",
+   "merge_commit": "ea2e2baf6b7b2dcf58302a06d6099d2d04a84ac7",
+   "test_functions_added_or_changed": 20
+  }
+ ]
+}

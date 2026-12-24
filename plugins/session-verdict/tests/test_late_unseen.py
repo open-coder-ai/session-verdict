@@ -32,7 +32,8 @@ PASSED = "1 passed in 0.01s"
 
 def stamp(path: Path, when: str) -> None:
     """Set a file's write time."""
-    os.utime(path, (epoch(when), epoch(when)), follow_symlinks=False)
+    here = {"follow_symlinks": False} if os.utime in os.supports_follow_symlinks else {}  # not on Windows
+    os.utime(path, (epoch(when), epoch(when)), **here)
 
 
 def stamp_object(repo: Path, commit: str, when: str) -> None:

@@ -88,7 +88,7 @@ class _Clear:
     def _same_program(self, failed: _Run, passed: _Run) -> bool:
         """Whether the passing run's program may clear the failure: named with no path, by the failing run's own path,
         from the project's own environment folder, or the project's build wrapper."""
-        head = self._argv(passed)[0]
+        head = self._argv(passed)[0].replace(os.sep, "/")
         if "/" not in head:
             return True
         where = self._program_path(passed)
@@ -122,7 +122,7 @@ class _Clear:
 
     def _program_path(self, run: _Run) -> str:
         """The run's program as a path: from the folder it ran in, or the word itself when it has no path."""
-        head = self._argv(run)[0]
+        head = self._argv(run)[0].replace(os.sep, "/")
         if "/" not in head or head.startswith(("~", "$")) or is_absolute(head):
             return posixpath.normpath(head)
         cwd = self._cwd(run)

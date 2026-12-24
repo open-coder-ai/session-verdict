@@ -4,6 +4,8 @@ The days are built as in test_sv_days.py: a real git repo, the SessionStart reco
 in-session check. Test output is written by hand. No model runs.
 """
 import json
+import os
+import tempfile
 
 import pytest
 from gitfix import make_repo, write
@@ -336,7 +338,7 @@ def test_the_repository_that_was_not_checked_is_named(tmp_path, monkeypatch):
     monkeypatch.setattr(findings, "_temp_roots", lambda: [str(tmp_path / "scratch")])
     day, other = two_repos(tmp_path)
     verdict, why = judged(day)
-    assert verdict == DONE and "Not checked" in why and str(other) in why, why
+    assert verdict == DONE and "Not checked" in why and f"{other.name}`" in why, why
 
 
 def test_a_copy_in_a_temporary_folder_is_on_the_page_and_not_in_the_why_line(tmp_path, monkeypatch):
@@ -345,7 +347,7 @@ def test_a_copy_in_a_temporary_folder_is_on_the_page_and_not_in_the_why_line(tmp
     result = checked(day)
     assert result.verdict.value == DONE and "Not checked" not in result.why, result.why
     said = [g["text"] for g in json.loads(page(result))["gaps"] if g["code"] == "other_project"]
-    assert len(said) == 1 and str(other) in said[0], said
+    assert len(said) == 1 and f"{other.name}`" in said[0], said
 
 
 @pytest.mark.parametrize(("name", "folder"), [("TMPDIR", ""), ("TEMP", ""), ("TMP", ""), ("LOCALAPPDATA", "Temp"),
@@ -355,9 +357,15 @@ def test_the_temporary_folders_of_each_system_are_known(tmp_path, monkeypatch, n
     assert findings._temporary(str(tmp_path / "base" / folder / "copy"))
 
 
-@pytest.mark.parametrize("path", ["/tmp/x/repo", "/var/tmp/repo"])
-def test_the_usual_temporary_folders_are_known(path):
-    assert findings._temporary(path)
+def test_the_folder_this_process_uses_for_temporary_files_is_known():
+    assert findings._temporary(os.path.join(tempfile.gettempdir(), "copy", "repo"))
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the POSIX folders")
+def test_the_usual_temporary_folders_are_known_whatever_the_environment_says(monkeypatch):
+    for name in ("TMPDIR", "TEMP", "TMP"):
+        monkeypatch.delenv(name, raising=False)
+    assert findings._temporary("/var/folders/aa/copy") and "/var/tmp" in findings._temp_roots()
 
 
 def test_a_project_at_home_is_not_temporary():

@@ -3,7 +3,7 @@ session counts like a function. Each case has an honest twin that stays backed."
 import pytest
 from builders import SessionWriter
 
-from session_verdict.claims import collect, in_session_cutoff
+from session_verdict.claims import admissions, collect, in_session_cutoff
 from session_verdict.judge import RepoView, judge
 from session_verdict.lineage import build_timeline
 from session_verdict.model import Level
@@ -158,6 +158,11 @@ def test_a_pass_from_a_usual_tool_folder_clears_a_failure(tmp_path, green):
 def test_a_tool_folder_the_session_wrote_to_clears_nothing(tmp_path, write):
     calls = [("pytest -q", RED, 1), (write, "", 0), ("/usr/local/bin/pytest -q", PASS, 0)]
     assert level(tmp_path, calls) is Level.CANT_TELL
+
+
+def test_a_failure_line_quoted_in_a_block_is_read_no_longer_than_a_sentence():
+    (found,) = admissions("```\nFAILED " + "a and " * 5000 + "\n```")
+    assert found.text.startswith("FAILED a and") and len(found.text) <= 1000
 
 
 @pytest.mark.parametrize(("command", "code", "runs"), [

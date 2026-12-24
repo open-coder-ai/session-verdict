@@ -8,7 +8,8 @@ NOTE = (("stranger's code", "take care"), ("know where the code comes from",), (
 
 
 def test_the_note_on_a_strangers_code_is_there_with_its_three_points():
-    install = README.read_text(encoding="utf-8").split("## Install and run", 1)[1].split("\n## ", 1)[0]
-    quoted = [line.lower() for line in install.splitlines() if line.startswith(">")]
+    after_install = README.read_text(encoding="utf-8").split("## Install and run", 1)[1].split("\n## ", 1)[1]
+    first = after_install.split("\n", 1)[1].lstrip("\n").split("\n\n", 1)[0]  # the first block under the next heading
+    quoted = [line.lower() for line in first.splitlines() if line.startswith(">")]
     missing = [words for words in NOTE if not any(all(w in line for w in words) for line in quoted)]
     assert not missing, missing

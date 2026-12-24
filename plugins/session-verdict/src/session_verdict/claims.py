@@ -227,7 +227,7 @@ def admissions(text: str) -> list[Admission]:
     for block in _FENCE.findall(text):
         line = next((ln.strip() for ln in block.split("\n") if _RUNNER_FAIL.search(ln)), None)
         if line is not None:
-            found.append(Admission(" ".join(line.split()), "test"))
+            found.append(Admission(next(_sentences(line)), "test"))
     return found
 
 

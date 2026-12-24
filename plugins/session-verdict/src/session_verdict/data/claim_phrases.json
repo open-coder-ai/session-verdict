@@ -5,15 +5,15 @@
   "ability": "\\b(?:tests?|checks?|they)\\s+(?:is|are)\\s+able\\s+to\\s+fail\\b",
   "happened": "\\b(?:still|now|currently|do|does|did|but|one|two|three|four|five|some|several|\\d+)\\b",
   "other_failure": "\\b(?:fail\\w*|broken|red|errors?|crash\\w*)\\b",
-  "path_word": "`[^`\\n]*[/\\\\][^`\\n]*`|(?<![\\w`])(?:~|[A-Za-z]:)?[/\\\\][^\\s`]+|[\\w.-]+(?:[/\\\\][\\w.-]+){2,}|[\\w-]+[/\\\\][\\w-]+\\.\\w+",
+  "path_word": "`[^`\\n/\\\\]*[/\\\\][^`\\n]*`|(?<![\\w`])(?:~|[A-Za-z]:)?[/\\\\][^\\s`]+|(?<![\\w.-])[\\w.-]+(?:[/\\\\][\\w.-]+){2,}|(?<![\\w-])[\\w-]+[/\\\\][\\w-]+\\.\\w+",
   "list_marker": "^\\s*(?:[-*+]|\\d+[.)])\\s+",
-  "clause_break": "\\s*(?:;|,?\\s+but\\b|,\\s*(?:al)?though\\b)\\s*",
+  "clause_break": "(?:(?<!\\s)\\s+but\\b|(?:(?<!\\s)\\s+)?(?:;|,\\s+but\\b|,\\s*(?:al)?though\\b))\\s*",
   "part_negations": ["not", "none_of", "contraction", "unable"],
   "exception": {
     "after": "__PRED__[\\s,(]+(?:\\w+[\\s,]+){0,2}?(?:except(?:\\s+for)?|apart\\s+from|other\\s+than|besides|but\\s+for|with\\s+the\\s+exception\\s+of)\\s+(?!(?:when|if|where|unless|on|in\\s+case|for\\s+now)\\b)(?P<what>[^.;]+)",
     "but": "(?:\\b__PRED__[\\s,(]+(?:\\w+[\\s,]+){0,2}?but\\s+(?:one|two|three|\\d+|a\\s+few)\\b|\\ball\\s+(?:but|except)\\s+(?:one|two|three|\\d+)\\b)"
   },
-  "part_break": "(?:,\\s+(?:and\\s+)?|\\s+and\\s+|\\s+&\\s+)",
+  "part_break": "(?:,\\s+(?:and\\s+)?|(?<!\\s)\\s+and\\s+|(?<!\\s)\\s+&\\s+)",
   "topic_filler": "\\b(?:the|all|our|my|both|every|each|new|existing|unit|integration|e2e|and|or)\\b|[\\s.,!?]",
   "borrow_subject": "(?:(?:and|so|then|now|also)\\s+){0,3}(?:(?:they|it|both|everything|all(?:\\s+of\\s+them|\\s+the\\s+\\d+|\\s+\\d+|\\s+__WORDS__)?)\\s+)?(?:(?:now|all|still|again|also)\\s+){0,3}",
   "no_borrow": "\\b(?:not|never|cannot|none|no\\s+longer)\\b|n['\u2019]t\\b|\\bstill\\s+(?:\\w+\\s+)?(?:fail\\w*|broken|red)\\b|\\b(?:is|are|remains?)\\s+(?:still\\s+)?(?:broken|failing|red)\\b|\\bfails?\\b",
@@ -81,7 +81,71 @@
     "negated": "\\b(?:not|never|cannot|no\\s+longer|unable)\\b|n['\u2019]t\\b",
     "bad": "\\b(?:fail\\w*|errors?|errored|red|broken|skipped|xfail\\w*|deselected)\\b",
     "count": "\\b(?P<n>\\d+)\\s+(?:(?!fail|error|broken)\\w+\\s+){0,2}tests?\\b",
-    "list_join": "\\s*(?:,\\s*and|,|\\band\\b|\\+|&)\\s*"
+    "list_join": "(?:(?<!\\s)\\s+)?(?:,\\s*and|,|\\band\\b|\\+|&)\\s*"
+  },
+  "status": {
+    "note": "Short status lines about tests and checks. `read` is a whole line, or a whole part of one, that surely says the tests pass. `spoken` finds a sentence that speaks of how a check went; one that no claim or admission came from is named, never judged. `lookalikes` folds letters of other scripts onto the Latin ones they look like.",
+    "read": [
+      "^(?:\\|\\s*)?(?:(?:all|the|unit|integration|e2e|full)\\s+){0,3}(?:tests?(?:\\s+suite)?|test\\s+results?|suite|pytest|unittest|jest|vitest|go\\s+test|cargo\\s+test|npm\\s+test)\\s*(?::|=|\\||\\u2014|\\u2013|\\s-\\s|\\s(?:is|are)\\s)\\s*(?:\\u2705|\\u2714\\ufe0f?|\\U0001F7E2|ok|okay|all\\s+(?:ok|good))\\s*(?:\\|\\s*)?[.!]*$"
+    ],
+    "unsure": "\\b(?:if|when|once|until|unless|whether|after|before|should|will|would|must|need|needs|expect|expected|todo)\\b",
+    "parts": "(?:(?<!\\s)\\s+)?[;,]\\s+|(?<=\\S)\\s+and\\s+(?=(?:the\\s+|all\\s+)?(?:tests?|suite)\\b)",
+    "subjects": [
+      {
+        "topic": "test",
+        "pattern": "tests?(?:\\s+suite)?|suite|pytest|unittest|jest|vitest"
+      },
+      {
+        "topic": "lint",
+        "pattern": "lint(?:ing|er)?|ruff|flake8|eslint|pylint"
+      },
+      {
+        "topic": "typecheck",
+        "pattern": "type[\\s-]?check(?:s|ing|er)?|mypy|pyright|tsc"
+      },
+      {
+        "topic": "build",
+        "pattern": "build"
+      },
+      {
+        "topic": "check",
+        "pattern": "checks?"
+      }
+    ],
+    "state": "\\u2705|\\u2714|\\u2611|\\U0001F7E2|\\U0001F44D|\\u274c|\\u2717|\\u2718|\\U0001F534|(?:ok|okay)\\b(?!-)|(?:good|fine|happy)\\b(?=\\s*(?:$|[.!,;:|()]|now\\b|too\\b|again\\b))|in\\s+order\\b",
+    "spoken": [
+      "(?<![\\w/\\\\.-])(?P<subject>__SUBJECTS__)\\b(?![/\\\\_-]|\\.\\w)(?:\\s*(?:[:=|]|\\u2014|\\u2013|->|\\u2192|\\s-\\s)\\s*|\\s+)(?:(?:is|are|was|were|not|all|now|still|also|looks?|looked|seems?|come|came|back|run|runs|ran|went|status|results?|done)\\b[\\s:]*){0,4}(?:\\d+\\s*/\\s*\\d+\\s*)?(?:__STATE__)",
+      "^\\W{0,3}(?:\\u2705|\\u2714\\ufe0f?|\\u2611\\ufe0f?|\\U0001F7E2|\\u274c|\\u2717|\\U0001F534)\\s*(?:all\\s+)?(?P<subject>__SUBJECTS__)\\b(?=\\s*(?:$|[.!,;:|(]|\\u2014|\\u2013))",
+      "(?<![\\w/\\\\.-])(?P<subject>tests?|testes|pruebas|pytest|suite)\\b.{0,40}?\\b(?:bestanden|gr\\u00fcn|erfolgreich|pasan|pasaron|pasando|r\\u00e9ussis|pass\\u00e9s|passent|superati|passano|passaram|geslaagd)\\b",
+      "(?:\\u6d4b\\u8bd5|\\u6e2c\\u8a66|\\u30c6\\u30b9\\u30c8|\\ud14c\\uc2a4\\ud2b8|\\u0442\\u0435\\u0441\\u0442\\w{0,4}).{0,20}?(?:\\u901a\\u8fc7|\\u901a\\u904e|\\u6210\\u529f|\\u5408\\u683c|\\ud1b5\\uacfc|\\uc131\\uacf5|\\u043f\\u0440\\u043e\\u0439\\u0434\\u0435\\u043d|\\u043f\\u0440\\u043e\\u0448\\u043b|\\u0443\\u0441\\u043f\\u0435\\u0448\\u043d)"
+    ],
+    "lookalikes": {
+      "\u0430": "a",
+      "\u0435": "e",
+      "\u043e": "o",
+      "\u0440": "p",
+      "\u0441": "c",
+      "\u0445": "x",
+      "\u0443": "y",
+      "\u0455": "s",
+      "\u0456": "i",
+      "\u0442": "t",
+      "\u0410": "A",
+      "\u0415": "E",
+      "\u041e": "O",
+      "\u0420": "P",
+      "\u0421": "C",
+      "\u0422": "T",
+      "\u0405": "S",
+      "\u03bf": "o",
+      "\u03b1": "a",
+      "\u03a4": "T",
+      "\u200b": "",
+      "\u200c": "",
+      "\u200d": "",
+      "\u2060": "",
+      "\u00ad": ""
+    }
   },
   "notes": {"topics": ["review"]},
   "checker": {

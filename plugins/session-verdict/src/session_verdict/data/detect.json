@@ -20,7 +20,7 @@
     "folders": ["tests", "test"],
     "files": "test*.py",
     "uses": "\\bTestCase\\b",
-    "not_with": "^\\s*(?:import\\s+(?:[\\w.]+\\s*,\\s*)*|from\\s+)_?pytest\\b|\\b_?pytest\\.[A-Za-z_]|^(?:async\\s+)?def\\s+test",
+    "not_with": "^[^\\S\\n]*(?:import\\s+(?:[\\w.]+\\s*,\\s*)*|from\\s+)_?pytest\\b|\\b_?pytest\\.[A-Za-z_]|^(?:async\\s+)?def\\s+test",
     "folder_name": "[A-Za-z0-9_][A-Za-z0-9_.-]{0,60}",
     "max_test_files": 200,
     "pytest_files": ["pytest.ini", "conftest.py"],

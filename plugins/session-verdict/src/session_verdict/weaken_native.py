@@ -658,7 +658,7 @@ def go_collected(top: Path, path: str) -> bool:
 
 
 _RS_COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.DOTALL)
-_RS_MOD = re.compile(r"(?P<attrs>(?:#\[[^\]]*\]\s*)*)\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(?P<name>\w+)\s*;")
+_RS_MOD = re.compile(r"(?P<attrs>(?:#\[[^\]]*\]\s*)*)(?:(?<!\s)\s+)?(?:pub(?:\([^)]*\))?\s+)?mod\s+(?P<name>\w+)\s*;")
 _RS_PATH_ATTR = re.compile(r"#\[\s*path\s*=\s*\"([^\"]+)\"\s*\]")
 _RS_DISABLED = re.compile(r"cfg\s*\(\s*(?:any\s*\(\s*\)|false)\s*\)")
 _RS_ROOT = re.compile(r"(^|/)(?:(?:src/)?(?:lib|main)\.rs|tests/[^/]+\.rs|src/bin/[^/]+\.rs|benches/[^/]+\.rs"

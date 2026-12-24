@@ -162,7 +162,7 @@
       },
       {
         "side": "added",
-        "regex": "^\\s*(?:-\\s*)?[\"']?pull_request_target[\"']?\\s*(?::|$)|^\\s*on\\s*:.*\\bpull_request_target\\b|^\\s*-?\\s*\\[.*\\bpull_request_target\\b",
+        "regex": "^\\s*(?:-\\s*)?[\"']?pull_request_target[\"']?\\s*(?::|$)|^\\s*on\\s*:.*\\bpull_request_target\\b|^\\s*(?:-\\s*)?\\[.*\\bpull_request_target\\b",
         "why": "uses pull_request_target"
       },
       {

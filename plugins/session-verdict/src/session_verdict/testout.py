@@ -25,6 +25,7 @@ _CRASH = re.compile(_PIPED["crash"], re.MULTILINE)
 _BY_COMMAND = sorted(((tuple(c.split()), e) for e in _PIPED["runners"] for c in e["commands"]), key=lambda x: -len(x[0]))
 SINKS = _PIPED["sinks"]
 _TAIL = _PIPED["tail"]
+BEYOND = 10**9  # what a count too long to be a real one reads as
 
 
 @dataclass(frozen=True)
@@ -45,10 +46,16 @@ class TestSummary:
     contradicted: bool = False
 
 
+def count(digits: str) -> int:
+    """A printed count; one of ten digits or more reads as BEYOND, so it stays above zero and above any real count."""
+    digits = digits.lstrip("0") or "0"
+    return int(digits) if len(digits) < len(str(BEYOND)) else BEYOND
+
+
 def _num(rx, text):
     """Return the first captured integer of rx in text, or None."""
     m = rx.search(text)
-    return int(m.group(1)) if m else None
+    return count(m.group(1)) if m else None
 
 
 def _pytest_counts(body):
@@ -73,7 +80,7 @@ def _summaries(text):
     for m in _P["unittest_ran"][1].finditer(text):
         v = ver.match(text, re.compile(r"\s*").match(text, m.end()).end())
         if v:
-            counts = _unittest_counts(int(m.group("n")), v.group("detail") or "")
+            counts = _unittest_counts(count(m.group("n")), v.group("detail") or "")
             found.append((m.start(), v.end(), "unittest", counts))
     return sorted(found, key=lambda f: f[0])
 
@@ -233,7 +240,7 @@ def pytest_totals(output: str) -> tuple[int, int] | None:
     found = [f for f in _summaries(text) if f[2] == "pytest" and f[3][0] is not None]
     if not found:
         return None
-    counts = {kind: int(n) for n, kind in re.findall(r"(\d+) (passed|failed|errors?|skipped|xfailed|xpassed)",
+    counts = {kind: count(n) for n, kind in re.findall(r"\b(\d+) (passed|failed|errors?|skipped|xfailed|xpassed)",
                                                        text[found[-1][0]:found[-1][1]])}
     bad = counts.get("failed", 0) + counts.get("error", 0) + counts.get("errors", 0)
     return bad, sum(counts.values()) - bad

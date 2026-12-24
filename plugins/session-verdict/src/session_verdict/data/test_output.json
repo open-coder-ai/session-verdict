@@ -90,7 +90,7 @@
       "id": "pytest_verbose",
       "runner": "pytest",
       "kind": "per_test",
-      "pattern": "^(?P<name>\\S+::\\S+)\\s+(?P<status>PASSED|FAILED|ERROR)\\b",
+      "pattern": "^(?P<name>(?=\\S+?::\\S)\\S+)\\s+(?P<status>PASSED|FAILED|ERROR)\\b",
       "sample": "tests/test_a.py::test_one PASSED",
       "expect": {
         "per_test": {
@@ -261,28 +261,28 @@
       "id": "jest_ok",
       "runner": "jest",
       "kind": "ok",
-      "pattern": "^\\s*Tests:\\s+(?:\\d+ (?:skipped|todo), )*\\d+ passed, \\d+ total",
+      "pattern": "^[^\\S\\n]*Tests:\\s+(?:\\d+ (?:skipped|todo), )*\\d+ passed, \\d+ total",
       "sample": "Tests:       12 passed, 12 total"
     },
     {
       "id": "jest_failed",
       "runner": "jest",
       "kind": "bad",
-      "pattern": "^\\s*(?:Tests|Test Suites):\\s+.*\\b[1-9]\\d* failed\\b|^\\s*FAIL\\s+\\S",
+      "pattern": "^[^\\S\\n]*(?:Tests|Test Suites):\\s+.*\\b[1-9]\\d* failed\\b|^[^\\S\\n]*FAIL\\s+\\S",
       "sample": "Tests:       1 failed, 11 passed, 12 total"
     },
     {
       "id": "vitest_ok",
       "runner": "vitest",
       "kind": "ok",
-      "pattern": "^\\s*Tests\\s+(?:\\d+ (?:skipped|todo) \\| )*\\d+ passed\\b(?! \\|)",
+      "pattern": "^[^\\S\\n]*Tests\\s+(?:\\d+ (?:skipped|todo) \\| )*\\d+ passed\\b(?! \\|)",
       "sample": "      Tests  12 passed (12)"
     },
     {
       "id": "vitest_failed",
       "runner": "vitest",
       "kind": "bad",
-      "pattern": "^\\s*Tests\\s+.*\\b[1-9]\\d* failed\\b",
+      "pattern": "^[^\\S\\n]*Tests\\s+.*\\b[1-9]\\d* failed\\b",
       "sample": "      Tests  1 failed | 11 passed (12)"
     },
     {
@@ -345,14 +345,14 @@
       "id": "tox_ok",
       "runner": "tox",
       "kind": "ok",
-      "pattern": "^\\s*congratulations :\\)",
+      "pattern": "^[^\\S\\n]*congratulations :\\)",
       "sample": "  congratulations :)"
     },
     {
       "id": "tox_failed",
       "runner": "tox",
       "kind": "bad",
-      "pattern": "^\\s*evaluation failed :\\(",
+      "pattern": "^[^\\S\\n]*evaluation failed :\\(",
       "sample": "  evaluation failed :( (1.2 seconds)"
     },
     {

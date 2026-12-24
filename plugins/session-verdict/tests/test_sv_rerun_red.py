@@ -399,10 +399,17 @@ ELSEWHERE = {"the same code file": ("app.py", APP.replace("return 100", "return 
 
 
 def squashed_onto_a_changed_main(tmp_path, theirs, red=False, mine=None, take=None, revert=False):
-    """Green (or red, then mended) on feat; someone else commits on main; the work is squashed onto main."""
+    """Someone else commits on main; the work is green (or red, then mended) on feat and squashed onto main.
+
+    Their commit is made first: one made after the session's last run is a change after the last check, and whether
+    it falls in the same second as that run would depend on how fast the computer is."""
     day = Day(tmp_path, dict(MORE, **({"tests/test_app.py": WANTS_TWO} if red else {}))).start()
     day.ask("make f return 2 on a branch and commit")
     day.git("checkout", "-q", "-b", "feat")
+    run(day.repo, "checkout", "-q", "main")
+    write(day.repo, {theirs[0]: theirs[1]})
+    run(day.repo, "commit", "-qam", "someone else")
+    run(day.repo, "checkout", "-q", "feat")
     mine = mine or {"app.py": MINE, "CHANGELOG.md": NOTES.replace("- one", "- one\n- mine")}
     if red:
         day.edit("app.py", APP.replace("return 1\n", "return 3\n", 1))
@@ -413,8 +420,6 @@ def squashed_onto_a_changed_main(tmp_path, theirs, red=False, mine=None, take=No
     day.ran(PYTEST)
     day.git("commit", "-qam", "fix")
     run(day.repo, "checkout", "-q", "main")
-    write(day.repo, {theirs[0]: theirs[1]})
-    run(day.repo, "commit", "-qam", "someone else")
     day.git("merge", "-q", "--squash", "feat")
     for name, text in (take or {}).items():
         write(day.repo, {name: text})

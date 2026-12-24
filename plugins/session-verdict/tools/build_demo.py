@@ -29,7 +29,7 @@ sys.path.insert(0, str(HERE.parent / "src"))
 import demo_text
 from gitfix import commit_all, make_repo, sha, write
 
-from session_verdict import __version__
+from session_verdict import __version__, cli
 from session_verdict.cli import check
 
 SRC = HERE.parent / "src" / "session_verdict"
@@ -144,11 +144,13 @@ def _scenario(name: str, out: Path) -> None:
         if os.name == "nt":  # Windows reads the home folder from USERPROFILE; without this the report prints the temp folder as ~\\...
             os.environ["USERPROFILE"] = str(tmp / "home")
         os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
+        checked_at, cli._checked_at = cli._checked_at, lambda started: None  # the committed pages hold no time
         try:
             with contextlib.redirect_stdout(io.StringIO()):
                 result = check(session_id=sid, repo=repo, base=base, children={}, out_dir=None, config=config,
                                in_session=False, rerun=True)
         finally:
+            cli._checked_at = checked_at
             os.environ.clear()
             os.environ.update(saved)
             if os.name == "nt":  # the check holds its state folders open until the process ends; free them for the cleanup

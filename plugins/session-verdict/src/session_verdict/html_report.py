@@ -35,7 +35,7 @@ from .report import (
     unseen_lines,
 )
 from .safety import DATA as SAFETY
-from .text import controls, escape, plain, quote, redact, scrub, untrusted
+from .text import controls, escape, plain, quote, redact, scrub, short_id, untrusted
 from .verdict import (
     BAN_COMMIT_WHY,
     MISSING_COMMIT_WHY,
@@ -908,11 +908,20 @@ def _why_parts(decision) -> tuple[str, str]:
     return (head, f'<p class="ruled">{_inline(wrote)}</p>') if found else (why, "")
 
 
-def render_html(outcome: Outcome) -> str:
+def shown_time(stamp: str) -> str:
+    """An ISO UTC timestamp as the page shows it."""
+    return f"{stamp[:10]} {stamp[11:19]} UTC"
+
+
+def render_html(outcome: Outcome, checked_at: str | None = None) -> str:
     """The page: the groups in their fixed order every time; a group with nothing to say is left out."""
     decision = outcome.decision
     views = _views(outcome)
-    footer = "\n".join(f"<div>{_inline(line)}</div>" for line in _footer(outcome).split("\n"))
+    lines = _footer(outcome).split("\n")
+    if checked_at is not None:
+        session = plain(short_id("session", redact(outcome.facts.session_id)))
+        lines.insert(-1, f"Checked {shown_time(checked_at)}, session {session}.")
+    footer = "\n".join(f"<div>{_inline(line)}</div>" for line in lines)
     why, also = _why_parts(decision)
     length = len(why)
     css = [(_DATA / name).read_text(encoding="utf-8").strip("\n")

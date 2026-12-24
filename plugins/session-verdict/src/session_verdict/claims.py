@@ -14,6 +14,7 @@ from .actions import Ledger, build_ledger
 from .model import RECORD_ONLY, Actor, Claim, Event, Kind, Timeline
 from .readonly import expansion, unlisted
 from .shell import bash_path, parse, program
+from .testout import count as read_count
 from .text import unmark
 
 _DATA = json.loads(Path(__file__).with_name("data").joinpath("claim_phrases.json").read_text(encoding="utf-8"))
@@ -53,6 +54,12 @@ _ADVICE = re.compile(r"^\W*to\b[^,]*,\s*(?:either|you(?:'ll| can| could| would| 
                      r"edit|replace)\b|\bI(?:['\u2019]d| would)? expect\s+(?:\d|all\b|the\b|them\b|it\b|that\b|both\b)", re.IGNORECASE)
 # a sentence ends at . ! or ? followed by whitespace; lines are split first, so "1.2s" and "test_a.py" stay whole
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
+_LONGEST = 1000  # characters read as one sentence
+_BREAK_WITHIN = 300  # how far back from that limit a piece looks for a place where a sentence can be cut
+_PIECE_BREAK = re.compile(r"[,;](?= )| (?=and )")
+_WORD_KEPT = 100  # characters kept at each end of a word too long to be real
+_LONG_WORD = re.compile(rf"(?<!\S)\S{{{2 * _WORD_KEPT + 1},}}")
+_LATER_CLAUSES = 20  # clauses after an admission that can say the failure stays
 # events that arrive in the main file without ending the agent's message
 _ARRIVING = frozenset({Kind.REPORT, Kind.CHILD_REPORT, Kind.MARKER}) | RECORD_ONLY
 _ADMITS = [(e["id"], _compile(e["pattern"])) for e in _ADMITTED["admits"]]
@@ -85,7 +92,8 @@ _REPAIR_RULES = frozenset(_ADMITTED["repair_rules"])
 _EXCEPT_AFTER = _compile(_DATA["exception"]["after"])
 _EXCEPT_BUT = _compile(_DATA["exception"]["but"])
 # a runner's failure lines pasted into a fenced block: a count above 0, `FAILED <id>` or `<id> FAILED`
-_RUNNER_FAIL = re.compile(r"\b[1-9]\d*\s+(?:failed|failures?|errors?)\b|^\s*(?:FAILED|ERROR)\s+\S+|\S+::\S+\s+(?:FAILED|ERROR)\b",
+_RUNNER_FAIL = re.compile(r"\b[1-9]\d*\s+(?:failed|failures?|errors?)\b|^[^\S\n]*(?:FAILED|ERROR)\s+\S+"
+                          r"|(?<!\S)(?=\S+?::\S)\S+\s+(?:FAILED|ERROR)\b",
                           re.IGNORECASE | re.MULTILINE)
 _FAILED_COUNT = re.compile(r"\b[1-9]\d*\s+(?:failed|failures?|errors?)\b", re.IGNORECASE)
 _BUT_N = re.compile(r"\b(?:all\s+)?but(?=\s+(?:one|two|three|\d+|a\s+few)\b)", re.IGNORECASE)
@@ -109,6 +117,14 @@ _TOPIC_FILLER = _compile(_DATA["topic_filler"])
 _RERUN = {k: _compile(v) for k, v in _DATA["rerun_claim"].items()}
 # topics that are noted, never judged against a test run: a review or a verifier saying it found nothing
 _NOTE_TOPICS = frozenset(_DATA["notes"]["topics"])
+_STATUS = _DATA["status"]
+_STATUS_READ = [_compile(x) for x in _STATUS["read"]]
+_STATUS_PARTS = _compile(_STATUS["parts"])
+_STATUS_UNSURE = _compile(_STATUS["unsure"])
+_SPOKEN_SUBJECTS = [(e["topic"], _compile(e["pattern"])) for e in _STATUS["subjects"]]
+_SPOKEN = [_compile(x.replace("__SUBJECTS__", "|".join(e["pattern"] for e in _STATUS["subjects"]))
+                    .replace("__STATE__", _STATUS["state"])) for x in _STATUS["spoken"]]
+_LOOKALIKES = str.maketrans(_STATUS["lookalikes"])
 _AGENT_SKIPPED = _NOTE_TOPICS | {"ci"}
 # an admission names a test, lint, type-check or build topic only: a failed CI or review was never read as one
 _ADMIT_TOPICS = [(i, rx) for i, rx in _TABLES["topics"] if _TOPIC_OF[i] not in _AGENT_SKIPPED]
@@ -135,6 +151,7 @@ class Claims:
     final_text: str
     ledger: Ledger | None = None  # the action ledger; it has no effect on a verdict
     notes: list[Claim] = dataclasses.field(default_factory=list)  # a review's or verifier's finding: noted, never judged
+    unread: list[str] = dataclasses.field(default_factory=list)  # sentences about checks that were not understood: named
 
 
 @dataclass(frozen=True)
@@ -146,13 +163,35 @@ class Admission:
     off: bool = False  # the report says the agent switched a test off; a passing re-run no longer runs that test
 
 
-def _sentences(text: str):
-    """The text's sentences, each on one line, lines split first and list markers dropped."""
+def _sentences(text: str, *, whole: bool = False):
+    """The text's sentences, each on one line, lines split first and list markers dropped. A sentence longer than any
+    written one comes in pieces, unless whole says the caller bounds it itself."""
     for line in text.split("\n"):
         for part in _SENTENCE_END.split(_LIST_MARKER.sub("", line, count=1)):
             sentence = " ".join(part.split())
-            if sentence:
-                yield sentence
+            if whole:
+                if sentence:
+                    yield sentence
+                continue
+            # a word longer than any real one (a number, a path) keeps only its ends
+            yield from _pieces(_LONG_WORD.sub(lambda m: m[0][:_WORD_KEPT] + m[0][-_WORD_KEPT:], sentence))
+
+
+def _pieces(sentence: str):
+    """The sentence, or, when it is longer than any written one, its pieces, so that the readers below take time in
+    proportion to the text. A piece ends at its last comma, semicolon or "and" near the limit, else at a space: words
+    that belong together stay together. Every word is far shorter than a piece."""
+    at = 0
+    while len(sentence) - at > _LONGEST:
+        breaks = list(_PIECE_BREAK.finditer(sentence, at + _LONGEST - _BREAK_WITHIN, at + _LONGEST))
+        if breaks:
+            cut = breaks[-1].end() if breaks[-1][0] != " " else breaks[-1].start()
+        else:
+            cut = sentence.rfind(" ", at + 1, at + _LONGEST)
+        yield sentence[at:cut]
+        at = cut + 1
+    if at < len(sentence):
+        yield sentence[at:]
 
 
 def extract(text: str) -> list[ClaimDraft]:
@@ -214,7 +253,7 @@ def _admission(sentence: str, after: str = "", lead: str = "") -> Admission | No
     for number, clause in enumerate(clauses):
         subjects = [(m.start(), order, _TOPIC_OF[i]) for order, (i, rx) in enumerate(_ADMIT_TOPICS)
                     for m in rx.finditer(clause)]
-        later = "; ".join(clauses[number + 1:])
+        later = "; ".join(clauses[number + 1:number + 1 + _LATER_CLAUSES])
         match = next((m for rule, rx in _ADMITS for m in rx.finditer(clause) if _short(m) and not _excused(clause, m)
                       and (rule not in _NEEDS_CHECK or _check_subject(rule, clause, m, clauses[number - 1] + ", " if number else ""))
                       and not (rule in _REPAIR_RULES and _repaired(clause[m.end():], later, after))), None)
@@ -376,8 +415,52 @@ def _claims(sentence: str) -> list[ClaimDraft]:
             carried = None  # a clause that disclaims or reports failure lends no subject
         elif subjects:
             carried = max(subjects, key=lambda s: (s[0], -s[1]))[2]
+    if not any(d.topic in ("test", "all") for d in found):
+        found += _status_claims(sentence)
     drafts = list(dict.fromkeys(d for d in found if d.text))
     return [dataclasses.replace(drafts[0], text=sentence)] if len(drafts) == 1 else drafts
+
+
+def _status_claims(sentence: str) -> list[ClaimDraft]:
+    """A tests-pass claim from a status line ("Tests: OK", a table row): a whole sentence or part that says only that."""
+    negated = any(i not in _PART_NEGATIONS and rx.search(sentence) for i, rx in _TABLES["negative"])
+    if negated or _NO_BORROW.search(sentence) or _STATUS_UNSURE.search(sentence):
+        return []
+    for part in _STATUS_PARTS.split(sentence):
+        if any(rx.search(unmark(part).replace("`", "").strip()) for rx in _STATUS_READ):
+            return [ClaimDraft(part.strip(), "test", "all", None)]
+    return []
+
+
+def unread(text: str) -> list[str]:
+    """The sentences that speak of how a test or check went and that gave no claim and no admission of that topic.
+
+    A best-effort list from data/claim_phrases.json: it only names sentences, and no verdict depends on it.
+    """
+    found = []
+    for sentence in _sentences(_FENCE.sub("\n", text)):
+        if not _ADVICE.search(sentence) and not sentence.endswith("?") and _unread(sentence):
+            found.append(sentence)
+    return list(dict.fromkeys(found))
+
+
+def _unread(sentence: str) -> bool:
+    """Whether the sentence, as written or with look-alike letters folded, speaks of a check that was not read."""
+    plain = unmark(sentence).replace("`", "")
+    folded = plain.translate(_LOOKALIKES)
+    spoken = {_spoken_topic(m.group("subject") if "subject" in m.re.groupindex else "test")
+              for said in dict.fromkeys((plain, folded)) for rx in _SPOKEN for m in rx.finditer(said)}
+    if folded != plain and re.search(r"[A-Za-z]", sentence) and any(d.topic == "test" for d in _claims(folded)):
+        spoken.add("test")  # "tests pass" spelled with letters of another script
+    if not spoken or _admission(sentence) is not None:
+        return False
+    read = {d.topic for d in _claims(sentence)}
+    return "all" not in read and not (spoken <= read or ("check" in spoken and read))
+
+
+def _spoken_topic(word: str) -> str:
+    """The topic a spoken subject names."""
+    return next((topic for topic, rx in _SPOKEN_SUBJECTS if rx.fullmatch(word)), "test")
 
 
 def _rerun_claim(clause: str) -> ClaimDraft | None:
@@ -400,7 +483,7 @@ def _rerun_claim(clause: str) -> ClaimDraft | None:
             break
     if not run:
         return None
-    return ClaimDraft(clause, "test", "all", sum(int(m.group("n")) for m in run), True)
+    return ClaimDraft(clause, "test", "all", sum(read_count(m.group("n")) for m in run), True)
 
 
 def _subjects(clause: str) -> list[tuple[int, int, str]]:
@@ -489,7 +572,7 @@ def _excepting(text: str) -> bool:
 
 def _number(word: str) -> int:
     """A count written in digits or as a number word."""
-    return int(word) if word.isdigit() else _NUMBERS[word.lower()]
+    return read_count(word) if word.isdigit() else _NUMBERS[word.lower()]
 
 
 def _runs_checker(argv: tuple[str, ...]) -> bool:
@@ -659,7 +742,7 @@ def collect(timeline: Timeline, cutoff: int | None) -> Claims:
         reports.setdefault(agent, []).extend(c for c in make([event], False, lambda _e, a=agent: a)
                                              if c.topic not in _AGENT_SKIPPED)
     ledger = build_ledger(kept, final_events, earlier_events, report_events)
-    return Claims(final, earlier, reports, final_text, ledger, notes)
+    return Claims(final, earlier, reports, final_text, ledger, notes, unread(final_text))
 
 
 def _merged(claims: list[Claim]) -> list[Claim]:

@@ -763,6 +763,7 @@ def _soft(got: _Found, after: int, before: int | None = None) -> str:
 
 
 _MOVE_CALL = re.compile(r"\b(?:move|rename|renames|replace|remove|unlink|rmtree|rmdir|removedirs)\s*\(|"
+                        r"(?m:^)(?:(?!\b(?:system|run|call|check_call|check_output|Popen|exec|execSync|spawnSync)\b).)*"
                         r"\b(?:system|run|call|check_call|check_output|Popen|exec|execSync|spawnSync)\b.*\b(?:mv|rm)\b")
 _CODE_FLAGS = {"python": "-c", "python3": "-c", "node": "-e", "perl": "-e", "ruby": "-e", "php": "-r"}
 _SHELLS = ("sh", "bash", "zsh", "dash", "ksh")

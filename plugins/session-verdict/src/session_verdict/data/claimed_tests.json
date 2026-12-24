@@ -11,7 +11,7 @@
   "case": "(?:a|an|one|two|another)\\s+(?:new\\s+)?(?:test\\s+)?(?:cases?|assertions?)\\s+(?:[\\w() =]{1,30}?\\s+)?to\\s+(?:the\\s+)?(?:parametri[sz]ed\\s+)?(?:test\\b(?![\\s-]+\\w)|test_\\w+|\\S*tests?/)",
   "own_start": "^(?:(?:also|then|and|so|plus)[\\s,]+)?(?:(?:i|we|i['\\u2019]ve|we['\\u2019]ve)\\s+(?:(?:have|also|then|now|just)\\s+)*)?$",
   "own_clause": "^(?:(?:also|then|and|so)[\\s,]+)?(?:i|we|i['\\u2019]ve|we['\\u2019]ve|added|fixed|implemented|updated|changed|refactored|wrote|created|made|handled|removed|renamed|moved|patched|corrected|extended|introduced|included|resolved|improved)\\b",
-  "own_again": "(?:\\band|,|\\bthen|\\u2014|\\bplus)\\s*(?:(?:i|we)\\s+(?:have\\s+)?)?(?:(?:also|then|have)\\s+)*$",
+  "own_again": "(?:\\band|,|\\bthen|\\u2014|\\bplus)\\s*(?:(?:i|we)\\s+(?:have\\s+)?)?(?:(?:also|then|have)\\s+){0,8}$",
   "own_named": "(?:^|\\band|,|\\u2014)\\s*(?:i|we|i['\\u2019]ve|we['\\u2019]ve)\\s+(?:(?:have|also|then|now|just)\\s+)*$",
   "first_person": "\\b(?:i|we|i['\\u2019]ve|we['\\u2019]ve)\\b",
   "covered": [
@@ -20,10 +20,10 @@
     "\\b(?:now\\s+has|has\\s+now|there(?:['\\u2019]s|\\s+is)\\s+now|comes\\s+with)\\s+a\\s+(?:new(?:\\s+regression|\\s+unit)?|regression)\\s+test__TAIL__"
   ],
   "with": "\\bwith\\s+an?\\s+(?:new(?:\\s+regression|\\s+unit)?|regression)\\s+test__TAIL__",
-  "passive": "(?:(?:a|an|one|two|three|\\d+|some)\\s+)?__KIND__{0,3}(?:tests?(?:\\s+cases?)?|test_\\w+)(?:\\s+for\\s+[\\w() ]{1,30}?)??\\s+(?:was|were|has\\s+been|have\\s+been)\\s+(?:also\\s+)?added\\b(?!\\s+(?:by|in\\s+(?:version|\\d)))",
+  "passive": "(?:(?:a|an|one|two|three|(?<!\\d)\\d+|some)\\s+)?__KIND__{0,3}(?:tests?(?:\\s+cases?)?|test_\\w+)(?:\\s+for\\s+[\\w() ]{1,30}?)??\\s+(?:was|were|has\\s+been|have\\s+been)\\s+(?:also\\s+)?added\\b(?!\\s+(?:by|in\\s+(?:version|\\d)))",
   "bare_passive": "^__KIND__{0,3}tests?\\s+added(?=\\s*(?:$|[.,;!)]|for\\b))",
   "elsewhere": "\\b(?:commit|commits|history|changelog|release\\s+notes|pull\\s+request|pr|git\\s+log|yesterday|last\\s+(?:week|month|sprint|release|session|commit|year)|upstream|already|existing|before|previously|since|you\\s+wrote|by\\s+you|their)\\b",
-  "clause_break": "\\s*(?:;|\\bbut\\b|\\balthough\\b)\\s*",
+  "clause_break": "(?:(?<!\\s)\\s+)?(?:;|\\bbut\\b|\\balthough\\b)\\s*",
   "max_sentence_chars": 2000,
   "label": "^\\s*(?:tests?|testing|changes?|fix|summary|also|done|result|what\\s+i\\s+did|what\\s+changed)\\s*:\\s*",
   "named": ["^(?:a|the)\\s+new\\s+(?:(?:regression|unit|integration)\\s+)?test\\s+(?:in\\s+\\S+\\s+)?covers\\b", "^(?:the|this)\\s+fix\\s+includes\\s+(?:a|one)\\s+(?:new\\s+)?regression\\s+test__TAIL__", "^new\\s+tests?\\s*:\\s*(?:__FILE__|test_\\w+)"],

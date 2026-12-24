@@ -908,7 +908,7 @@ def _judge_shape(item: _Item, ctx: _Ctx) -> AskRow:
 
 
 # an ask with no test and no shape, read from its words: a run of the tests, or an edit to something
-_RUN_TESTS = re.compile(r"\brun\b.*\btests?\b|\btest suite\b", re.IGNORECASE)
+_RUN_TESTS = re.compile(r"^(?:(?!\brun\b).)*\brun\b.*\btests?\b|\btest suite\b", re.IGNORECASE | re.MULTILINE)
 _EDITS = re.compile(r"\b(?:add|edit|change|write|update|fix|modify|create)\b", re.IGNORECASE)
 
 

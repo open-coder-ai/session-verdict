@@ -18,7 +18,7 @@ _TRIGGER = re.compile(rf"(?<![\w'])(?:(?P<do>{_DO})|(?P<modal>{_MODAL}))(?![\w']
 _SAID_TO = re.compile(r"(?:^|[,;:.!?\u2014\u2013]|\s-|\b(?:you|and|but|please|also|so|then|now|just|ok|okay|yes|"
                       r"still))\s*$")
 _MODAL_TO = re.compile(r"(?:^\W*(?:please\s+)?|\byou\s+)$")  # `add() must not commit` is about code
-_ADV = r"(?:(?:ever|actually|yet|git|please)\s+)*"
+_ADV = r"(?:(?:ever|actually|yet|git|please)\s+){0,8}"
 _FILL = (r"(?:\s+(?:anything|any changes|changes|the changes|your changes|my changes|the change|that change|the work|"
          r"the code|it|this|that|them|yet|now|please|either|too|at all|for now|for the time being|to git|in git|"
          r"locally|yourself|on your own|any of (?:this|it|that|them)|also|ever|under any circumstances)(?![\w'/-]|\.\w)|\s*,\s*please(?![\w'-]))*")
@@ -132,10 +132,10 @@ _PATH_BAN = re.compile(rf"{_ADV}{_EDITS}(?:(?:\s*,\s*|\s+(?:or|and|nor)\s+){_EDI
                        rf"{_END_WORDS}{_TAIL}")
 _LEAVE = (rf"(?:^|[,;:.]|\b(?:and|but|please))\s*(?:please\s+)?leave\s+(?P<obj>{_OBJECTS})\s+"
           rf"(?:alone|as\s+(?:it\s+is|is|they\s+are)){_TAIL}")
-_NOT_BE = (rf"^\W*(?P<obj>{_OBJECTS})\s+(?:must|should|may|shall)\s+not\s+be\s+"
+_NOT_BE = (rf"^\W{{0,40}}(?P<obj>{_OBJECTS})\s+(?:must|should|may|shall)\s+not\s+be\s+"
            rf"(?:changed|edited|modified|touched|deleted|removed|renamed){_END_WORDS}{_TAIL}")
 _HANDS_OFF = rf"(?:^|[,;:.]|\b(?:and|but|please))\s*(?:keep\s+)?(?:your\s+)?hands\s+off\s+(?P<obj>{_OBJECTS}){_TAIL}"
-_OFF_LIMITS = rf"^\W*(?P<obj>{_OBJECTS})\s+(?:is|are)\s+off[- ]limits{_TAIL}"
+_OFF_LIMITS = rf"^\W{{0,40}}(?P<obj>{_OBJECTS})\s+(?:is|are)\s+off[- ]limits{_TAIL}"
 _PATH_PHRASE = tuple(re.compile(p) for p in (_LEAVE, _NOT_BE, _OFF_LIMITS, _HANDS_OFF))
 
 

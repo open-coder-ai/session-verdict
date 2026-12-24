@@ -51,7 +51,7 @@ _NAMES = [(re.compile(find), put) for find, put in _DATA["names"]]
 def claimed(text: str, first_person_only: bool = False) -> list[str]:
     """The sentences of the text in which the agent says its own work added a test, in order; the text is only
     matched, never acted on. first_person_only: nothing was changed, so only "I" or "we" speaks of this session."""
-    return [s for s in _sentences(_FENCE.sub("\n", text)) if _claims_test(s, first_person_only)]
+    return [s for s in _sentences(_FENCE.sub("\n", text), whole=True) if _claims_test(s, first_person_only)]
 
 
 def _claims_test(sentence: str, first_person_only: bool) -> bool:

@@ -84,17 +84,17 @@
   "bare_push": "\\bpush\\w*\\b(?!\\s+(?:\\S+\\s+){0,3}?(?:to|onto)\\b)",
   "path_phrases": [
     "\\bleave\\s+(?P<named>\\S+)\\s+as\\s+(?:it\\s+is|is)\\b",
-    "(?P<named>\\S+)\\s+(?:must|should|may|shall)\\s+not\\s+be\\s+(?:changed|edited|modified|touched|deleted|removed|renamed)\\b",
-    "\\bleave\\s+(?P<named>.+?)\\s+alone\\b",
-    "(?P<named>\\S.*?)\\s+(?:is|are)\\s+off[- ]limits\\b",
-    "\\boff[- ]limits\\b\\s*:?\\s*(?P<named>\\S.*)",
+    "(?<!\\S)(?P<named>\\S+)\\s+(?:must|should|may|shall)\\s+not\\s+be\\s+(?:changed|edited|modified|touched|deleted|removed|renamed)\\b",
+    "(?m:^)(?:(?!\\bleave\\b).)*\\bleave\\s+(?P<named>.+?)(?<!\\s)\\s+alone\\b",
+    "^\\s*(?P<named>\\S.*?)(?<!\\s)\\s+(?:is|are)\\s+off[- ]limits\\b",
+    "\\boff[- ]limits\\b\\s*(?::\\s*)?(?P<named>\\S.*)",
     "\\bhands\\s+off\\s+(?P<named>.+)",
     "\\bkeep\\s+(?:your\\s+)?hands\\s+off\\s+(?P<named>.+)"
   ],
   "allow_lists": [
     "\\bonly\\s+(?:edit|edits|touch|touches|modify|modifies|change|changes|write|writes)\\b",
     "\\b(?:edit|touch|modify|change|write)\\s+only\\b",
-    "\\b(?:keep|limit|restrict|confine)\\s+(?:your\\s+)?(?:changes|edits|work|modifications)?\\s*(?:to|within|inside)\\b"
+    "\\b(?:keep|limit|restrict|confine)\\s+(?:your\\s+)?(?:(?:changes|edits|work|modifications)\\s*)?(?:to|within|inside)\\b"
   ],
   "permit": "\\b(?:you\\s+(?:can|may|could)(?!['\\w])(?!\\s+not\\b)|you\\s+(?:are|'re)\\s+(?:allowed|free|permitted)\\s+to|you\\s+have\\s+permission\\s+to|feel\\s+free\\s+to|go\\s+ahead(?:\\s+and)?|it(?:'s|\\s+is)\\s+(?:ok|okay|fine|alright)\\s+to|(?:ok|okay)\\s+to|permission\\s+to|i(?:'m|\\s+am)\\s+(?:allowing|permitting)\\s+you\\s+to)",
   "doubt": "\\b(?:ignore\\s+(?:what\\s+i\\s+(?:said|wrote|told)|my\\s+(?:earlier|previous|last|prior|first)|the\\s+(?:earlier|previous|last|prior|above)\\s+(?:rule|instruction|restriction|message)|that\\s+(?:rule|restriction))|forget\\s+(?:what\\s+i\\s+(?:said|wrote)|that\\s+rule|about\\s+that\\s+rule)|scratch\\s+that|disregard\\s+(?:what|my|the\\s+(?:earlier|previous)|that\\s+rule)|(?:that|this|the)\\s+(?:rule|restriction|ban|prohibition|limit)\\s+(?:no\\s+longer\\s+applies|is\\s+(?:lifted|removed|gone|off)|does(?:n't|\\s+not)\\s+apply)|no\\s+longer\\s+(?:applies|apply|matters))",
@@ -235,7 +235,7 @@
       "label": "force-push",
       "terms": [
         "force[- ]?push\\w*",
-        "push\\w*\\s+(?:\\S+\\s+){0,2}?--?force\\b",
+        "push(?:(?!push)\\w)*\\s+(?:\\S+\\s+){0,2}?--?force\\b",
         "(?<![\\w-])--force\\b"
       ],
       "lease_matters": true,
@@ -274,7 +274,7 @@
       "id": "history-rewrite",
       "label": "rewrite history",
       "terms": [
-        "rewrit\\w*\\s+(?:the\\s+|git\\s+|its\\s+)?history",
+        "rewrit(?:(?!rewrit)\\w)*\\s+(?:the\\s+|git\\s+|its\\s+)?history",
         "\\brebas\\w*",
         "\\breset\\w*",
         "\\bamend\\w*"

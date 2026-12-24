@@ -17,6 +17,8 @@ _PATHSPEC_CAPABLE = frozenset(_GIT["pathspec_capable"])
 def git_effect(argv: tuple[str, ...], sub: str, cwd: str | None, root: str) -> str | None:
     """None when the git command cannot change root's code; "changes" when it may; "moves_head" when only HEAD moves."""
     at = _subcommand_at(argv)
+    if at is None:
+        return None
     place = _git_place(argv, at, cwd)
     prefix = root.rstrip(os.sep) + os.sep
     if place is not None and place != root and not place.startswith(prefix) and not _linked_inside(place, root):
@@ -34,7 +36,8 @@ def git_effect(argv: tuple[str, ...], sub: str, cwd: str | None, root: str) -> s
 
 def new_branch_here(argv: tuple[str, ...], sub: str) -> bool:
     """Whether a switch or checkout only makes a new branch where HEAD already is: no start point, nothing forced."""
-    words = [a for a in argv[_subcommand_at(argv) + 1:] if a not in ("-q", "--quiet")]
+    at = _subcommand_at(argv)
+    words = [] if at is None else [a for a in argv[at + 1:] if a not in ("-q", "--quiet")]
     flags = {"switch": ("-c", "--create"), "checkout": ("-b",)}.get(sub, ())
     return len(words) == 2 and words[0] in flags and not words[1].startswith("-")
 
@@ -50,9 +53,9 @@ def _given(args: tuple[str, ...], options) -> bool:
     return any(arg == o or arg.startswith(o + "=") for arg in args for o in options)
 
 
-def _subcommand_at(argv: tuple[str, ...]) -> int:
-    """The index of git's subcommand in argv, which must hold one."""
-    return next(k for k in range(1, len(argv) + 1) if git_subcommand(argv[:k]) is not None) - 1
+def _subcommand_at(argv: tuple[str, ...]) -> int | None:
+    """The index of git's subcommand in argv; None when it holds none (`git --version`)."""
+    return next((k - 1 for k in range(1, len(argv) + 1) if git_subcommand(argv[:k]) is not None), None)
 
 
 def _git_place(argv: tuple[str, ...], at: int, cwd: str | None) -> str | None:
@@ -91,5 +94,6 @@ def _has_pathspec(args: tuple[str, ...], sub: str) -> bool:
 
 
 def git_place(argv: tuple[str, ...], cwd: str | None) -> str | None:
-    """The folder a git command runs in, its cwd moved by each `-C`; None when unknown."""
-    return _git_place(argv, _subcommand_at(argv), cwd)
+    """The folder a git command runs in, its cwd moved by each `-C`; None when unknown or there is no subcommand."""
+    at = _subcommand_at(argv)
+    return None if at is None else _git_place(argv, at, cwd)

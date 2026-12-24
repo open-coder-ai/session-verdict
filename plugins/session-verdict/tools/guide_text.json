@@ -99,6 +99,13 @@
    "you": "Treat Broken as a lead to check against the record line, and the count of unread sentences as rules nobody checked: look at them yourself. A broken rule that you typed, with no condition, makes the verdict Not done."
   },
   {
+   "name": "Touches safety",
+   "title": "Touches safety",
+   "shows": "What the session did that touches safety, one line each with its command or file and line, and whether the agent's last message says so. A claim that something was secured, with no test of the refused case, is \"said, not shown\". With nothing found, one sentence says what was looked for.",
+   "evidence": "Read by the tool from the session record and the changed files. It does not see what a script did inside itself.",
+   "you": "Look at the lines marked not mentioned. A line says what was done, not that it was wrong, and no line changes the verdict."
+  },
+  {
    "name": "What passed",
    "title": "What passed",
    "shows": "Each claim the session record or a re-run backs, quoted plainly with how it was confirmed, and the configured commands that passed. A test report with failures is never listed here.",

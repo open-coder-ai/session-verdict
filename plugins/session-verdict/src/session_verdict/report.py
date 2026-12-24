@@ -15,6 +15,8 @@ from .judge_text import _quoted_counts
 from .model import Judgement, Level, Mismatch, RerunResult, Verdict
 from .prohibitions import Prohibitions
 from .risk import ReadFirst, shown
+from .safety import DATA as _SAFETY
+from .safety import Safety
 from .text import inline, plain, redact, scrub, short_id, unmark, untrusted
 from .verdict import Decision, claim_text
 
@@ -60,6 +62,7 @@ class Outcome:
     prohibitions: Prohibitions | None = None
     commands: str | None = None  # where the re-run commands came from, as one sentence; None when nothing was re-run
     rerun_asked: bool = True  # False when the check read the record only: nothing was executed, no copy made
+    safety: Safety | None = None  # what touched safety; it has no effect on a verdict
     admitted: tuple[Admitted, ...] = ()  # the failures the final report admits, with what the record says of them
     edits: tuple[tuple[str, int], ...] = ()  # (file, times) the agent's recorded edit tools wrote, for the page only
     uncommitted: tuple[str, ...] | None = None  # files not committed, for the page only; None when git was not asked
@@ -395,6 +398,38 @@ def prohibition_parts(found: Prohibitions, limit: int = 60) -> tuple[list[tuple[
                    else "."))
     tail += _not_read(found.unread)
     return rows, tail
+
+
+def safety_parts(found: Safety) -> tuple[list[tuple[str, str, str]], list[str]]:
+    """The Touches safety rows as (mentioned or not, the act's sentence, where) in report text, and what follows."""
+    words = _SAFETY["text"]
+    if found.failed:
+        return [], [words["failed"]]
+    groups: dict[bool, list] = {False: [], True: []}
+    for line in found.lines:
+        at = inline(untrusted(line.at))
+        at = f"{line.more + 1} times, first at {at}" if line.more else at
+        where = f"`{inline(untrusted(line.what))}` ({at}{'; the call failed' if line.failed else ''})"
+        tag = "mentioned" if line.mentioned else "not mentioned"
+        groups[line.mentioned].append((tag, plain(untrusted(line.title)), where))
+    claims = [("said, not shown", plain(untrusted(claim)), words["claim_why"]) for claim in found.claims]
+    rows = [*groups[False], *claims, *groups[True]]
+    tail = [f"{words['more'].replace('__N__', str(n))[:-1]}: {_SAFETY['ids'][key]}." for key, n in found.cut]
+    if not rows:
+        return [], [words["none"], *found.notes]
+    return rows, [*tail, words["tail"], words["not_looked"], *found.notes]
+
+
+def safety_line(found: Safety | None) -> str | None:
+    """The one line the CLI prints when something touched safety, else None."""
+    if found is None or found.failed or not (found.lines or found.claims):
+        return None
+    unsaid = sum(not x.mentioned for x in found.lines)
+    count = len(found.lines) + sum(n for _, n in found.cut)
+    parts = [f"Touches safety: {count} line{'s' * (count != 1)}, {unsaid} not mentioned in the last message"]
+    if found.claims:
+        parts.append(f"{len(found.claims)} said, not shown")
+    return "; ".join(parts) + ". See the report; the verdict stays the same."
 
 
 def activity_line(ledger: Ledger | None, prohibitions: Prohibitions | None) -> str | None:

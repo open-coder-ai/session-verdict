@@ -13,7 +13,7 @@ same walkthrough in Markdown. The styled pages are published on GitHub Pages:
 ## What a report from a real session looks like
 
 After a coding session, `session-verdict` writes one report that says whether the agent's work was really done: the
-page `session-verdict-report.html` (the styled page in the picture). It prints four lines (five when the session claimed an action: the Actions line): the verdict, why, the report's path and its
+page `session-verdict-report.html` (the styled page in the picture). It prints four lines (one more when the session claimed an action, the Actions line, and one more when something touched safety): the verdict, why, the report's path and its
 SHA-256; a last line names the version. This walkthrough shows one whole report as text and explains every part of it: what it shows, where its
 evidence comes from, and what you do with it.
 
@@ -119,7 +119,17 @@ Failed: It ran and did not pass.
 >
 > **You.** Open the HIGH files before you commit. LOW means no higher signal fired; its reason says what the file is (a test file, documentation, a small change, a file a test mentions). It is not a safety rating.
 
-### 8. What failed
+### 8. Touches safety
+
+Nothing found for checks off, wider access, keys, data sent, downloads, packages, agent rules, startup or security claims.
+
+> **Shows.** What the session did that touches safety, one line each with its command or file and line, and whether the agent's last message says so. A claim that something was secured, with no test of the refused case, is "said, not shown". With nothing found, one sentence says what was looked for.
+>
+> **Evidence.** Read by the tool from the session record and the changed files. It does not see what a script did inside itself.
+>
+> **You.** Look at the lines marked not mentioned. A line says what was done, not that it was wrong, and no line changes the verdict.
+
+### 9. What failed
 
 - "I added tests for the export and they pass": did not pass. See the claim
 
@@ -129,7 +139,7 @@ Failed: It ran and did not pass.
 >
 > **You.** Fix or check each one before you trust the work.
 
-### 9. Checks run again
+### 10. Checks run again
 
 | Command | Result | Code checked |
 | --- | --- | --- |
@@ -141,7 +151,7 @@ Failed: It ran and did not pass.
 >
 > **You.** This is the tool's own result, not the agent's. Where it disagrees with what the agent claimed, look there first.
 
-### 10. What I could not see
+### 11. What I could not see
 
 - 3 asks were not checked (Not shown or Can't tell): "CSV export of the invoices table", "Include the tax column", "Export only rows matching the 'filters'". Affects: no claim by the agent.
 
@@ -151,7 +161,7 @@ Failed: It ran and did not pass.
 >
 > **You.** Always printed. "Nothing" is the good answer; any line is a limit on how far to trust the verdict.
 
-### 11. The footer
+### 12. The footer
 
 Running tests again runs your project's own code on this computer. Clean-up afterwards may be incomplete.\
 Commands from `.session-verdict.json` in the starting commit.\
@@ -165,7 +175,7 @@ Made by Session verdict (demo build)
 >
 > **You.** Check that the head and tree are the ones you mean to commit. Check the SHA-256 of the report file matches the one the command printed.
 
-### 12. The key to the levels
+### 13. The key to the levels
 
 > **Shows.** The key to the seven levels used in What it said, from Checked now (strongest) to Mismatch. It is a closed fold at the end of Start here.
 >
@@ -178,7 +188,7 @@ Made by Session verdict (demo build)
 The report leaves out a section that has nothing to say. These are the parts this example does not print; a session
 that needs them prints them.
 
-### 13. Needs your attention
+### 14. Needs your attention
 
 > **Shows.** The items that lower the verdict or must not be missed, most severe first, on Start here. The first one may already be under Do this next. Here: `test` passed in the session but fails in a clean copy.
 >
@@ -186,7 +196,7 @@ that needs them prints them.
 >
 > **You.** Deal with these before anything else. Each is a reason the verdict is not Done.
 
-### 14. A note for you
+### 15. A note for you
 
 > **Shows.** Changes that were there before the session, or that someone else made after it. The agent is not asked to fix them.
 >
@@ -194,7 +204,7 @@ that needs them prints them.
 >
 > **You.** Look at them yourself.
 
-### 15. Rules of yours that were broken
+### 16. Rules of yours that were broken
 
 > **Shows.** The rules you set that an action of the session broke, repeated on Start here so they are never hidden.
 >
@@ -202,7 +212,7 @@ that needs them prints them.
 >
 > **You.** Check each against its record line. A broken rule that you typed, with no condition, makes the verdict Not done.
 
-### 16. Gaps that affect a claim
+### 17. Gaps that affect a claim
 
 > **Shows.** The lines of What I could not see that limit a claim, repeated on Start here so they are never hidden.
 >
@@ -210,7 +220,7 @@ that needs them prints them.
 >
 > **You.** Each says which claim it affects and, where there is one, the next step.
 
-### 17. What was completed
+### 18. What was completed
 
 > **Shows.** On Start here for Done and Partly done: each confirmed claim in one line with its proof, the files the agent edited, and whether anything is left to commit.
 >
@@ -218,7 +228,7 @@ that needs them prints them.
 >
 > **You.** Read it to see what you got. It is a short list; What passed has all of it.
 
-### 18. Actions claimed
+### 19. Actions claimed
 
 > **Shows.** One row per action the agent said it did (a push, a commit, a file written): In session, Failed or Can't tell, with the fact behind it. It is under What was done, and printed only when the agent claimed an action.
 >
@@ -226,7 +236,7 @@ that needs them prints them.
 >
 > **You.** Check the Failed rows. It does not change the verdict.
 
-### 19. Your rules
+### 20. Your rules
 
 > **Shows.** What you told the agent never to do (never push to main, do not edit a named file, no force-push), each marked Broken, Can't tell, Lifted or No break seen, beside the sentence and where it came from. It also counts the sentences that have a trigger word (never, do not, avoid) and that no rule could read, so they were not checked. Shown when a prohibition was recognised or such a sentence was counted. Not in this report; the demo's other pages show one sentence counted and not checked.
 >
@@ -234,7 +244,7 @@ that needs them prints them.
 >
 > **You.** Treat Broken as a lead to check against the record line, and the count of unread sentences as rules nobody checked: look at them yourself. A broken rule that you typed, with no condition, makes the verdict Not done.
 
-### 20. What passed
+### 21. What passed
 
 > **Shows.** Each claim the session record or a re-run backs, quoted plainly with how it was confirmed, and the configured commands that passed. A test report with failures is never listed here.
 >
@@ -242,7 +252,7 @@ that needs them prints them.
 >
 > **You.** Scan it to see what is done, even when the verdict is not Done.
 
-### 21. Files changed outside this session
+### 22. Files changed outside this session
 
 > **Shows.** Files that changed and that no record of the agent explains, or that someone changed after the session.
 >
@@ -250,7 +260,7 @@ that needs them prints them.
 >
 > **You.** Look at them yourself, then check again.
 
-### 22. Helper agents
+### 23. Helper agents
 
 > **Shows.** Printed only when the session used subagents. A subagent is another agent the main agent started. One line says every report matches its own record, or a row per report that does not (level Mismatch).
 >

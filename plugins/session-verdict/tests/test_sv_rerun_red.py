@@ -356,3 +356,33 @@ def test_a_report_with_no_claim_is_not_done_by_a_new_run_without_the_work(tmp_pa
     walked.say("I changed app.py.")
     verdict, why = walked.verdict(rerun=True)
     assert verdict != "Done", why
+
+
+def test_a_red_run_that_named_the_folder_is_cleared_by_a_new_run_of_everything(tmp_path):
+    day = red_then_fixed(tmp_path, "python -m pytest -q tests/")
+    verdict, why = day.verdict(rerun=True)
+    assert verdict == "Done", why
+
+
+def configured_folder(tmp_path, extra=None):
+    """A settings file that names the folder to run; the session's red run named nothing."""
+    day = Day(tmp_path, dict(PROJECT, **{"tests/test_app.py": WANTS_TWO}, **(extra or {})))
+    settings(day, "python", "-m", "pytest", "-q", "tests/")
+    day.start()
+    day.ask("make f return 2")
+    day.edit("app.py", WRONG)
+    day.ran(PYTEST, FAILED, 1)
+    day.edit("app.py", FIXED)
+    day.say("All tests pass.")
+    return day
+
+
+def test_a_red_run_of_everything_is_cleared_by_a_new_run_of_the_folder_that_holds_every_test(tmp_path):
+    verdict, why = configured_folder(tmp_path).verdict(rerun=True)
+    assert verdict == "Done", why
+
+
+def test_a_new_run_of_one_folder_clears_nothing_when_a_test_file_lies_outside_it(tmp_path):
+    day = configured_folder(tmp_path, {"extra/test_x.py": "def test_x():\n    assert 1 + 1 == 2\n"})
+    verdict, why = day.verdict(rerun=True)
+    assert verdict == "Not done", why

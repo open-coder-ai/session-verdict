@@ -1,9 +1,11 @@
 """What only the whole check can find: the repo view for the judge, a differing cwd, submodule work, wrappers."""
 from __future__ import annotations
 
+import fnmatch
 import json
 import os
 import re
+import tempfile
 from pathlib import Path
 
 from .added_tests import adds_test
@@ -22,16 +24,17 @@ from .gitrepo import (
     hunks_since,
     is_ignored,
     last_reflog_time,
+    show_file,
     work_held,
 )
 from .judge import RepoView
-from .model import Event, Gap, Judgement, Kind, Status, Timeline
+from .model import Capture, Event, Gap, Judgement, Kind, Status, Timeline
 from .records import read_repo_file
 from .shell import SimpleCommand, git_subcommand, inside, is_absolute, native_path, parse, runner_topic
 from .stale import git_place
 from .text import inline, untrusted
-from .verdict import lookup_failed_gap, repo_mismatch_gap, wrapper_gap
-from .wrappers import inner_steps
+from .verdict import lookup_failed_gap, other_project_gap, repo_mismatch_gap, wrapper_gap
+from .wrappers import PLAIN_TEST, inner_steps, plain_passes
 
 _GLOBAL_GIT = json.loads(Path(__file__).with_name("data").joinpath("global_git.json").read_text(encoding="utf-8"))
 
@@ -267,7 +270,8 @@ def submodule_work(timeline: Timeline, top: Path, links: tuple[str, ...]) -> tup
     return tuple(link for link in links if link in found)
 
 
-def wrapper_gaps(timeline: Timeline, judgements: tuple[Judgement, ...], top: Path) -> list[Gap]:
+def wrapper_gaps(timeline: Timeline, judgements: tuple[Judgement, ...], top: Path,
+                 base: str | None = None) -> list[Gap]:
     """One gap per recorded wrapper run whose inner steps, read one level down, are not in the record."""
     linked = {a for a, info in timeline.agents.items() if info.linked}
     shells = sorted((e for e in timeline.events if e.kind is Kind.SHELL and e.agent_id in linked), key=lambda e: e.seq)
@@ -278,6 +282,8 @@ def wrapper_gaps(timeline: Timeline, judgements: tuple[Judgement, ...], top: Pat
             backs.setdefault(judgement.evidence_seq, []).append(judgement.claim.id)
     root = os.path.realpath(top)
     gaps = []
+    as_started: bool | None = None  # asked of git only for a run that could be proven, and once
+    counts = {j.claim.id: j.claim.count for j in judgements}
     for event in shells:
         for command in _commands(event, timeline):
             where = _resolved(command.cwd, None)
@@ -287,10 +293,79 @@ def wrapper_gaps(timeline: Timeline, judgements: tuple[Judgement, ...], top: Pat
                 continue
             steps, source = found
             missing = tuple(s for s in steps if s and not any(r[:len(s)] == s for r in recorded))
+            if missing and source == "package.json" and os.path.realpath(where) == root \
+                    and event.detail.get("exit_code") == 0 and event.capture is not Capture.TRUNCATED:
+                # a plain test script whose own output shows the suite passing ran what it says: nothing is unseen
+                passed = plain_passes(top, event.detail.get("command") or "", event.detail.get("output") or "")
+                if passed is not None and all(counts[i] in (None, passed) for i in backs.get(event.seq, ())):
+                    if as_started is None:
+                        as_started = _scripts_as_started(timeline, shells, top, base)
+                    if as_started:
+                        continue
             if missing:
                 ids = tuple(dict.fromkeys(backs.get(event.seq, ())))
                 gaps.append(wrapper_gap(" ".join(command.argv), event.source.line, missing, source, ids))
     return gaps
+
+
+def _is_runner_setting(path: str) -> bool:
+    """Whether a file says what a package's test run runs."""
+    return any(fnmatch.fnmatchcase(os.path.basename(path), pattern) for pattern in PLAIN_TEST["settings"])
+
+
+def _scripts_as_started(timeline: Timeline, shells: list[Event], top: Path, base: str | None) -> bool:
+    """Whether the package files are what the trusted starting commit holds and the record shows no write to them."""
+    if base is None:
+        return False
+    try:
+        if any(_is_runner_setting(h.path) for h in hunks_since(top, base)) \
+                or any(show_file(top, base, name) != read_repo_file(top / name) for name in PLAIN_TEST["files"]):
+            return False
+    except (GitError, OSError, UnsafeRepoConfig):
+        return False
+    written = [w for e in timeline.events for w in _places(e, timeline) if e.kind is Kind.EDIT]
+    written += [w for e in shells for c in _commands(e, timeline) for w in c.writes]
+    if any(_is_runner_setting(w) or f"{os.sep}node_modules{os.sep}" in w for w in written):
+        return False
+    return not any(re.search(PLAIN_TEST["writers"], e.detail.get("command") or "") for e in shells)
+
+
+def _temp_roots() -> list[str]:
+    """The system's temporary folders: this process's, those the environment names, and each system's usual ones."""
+    named = [os.environ.get(name) for name in ("TMPDIR", "TEMP", "TMP")]
+    under = [os.path.join(base, "Temp") for name in ("LOCALAPPDATA", "SystemRoot") if (base := os.environ.get(name))]
+    usual = ["/tmp", "/var/tmp", "/var/folders"] if os.sep == "/" else []
+    return [tempfile.gettempdir(), *usual, *under, *(n for n in named if n)]
+
+
+def _temporary(path: str) -> bool:
+    """Whether a folder lies in a temporary folder, where a copy of a project is a throwaway."""
+    real = os.path.normcase(os.path.realpath(path)) + os.sep
+    return any(real.startswith(os.path.normcase(os.path.realpath(root)).rstrip(os.sep) + os.sep)
+               for root in _temp_roots())
+
+
+def other_project_gaps(timeline: Timeline, top: Path) -> list[Gap]:
+    """One line for each other git project the agents changed files in: this check did not look there."""
+    root = os.path.realpath(top)
+    linked = {a for a, info in timeline.agents.items() if info.linked}
+    found: dict[str, None] = {}
+    for event in sorted(timeline.events, key=lambda e: e.seq):
+        if event.agent_id not in linked:
+            continue
+        if event.kind is Kind.EDIT and event.status is not Status.FAILED:
+            written = [_resolved(event.detail.get("path"), timeline.cwd)]
+        elif event.kind is Kind.SHELL:
+            written = [_resolved(w, c.cwd) for c in _commands(event, timeline) for w in c.writes]
+        else:
+            continue
+        for path in written:
+            if path is None or _inside(path, root) or f"{os.sep}.claude{os.sep}" in path:
+                continue
+            project = next((str(p) for p in Path(path).parents if os.path.exists(p / ".git")), None)
+            if project is not None and project != root:
+                found[project] = None
+    return [other_project_gap(project, _temporary(project)) for project in found]
 
 
 def unparsed_shell_gaps(timeline: Timeline) -> list[Gap]:

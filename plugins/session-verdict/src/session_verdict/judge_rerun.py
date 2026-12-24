@@ -66,21 +66,23 @@ class _Rerun:
         cwd = self._cwd(failed)
         if self._another_place(failed) or failed.printed or cwd is None:
             return False
-        argv = self._argv(failed)
-        if _program(argv) != _program(step.argv) or _config(argv) != _config(step.argv):
+        argv, ran = self._argv(failed), step.argv
+        if not step.cwd and (form := self._without_folders(ran)) is not None:
+            ran = form[0]  # folders that hold every test file, named from the top: the whole suite
+        if _program(argv) != _program(ran) or _config(argv) != _config(ran):
             return False
-        (ident, rank), (again, wide) = _identity(argv), _identity(step.argv)
-        if ident != again or wide < rank or not _reach(step.argv) <= _reach(argv) or not _holds(argv, step.argv):
+        (ident, rank), (again, wide) = _identity(argv), _identity(ran)
+        if ident != again or wide < rank or not _reach(ran) <= _reach(argv) or not _holds(argv, ran):
             return False
         folder = "" if self._other_spelling(cwd) else self._folder_in_project(cwd)
         if folder is None:
             return False
         seen = summarize(self._run_output(failed.event, bound))
         counted = seen.passed is not None or seen.failed is not None
-        if counted and (result.passed == 0 or result.passed is None and _program(step.argv) in _SCRIPTS):
+        if counted and (result.passed == 0 or result.passed is None and _program(ran) in _SCRIPTS):
             return False  # the failed run counted its tests; a package script that shows no count may run none
         below = folder != step.cwd
-        if below and (step.cwd and not folder.startswith(f"{step.cwd}/") or _reach(step.argv)):
+        if below and (step.cwd and not folder.startswith(f"{step.cwd}/") or _reach(ran)):
             return False
         inside = folder[len(step.cwd):].strip("/")
         names = [name for name, status in seen.per_test.items() if status == "fail" and "::" in name]

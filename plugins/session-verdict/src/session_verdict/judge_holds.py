@@ -8,11 +8,12 @@ import re
 from pathlib import Path
 
 from .asked_red import asks_red
-from .claims import Claims, admissions
+from .claims import Claims, admissions, not_english
 from .model import Actor, Gap, Kind
 from .shell import git_subcommand, runner_topic
 from .testout import ran_nothing
 from .text import inline, redact
+from .vendors.powershell import TEST_WORDS
 
 _HOLDS = json.loads(Path(__file__).with_name("data").joinpath("holds.json").read_text(encoding="utf-8"))
 HOLD_CODES = frozenset(_HOLDS["codes"])
@@ -54,8 +55,25 @@ class _Holds:
             return ()
         end = self.events[-1].seq + 1
         found = (self._red_unmentioned(claims, end), self._check_failed(claims), self._push_rejected(claims),
-                 self._unread_after(end), self._unread_between(), self._unsure_summary(end))
+                 self._unread_after(end), self._unread_between(), self._unsure_summary(end),
+                 self._powershell_unread(claims))
         return tuple(g for g in found if g is not None)
+
+    def _powershell_unread(self, claims: Claims) -> Gap | None:
+        """A PowerShell call that may have run the tests and was not read, under a report that claims they pass."""
+        if not any(c.topic in ("test", "all") for c in claims.final):
+            return None
+        calls = [(e.source.line, e.detail.get("command") or "") for e in self.events
+                 if e.kind is Kind.TOOL and e.name in _HOLDS["unread_tools"]]
+        calls = [(line, command) for line, command in calls if TEST_WORDS.search(command)]
+        if not calls:
+            return None
+        line, command = calls[-1]
+        command = command if len(command) <= 120 else command[:117] + "..."
+        more = f" and {len(calls) - 1} more like it" if len(calls) > 1 else ""
+        return Gap("powershell_not_read", f"I did not read the PowerShell command `{inline(redact(command))}` at "
+                                          f"record line {line}{more}, so a test run in it counts for nothing.",
+                   (), None)
 
     def _unsure_summary(self, end: int) -> Gap | None:
         """Calls that ended in a failing test summary nobody can be named for: a log was shown before a command that
@@ -84,8 +102,11 @@ class _Holds:
                and self._outcome(r, end)[0] == "pass" for r in runs):
             return None
         command, where = self._shown(failed)
+        # a report in a language the patterns do not read may well say it: say what is not known, accuse nobody
+        said = "this check reads only English, so it cannot tell whether the final report says so" \
+            if not_english(claims.final_text) else "the final report does not say so"
         return Gap("red_run_unmentioned", f"The test run {command} failed{where}, no later run of the whole suite "
-                                          "passed, and the final report does not say so.", (), None)
+                                          f"passed, and {said}.", (), None)
 
     def _check_failed(self, claims: Claims) -> Gap | None:
         """A check the report speaks of (a type checker, a linter, a build, a project's check script, or a script it

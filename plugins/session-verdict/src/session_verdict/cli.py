@@ -30,6 +30,7 @@ from .findings import (
     changed_after_session,
     cwd_differs,
     global_ignore_gaps,
+    other_project_gaps,
     repo_mismatch,
     repo_view,
     submodule_work,
@@ -829,6 +830,13 @@ def _nothing_changed(side: _Side, timeline: Timeline) -> bool:
     return _changes(side) == []
 
 
+def _trusted_start(base: BaseInfo) -> str | None:
+    """The starting commit when the agent could not have chosen it and nothing shows it moved, else None."""
+    if base.moved or base.unshown or not (base.independent or base.recorded):
+        return None
+    return base.commit
+
+
 def _extra_gaps(side: _Side, timeline: Timeline, judged: Judged, differs: bool,
                 attribution: Attribution) -> tuple[Gap, ...]:
     """The unsafe config, submodule work, a moved branch, wrappers not in the record, and global ignore files."""
@@ -852,10 +860,10 @@ def _extra_gaps(side: _Side, timeline: Timeline, judged: Judged, differs: bool,
     # a repo the session did not work in is not judged silently: the verdict is capped, with the reason
     if side.top_known and side.facts.is_repo:
         mismatch = repo_mismatch(timeline, side.top)
-        gaps += [mismatch] if mismatch is not None else []
+        gaps += [mismatch] if mismatch is not None else other_project_gaps(timeline, side.top)
     if _nothing_changed(side, timeline):
         gaps.append(no_change_gap())
-    gaps += wrapper_gaps(timeline, judged.judgements, side.top)
+    gaps += wrapper_gaps(timeline, judged.judgements, side.top, _trusted_start(side.base))
     gaps += unparsed_shell_gaps(timeline)
     gaps += unread_gaps(timeline)
     gaps += global_ignore_gaps(timeline, global_ignore())

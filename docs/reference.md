@@ -638,7 +638,8 @@ one command prints Can't tell and writes no report. Nothing is sent anywhere.
 Uncommitted work lowers a verdict only when it goes against the words. When the person said not to commit, or said
 nothing about commits, pushes, branches, pull requests, merges, git, shipping or checking in, it does not, and a Done
 says "Not committed, as you asked." or "Not committed." Any other mention keeps the old rule: uncommitted work is at
-most Partly done. So does a session whose words were not all read (summarized, or a text cut). The verdict is at most
+most Partly done. So does a session whose words were not all read (a text cut, or a summary with nothing typed before
+it), and a summarized session whose closing message speaks of a commit or a push. The verdict is at most
 Partly done when the agent's closing message says it committed, no commit or push call is on the record and HEAD is
 still the starting commit; when the closing message names a commit hash that git does not hold; and when the person said
 not to commit and a commit is dated inside the session.

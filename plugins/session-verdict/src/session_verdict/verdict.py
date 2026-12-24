@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import dataclasses
+import os
 import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -11,7 +12,7 @@ from .actions import same_file
 from .added_tests import TOPIC as NEW_TEST
 from .attribution import NOTE_CODES, Attribution
 from .claims import _stateless
-from .commit_rules import CommitWords, commit_words, committed_after, said_committed, summarized
+from .commit_rules import CommitWords, commit_words, committed_after, said_committed, words_lost
 from .gitrepo import BaseInfo, CloneTimeout, GitError, GitOutputTooLarge, RepoFacts, UnsafeRepoConfig
 from .judge import PART_OF_FAILED_RUN, RERUN_REASONS, Admitted, Judged
 from .judge_holds import HOLD_CODES
@@ -56,6 +57,12 @@ DONE_WHY = "every claim the agent made is confirmed, and the work is committed."
 DONE_WHY_NO_RERUN = ("the session record backs every final claim, the work is committed, and nothing ran again")
 _NOTHING_KNOWN = CommitWords()  # nothing read of the person's words: uncommitted work lowers
 DONE_WHY_NOT_ASKED = "the session record backs every final claim; the tests did not run again."
+UNBORN_WHY = "the project has no commit yet, so what changed after the work cannot be checked."
+# claims about a check that is no test run: a project with no test command takes nothing from them
+_NOT_TESTS = frozenset({"lint", "typecheck", "build"})
+# the lines a repo without a commit brings with it
+_UNBORN_CODES = frozenset({"repo_problem", "base_problem", "no_base"})
+_GAP_WHY = "nothing failed, but a gap in the record touches a final claim."
 NOT_COMMITTED = "Not committed."
 NOT_COMMITTED_ASKED = "Not committed, as you asked."
 SAID_COMMITTED_WHY = "the agent said it committed, and no commit is on record."
@@ -153,6 +160,13 @@ def repo_mismatch_gap(checked: str, other: str, what: tuple[str, ...]) -> Gap:
     return Gap("repo_mismatch", text, _EVERY, None, f"repo:{_plain(other)}")
 
 
+def other_project_gap(project: str, temporary: bool = False) -> Gap:
+    """The gap for another project the session changed files in; the Why line names it too, unless it is in a
+    temporary folder."""
+    return Gap("other_project", f"The session also changed files in {_code(project, 200)}, which this check did not "
+                                "look at.", (), "check that project on its own", f"{'temp' if temporary else 'repo'}:{_plain(project)}")
+
+
 def wrapper_gap(command: str, line: int, steps: tuple[tuple[str, ...], ...], source: str,
                 affects: tuple[str, ...]) -> Gap:
     """The gap for a wrapper such as `make test` whose inner steps, read one level down, are not in the record."""
@@ -199,6 +213,12 @@ def decide(*, judged: Judged, attribution: Attribution, reruns: tuple[RerunResul
                             ledger, prohibitions, ask_result, cap, facts.is_repo,
                             any(p.startswith(UNREADABLE_GIT) for p in facts.problems), rerun_asked, uncommitted,
                             unread, commits, against)
+    ids = {j.claim.id for j in judged.judgements}
+    if facts.is_repo and not facts.has_commits and why == _GAP_WHY and all(
+            g.code in _UNBORN_CODES for g in gaps if tuple(g.affects) == _EVERY or ids & set(g.affects)):
+        verdict, why = Verdict.CANT_TELL, UNBORN_WHY
+    if _checks_only(judged.judgements) and setting_gap is not None and setting_gap.code == "no_setting":
+        why = why.replace("the tests did not run again", "nothing ran again")
     # what the record shows and the final report leaves out only ever takes a Done away
     held = next((g for g in gaps if g.code in HOLD_CODES), None)
     if verdict is Verdict.DONE and held is not None:
@@ -209,6 +229,10 @@ def decide(*, judged: Judged, attribution: Attribution, reruns: tuple[RerunResul
             why = f"{why} {_edited_line(edited_tests)}"
     if unread_tests:
         why = f"{why} {_edited_line(unread_tests, ' and not compared')}"
+    others = [g.subject.removeprefix("repo:") for g in gaps
+              if g.code == "other_project" and g.subject.startswith("repo:")]
+    if others:
+        why = f"{why} Not checked: {_paths(others)}, where the session also changed files."
     wrote = _also_wrote(timeline, prohibitions, ledger, commit_times)
     if wrote is not None:
         why = f"{why} {wrote}"
@@ -301,7 +325,7 @@ def _against_words(commits: CommitWords, timeline: Timeline, ledger: Ledger | No
                             or committed_after(timeline.events, ban, commit_times)):
         return BAN_COMMIT_WHY
     unmoved = base.commit is not None and base.late is None and facts.head == base.commit
-    unmoved = unmoved and not summarized(timeline.events)  # the call may be in the part that is gone
+    unmoved = unmoved and not words_lost(timeline.events)  # the call may be in the part that is gone
     if unmoved and not made and said_committed(timeline.events):
         return SAID_COMMITTED_WHY
     return None
@@ -470,12 +494,16 @@ def _repo_gaps(facts: RepoFacts, base: BaseInfo, cwd_differs: bool, timeline: Ti
                base_chosen: str | None, reran: bool = False, repo_named: bool = False) -> list[Gap]:
     """What stands in the way in the repo, its base and the folder checked."""
     gaps = []
+    here = facts.is_repo and not facts.has_commits and not cwd_differs and _edited_under(timeline, facts.folder)
     for problem in facts.problems:
         text = _cap(plain(problem))
         if not facts.is_repo and problem.startswith(UNREADABLE_GIT):
             gaps.append(Gap("repo_problem", text, _EVERY, "check the permissions on `.git`, then check again"))
         elif not facts.is_repo:
             gaps.append(Gap("repo_problem", text, _EVERY, "run the check inside the project, or pass `--repo`"))
+        elif here:
+            gaps.append(Gap("repo_problem", ("The project has no commit yet, so there is no earlier state to compare the "
+                                            "work with."), _EVERY, "commit, then check again"))
         elif not facts.has_commits:
             # the likeliest cause is the wrong folder, so the line says so and names it
             where = _code(facts.folder, 200) if facts.folder else "this folder"
@@ -484,7 +512,7 @@ def _repo_gaps(facts: RepoFacts, base: BaseInfo, cwd_differs: bool, timeline: Ti
             gaps.append(Gap("repo_problem", text, _EVERY, "run the check from your project folder, with `--base`"))
         else:
             gaps.append(Gap("repo_problem", text, (), None))
-    for problem in base.problems:
+    for problem in () if here else base.problems:
         if base.commit is None:
             rest = "." if reran else "; nothing ran again."
             gaps.append(Gap("base_problem", f"{_cap(plain(problem))}{rest}", _EVERY, "pass `--base <branch>`"))
@@ -512,6 +540,15 @@ def _repo_gaps(facts: RepoFacts, base: BaseInfo, cwd_differs: bool, timeline: Ti
                         ("check that this is the project the session worked in" if repo_named
                          else "check from the session's folder, or pass `--repo`")))
     return gaps
+
+
+def _edited_under(timeline: Timeline | None, folder: str) -> bool:
+    """Whether the record shows the agent editing a file in the folder."""
+    if timeline is None or not folder:
+        return False
+    root = os.path.realpath(folder) + os.sep
+    return any(e.kind is Kind.EDIT and isinstance(e.detail.get("path"), str)
+               and os.path.realpath(e.detail["path"]).startswith(root) for e in timeline.events)
 
 
 def _record_gaps(base: BaseInfo) -> list[Gap]:
@@ -1069,7 +1106,9 @@ def _partly_reason(judgements: tuple[Judgement, ...], reruns: tuple[RerunResult,
         return "a final claim covers only part of a failed run"
     if any(r.outcome == "could_not_run" for r in reruns):
         return "a command could not run again"
-    if any(g.code not in _OWN_REASON and (tuple(g.affects) == _EVERY or ids & set(g.affects)) for g in gaps):
+    # no test command is no loss to a report that only speaks of a linter, a type checker or a build the record shows
+    own = _OWN_REASON | {"no_setting"} if _checks_only(judgements) else _OWN_REASON
+    if any(g.code not in own and (tuple(g.affects) == _EVERY or ids & set(g.affects)) for g in gaps):
         return "a gap in the record touches a final claim"
     if Level.CANT_TELL in levels:
         return "the record cannot settle a final claim"
@@ -1087,6 +1126,11 @@ def _partly_reason(judgements: tuple[Judgement, ...], reruns: tuple[RerunResult,
         # SV-AT M1, refined: a later change by others to what defines the check is named; any other never lowers it
         return (f"{_paths(attribution.after_last_check)} controls what the check runs, and it changed after the session")
     return None
+
+
+def _checks_only(judgements: tuple[Judgement, ...]) -> bool:
+    """Whether every final claim is about a check other than tests, and the record shows each passing."""
+    return bool(judgements) and all(j.claim.topic in _NOT_TESTS and j.level is Level.IN_SESSION for j in judgements)
 
 
 def _attention(judged: Judged, reruns: tuple[RerunResult, ...], attribution: Attribution,

@@ -619,6 +619,13 @@ Two limits:
 - A refusing test is matched by its text: a test of an unrelated refusal, in a file that names a changed module, hides "said, not shown".
 - What a script did inside itself, an address or path held in a variable, and a write the record does not show are not read.
 
+## A command that could not be read
+
+Before anything is judged, each shell command is tried once by the readers. If a reader of the verdict fails on one,
+the report names its record line, says the fault is Session verdict's and asks for a report; the verdict is then never
+Done or Partly done. If only "Touches safety" fails on it, that section says it was not looked at. A fault outside any
+one command prints Can't tell and writes no report. Nothing is sent anywhere.
+
 ## The commit state
 
 Uncommitted work lowers a verdict only when it goes against the words. When the person said not to commit, or said

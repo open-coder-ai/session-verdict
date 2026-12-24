@@ -7,6 +7,8 @@ from pathlib import Path
 _LIMITS = json.loads(Path(__file__).with_name("data").joinpath("shell_limits.json").read_text(encoding="utf-8"))
 _RUNNERS = json.loads(Path(__file__).with_name("data").joinpath("runners.json").read_text(encoding="utf-8"))
 _PREFIXES = [(tuple(p.split()), topic) for topic, ps in _RUNNERS.items() for p in ps]
+# the text a command a reader could not read is swapped for; the parser returns it as not read
+UNREAD = "<session-verdict: not read>"
 # every kind of run the runner table knows
 TOPICS = tuple(_RUNNERS)
 # make options after which the named target's recipe still runs and a failure still exits non-zero;

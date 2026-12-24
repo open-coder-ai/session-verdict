@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass, replace
 
 from .shell_closed import opaque, running_functions, shell_call
-from .shell_data import _ASSIGN, _KEYWORDS, _LAUNCHERS, _LIMITS, _SHELLS, _UNWRAP
+from .shell_data import _ASSIGN, _KEYWORDS, _LAUNCHERS, _LIMITS, _SHELLS, _UNWRAP, UNREAD
 from .shell_lex import _lex, _NotRead, _TooBig
 from .shell_parse import _parse
 from .shell_sets import _definitions, all_words, function_names
@@ -98,6 +98,8 @@ def unwrapped(command: str, cwd: str | None) -> list[Unwrapped]:
     """
     out: list[Unwrapped] = []
     cmds, why = _read(command, cwd)
+    if command == UNREAD:
+        why = "Session verdict could not read it"
     if why is not None:
         return [Unwrapped(SimpleCommand((), cwd, (), 1, 0, 1, unparsed=True), unreadable=why)]
     _open(cmds, (), False, out, 0, True, True, "pipefail" in command, running_functions(cmds, function_names(command)))

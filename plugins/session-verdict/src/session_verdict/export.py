@@ -17,7 +17,7 @@ MAX_ARTIFACT_BYTES = json.loads(Path(__file__).with_name("data").joinpath("limit
 RECORD_SCHEMA = 1
 RUN_INFO_SCHEMA = 1
 # the detail an event keeps in the record; outputs, message bodies and file contents stay in the transcript
-_DETAIL = ("agent_id", "background", "child_id", "command", "cwd", "exit_code", "path", "subtype", "via")
+_DETAIL = ("agent_id", "background", "child_id", "command", "cwd", "exit_code", "path", "subtype", "unread", "via")
 
 
 def _dump(value) -> str:

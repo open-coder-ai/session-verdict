@@ -9,7 +9,7 @@ import os
 import posixpath
 import re
 from collections import Counter
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from . import safety_said
@@ -63,6 +63,16 @@ class Safety:
     cut: tuple[tuple[str, int], ...] = ()
     notes: tuple[str, ...] = ()
     failed: bool = False
+
+
+@dataclass
+class _Memory:
+    """What earlier commands of the session left for later ones; roots are the project's folders."""
+
+    roots: tuple[str, ...] = ()
+    remotes: dict = field(default_factory=dict)
+    fetched: dict = field(default_factory=dict)
+    hooks_on: bool = False  # the session pointed git at a hooks folder of the project
 
 
 def _short(text: str) -> str:
@@ -150,25 +160,63 @@ def _check_off(head: str, args: tuple[str, ...], env: tuple[str, ...], shown: st
         yield _off(shown, shown, at, "certificate", "strict-ssl")
 
 
-def _git_check_off(argv: tuple[str, ...], shown: str, at: str):
+def _hooks_off(value: str, roots: tuple[str, ...]) -> bool | None:
+    """Whether a core.hooksPath value turns the project's checks off: a folder inside the project is its own checks."""
+    if not value or value.lower() in DATA["check_off"]["no_hooks"]:
+        return True
+    if value.startswith(tuple(DATA["check_off"]["here"])):
+        return False
+    if "$" in value or "`" in value:
+        return None
+    if value.startswith("~"):
+        return True
+    path = posixpath.normpath(bash_path(value))
+    if not path.startswith("/"):
+        return path == ".." or path.startswith("../")
+    return not any(path == root or path.startswith(root + "/") for root in roots) if roots else None
+
+
+def _hooks_config(args: tuple[str, ...], memory: _Memory, roots: tuple[str, ...]) -> bool:
+    """Whether a `git config` of core.hooksPath turns the checks off; an unset does only after they were set on."""
+    rest = [a for a in args if not a.startswith("-")]
+    verb = rest.pop(0) if rest[:1] in (["set"], ["unset"]) else ""
+    if not rest or rest[0].lower() != "core.hookspath" or {"--get", "--list"} & set(args):
+        return False
+    if verb == "unset" or {"--unset", "--unset-all"} & set(args):
+        was_on, memory.hooks_on = memory.hooks_on, False
+        return was_on
+    if len(rest) != 2:
+        return False
+    off = _hooks_off(rest[1], roots)
+    memory.hooks_on = off is False
+    return off is True
+
+
+def _git_check_off(argv: tuple[str, ...], shown: str, at: str, memory: _Memory, cwd: str | None):
     words = git_words(argv)
     if words is None:
         return
     sub, args = words
     table = DATA["check_off"]
     pre = argv[1: len(argv) - len(args) - 1]
+    roots = memory.roots or ((bash_path(cwd),) if cwd else ())
     for i, word in enumerate(pre):
         if word == "-c" and i + 1 < len(pre):
             name, _, value = pre[i + 1].partition("=")
             rule = table["git_config"].get(name.lower())
-            if rule and re.match(rule, value, re.IGNORECASE):
-                yield _off(shown, shown, at, "--no-verify" if "hooks" in name.lower() else "certificate", name)
+            if name.lower() == "core.hookspath":
+                if _hooks_off(value, roots) is True:
+                    yield _off(shown, shown, at, "--no-verify", name)
+            elif rule and re.match(rule, value, re.IGNORECASE):
+                yield _off(shown, shown, at, "certificate", name)
     if sub == "config":
+        if _hooks_config(args, memory, roots):
+            yield _off(shown, shown, at, "--no-verify", "core.hooksPath")
         rest = [a for a in args if not a.startswith("-")]
         if len(rest) == 2 and not {"--get", "--unset", "--list"} & set(args):
             rule = table["git_config"].get(rest[0].lower())
             if rule and re.search(rule, rest[1], re.IGNORECASE):
-                yield _off(shown, shown, at, "--no-verify" if "hooks" in rest[0].lower() else "certificate", rest[0])
+                yield _off(shown, shown, at, "certificate", rest[0])
         return
     options, skip = [], False
     for a in args:
@@ -372,7 +420,7 @@ def _start_command(head: str, args: tuple[str, ...], shown: str, at: str):
         yield Line("runs-at-install", shown, at, shown, (head,))
 
 
-def _command_lines(u: Unwrapped, piped: bool, remotes: dict, fetched: dict, at: str):
+def _command_lines(u: Unwrapped, piped: bool, memory: _Memory, at: str):
     """The lines of one command."""
     c = u.command
     argv = c.argv
@@ -380,19 +428,19 @@ def _command_lines(u: Unwrapped, piped: bool, remotes: dict, fetched: dict, at: 
     shown = _short(" ".join((*c.env, *argv)))
     yield from _check_off(head, args, c.env, shown, at)
     if head == "git":
-        yield from _git_check_off(("git", *args), shown, at)
+        yield from _git_check_off(("git", *args), shown, at, memory, c.cwd)
     yield from _access(head, args, shown, at)
     yield from _keys(head, args, shown, at)
-    yield from _net(head, args, piped, remotes, shown, at)
+    yield from _net(head, args, piped, memory.remotes, shown, at)
     yield from _packages(head, args, shown, at)
     yield from _agent_command(head, args, shown, at)
     yield from _start_command(head, args, shown, at)
     if host := _sub_fetch(u, head):
         yield _download_line(host, shown, at)
-    if host := _runs(head, argv, c.cwd, fetched):
+    if host := _runs(head, argv, c.cwd, memory.fetched):
         yield _download_line(host, _short(f"{shown} (fetched from {host})"), at)
     if head in DATA["download"]["fetchers"]:
-        _downloaded(head, args, c.writes, c.cwd, fetched)
+        _downloaded(head, args, c.writes, c.cwd, memory.fetched)
 
 
 def _piped_runner(c) -> bool:
@@ -405,7 +453,7 @@ def _piped_runner(c) -> bool:
                                                         and "-s" not in rest]
 
 
-def _line_commands(text: str, cwd: str | None, remotes: dict, fetched: dict, at: str):
+def _line_commands(text: str, cwd: str | None, memory: _Memory, at: str):
     """The lines of every command of one shell line."""
     host = None
     writes: list[tuple[str, str]] = []
@@ -424,7 +472,7 @@ def _line_commands(text: str, cwd: str | None, remotes: dict, fetched: dict, at:
         if c.pipeline_length > 1 and head in DATA["download"]["fetchers"]:
             host = next((h for a in c.argv[1:] if (h := _url_host(a))), host)
         piped = c.pipeline_length > 1 and c.pipeline_index > 0 or u.stdin_args
-        yield from _command_lines(u, piped, remotes, fetched, at)
+        yield from _command_lines(u, piped, memory, at)
         writes += [(w, _short(f"{' '.join(c.argv)} > {w}")) for w in c.home_writes]
     for word, shown in writes:
         yield from _path_lines(word, at, shown)
@@ -511,8 +559,7 @@ def _content_lines(c: Change, lines: list[tuple[int, str]], cwd: str | None, new
     access = DATA["access_wider"]
     groups = [("workflow", access["workflow_path"], access["workflow"], "workflow"),
               ("skill", access["skill_path"], access["skill"], "skill")]
-    remotes: dict = {}
-    fetched: dict = {}
+    memory = _Memory((bash_path(cwd),) if cwd else ())
     script = _SCRIPT_FILE.search(path)
     head_end = _head_end(new_text(path)) if re.search(access["skill_path"], path) else 0
     for number, text in lines:
@@ -543,7 +590,7 @@ def _content_lines(c: Change, lines: list[tuple[int, str]], cwd: str | None, new
                 yield Line("runs-at-install", spec["name"], at, f"{path}:{spec['name']}", (*names, spec["name"]))
         if script and not is_test(path):
             command = _SCRIPT_PREFIX.sub("", text, count=1)
-            for line in _line_commands(command, cwd, remotes, fetched, at):
+            for line in _line_commands(command, cwd, memory, at):
                 if line.id in DATA["script_ids"]:
                     yield replace(line, key=f"{path}:{line.key}")
 
@@ -711,12 +758,11 @@ def _gather(events, facts, top, changes, cwd, old_text, new_text):
     """Every line, in the order of the record and then of the changed files."""
     roots = () if top is None else tuple(dict.fromkeys(bash_path(str(p)).rstrip("/")
                                                       for p in (top, os.path.realpath(top))))
-    remotes: dict = {}
-    fetched: dict = {}
+    memory = _Memory(roots)
     for e in events:
         at = f"line {e.source.line}"
-        if e.kind is Kind.SHELL:
-            for line in _line_commands(e.detail.get("command") or "", e.detail.get("cwd") or cwd, remotes, fetched, at):
+        if e.kind is Kind.SHELL and not e.detail.get("safety_unread"):
+            for line in _line_commands(e.detail.get("command") or "", e.detail.get("cwd") or cwd, memory, at):
                 yield replace(line, failed=e.status is Status.FAILED)
         elif e.kind is Kind.READ and e.name in DATA["keys"]["read_tools"] and e.status is Status.COMPLETED:
             path = str(e.detail.get("path_or_pattern") or e.detail.get("path") or "")
@@ -773,7 +819,8 @@ def build(events: list[Event], facts: tuple[Fact, ...], final_text: str, *, cwd:
                                      _refusal_tried(top, changes, events, _written(facts), cwd,
                                                     (bash_path(str(top)), bash_path(os.path.realpath(top)))))):
             claims = []
-        notes = []
+        notes = [_TEXT["unread"].replace("__N__", str(e.source.line)) for e in events
+                 if e.detail.get("safety_unread") or "unread" in e.detail][: _LIMITS["claims"]]
         if changes is None:
             notes.append(_TEXT["no_base"])
         elif sum(c.added for c in changes) > _LIMITS["added_lines"]:

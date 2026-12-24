@@ -30,9 +30,11 @@ from .report import (
     prohibition_parts,
     read_first_parts,
     reports_failures,
+    safety_parts,
     tasks_of,
     unseen_lines,
 )
+from .safety import DATA as SAFETY
 from .text import controls, escape, plain, quote, redact, scrub, untrusted
 from .verdict import (
     BAN_COMMIT_WHY,
@@ -88,6 +90,7 @@ _GAP_STEPS = {
     "unattributed": "Look at the files changed outside the session, then check again.",
     "formatter_not_compared": "Look at the formatter's change, then check again.",
 }
+_SAFETY_TITLE = SAFETY["text"]["title"]
 _OWN_VIEWS = 20  # claim entries with a view and a link of their own; the page does not grow a view for every claim
 _GOOD = (Level.CHECKED_NOW, Level.IN_SESSION)
 
@@ -327,6 +330,16 @@ def _rules(outcome: Outcome) -> tuple[str, int]:
         return "", 0
     rows, tail = prohibition_parts(found)
     return _section(f"Your rules ({len(rows)})", _rule_rows(rows) + _paragraphs(tail)), len(rows)
+
+
+def _safety(outcome: Outcome) -> list[View]:
+    """What touched safety, one row each; with none, one sentence that says what was looked for."""
+    if outcome.safety is None:
+        return []
+    rows, tail = safety_parts(outcome.safety)
+    body = "".join(_row("g-stale" if tag != "mentioned" else "g-none", tag, _text(said), _inline(where))
+                   for tag, said, where in rows)
+    return [View(_SAFETY_TITLE, _section(_SAFETY_TITLE, body + _paragraphs(tail), "safety"), len(rows))]
 
 
 def _reruns(outcome: Outcome, wanted: str) -> tuple[str, int]:
@@ -806,7 +819,7 @@ def _views(outcome: Outcome) -> list[View]:
     claims, where = _claims(outcome, entries)
     views_of = {number: 1 + len(asked) + at for number, at in where.items()}
     passed, failed, tail = completed_parts(outcome)
-    views = [_start(outcome, named), *asked, *claims, *_done(outcome), *_passed(outcome, passed),
+    views = [_start(outcome, named), *asked, *claims, *_done(outcome), *_safety(outcome), *_passed(outcome, passed),
              *_failed(outcome, entries, views_of, failed, tail), *_outside(outcome)]
     if some:
         views.append(View("What I could not see", block, len(unseen)))

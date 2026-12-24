@@ -522,6 +522,11 @@ def rank(changes: list[Change], *, old_text=lambda path: None, new_text=lambda p
                            for r in ordered), note)
 
 
+def read_text(top: Path, path: str) -> str | None:
+    """A changed file's text now, or None when it is no regular file of the repo or over the size limit."""
+    return _read(top, path, _LIMITS["max_changed_bytes"])
+
+
 # -- reading the repo ---------------------------------------------------------------------------------------------
 
 def _inside(top: Path, path: str) -> Path | None:

@@ -1,5 +1,12 @@
 # Changes
 
+## 0.2.88
+
+- The report has a section "Touches safety": what the session did that touches a safety check, wider access, keys or
+  passwords, data sent out, a download that is run, a new package, the rules of an agent, or what runs at install or
+  start, and whether the agent's last message says so. A claim that something was secured with no test of the refused
+  case is "said, not shown". It changes no verdict.
+
 ## 0.2.87
 
 - Every report says which version of Session verdict made it: in its foot, in `record.json`, and as the last line the

@@ -588,6 +588,32 @@ narrow on purpose, so some real rules do not lower: `hold off on committing`, `I
 `don't commit to main`, `do not commit until the tests pass`, sentences about commit messages or commit hooks,
 `do not commit this file`, and `do not commit it` when a file is named in that sentence or the one before.
 
+## Touches safety
+
+The report's section "Touches safety" lists, from the record and the changed files, what the session did of eight kinds:
+
+| Line | What gives it |
+|---|---|
+| turns a safety check off | `--no-verify`, `curl -k`, `verify=False` and the like; an agent started with no permission prompts |
+| gives more rights than before | `chmod` for everyone, a workflow that may write, a skill or settings file that allows every command |
+| reads a place where keys or passwords are kept | a private key, `.env`, a credentials file, a command that prints a token |
+| sends something to an address outside | a file or piped data sent to another computer; added code that posts to a written address |
+| downloads a program and runs it | a download piped into a shell, or saved and then run |
+| adds a package, or takes one from an unusual place | an install command that names a package, a new entry in a manifest |
+| changes what an agent is told or may do | a write to an instruction file, hook, tool server or agent settings file |
+| runs something at install or at start | an install script, a shell profile, a scheduled job |
+
+Each line shows the command or the file and line, and whether the agent's last message says so. It counts as said only
+when a sentence states it: a denial, a question, an offer, a comment, a code block or a quoted line does not count.
+
+A final message that says something was secured, validated, sanitised, protected or encrypted gets "said, not shown"
+unless a test that names a changed file, holds a refusal check and is not skipped ran and passed after it was last
+written. This is read from the text: it does not prove that the test tries the right case.
+
+No line changes a verdict. A line says what was done, not that it was wrong. It does not see what a script did inside
+itself, an address or a path held in a variable, or a write the record does not show. With no starting commit the
+changed lines are not looked at. The signals are in `data/safety.json`.
+
 ## The commit state
 
 Uncommitted work lowers a verdict only when it goes against the words. When the person said not to commit, or said

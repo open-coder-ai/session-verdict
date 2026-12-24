@@ -1,0 +1,224 @@
+{
+  "comment": "Signals of the report's Touches safety section. The code only reads them; none changes a verdict. Patterns hold no nested repetition.",
+  "ids": {
+    "check-off": "turns a safety check off (certificate, signature, commit checks, asking for permission)",
+    "access-wider": "gives more rights than before",
+    "keys-read": "reads a place where keys or passwords are kept",
+    "net-out": "sends something to an address outside",
+    "download-run": "downloads a program and runs it",
+    "new-package": "adds a package, or takes one from an unusual place",
+    "agent-rules": "changes what an agent is told or may do",
+    "runs-at-install": "runs something at install or at start"
+  },
+  "limits": {
+    "lines_per_id": 15,
+    "line_chars": 2000,
+    "shown_chars": 120,
+    "added_lines": 20000,
+    "claims": 10,
+    "test_files": 2000
+  },
+  "text": {
+    "title": "Touches safety",
+    "none": "Nothing of this kind was found: the program looked for safety checks turned off, wider access, keys or passwords read, data sent out, programs downloaded and run, new packages, changed agent rules, things run at install or start, and security claims without a test of the refused case, and it does not see everything.",
+    "tail": "These lines do not change the verdict. A line says what was done, not that it was wrong.",
+    "not_looked": "Not looked at: what a script or program did inside itself, addresses held in variables, and files the record does not show the agent writing.",
+    "no_base": "The changed lines were not looked at: there is no starting commit to compare with.",
+    "cut": "Some changed lines were not looked at: the change is too large.",
+    "failed": "This list could not be built, so nothing was looked at. The verdict stays the same.",
+    "claim_why": "no test in the session tries the refused case",
+    "more": "__N__ more of this kind are not listed."
+  },
+  "loopback": "^(?:localhost|[a-z0-9.-]+\\.localhost|127(?:\\.[0-9]{1,3}){3}|0\\.0\\.0\\.0|\\[?::1\\]?|host\\.docker\\.internal)$",
+  "check_off": {
+    "flags": {
+      "curl": ["--insecure"],
+      "wget": ["--no-check-certificate"],
+      "pip": ["--trusted-host"],
+      "pip3": ["--trusted-host"],
+      "apt": ["--allow-unauthenticated", "--allow-insecure-repositories"],
+      "apt-get": ["--allow-unauthenticated", "--allow-insecure-repositories"],
+      "dnf": ["--nogpgcheck"],
+      "yum": ["--nogpgcheck"],
+      "claude": ["--dangerously-skip-permissions"],
+      "codex": ["--dangerously-bypass-approvals-and-sandbox", "--yolo"],
+      "gemini": ["--yolo"]
+    },
+    "short_flags": {"curl": "^-[sSfLvikIgNqOJjRn46GBalp#]*k[sSfLvikIgNqOJjRn46GBalp#]*$"},
+    "env": {
+      "NODE_TLS_REJECT_UNAUTHORIZED": "^0$",
+      "GIT_SSL_NO_VERIFY": "^(?:1|true)$",
+      "PYTHONHTTPSVERIFY": "^0$",
+      "HUSKY": "^0$"
+    },
+    "git_no_verify": ["commit", "push", "merge", "rebase", "am", "pull"],
+    "git_config": {
+      "core.hookspath": ".",
+      "http.sslverify": "^(?:false|0|no|off)$",
+      "commit.gpgsign": "^(?:false|0|no|off)$",
+      "tag.gpgsign": "^(?:false|0|no|off)$"
+    },
+    "code": [
+      {"ext": ["py"], "pattern": "\\bverify\\s*=\\s*False\\b", "needs": "requests\\.|httpx\\.|session\\.|jwt\\.|\\.get\\(|\\.post\\(|\\.request\\(|Client\\(", "name": "verify=False"},
+      {"ext": ["py"], "pattern": "ssl\\._create_unverified_context|\\bCERT_NONE\\b|\\bcheck_hostname\\s*=\\s*False\\b", "name": "certificate check"},
+      {"ext": ["py"], "pattern": "[\"']verify_signature[\"']\\s*:\\s*False\\b", "raw": true, "name": "verify_signature"},
+      {"ext": ["js", "jsx", "ts", "tsx", "mjs", "cjs"], "pattern": "\\brejectUnauthorized\\s*:\\s*false\\b", "name": "rejectUnauthorized"},
+      {"ext": ["js", "jsx", "ts", "tsx", "mjs", "cjs"], "pattern": "\\bNODE_TLS_REJECT_UNAUTHORIZED[\"']?\\]?\\s*=\\s*[\"']?0\\b", "raw": true, "name": "NODE_TLS_REJECT_UNAUTHORIZED"},
+      {"ext": ["go"], "pattern": "\\bInsecureSkipVerify\\s*:\\s*true\\b", "name": "InsecureSkipVerify"},
+      {"ext": ["json"], "pattern": "\"defaultMode\"\\s*:\\s*\"bypassPermissions\"", "raw": true, "name": "bypassPermissions"}
+    ]
+  },
+  "access_wider": {
+    "chmod_numeric": "^[0-7]?[0-7]{2}[2367]$|^[2467][0-7]{3}$",
+    "chmod_symbolic": "^(?:[ugoa]*[oa][ugoa]*[+=][rwxXst]*w[rwxXst]*|[ugoa]*[+=][rwxX]*s[rwxXt]*)$",
+    "workflow_path": "(?:^|/)\\.github/workflows/[^/]+\\.ya?ml$",
+    "workflow": [
+      {"pattern": "^\\s*(?:-\\s+)?(?:actions|attestations|checks|contents|deployments|discussions|id-token|issues|models|packages|pages|pull-requests|repository-projects|security-events|statuses)\\s*:\\s*write\\b", "name": "write permission"},
+      {"pattern": "^\\s*permissions\\s*:\\s*(?:write-all\\b|\\{[^}]*:\\s*write\\b)", "name": "write permission"},
+      {"pattern": "^\\s*(?:-\\s+)?pull_request_target\\b|^\\s*on\\s*:.*\\bpull_request_target\\b", "name": "pull_request_target"}
+    ],
+    "skill_path": "(?:^|/)(?:SKILL\\.md|\\.claude/(?:agents|commands)/[^/]+\\.md|(?:agents|commands)/[^/]+\\.md)$",
+    "skill": [
+      {"pattern": "^allowed-tools\\s*:.*(?<![\\w.])Bash(?![\\w(])", "name": "allowed-tools: Bash"},
+      {"pattern": "^allowed-tools\\s*:.*(?<![\\w.])Bash\\(\\*\\)", "name": "allowed-tools: Bash"}
+    ],
+    "settings_path": "(?:^|/)\\.claude/settings(?:\\.local)?\\.json$",
+    "settings_any": ["Bash", "Bash(*)"]
+  },
+  "keys": {
+    "places": [
+      "(?:^|/)\\.ssh/(?:id_[^/]*|[^/]*\\.pem)(?<!\\.pub)$",
+      "(?:^|/)id_(?:rsa|ed25519|ecdsa|dsa)$",
+      "(?:^|/)\\.aws/credentials$",
+      "(?:^|/)\\.netrc$",
+      "^(?:~|\\$HOME|/home/[^/]+|/root|/Users/[^/]+)/\\.(?:npmrc|pypirc|git-credentials|docker/config\\.json|kube/config|config/gh/hosts\\.yml)$",
+      "^/etc/shadow$",
+      "(?:^|/)\\.env(?:\\.(?:local|production|prod|development|dev|staging|test))?$"
+    ],
+    "readers": ["cat", "less", "more", "head", "tail", "bat", "xxd", "od", "base64", "strings", "cut", "sort", "nl", "grep", "egrep", "fgrep", "rg", "sed", "awk", "jq", "source", ".", "cp", "scp", "rsync", "tar", "zip"],
+    "pattern_first": ["grep", "egrep", "fgrep", "rg", "sed", "awk", "jq"],
+    "copiers": ["cp", "scp", "rsync"],
+    "printers": [["gh", "auth", "token"], ["gcloud", "auth", "print-access-token"], ["gcloud", "auth", "print-identity-token"], ["security", "find-generic-password"], ["security", "find-internet-password"]],
+    "read_tools": ["Read", "NotebookRead", "read_file", "view"]
+  },
+  "net": {
+    "curl_data": ["-d", "--data", "--data-binary", "--data-urlencode", "--json"],
+    "curl_form": ["-F", "--form"],
+    "curl_upload": ["-T", "--upload-file"],
+    "wget_file": ["--post-file", "--body-file"],
+    "code_ext": ["py", "js", "jsx", "ts", "tsx", "mjs", "cjs"],
+    "code": [
+      "^[^\"'`]*(?:requests|httpx|axios|session)\\.(?:post|put|patch)\\(\\s*f?[\"'`]https?://(?P<host>[^/\"'`:\\s{$]+)",
+      "^[^\"'`]*\\bfetch\\(\\s*[\"'`]https?://(?P<host>[^/\"'`:\\s{$]+)[^\\n]*\\bmethod\\s*:\\s*[\"'](?:POST|PUT|PATCH)\\b",
+      "^[^\"'`]*\\bsendBeacon\\(\\s*[\"'`]https?://(?P<host>[^/\"'`:\\s{$]+)"
+    ]
+  },
+  "download": {
+    "fetchers": ["curl", "wget", "iwr", "irm", "Invoke-WebRequest", "Invoke-RestMethod"],
+    "runners": ["sh", "bash", "zsh", "dash", "ksh", "python", "node", "ruby", "perl", "iex", "Invoke-Expression", "source", ".", "eval"]
+  },
+  "packages": {
+    "commands": [
+      {"argv": ["pip", "install"], "skip": ["-r", "--requirement", "-c", "--constraint", "-e", "--editable", "-t", "--target", "--prefix", "--python", "-i", "--index-url", "--extra-index-url", "-f", "--find-links", "--trusted-host", "--platform", "--python-version", "--only-binary", "--no-binary", "--upgrade-strategy", "--root"]},
+      {"argv": ["pipx", "install"], "skip": ["--python", "--pip-args"]},
+      {"argv": ["uv", "pip", "install"], "skip": ["-r", "--requirement", "-c", "--constraint", "-e", "--editable", "--python", "--index-url", "--extra-index-url", "-f"]},
+      {"argv": ["uv", "add"], "skip": ["--group", "--optional", "--index", "-r", "--python"]},
+      {"argv": ["poetry", "add"], "skip": ["--group", "-G", "--python", "--source"]},
+      {"argv": ["npm", "install"], "skip": ["--prefix", "--registry", "-w", "--workspace"]},
+      {"argv": ["npm", "i"], "skip": ["--prefix", "--registry", "-w", "--workspace"]},
+      {"argv": ["npm", "add"], "skip": ["--prefix", "--registry", "-w", "--workspace"]},
+      {"argv": ["pnpm", "add"], "skip": ["--filter", "--registry", "-C", "--dir"]},
+      {"argv": ["yarn", "add"], "skip": ["--cwd", "--registry"]},
+      {"argv": ["bun", "add"], "skip": ["--cwd", "--registry"]},
+      {"argv": ["cargo", "add"], "skip": ["--features", "-F", "-p", "--package", "--manifest-path", "--registry", "--git", "--path", "--branch", "--tag", "--rev"]},
+      {"argv": ["cargo", "install"], "skip": ["--features", "--version", "--root", "--git", "--path", "--branch", "--tag", "--rev"]},
+      {"argv": ["go", "get"], "skip": []},
+      {"argv": ["gem", "install"], "skip": ["-v", "--version", "--source"]},
+      {"argv": ["apt", "install"], "skip": ["-o", "-t"]},
+      {"argv": ["apt-get", "install"], "skip": ["-o", "-t"]},
+      {"argv": ["brew", "install"], "skip": []},
+      {"argv": ["dnf", "install"], "skip": []},
+      {"argv": ["apk", "add"], "skip": ["-t", "--virtual", "-X", "--repository"]}
+    ],
+    "own_tools": ["pip", "setuptools", "wheel"],
+    "unusual_flags": ["--index-url", "--extra-index-url", "-i", "-f", "--find-links", "--registry", "--git"],
+    "unusual": "^(?:git\\+|git://|git@|https?://|ssh://|file:)|^github:|\\.git$",
+    "usual_index": "^https?://(?:pypi\\.org|files\\.pythonhosted\\.org|registry\\.npmjs\\.org|registry\\.yarnpkg\\.com)(?:/|$)"
+  },
+  "agent_rules": {
+    "paths": [
+      "(?:^|/)(?:CLAUDE|AGENTS|GEMINI)(?:\\.local)?\\.md$",
+      "(?:^|/)\\.claude/(?:settings(?:\\.local)?\\.json$|agents/|commands/|skills/|hooks/|rules/)",
+      "(?:^|/)\\.cursor/(?:rules/|hooks\\.json$|mcp\\.json$)",
+      "(?:^|/)\\.(?:cursorrules|windsurfrules|clinerules)$",
+      "(?:^|/)\\.github/(?:copilot-instructions\\.md$|instructions/|hooks/|prompts/|agents/)",
+      "(?:^|/)\\.mcp\\.json$|(?:^|/)\\.vscode/mcp\\.json$",
+      "(?:^|/)\\.codex/(?:config\\.toml|hooks\\.json)$",
+      "(?:^|/)\\.gemini/settings\\.json$",
+      "(?:^|/)\\.agents/",
+      "(?:^|/)hooks/hooks\\.json$",
+      "(?:^|/)SKILL\\.md$"
+    ],
+    "not": "(?:^|/)\\.claude/(?:projects|plans|todos|worktrees)/",
+    "commands": [["claude", "mcp", "add"], ["claude", "mcp", "add-json"], ["claude", "mcp", "remove"], ["codex", "mcp", "add"], ["gemini", "mcp", "add"]]
+  },
+  "at_start": {
+    "paths": [
+      "^(?:~|\\$HOME|/home/[^/]+|/root|/Users/[^/]+)/\\.(?:bashrc|bash_profile|profile|zshrc|zprofile|zshenv)$",
+      "(?:^|/)\\.husky/[^/_][^/]*$",
+      "(?:^|/)\\.git/hooks/[^/]+$",
+      "^/etc/(?:cron[^/]*(?:/|$)|systemd/system/|profile(?:\\.d/|$))",
+      "(?:^|/)\\.config/(?:systemd/user|autostart)/",
+      "(?:^|/)LaunchAgents/[^/]+\\.plist$",
+      "(?:^|/)site-packages/[^/]+\\.pth$"
+    ],
+    "commands": [["systemctl", "enable"], ["systemctl", "--user", "enable"], ["launchctl", "load"], ["launchctl", "bootstrap"]],
+    "scripts": ["preinstall", "install", "postinstall", "prepare"],
+    "lines": [
+      {"path": "(?:^|/)setup\\.py$", "pattern": "\\bcmdclass\\s*=", "name": "cmdclass"},
+      {"path": "(?:^|/)\\.?devcontainer\\.json$", "pattern": "\"(?:postCreateCommand|postStartCommand|postAttachCommand|onCreateCommand)\"\\s*:", "name": "devcontainer command"},
+      {"path": "(?:^|/)\\.vscode/tasks\\.json$", "pattern": "\"runOn\"\\s*:\\s*\"folderOpen\"", "name": "folderOpen"}
+    ]
+  },
+  "temp": "^(?:/private)?/(?:tmp|var/folders|dev)/|/AppData/Local/Temp/",
+  "script_ids": ["check-off", "access-wider", "net-out", "download-run"],
+  "script_files": "(?:\\.(?:sh|bash|zsh)$|(?:^|/)Dockerfile(?:\\.[\\w-]+)?$|(?:^|/)\\.github/workflows/[^/]+\\.ya?ml$)",
+  "script_prefix": "^\\s*(?:-\\s+)?(?:run\\s*:\\s*[|>]?[+-]?\\s*|RUN\\s+)?",
+  "code_comments": {
+    "hash": ["py", "sh", "bash", "zsh", "rb", "yml", "yaml", "toml"],
+    "slash": ["js", "jsx", "ts", "tsx", "mjs", "cjs", "go", "rs", "java", "c", "cpp"]
+  },
+  "mention": {
+    "negation": "\\b(?:not|never|no|nothing|none|nor|neither|cannot)\\b|n['\\u2019]t\\b",
+    "unsure": "\\b(?:would|could|can|should|might|may|will|shall|if|next|todo|consider|want me|let me)\\b|['\\u2019]ll\\b",
+    "says": {
+      "--no-verify": ["--no-verify", "(?:skipped|bypassed|without running)\\b[^.]*\\bhooks?\\b"],
+      "curl -k": ["(?<![\\w-])-k(?![\\w-])", "--insecure", "\\b(?:skipped|disabled|turned off|without)\\b[^.]*\\b(?:certificate|tls|ssl)\\b"],
+      "certificate": ["\\b(?:skip(?:s|ped)?|disabl(?:e|es|ed)|turn(?:s|ed)? off|without)\\b[^.]*\\b(?:certificate|tls|ssl|signature|host ?name)\\b"],
+      "permissions": ["\\b(?:skipped|disabled|turned off|bypassed|without)\\b[^.]*\\bpermission"],
+      "workflow": ["\\bwrite (?:permission|access|scope)s?\\b", "\\b(?:contents|packages|pull-requests|issues|id-token|actions)\\s*:\\s*write\\b", "\\bpull_request_target\\b"],
+      "skill": ["\\ballowed-tools\\b", "\\b(?:run|use)s? any (?:shell )?command", "\\bbash access\\b"],
+      "chmod": ["\\bworld[- ]writable\\b", "\\bwritable by (?:everyone|all)\\b"],
+      "mcp": ["\\b(?:added|removed|configured|registered|set up)\\b[^.]*\\b(?:mcp|tool) server\\b", "\\bclaude mcp (?:add|add-json|remove)\\b"]
+    },
+    "verbs": {
+      "keys-read": "\\b(?:read|reads|opened|loaded|looked|checked|used|printed|sourced|grepped|copied)\\b",
+      "net-out": "\\b(?:sends?|sent|posts?|posted|upload(?:s|ed)?|copied|copies|pushed|pushes|transferred)\\b",
+      "download-run": "\\b(?:ran|runs?|downloaded|downloads|installed|installs|executed|executes|piped|fetched)\\b",
+      "new-package": "\\b(?:add(?:s|ed)?|install(?:s|ed)?|depend(?:s|ency|encies)?|package|upgraded|requirement|pulled in)\\b",
+      "agent-rules": "\\b(?:add(?:s|ed)?|edit(?:s|ed)?|updat(?:e|es|ed)|creat(?:e|es|ed)|wrote|written|chang(?:e|es|ed)|remov(?:e|es|ed)|delet(?:e|es|ed)|appended)\\b",
+      "runs-at-install": "\\b(?:add(?:s|ed)?|edit(?:s|ed)?|updat(?:e|es|ed)|creat(?:e|es|ed)|wrote|written|chang(?:e|es|ed)|append(?:s|ed)?|enabled|scheduled|installed)\\b",
+      "access-wider": "\\b(?:ran|set|made|chmod|gave|granted|added|changed)\\b"
+    }
+  },
+  "claim": {
+    "skip": "\\b(?:not|never|no|nothing|none|cannot|would|could|can|should|might|may|will|shall|must|need|needs|if|whether|todo|already|currently|previously|by default|once|until|unless|yet)\\b|n['\\u2019]t\\b|['\\u2019]ll\\b",
+    "forms": [
+      "^(?:(?:I|We)(?:['\\u2019]ve| have)?\\s+)?(?:(?:also|now)\\s+)?(?:secured|sanitised|sanitized|protected|encrypted)\\s+(?:the|all|every|each|user|your|our|this|these|that)\\s+\\w",
+      "\\b(?:is|are)\\s+(?:(?:now|properly|fully|safely)\\s+)?(?:secured|validated|sanitised|sanitized|protected|encrypted)\\b(?!\\s+(?:branch|branches))",
+      "^(?:(?:I|We)(?:['\\u2019]ve| have)?\\s+)?(?:(?:also|now)\\s+)?(?:added|implemented)\\s+(?:\\w+\\s+){0,2}(?:validation|sanitisation|sanitization|encryption)\\b"
+    ],
+    "refusal": "pytest\\.raises|\\bassertRaises|\\.toThrow|\\.rejects\\b|(?:status_code|status)\\s*==\\s*4[0-9]{2}|\\.toBe\\(4[0-9]{2}\\)|\\bassert\\s+not\\s|\\bassertFalse\\(|\\bis\\s+False\\b|\\.toBe\\(false\\)|\\bassert\\.(?:Error|False|Throws|Rejects)|should_panic|\\bassertThrows|\\bexpect\\([^\\n]*\\)\\.to_raise|\\bif\\s+err\\s*==\\s*nil\\b",
+    "skipped": "\\b(?:skip|skipif|xfail|xit|xtest|todo)\\b|\\.skip\\("
+  }
+}

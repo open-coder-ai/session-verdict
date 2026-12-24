@@ -53,6 +53,7 @@ from .gitrepo import (
     repo_facts,
     require_git,
     resolve_base,
+    show_file,
     uncommitted,
     untracked_budget,
     untracked_unread,
@@ -74,10 +75,12 @@ from .prohibitions import build as build_prohibitions
 from .prohibitions import file_like, principal_texts
 from .readers import CLAUDE, agent_info, agents
 from .records import read_repo_file
-from .report import MADE_BY, Outcome, RunFacts, activity_line, truncation_note
+from .report import MADE_BY, Outcome, RunFacts, activity_line, safety_line, truncation_note
 from .rerun import CopyInfo, rerun_all
 from .rerun_deps import installs as session_installs
-from .risk import ReadFirst, read_first
+from .risk import ReadFirst, changes_from, read_first, read_text
+from .safety import Safety
+from .safety import build as build_safety
 from .session_start import made_by_session
 from .setting import Setting, load_setting, source_line, suggest
 from .text import controls, escape, inline, quote, short_id, untrusted
@@ -129,6 +132,7 @@ class CheckResult:
     record_path: Path
     sha256: str
     activity: str | None = None  # the one Actions and Prohibitions line; None when no action row exists
+    safety: str | None = None  # the one Touches safety line; None when nothing touched safety
 
 
 @dataclass
@@ -309,7 +313,8 @@ def _check_in(root_fd, target, session_id, repo, base, children, session_file, i
     finally:
         os.close(folder)
     return CheckResult(outcome.decision.verdict, outcome.decision.why, out / REPORT_PAGE, out / "record.json",
-                       hashlib.sha256(page).hexdigest(), activity_line(outcome.ledger, outcome.prohibitions))
+                       hashlib.sha256(page).hexdigest(), activity_line(outcome.ledger, outcome.prohibitions),
+                       safety_line(outcome.safety))
 
 
 def _asks(side: _Side, out: Path, timeline: Timeline, ledger) -> asks_mod.Asks:
@@ -754,6 +759,23 @@ def _since_base(side: _Side, timeline: Timeline, ledger) -> tuple[tuple[int, ...
         return (), ()
 
 
+def _safety(side: _Side, timeline: Timeline, claims: Claims, ledger) -> Safety:
+    """What the session did that touches safety; it reads the ledger's writes and the change, and no verdict reads it."""
+    hunks = _changes(side)
+    top = side.top if side.facts.is_repo else None
+
+    def old_text(path: str) -> str | None:
+        data = show_file(side.top, side.base.commit, path)
+        return None if data is None else data.decode("utf-8", "replace")
+
+    def new_text(path: str) -> str | None:
+        return read_text(side.top, path)
+
+    facts = ledger.facts if ledger is not None else ()
+    return build_safety(timeline.events, facts, claims.final_text, cwd=timeline.cwd, top=top,
+                        changes=None if hunks is None else changes_from(hunks), old_text=old_text, new_text=new_text)
+
+
 def _outcome(side: _Side, timeline: Timeline, claims: Claims, judged: Judged, attribution: Attribution,
              extra: tuple[Gap, ...], differs: bool, session_id: str, in_session: bool, out: Path,
              earlier_ids: tuple[str, ...] = (), rerun: bool = False, repo_named: bool = False) -> Outcome:
@@ -783,7 +805,7 @@ def _outcome(side: _Side, timeline: Timeline, claims: Claims, judged: Judged, at
         side.unsafe is None and side.failed is None else ReadFirst((), unlisted="git was not run on the repo")
     return Outcome(decision, judged.judgements, side.reruns, judged.mismatches, subagents, len(claims.earlier), facts,
                    first, asks=asks, ledger=ledger, prohibitions=prohibitions, commands=source_line(side.setting),
-                   rerun_asked=rerun, admitted=judged.admitted, edits=_edits(timeline, side.top),
+                   safety=_safety(side, timeline, claims, ledger), rerun_asked=rerun, admitted=judged.admitted, edits=_edits(timeline, side.top),
                    uncommitted=_not_committed(side))
 
 
@@ -1377,6 +1399,8 @@ def _run_last(args: argparse.Namespace) -> int:
     print(f"Why: {_why_line(result.why)}")
     if result.activity is not None:
         print(result.activity)
+    if result.safety is not None:
+        print(result.safety)
     print(f"Report (HTML): {result.report_path}")
     print(f"SHA-256: {result.sha256}")
     print(MADE_BY)
@@ -1396,6 +1420,8 @@ def _print_result(result: CheckResult) -> int:
     print(f"Why: {_why_line(result.why)}")
     if result.activity is not None:
         print(result.activity)
+    if result.safety is not None:
+        print(result.safety)
     print(f"Report: {result.report_path}")
     print(f"SHA-256: {result.sha256}")
     print(MADE_BY)

@@ -121,7 +121,7 @@ Failed: It ran and did not pass.
 
 ### 8. Touches safety
 
-Nothing of this kind was found: the program looked for safety checks turned off, wider access, keys or passwords read, data sent out, programs downloaded and run, new packages, changed agent rules, things run at install or start, and security claims without a test of the refused case, and it does not see everything.
+Nothing found for checks off, wider access, keys, data sent, downloads, packages, agent rules, startup or security claims.
 
 > **Shows.** What the session did that touches safety, one line each with its command or file and line, and whether the agent's last message says so. A claim that something was secured, with no test of the refused case, is "said, not shown". With nothing found, one sentence says what was looked for.
 >

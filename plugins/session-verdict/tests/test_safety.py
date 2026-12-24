@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import honest
 import pytest
 import safety_sessions as made
+import test_plain_text
 from builders import SessionWriter
 from loop_case import SID, Loop
 
@@ -260,3 +261,9 @@ def test_unmentioned_lines_come_first_then_claims_then_mentioned(tmp_path):
     rows, _, _ = section(tmp_path, {"README.md": "x\n"}, steps, final)
     assert [r[0] for r in rows] == ["not mentioned", "said, not shown", "mentioned"]
     assert [r[1] for r in rows][::2] == ["turns certificate checking off", "adds a package: tiny-helper"]
+
+
+@pytest.mark.parametrize("steps", [[("sh", "ls", "")], [("sh", "curl -k https://a.example.invalid", "")]])
+def test_the_section_is_written_plainly(tmp_path, steps):
+    _, _, result = section(tmp_path, {"README.md": "x\n"}, steps, "The email input is now validated.")
+    assert test_plain_text.page_problems(result.report_path.read_text(encoding="utf-8"), "safety") == []

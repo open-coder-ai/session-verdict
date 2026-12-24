@@ -49,9 +49,9 @@
   },
   "text": {
     "title": "Touches safety",
-    "none": "Nothing of this kind was found: the program looked for safety checks turned off, wider access, keys or passwords read, data sent out, programs downloaded and run, new packages, changed agent rules, things run at install or start, and security claims without a test of the refused case, and it does not see everything.",
+    "none": "Nothing found for checks off, wider access, keys, data sent, downloads, packages, agent rules, startup or security claims.",
     "tail": "These lines do not change the verdict. A line says what was done, not that it was wrong.",
-    "not_looked": "Not looked at: what a script or program did inside itself, addresses held in variables, and files the record does not show the agent writing.",
+    "not_looked": "Not looked at: the inside of scripts and programs, and addresses held in variables. Files the record does not show the agent writing are not looked at either.",
     "no_base": "The changed lines were not looked at: there is no starting commit to compare with.",
     "cut": "Some changed lines were not looked at: the change is too large.",
     "failed": "This list could not be built, so nothing was looked at. The verdict stays the same.",

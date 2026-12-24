@@ -1,5 +1,5 @@
-"""SV-RUNS: a printed failing summary is a failing run, only the same program clears a failure, and an alias of the
-session counts like a function. Each case has an honest twin that stays backed."""
+"""A printed failing summary is a failing run, only the same program clears a failure, and an alias of the session
+counts like a function. Each case has an honest twin that stays backed."""
 import pytest
 from builders import SessionWriter
 

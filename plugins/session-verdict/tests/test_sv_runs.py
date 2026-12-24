@@ -160,6 +160,19 @@ def test_a_tool_folder_the_session_wrote_to_clears_nothing(tmp_path, write):
     assert level(tmp_path, calls) is Level.CANT_TELL
 
 
+@pytest.mark.parametrize(("command", "code", "runs"), [
+    ("cat notes.md; ./run_tests.sh", 1, True),
+    ("gh api repos/acme/app/actions/jobs/1/logs; ./cleanup.sh", 0, False),
+    ("cat notes.md; ./run_tests.sh | tail -5", 0, False),
+    ("./run_tests.sh | tail -5", 0, True),
+])
+def test_after_a_log_only_an_error_makes_the_summary_the_last_commands(tmp_path, command, code, runs):
+    assert held(tmp_path / "a", [(command, RED, code)]) is runs
+    j = judged(tmp_path / "b", [(command, RED, code), RUFF], LINT)
+    said = [g.text for g in j.gaps if g.code == "summary_unsure"]
+    assert len(said) == (0 if runs else 1) and all("which command printed it" in s for s in said)
+
+
 @pytest.mark.parametrize("command", ["pytest -q", "trap 'exit 0' EXIT; pytest -q", "make test", "npm test"])
 def test_a_failing_final_summary_beats_exit_0(tmp_path, command):
     output = JEST_RED if command == "npm test" else RED

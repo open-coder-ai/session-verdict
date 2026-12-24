@@ -905,7 +905,9 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
   pass of the whole suite by a known runner, or a later pass of the same command line that ends in a passing summary.
   Where the last program that prints shows a log (`cat`, `grep`, `gh`, `curl`, a `.log` file and the like,
   `data/run_ends.json`), there is no run. In a loop, a condition, a group, a function or with a background job, a log
-  shown anywhere in the call means no run: who printed the summary cannot be told. A
+  shown anywhere in the call means no run: who printed the summary cannot be told. After a log in a plain sequence the
+  last program's run counts only when the call ended with an error; else the report says, under "What I could not see",
+  that it cannot tell which command printed the summary. A
   known runner that exited 0 and ends in a failing summary failed too. The limit: a summary followed by any other line
   than a task runner's own is not read this way.
 - **Only the same program clears a failure.** The passing run names its program with no path, by the failing run's own

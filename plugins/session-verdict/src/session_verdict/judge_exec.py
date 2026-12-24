@@ -144,16 +144,16 @@ class _Exec:
         return any(inner and self._reads(inner, cwd) for word in words[1:] for found in _SUBSTITUTION.findall(word)
                    for c in parse("".join(found), cwd)[:1] if (inner := self._program_words(c.argv)) is not None)
 
-    def _printer(self, event: Event) -> int | None:
-        """The index of the command whose output ends the call's; None when that one only shows text, only reads or
-        installs. In a plain sequence the order of the output is the order of the commands, so the last program that
-        prints decides; with a loop, a condition, a group, a function or a background job it is not, so there a log
-        shown anywhere leaves it unknown who printed."""
+    def _printer(self, event: Event) -> tuple[int, bool] | None:
+        """(the index of the command whose output ends the call's, whether a log was shown before it); None when that
+        one only shows text, only reads or installs. In a plain sequence the order of the output is the order of the
+        commands, so the last program that prints decides; with a loop, a condition, a group, a function or a
+        background job it is not, so there a log shown anywhere leaves it unknown who printed."""
         commands = self._commands(event)
         tangled = bool(_SUBSHELL.search(event.detail.get("command") or "")) or any(
             c.argv[:1] and (c.argv[0] in _KEYWORDS["openers"] or c.argv[0] == "function") or c.connector == "("
             or "{" in c.groups or c.background for c in commands)
-        found = None
+        found, logged = None, False
         for index, command in enumerate(commands):
             if index and commands[index - 1].connector == "|":
                 continue
@@ -163,17 +163,23 @@ class _Exec:
                     continue  # it went into a file
                 if tangled:
                     return None
-                found = None
+                found, logged = None, True
             elif words:
                 shows = os.path.basename(words[0]) in _ENDS["printers"] or unlisted(words) is None \
                     or any(words[:len(i)] == i for i in _INSTALLS)
                 if not (shows and tangled):
                     found = None if shows else index
-        return found
+        return None if found is None else (found, logged)
 
     def _printed_red(self, event: Event, bound: int) -> int | None:
-        """The command of a call with no known test runner whose output ends in a failing test summary, when it ran in
-        the project; None else."""
+        """The command of a call that counts as a failing run for what it printed; None else."""
+        found = self._printed_end(event, bound)
+        return None if found is None or found[1] else found[0]
+
+    def _printed_end(self, event: Event, bound: int) -> tuple[int, bool] | None:
+        """(the command of a call with no known test runner whose output ends in a failing test summary, when it ran in
+        the project; whether it cannot be told who printed it); None else. After a log was shown, the exit code, which
+        is the last command's, decides: only an error makes the summary that command's."""
         if _run_end(self._run_output(event, bound)) != "red":
             return None
         commands = self._commands(event)
@@ -182,15 +188,17 @@ class _Exec:
             if runner_topic(argv) == "test" or ((hidden := launched(argv)) is not None
                                                 and runner_topic(hidden[1]) == "test"):
                 return None  # a known runner is judged as its own run
-        index = self._printer(event)
-        if index is None:
+        found = self._printer(event)
+        if found is None:
             return None
+        index, logged = found
         words = self._program_words(commands[index].argv)
         if event.actor is not Actor.CHILD and (
                 self._elsewhere(commands[index], words, event.detail.get("command") or "")
                 or self._outside_repo(event, commands[index], words)):
             return None
-        return index
+        code = event.detail.get("exit_code")
+        return index, logged and not (isinstance(code, int) and code != 0)
 
     def _names_every_test(self, argv: tuple[str, ...], command: SimpleCommand) -> bool:
         """Whether a unittest or pytest run from the repo's top names every test file of the project, so that naming

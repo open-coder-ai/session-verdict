@@ -65,6 +65,9 @@ own state folder. The commands to re-run come from the first of these that appli
    the word "pytest" in a comment does not. A unittest run is judged by its own summary: exit 0 with no `Ran N tests` line, with parsed failures, or with
    no test that passed is not a pass. Workflow files are never read for commands.
 
+   With nothing at the top or directly under it, the packages two folders down under `packages/`, `apps/`, `services/`,
+   `libs/`, `modules/` or `crates/` are looked at, and are run only when at most five commands cover them all.
+
    Every rule gives a fixed argument list, never a shell string. The files are read **at the base commit** when the
    base is known and trusted (a typed `--base <sha>`, or the commit the hook recorded, not moved and shown unchanged);
    the report says "Commands detected from the base commit." When there is no trusted base (a ref name, a moved base,

@@ -252,19 +252,35 @@ def _unittest(tree: Tree) -> list[tuple[str, tuple[str, ...], int]]:
 
 
 def _below(tree: Tree) -> tuple[Step, ...]:
-    """The steps found in the folders directly under the top, at most `max` of them; hidden folders, one that starts
-    with `-` (it would read as an option) and the names the data skips are not looked at."""
+    """The steps found in the folders directly under the top, at most `max` of them, else in the packages two folders
+    down (`packages/a`); hidden folders, one that starts with `-` (it would read as an option) and the names the data
+    skips are not looked at."""
     rule = _DATA["folders"]
+
+    def looked_at(folder: str) -> list[str]:
+        return [f for f in tree.dirs(folder) if not f.startswith((".", "-")) and f not in rule["skip"]]
+
+    steps = _in(tree, looked_at(""), rule["max"])
+    if steps:
+        return steps[: rule["max"]]
+    # two folders down only under a folder that holds packages, and only when every one found fits: running some of
+    # a project's packages would vouch for none of the rest
+    deeper = [f"{c}/{f}" for c in looked_at("") if c in rule["containers"] for f in looked_at(c)]
+    steps = _in(tree, deeper, rule["max"] + 1)
+    return steps if len(steps) <= rule["max"] else ()
+
+
+def _in(tree: Tree, folders: list[str], enough: int) -> tuple[Step, ...]:
+    """The steps of the folders, in order, until there are `enough`."""
     steps: list[Step] = []
-    folders = [f for f in tree.dirs("") if not f.startswith((".", "-")) and f not in rule["skip"]]
     for folder in folders:
-        if len(steps) >= rule["max"]:
+        if len(steps) >= enough:
             break
         package = "__init__.py" in tree.names(folder)
         for name, argv, timeout in _steps(_Below(tree, folder)):
             step = Step(_labelled(name, folder), argv, timeout, folder)
             steps.append(_from_top(step, folder) if package else step)
-    return tuple(steps[: rule["max"]])
+    return tuple(steps)
 
 
 def _from_top(step: Step, folder: str) -> Step:

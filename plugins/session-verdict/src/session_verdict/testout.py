@@ -264,12 +264,12 @@ def final_pass(output: str, words: tuple[str, ...]) -> bool:
 
 
 def interrupted(output: str) -> bool:
-    """Whether pytest says, in its banner above the last summary, that the run was stopped before its end: the
-    summary then counts only the tests that ran until there."""
+    """Whether pytest says, on the line directly above the last summary, that the run was stopped before its end: the
+    summary then counts only the tests that ran until there. What a test prints stands further up."""
     text = _plain_text(output)
     ends = [start for start, _, runner, *_ in _summaries(text) if runner == "pytest"]
-    own = text[ends[-2]:ends[-1]] if len(ends) > 1 else text[:ends[0]] if ends else ""
-    return any(_INTERRUPTED.match(line) for line in own.splitlines())
+    above = text[:ends[-1]].splitlines() if ends else []
+    return bool(above) and _INTERRUPTED.match(above[-1]) is not None
 
 
 def crashed(output: str) -> bool:

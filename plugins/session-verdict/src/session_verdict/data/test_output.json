@@ -529,7 +529,7 @@
       "option": "-n"
     }
   },
-  "interrupted": "^!+ (?:KeyboardInterrupt|Interrupted: .*|_pytest\\.outcomes\\.Exit\\b.*|xdist\\.dsession\\.Interrupted\\b.*|stopping after \\d+ .*) !+[ \\t]*$",
+  "interrupted": "^!+ (?:Interrupted: .*|_pytest\\.outcomes\\.Exit\\b.*|xdist\\.dsession\\.Interrupted\\b.*|stopping after \\d+ .*) !+[ \\t]*$|^\\(to show a full traceback on KeyboardInterrupt use --full-trace\\)[ \\t]*$|^\\S.*:\\d+: KeyboardInterrupt[ \\t]*$",
   "tallies": [
     {
       "runner": "jest",

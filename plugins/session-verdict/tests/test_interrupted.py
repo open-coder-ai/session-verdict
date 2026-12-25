@@ -18,6 +18,7 @@ def banner(text, below=""):
     return "\n".join(part for part in (DOTS, f"{'!' * 20} {text} {'!' * 20}", below, LINE) if part)
 
 
+MARKS = f"{'!' * 30} KeyboardInterrupt {'!' * 30}"
 KEYS = banner("KeyboardInterrupt", HINT)
 STOPPED = {
     "exit code 2": (PYTEST, KEYS, 2),
@@ -28,7 +29,8 @@ STOPPED = {
     "lint after": (f"{PYTEST}; ruff check .", f"{KEYS}\nAll checks passed!", 0),
     "the last of two Pythons": (f"{TWO[0]}; {TWO[1]}", f"{LINE}\n{KEYS}", 2),
     "two Pythons behind tail": (f"{TWO[0]} | tail -5; {TWO[1]} | tail -5", f"{KEYS}\n{KEYS}", 0),
-    "a full trace": (f"{PYTEST} --full-trace | tail -40", banner("KeyboardInterrupt", "\n".join(["    frame"] * 30)), 0),
+    "only the hint": (f"{PYTEST} | tail -2", "\n".join(KEYS.splitlines()[-2:]), 0),
+    "a full trace": (f"{PYTEST} --full-trace | tail -40", f"{MARKS}\n{'    frame' * 30}\napp.py:7: KeyboardInterrupt\n{LINE}", 0),
     "the session was stopped": (f"{PYTEST} | tail -3", banner("Interrupted: stopped by the server"), 0),
     "a test called exit": (f"{PYTEST} | tail -3", banner("_pytest.outcomes.Exit: no server"), 0),
     "in colour": (f"{PYTEST} | tail -5", KEYS.replace("!!!!!!!!!!!!!!!!!!!! K", "\x1b[31m!!!!!!!!!!!!!!!!!!!! K"), 0),
@@ -37,6 +39,8 @@ FINISHED = {
     "two Pythons": (f"{TWO[0]}; {TWO[1]}", f"{LINE}\n{LINE}", 0),
     "tail": (f"{PYTEST} | tail -5", f"{DOTS}\n{LINE}", 0),
     "a test prints the word": (f"{PYTEST} | tail -5", f"... KeyboardInterrupt handled\n{DOTS}\n{LINE}", 0),
+    "a test prints the banner": (f"{PYTEST} -s | tail -5", f"{MARKS}\n.\n{LINE}", 0),
+    "a test's printed banner is shown": (f"{PYTEST} -rP | tail -5", f"--- Captured stdout call ---\n\n{MARKS}\n{LINE}", 0),
     "a test prints marks": (f"{PYTEST} -s | tail -5", f"!!! Watch out !!!\n{DOTS}\n{LINE}", 0),
 }
 

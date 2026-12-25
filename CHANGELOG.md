@@ -2,6 +2,7 @@
 
 ## 0.2.92
 
+- The check asks go for its version outside the project.
 - A bracket inside quotes, a comment, a here-document or a `case` arm no longer ends a `$( )`, so such a command is
   read. A command that is not read is called too large only when it is.
 - More commands are listed: after `then`, `do` or `else` in braces, in `function f { }` and `for ((;;))`, inside an

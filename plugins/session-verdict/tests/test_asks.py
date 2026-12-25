@@ -740,7 +740,7 @@ def test_run_the_tests_ask_is_met_by_a_test_command_that_ran_in_session(tmp_path
     assert status == NOT_SHOWN
 
 
-def test_a_change_wish_with_no_test_is_not_met_by_a_written_file(tmp_path):  # SV-JUDGE R6, SV-092 item 1
+def test_a_change_wish_with_no_test_is_not_met_by_a_written_file(tmp_path):  # SV-JUDGE R6
     wish = {"ask": "add a one-line docstring"}
     status, why = one(tmp_path, wish, edits_sender, human="add a one-line docstring")
     assert status == NOT_SHOWN and "changed in the project after you asked" in why and "sender.py" in why

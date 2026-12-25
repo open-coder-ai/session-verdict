@@ -193,6 +193,8 @@ class _Claimed:
             if since[0][0] is Level.FAILED:
                 notes += ["claimed_pass_over_failed_run",
                           f"claimed_pass_over_failed_run_line={since[1].event.source.line}"]
+        if (untested := self._untested_part(claim, parts)) is not None:
+            parts.append(untested)
         level = next(lv for lv in _WORST_FIRST if any(p[0] is lv for p in parts))
         worst = next(p for p in parts if p[0] is level)
         evidence = "; ".join(dict.fromkeys(p[1] for p in parts))

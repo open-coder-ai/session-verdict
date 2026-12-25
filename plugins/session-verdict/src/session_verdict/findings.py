@@ -33,6 +33,7 @@ from .gitrepo import (
 )
 from .judge import RepoView
 from .model import Capture, Event, Gap, Judgement, Kind, Level, Status, Timeline
+from .parts import covers, part_of
 from .records import read_repo_file
 from .shell import SimpleCommand, git_subcommand, inside, is_absolute, native_path, parse, runner_topic
 from .stale import git_place
@@ -162,7 +163,9 @@ def repo_view(top: Path, unsafe: GitError | None, has_commits: bool = True, base
     return RepoView(str(top), lambda rel: is_ignored(top, rel), lambda when: head_tree_at(top, when),
                     changed=_changed_since(top, base), test_files=lambda: _test_files(top, base),
                     defined_before=lambda name: _defined_before(top, base, name),
-                    adds_test=lambda: _adds_test(top, base), holds_work=lambda when, until=None: _work_held(top, when, until))
+                    adds_test=lambda: _adds_test(top, base), holds_work=lambda when, until=None: _work_held(top, when, until),
+                    part_of=lambda path: part_of(top, path),
+                    covers=lambda words, folder, part: covers(top, words, folder, part))
 
 
 def _inside(path: str, root: str) -> bool:

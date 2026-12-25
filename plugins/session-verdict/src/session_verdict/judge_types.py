@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from .claims import Admission
 from .model import Claim, Event, Gap, Judgement, Level, Mismatch
+from .parts import Part
 from .setting import Step
 
 
@@ -27,6 +28,10 @@ class RepoView:
     adds_test: Callable[[], bool | None] = lambda: None
     # whether HEAD holds the work HEAD stood on from a run's call to its result; None when not known
     holds_work: Callable[[str, str | None], bool | None] = lambda _at, _until: None
+    # the part of the project with tests of its own that a path belongs to; None when it has none or it is not known
+    part_of: Callable[[str], Part | None] = lambda _path: None
+    # whether a test command's words, run in a folder of the project, may run a part's tests
+    covers: Callable[[tuple[str, ...], str | None, Part], bool] = lambda _words, _folder, _part: True
 
 
 @dataclass(frozen=True)

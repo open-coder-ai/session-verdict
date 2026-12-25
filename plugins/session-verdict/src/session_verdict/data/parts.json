@@ -1,0 +1,12 @@
+{
+  "note": "Parts of a project with tests of their own: a folder below the top that holds one of `manifests` and files that look like tests of that kind (`tests`: patterns of file paths; `script`: package.json must hold a real test script instead). `files` are the endings whose change belongs to a part of that kind. `runners` name the runners that run only that kind; a runner that no kind names (a make goal, a package script, tox) may run any part in or below its folder. `one_folder` runners never enter another part below the folder they run in unless a workspace file stands there. Folders named in `aside` hold samples, not parts.",
+  "kinds": {
+    "go": {"files": [".go"], "manifests": ["go.mod"], "tests": ["_test\\.go$"], "runners": ["go"], "one_folder": true, "workspace": "go.work", "says": "go test"},
+    "node": {"files": [".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".vue", ".svelte"], "manifests": ["package.json"], "script": true, "runners": ["jest", "vitest"], "says": "npm test"},
+    "cargo": {"files": [".rs"], "manifests": ["Cargo.toml"], "tests": ["(?:^|/)tests/[^/]+\\.rs$"], "text": "#[test]", "runners": ["cargo"], "says": "cargo test"},
+    "python": {"files": [".py"], "manifests": ["pyproject.toml", "setup.py", "setup.cfg", "pytest.ini", "tox.ini"], "tests": ["(?:^|/)test_[^/]*\\.py$", "_test\\.py$"], "runners": ["pytest", "py.test", "unittest"], "says": "pytest"},
+    "jvm": {"files": [".java", ".kt", ".scala", ".groovy"], "manifests": ["pom.xml", "build.gradle", "build.gradle.kts"], "tests": ["(?:^|/)src/test/"], "runners": ["mvn", "mvnw", "gradle", "gradlew"], "says": "mvn test or gradle test"}
+  },
+  "aside": ["fixtures", "__fixtures__", "fixture", "testdata", "test_data", "examples", "example", "samples", "sample", "templates", "template", "vendor", "third_party", "node_modules", "site-packages", "dist", "build", "target"],
+  "own_words": "\\b(?:pytest|unittest|python|jest|vitest|javascript|typescript|node|go|golang|cargo|rust|java|kotlin|front-?end|back-?end|root|top-level)\\b[`'\"]?\\s+(?:unit\\s+|integration\\s+)?(?:tests?|suites?|checks?|run|pass(?:es|ed)?|is|was|are)\\b"
+}

@@ -1,6 +1,7 @@
 """What only the whole check can find: the repo view for the judge, a differing cwd, submodule work, wrappers."""
 from __future__ import annotations
 
+import dataclasses
 import fnmatch
 import json
 import os
@@ -9,12 +10,13 @@ import tempfile
 from pathlib import Path
 
 from .added_tests import adds_test
-from .attribution import SESSION_END_GRACE, Attribution
+from .attribution import COVERED_CODE, SESSION_END_GRACE, Attribution, defines_check
 from .gitrepo import (
     GitError,
     GlobalIgnore,
     UnsafeRepoConfig,
     _expand_tilde,
+    changed_paths,
     commit_hunks,
     commit_time,
     commits_after,
@@ -24,15 +26,17 @@ from .gitrepo import (
     hunks_since,
     is_ignored,
     last_reflog_time,
+    merged_cleanly,
     show_file,
+    uncommitted,
     work_held,
 )
 from .judge import RepoView
-from .model import Capture, Event, Gap, Judgement, Kind, Status, Timeline
+from .model import Capture, Event, Gap, Judgement, Kind, Level, Status, Timeline
 from .records import read_repo_file
 from .shell import SimpleCommand, git_subcommand, inside, is_absolute, native_path, parse, runner_topic
 from .stale import git_place
-from .text import inline, untrusted
+from .text import inline, redact, untrusted
 from .verdict import lookup_failed_gap, other_project_gap, repo_mismatch_gap, wrapper_gap
 from .wrappers import PLAIN_TEST, inner_steps, plain_passes
 
@@ -94,6 +98,58 @@ def _work_held(top: Path, when: str) -> bool | None:
         return work_held(top, when)
     except (GitError, OSError, ValueError):
         return None
+
+
+def _newly_written(top: Path, commit: str, paths: list[str], unexplained) -> set[str]:
+    """The paths where the session's own commit writes what no record explains: it adds or removes a line of an
+    unexplained change there. A merge that only joins its parents writes nothing."""
+    touched = [p for p in paths if p in changed_paths(top, commit)]
+    if not touched:
+        return set()
+    joined = merged_cleanly(top, commit, touched)
+    if joined is not None:
+        return set(touched) - joined
+    hunks = commit_hunks(top, commit)
+    found = set()
+    for path in touched:
+        odd = [h for h in unexplained if h.path == path]
+        lines = {line for h in odd for line in (*h.added, *h.removed) if line.strip()}
+        written = {line for h in hunks if h.path == path for line in (*h.added, *h.removed)}
+        if lines & written or any(not h.added and not h.removed for h in odd):
+            found.add(path)
+    return found
+
+
+def covered_by_new_run(top: Path, attribution: Attribution, judged, reruns) -> Attribution:
+    """The attribution without the late changes the new run has tested, which are then named in a note.
+
+    Only a file the session itself wrote is excused. That takes a new run that passed and answers every claim, on a commit that holds the work the session tested, and
+    a late file that stands there as in the work tree. A commit the session made after the last run has to be only
+    work the record explains or that existed before it (a merge, a squash): what it newly writes stays a doubt, as do a script
+    the record does not show and a test or a runner setting that someone else's commit changed."""
+    late = [p for p in attribution.after_last_check
+            if p not in attribution.after_session and p in attribution.recorded]
+    checked = judged.last_check_time
+    if not late or attribution.scripted or checked is None or judged.left_red or judged.left_behind \
+            or not reruns or any(r.outcome != "pass" for r in reruns) \
+            or any(j.level is not Level.CHECKED_NOW for j in judged.judgements):
+        return attribution
+    try:
+        if work_held(top, checked) is not True:
+            return attribution
+        dirty = {path for _, path in uncommitted(top)}
+        covered = [p for p in late if p not in dirty and not (p in attribution.others_late and defines_check(p))]
+        for commit in attribution.own_late:
+            covered = [p for p in covered if p not in _newly_written(top, commit, covered, attribution.unattributed)]
+    except (GitError, OSError, ValueError):
+        return attribution
+    if not covered:
+        return attribution
+    shown = ", ".join(f"`{inline(redact(p))}`" for p in sorted(covered)[:8])
+    more = f" and {len(covered) - 8} more" if len(covered) > 8 else ""
+    note = Gap(COVERED_CODE, f"Changed after the session's last run; the new run covers it: {shown}{more}.", (), None)
+    return dataclasses.replace(attribution, gaps=(*attribution.gaps, note),
+                               after_last_check=tuple(p for p in attribution.after_last_check if p not in covered))
 
 
 def repo_view(top: Path, unsafe: GitError | None, has_commits: bool = True, base: str | None = None) -> RepoView:

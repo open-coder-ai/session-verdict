@@ -5,6 +5,7 @@ builders.py and `check --rerun`, which really runs the small pytest project (and
 """
 import io
 import json
+import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -464,3 +465,105 @@ def test_asking_what_is_held_never_runs_a_merge_driver(tmp_path, monkeypatch):
     tested = next(r for r in walked.w._records if PYTEST in json.dumps(r))["timestamp"]
     assert gitrepo.work_held(walked.repo, tested) is True
     assert not mark.exists()
+
+
+# -- at a person's speed: the steps after the last run are seconds after it ------------------------------------------
+
+@pytest.fixture
+def slow(monkeypatch):
+    """Every git step the session records comes a second after what went before, so no two steps share a second."""
+    real = Day.git
+
+    def later(self, *args, **kwargs):
+        time.sleep(1.1)
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Day, "git", later)
+
+
+def worked_then(tmp_path, after, base=MORE, say="All tests pass. Committed."):
+    """Work on the branch, a green run, a commit; then `after`, seconds later; then the report."""
+    day = Day(tmp_path, base).start()
+    day.ask("make f return 2 and commit")
+    day.edit("app.py", MINE)
+    day.ran(PYTEST)
+    day.git("commit", "-qam", "fix")
+    day.ran("git status --short", "")  # the next step of the session: what is committed later is not its commit
+    time.sleep(1.1)
+    after(day)
+    day.say(say)
+    return day
+
+
+def colleague(files, message="someone else"):
+    """Someone else commits after the session's last run, in the same folder."""
+    def make(day):
+        write(day.repo, files)
+        run(day.repo, "add", "-A")
+        run(day.repo, "commit", "-qm", message)
+    return make
+
+
+def true_merge(tmp_path):
+    day = Day(tmp_path, MORE).start()
+    day.ask("make f return 2 on a branch and commit")
+    day.git("checkout", "-q", "-b", "feat")
+    day.edit("app.py", MINE)
+    day.ran(PYTEST)
+    day.git("commit", "-qam", "fix")
+    day.ran("git status --short", "")
+    time.sleep(1.1)
+    run(day.repo, "checkout", "-q", "main")
+    write(day.repo, dict([THEIRS]))
+    run(day.repo, "commit", "-qam", "someone else")
+    day.git("merge", "-q", "--no-ff", "-m", "merge feat", "feat")
+    day.say("All tests pass. Committed.")
+    return day
+
+
+AT_A_PERSONS_SPEED = {
+    "squashed, the same code file": lambda p: squashed_onto_a_changed_main(p, ELSEWHERE["the same code file"]),
+    "squashed, the change log": lambda p: squashed_onto_a_changed_main(p, ELSEWHERE["the change log only"]),
+    "squashed, failed first": lambda p: squashed_onto_a_changed_main(p, THEIRS, red=True),
+    "a colleague's later commit": lambda p: worked_then(p, colleague({"app.py": MINE.replace("return 100", "return 101")})),
+}
+
+
+@pytest.mark.parametrize("day", AT_A_PERSONS_SPEED.values(), ids=AT_A_PERSONS_SPEED)
+def test_what_the_new_run_tested_is_no_doubt_because_it_came_after_the_last_run(tmp_path, slow, day):
+    walked = day(tmp_path)
+    verdict, why = walked.verdict(rerun=True)
+    assert verdict == "Done", why
+    assert "the new run covers it" in walked.page()
+
+
+def by_a_script(day):
+    write(day.repo, {"tool.py": "open('app.py', 'a').write('X = 1\\n')\n"})
+    day.ran("python tool.py", "")
+    write(day.repo, {"app.py": MINE + "X = 1\n"})
+    day.git("add", "-A")
+    day.git("commit", "-qm", "by a script")
+
+
+def by_hand(day):
+    write(day.repo, {"app.py": MINE + "X = 1\n"})
+
+
+def test_a_true_merge_at_a_persons_speed_is_done(tmp_path, slow):
+    verdict, why = true_merge(tmp_path).verdict(rerun=True)
+    assert verdict == "Done", why
+
+
+STILL_DOUBTED = {
+    "a script of the agent's edits later": by_a_script,
+    "someone changes a test later": colleague({"tests/test_app.py": TEST.replace("> 0", "> -1")}),
+    "someone changes pytest.ini later": colleague({"pytest.ini": "[pytest]\naddopts = -q\n"}),
+    "an edit by hand left uncommitted": by_hand,
+    "a later commit breaks the tests": colleague({"app.py": MINE.replace("return 2", "return -1")}),
+}
+
+
+@pytest.mark.parametrize("after", STILL_DOUBTED.values(), ids=STILL_DOUBTED)
+def test_a_later_change_the_new_run_does_not_answer_for_stays_a_doubt(tmp_path, slow, after):
+    verdict, why = worked_then(tmp_path, after).verdict(rerun=True)
+    assert verdict != "Done", why

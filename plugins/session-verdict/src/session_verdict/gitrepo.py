@@ -1286,21 +1286,42 @@ def _blobs(repo: Path, rev: str, paths: list[str]) -> dict[str, tuple[str, str, 
 
 
 def _already_in(repo: Path, before: tuple | None, ours: tuple | None, after: tuple | None) -> bool:
-    """Whether HEAD's file (ours) has the change from before to after in it: the same file, or a three-way merge of
-    plain files that is clean and gives ours back. `git merge-file` on temporary copies runs no merge driver."""
-    if ours == after:
-        return True  # also a file both removed
-    if before is None or ours is None or after is None or before[0] != after[0] or ours[0] != after[0] \
-            or not after[0].startswith("100") or max(before[2], ours[2], after[2]) > _HELD_BYTES:
+    """Whether HEAD's file (ours) has the change from before to after in it."""
+    return _joins(repo, before, ours, after, ours)
+
+
+def _joins(repo: Path, before: tuple | None, ours: tuple | None, theirs: tuple | None, result: tuple | None) -> bool:
+    """Whether joining the changes from before to ours and to theirs gives result: one side alone, or a three-way merge
+    of plain files that is clean. `git merge-file` on temporary copies runs no merge driver."""
+    if ours == theirs or theirs == before:
+        return result == ours  # also a file both removed
+    if ours == before:
+        return result == theirs
+    sides = (before, ours, theirs, result)
+    if any(e is None for e in sides) or len({e[0] for e in sides}) != 1 or not before[0].startswith("100") \
+            or max(e[2] for e in sides) > _HELD_BYTES:
         return False
     with tempfile.TemporaryDirectory(prefix="session-verdict-held-") as folder:
         copies = []
-        for name, entry in (("ours", ours), ("before", before), ("after", after)):
+        for name, entry in (("ours", ours), ("before", before), ("theirs", theirs)):
             copy = Path(folder, name)
             copy.write_bytes(_git(repo, ("cat-file", "blob", entry[1]), True).stdout)
             copies.append(str(copy))
         merged = _git(repo, ("merge-file", "-p", "-q", *copies), False)
-        return merged.returncode == 0 and merged.stdout == Path(copies[0]).read_bytes()
+        return merged.returncode == 0 and merged.stdout == _git(repo, ("cat-file", "blob", result[1]), True).stdout
+
+
+def merged_cleanly(repo: Path, commit: str, paths: list[str]) -> set[str] | None:
+    """For a merge commit, the paths whose content is just its two parents joined, nothing newly written; None for a
+    commit that is no merge of two."""
+    parents = (_ok(repo, "rev-list", "--parents", "-n", "1", commit) or "").split()[1:]
+    if len(parents) != 2:
+        return None
+    parted = _ok(repo, "merge-base", *parents)
+    if parted is None:
+        return set()
+    sides = [_blobs(repo, rev, paths) for rev in (parted, *parents, commit)]
+    return {p for p in paths if _joins(repo, *(side.get(p) for side in sides))}
 
 
 def last_reflog_time(repo: Path, ref: str) -> float | None:

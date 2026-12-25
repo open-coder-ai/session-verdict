@@ -567,3 +567,23 @@ STILL_DOUBTED = {
 def test_a_later_change_the_new_run_does_not_answer_for_stays_a_doubt(tmp_path, slow, after):
     verdict, why = worked_then(tmp_path, after).verdict(rerun=True)
     assert verdict != "Done", why
+
+
+def test_a_commit_elsewhere_in_the_second_of_the_run_does_not_take_over_the_work(tmp_path):
+    """Times are given, so the order within a second does not depend on the computer: someone commits on main in the
+    very second the run starts, the work is committed on its branch afterwards, and main never gets it."""
+    repo = tmp_path / "repo"
+    make_repo(repo, MORE, when=WHEN)
+    ran = "2026-12-01T10:00:00Z"
+    run(repo, "checkout", "-q", "-b", "feat", when="2026-12-01T09:30:00Z")
+    run(repo, "checkout", "-q", "main", when=ran)
+    write(repo, {"CHANGELOG.md": ELSEWHERE["the change log only"][1]})
+    run(repo, "commit", "-qam", "someone else", when=ran)
+    run(repo, "checkout", "-q", "feat", when=ran)
+    write(repo, {"app.py": MINE})
+    run(repo, "commit", "-qam", "fix", when="2026-12-01T10:00:05Z")
+    run(repo, "checkout", "-q", "main", when="2026-12-01T10:00:06Z")
+    assert gitrepo.work_held(repo, ran) is False
+    run(repo, "merge", "-q", "--squash", "feat", when="2026-12-01T10:00:07Z")
+    run(repo, "commit", "-qm", "f returns 2", when="2026-12-01T10:00:08Z")
+    assert gitrepo.work_held(repo, ran) is True

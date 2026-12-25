@@ -1233,18 +1233,22 @@ def work_held(repo: Path, iso_time: str) -> bool | None:
     head = _ok(repo, "rev-parse", "--verify", "-q", "HEAD^{commit}")
     if not tips or head is None:
         return None
-    previous, rebased = None, None  # rebased: the tip a rebase now running started from
+    # every commit that was ever a tip is followed on from: an entry of the run's own second may have been made before
+    # the run, on another branch, and must not end the following of the branch the run stood on
+    previous, rebased, followed = None, None, set(tips)  # rebased: the tip a rebase now running started from
     for commit, at, subject in entries:
         if at >= second:
             if rebased is not None:
                 if "(finish)" in subject:
                     tips, rebased = (tips - {rebased}) | {commit}, None
+                    followed.add(commit)
                 elif "(abort)" in subject:
                     rebased = None
-            elif previous in tips and "(start)" in subject:
+            elif previous in followed and "(start)" in subject:
                 rebased = previous
-            elif previous in tips and subject.startswith(_CARRIES):
+            elif previous in followed and subject.startswith(_CARRIES):
                 tips = (tips - {previous}) | {commit}
+                followed.add(commit)
         previous = commit
     return all(_holds_commit(repo, head, tip) for tip in tips)
 

@@ -8,6 +8,7 @@ import posixpath
 import re
 from pathlib import Path
 
+from .judge_call import _Call
 from .judge_data import _EXPANSION_ASSIGN, _INSTALLS, _KEYWORDS, _LEADING, _NEVER_RAN, _SET_WORD
 from .judge_errexit import _errexit, _errexit_states, _neutral, _plain, _set_pipefail
 from .judge_names import _narrowed
@@ -31,7 +32,7 @@ from .shell import (
     same_path,
     used_words,
 )
-from .testout import SINKS, final_pass, single_summary, summarize, tail_ok
+from .testout import SINKS, crashed, final_pass, single_summary, summarize, tail_ok
 from .text import inline, redact
 
 _TIMEOUT = re.compile(r"(?<![\w/.=-])timeout\s+(?:-\S+\s+)*\d")
@@ -63,7 +64,7 @@ def _run_end(output: str) -> str | None:
     return None
 
 
-class _Exec:
+class _Exec(_Call):
     def _runs(self, targets: tuple[_Target, ...], bound: int, agent: str | None = None, *,
               unlinked: bool = False) -> list[_Run]:
         """Linked (or, when unlinked, only unlinked) agents' SHELL events before bound that run a target. A run aimed
@@ -343,7 +344,7 @@ class _Exec:
             if sink is None or any(a.startswith("-") and a not in sink["options"] for a in args) \
                     or (any(not a.startswith("-") for a in args) and not sink["operands"]):
                 return False
-        return final_pass(output, words)
+        return final_pass(output, words) and not crashed(self._run_output(run.event, self.events[-1].seq + 1))
 
     def _decided(self, run: _Run, bound: int) -> tuple[str, int | None]:
         """_outcome before the run's environment is looked at."""
@@ -391,10 +392,17 @@ class _Exec:
                 return ("no_result", None) if done_missing else ("unproven", None)
         elif event.capture is Capture.TRUNCATED:
             return "unproven", None
-        summary = summarize(output)
-        if summary.failed or summary.errors or summary.collection_error or summary.bad:
+        own = self._own(run, output)
+        if own is None:
+            summary = summarize(output)
+            red = summary.failed or summary.errors or summary.collection_error or summary.bad
+            green = summary.passed or summary.ok
+        else:
+            # several checkers in one call: a result counts only for the command that printed it
+            red, green, output = own.outcome == "fail", own.outcome == "pass", own.text
+        if red:
             return "fail", None
-        if (summary.passed or summary.ok) and (not self._piped(run) or self._final_pass(run, output)):
+        if green and (not self._piped(run) or self._final_pass(run, output)):
             # a vendor shell event that carries no exit code (exit_evidence none) never passes on its output text alone
             if event.detail.get("exit_evidence") == EXIT_EVIDENCE[2]:
                 return "unproven", None
@@ -431,6 +439,12 @@ class _Exec:
         if not event.detail.get("background"):
             return output
         return self._linked_output(event, bound) or output
+
+    def _said(self, run: _Run, bound: int) -> str:
+        """The part of _run_output the run itself printed: all of it, unless the call holds another checker."""
+        output = self._run_output(run.event, bound)
+        own = self._own(run, output)
+        return output if own is None else own.text
 
     @staticmethod
     def _stopped_by_timeout(event: Event, code) -> bool:

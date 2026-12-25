@@ -17,6 +17,7 @@ from .judge_names import (
     _identity,
     _named,
     _other_place,
+    _other_python,
     _program,
     _reach,
 )
@@ -94,6 +95,8 @@ class _Clear:
     def _same_program(self, failed: _Run, passed: _Run) -> bool:
         """Whether the passing run's program may clear the failure: named with no path, by the failing run's own path,
         from the project's own environment folder, or the project's build wrapper."""
+        if _other_python(self._argv(failed), self._argv(passed)):
+            return False
         head = self._argv(passed)[0].replace(os.sep, "/")
         if "/" not in head:
             return True
@@ -140,7 +143,9 @@ class _Clear:
         """What sets a passing run apart from the failing run of the same runner, named."""
         before, after = self._argv(failed), self._argv(passed)
         parts = []
-        if not self._same_program(failed, passed):
+        if _other_python(before, after):
+            parts.append(f"it ran on another Python (`{inline(redact(after[0]))}`)")
+        elif not self._same_program(failed, passed):
             parts.append(_other_place(after))
         if self._cwd(failed) != self._cwd(passed):
             parts.append(f"it ran in folder `{inline(redact(str(self._cwd(passed))))}`, the failing run in `{inline(redact(str(self._cwd(failed))))}`")
@@ -219,8 +224,8 @@ class _Clear:
                 why = f"the call failed, maybe in an earlier command and not in {command}"
             elif self._piped(run) and (second := self._second_set(run)) is not None:
                 why = second
-            elif self._piped(run) and (summarize(self._run_output(event, claim.event_seq)).passed
-                                       or summarize(self._run_output(event, claim.event_seq)).ok):
+            elif self._piped(run) and (summarize(self._said(run, claim.event_seq)).passed
+                                       or summarize(self._said(run, claim.event_seq)).ok):
                 why = "its output was filtered, so a pass line there proves nothing"
             elif run.index != len(self._commands(event)) - 1 or self._commands(event)[-1].connector is not None:
                 why = f"the exit code may not belong to {command}, and no test summary appears"
@@ -246,7 +251,7 @@ class _Clear:
                     why = f"a later command may run the same tests in an unknown form ({later})"
                     return Level.CANT_TELL, f"{command} failed{where}; {why}", "not the same command", event, ()
                 return Level.FAILED, shown, "failed in session", event, ()
-            passes = _passes(self._run_output(event, claim.event_seq))
+            passes = _passes(self._said(run, claim.event_seq))
             if claim.count is None or passes < claim.count:
                 wanted = "the claim gives no count" if claim.count is None else f"the claim names {claim.count}"
                 return Level.CANT_TELL, f"{shown}; the output shows {passes} passed and {wanted}", \
@@ -260,9 +265,9 @@ class _Clear:
                     f"it ran under another configuration ({_named(config)})" if config else ""]
             return Level.CANT_TELL, f"{shown}; " + ("; ".join(t for t in said if t) or "it ran only part of the suite"), \
                 "narrowed run", event, ()
-        elif claim.topic in ("test", "all") and self._ran_no_test(self._run_output(event, claim.event_seq)):
+        elif claim.topic in ("test", "all") and self._ran_no_test(self._said(run, claim.event_seq)):
             return Level.NOT_BACKED, f"{shown}; the output shows that no test ran", "no test ran", event, ()
-        elif (skip := _skipped_count(claim, _shown_passes(output := self._run_output(event, claim.event_seq)),
+        elif (skip := _skipped_count(claim, _shown_passes(output := self._said(run, claim.event_seq)),
                                      summarize(output).skipped)) is not None:
             return Level.NOT_BACKED, f"{shown}; {skip}", "count includes skipped", event, ()
         elif (short := _short_count(claim, _shown_passes(output), summarize(output).skipped)) is not None:

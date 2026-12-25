@@ -194,6 +194,11 @@ def final_pass(output: str, words: tuple[str, ...]) -> bool:
     return ok > 0 and (("each" not in entry) or len(re.findall(entry["each"], text, re.MULTILINE)) == ok)
 
 
+def crashed(output: str) -> bool:
+    """Whether the output shows that something in the call was killed or crashed."""
+    return _CRASH.search(_ANSI.sub("", output)) is not None
+
+
 def tail_ok(args: tuple[str, ...]) -> bool:
     """Whether tail's arguments are only a positive line count: `-n N`, `-nN` or `-N`."""
     count, opt = _TAIL["count"], _TAIL["option"]

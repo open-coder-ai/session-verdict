@@ -70,6 +70,17 @@ def _other_place(argv: tuple[str, ...]) -> str:
     return f"it runs `{inline(redact(argv[0]))}`, a program from another place than the failing run's"
 
 
+def _python(argv: tuple[str, ...]) -> str:
+    """The Python version a command names (`python3.10` is "3.10"), or empty when it names none."""
+    found = re.fullmatch(r"python(\d+\.\d+)(?:\.exe)?", os.path.basename(argv[0])) if argv else None
+    return found.group(1) if found else ""
+
+
+def _other_python(first: tuple[str, ...], second: tuple[str, ...]) -> bool:
+    """Whether two commands name two different Python versions, so that a pass on one says nothing of the other."""
+    return bool(_python(first) and _python(second)) and _python(first) != _python(second)
+
+
 def _named(found) -> str:
     """The words in backticks, sorted."""
     return ", ".join(f"`{inline(redact(a))}`" for a in sorted(found))

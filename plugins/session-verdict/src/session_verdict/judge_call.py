@@ -1,0 +1,150 @@
+"""Judge: which part of a call's output each of its commands printed."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+from .judge_errexit import _plain
+from .judge_types import _Run
+from .model import Event
+from .shell import SimpleCommand, launched, runner_topic, runner_words
+
+_DATA = json.loads(Path(__file__).with_name("data").joinpath("call_output.json").read_text(encoding="utf-8"))
+_COLOUR = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+_GOAL = re.compile(_DATA["goal"]["bad"], re.MULTILINE)
+
+
+@dataclass(frozen=True)
+class _Family:
+    """One checker's last words; end is None when a run may print many of them."""
+
+    id: str
+    topic: str
+    commands: tuple[tuple[str, ...], ...]
+    end: re.Pattern | None
+    ok: re.Pattern | None
+    bad: re.Pattern
+
+
+@dataclass(frozen=True)
+class _Said:
+    """One result in a call's output: whose, whether it is a failure (None: neither), how many passes, and its text."""
+
+    family: _Family
+    bad: bool | None
+    count: int
+    text: str
+
+
+@dataclass(frozen=True)
+class _Own:
+    """What one command of a call said: "pass", "fail" or "" when the output does not show it, and its own text."""
+
+    outcome: str
+    text: str = ""
+
+
+def _compiled(pattern: str | None) -> re.Pattern | None:
+    """The pattern with `^` and `$` at every line, or None."""
+    return None if pattern is None else re.compile(pattern, re.MULTILINE)
+
+
+_FAMILIES = tuple(_Family(f["id"], f["topic"], tuple(tuple(c.split()) for c in f["commands"]), _compiled(f.get("end")),
+                          _compiled(f.get("ok")), re.compile(f["bad"], re.MULTILINE)) for f in _DATA["families"])
+
+
+def _families(argv: tuple[str, ...], topic: str) -> tuple[_Family, ...]:
+    """The families a runner may print: its own one, else every one of its topic."""
+    words = runner_words(argv)
+    own = next((f for f in _FAMILIES if any(words[:len(c)] == c for c in f.commands)), None)
+    return (own,) if own is not None else tuple(f for f in _FAMILIES if f.topic == topic)
+
+
+def _results(text: str, families: tuple[_Family, ...]) -> list[_Said]:
+    """Every result of the families in the text, in order. Lines of a family that prints many are one result until
+    another family's line stands between them."""
+    marks = []
+    for family in families:
+        if family.end is not None:
+            marks += [(m.start(), m.end(), family, None) for m in family.end.finditer(text)]
+            continue
+        marks += [(m.start(), m.end(), family, True) for m in family.bad.finditer(text)]
+        if family.ok is not None:
+            marks += [(m.start(), m.end(), family, False) for m in family.ok.finditer(text)]
+    found: list[_Said] = []
+    last = 0
+    for start, end, family, bad in sorted(marks, key=lambda m: m[:2]):
+        part = text[last:end]
+        if bad is None:
+            passed = family.ok is not None and family.ok.search(part) is not None
+            red = family.bad.search(part) is not None
+            found.append(_Said(family, True if red else False if passed else None, int(passed), part))
+        elif found and found[-1].family is family:
+            before = found[-1]
+            found[-1] = _Said(family, before.bad or bad, before.count + (not bad), before.text + part)
+        else:
+            found.append(_Said(family, bad, int(not bad), part))
+        last = max(last, end)
+    return found
+
+
+def _together(said: list[_Said], wanted: int) -> _Own:
+    """What several commands said when no result can be given to one of them: a failure among them is not lost, and only
+    as many passes as there are commands are a pass of each."""
+    text = "".join(s.text for s in said)
+    if any(s.bad for s in said):
+        return _Own("fail", text)
+    return _Own("pass" if sum(s.count for s in said) >= wanted and all(s.bad is False for s in said) else "", text)
+
+
+class _Call:
+    def _checkers(self, event: Event) -> list[tuple[int, tuple[str, ...], str]]:
+        """(index, words, topic) of every known checker of the call."""
+        found = []
+        for index, command in enumerate(self._commands(event)):
+            argv = _plain(command.argv, self.steps)
+            if runner_topic(argv) is None and (hidden := launched(argv)) is not None:
+                argv = hidden[1]
+            if (topic := runner_topic(argv)) is not None:
+                found.append((index, argv, topic))
+        return found
+
+    def _own(self, run: _Run, output: str) -> _Own | None:
+        """What the run itself said in the output of its call; None when no other checker and no loop is in the call, so
+        that all of the output is its own."""
+        commands: list[SimpleCommand] = self._commands(run.event)
+        loop = any(c.argv[:1] and c.argv[0] in _DATA["loops"] for c in commands)
+        checkers = self._checkers(run.event)
+        mine = next((c for c in checkers if c[0] == run.index), None)
+        if mine is None or (len(checkers) < 2 and not loop):
+            return None
+        text = _COLOUR.sub("", output).replace("\r\n", "\n").replace("\r", "\n")
+        _, argv, topic = mine
+        if os.path.basename(argv[0]) in _DATA["goal"]["programs"] \
+                and any(m.group("goal") in argv[1:] for m in _GOAL.finditer(text)):
+            return _Own("fail", text)
+        families = _families(argv, topic)
+        may = [(i, _families(a, t)) for i, a, t in checkers]
+        said = [s for s in _results(text, tuple({f.id: f for _, fs in may for f in fs}.values())) if s.family in families]
+        if loop:
+            return _together(said, 1)
+        # who may have printed these: every checker that shares a family, then without those whose output went to a file
+        rivals = [i for i, fs in may if any(f in families for f in fs)]
+        shown = [i for i in rivals if not commands[i].writes]
+        exact = [i for i, fs in may if len(fs) == 1 and fs[0] in families]
+        for group in (rivals, shown, exact):
+            if run.index in group and len(said) == len(group):
+                one = said[group.index(run.index)]
+                return _Own("fail" if one.bad else "pass" if one.bad is False else "", one.text)
+        if len(families) > 1:
+            # a script or a make goal: only what no checker named in the call prints is left to it
+            named = {fs[0].id for _, fs in may if len(fs) == 1}
+            said = [s for s in said if s.family.id not in named]
+            rivals = [i for i, fs in may if len(fs) > 1 and any(f in families for f in fs)]
+        if len(rivals) == 1 and len(said) > 1 and any(s.bad for s in said) and not said[-1].bad:
+            return _Own("", said[-1].text)  # somebody else printed one of them: which one is not known
+        return _together(said, len(rivals))

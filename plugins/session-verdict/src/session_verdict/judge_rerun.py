@@ -11,7 +11,7 @@ import os
 import posixpath
 
 from .judge_data import _SCRIPTS
-from .judge_names import _holds, _identity, _program, _reach
+from .judge_names import _holds, _identity, _other_python, _program, _reach
 from .judge_picks import _config
 from .judge_types import _Part, _Run
 from .model import Claim, Event, Kind, Level, RerunResult
@@ -112,6 +112,8 @@ class _Rerun:
             if not self._another_place(failed) and self._run_held(failed) is not True:
                 missed.append((failed, ("the new run did not run it again on a commit that shows it holds the work "
                                         "this run tested")))
+            elif any(_other_python(self._argv(failed), self._argv(r)) for r in runs):
+                missed.append((failed, "the new run does not show that it used the same Python"))
             elif not any(self._runs_again(step, result, failed, bound) for step, result in passed):
                 missed.append((failed, "the new run did not run it again"))
         return missed

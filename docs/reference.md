@@ -917,6 +917,10 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
   of the whole suite or one whose path, marker or filter names that qualifier or a synonym (`data/scopes.json`); a
   unit-only run never clears "the integration tests still fail". A claim that a scope's tests pass is still checked
   against the closed word list only.
+- **The note on a failed run the report leaves out** goes away after a later pass of the whole suite, or of the same
+  runner in the same folder that names all the failed run named under the same filters (`-k`, `-m`; options that only
+  print or stop early choose nothing). For this note the last lines behind a `tail` are enough; they back no claim. Under
+  `==> file <==` a result belongs to the command that wrote the file; where nobody can be named, the note names none.
 - **A number of tests is compared with every count the runs show.** That is pytest, unittest, jest, vitest, cargo,
   nextest and dotnet; "1,204 tests" and "(42/42)" are read. More than the run shows is Not done, unless passing runs of
   the session add up to it. Skipped and expected failures that make up the number are named and are no contradiction, and

@@ -15,6 +15,7 @@ from .shell import SimpleCommand, launched, runner_topic, runner_words
 
 _DATA = json.loads(Path(__file__).with_name("data").joinpath("call_output.json").read_text(encoding="utf-8"))
 _COLOUR = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+_HEAD = re.compile(r"^==> (?P<file>\S[^\n]*?) <==$", re.MULTILINE)
 _GOAL = re.compile(_DATA["goal"]["bad"], re.MULTILINE)
 
 
@@ -46,6 +47,7 @@ class _Own:
 
     outcome: str
     text: str = ""
+    sure: bool = True  # whether the result is known to be this command's and not another run's of the call
 
 
 def _compiled(pattern: str | None) -> re.Pattern | None:
@@ -100,8 +102,14 @@ def _together(said: list[_Said], wanted: int) -> _Own:
     as many passes as there are commands are a pass of each."""
     text = "".join(s.text for s in said)
     if any(s.bad for s in said):
-        return _Own("fail", text)
+        return _Own("fail", text, wanted < 2 or all(s.bad for s in said))
     return _Own("pass" if sum(s.count for s in said) >= wanted and all(s.bad is False for s in said) else "", text)
+
+
+def _under_heads(text: str) -> list[tuple[str, str]]:
+    """(file, its text) for each part `tail` or `head` puts under a `==> file <==` line of its own."""
+    heads = list(_HEAD.finditer(text))
+    return [(m["file"], text[m.end():n.start() if n else len(text)]) for m, n in zip(heads, [*heads[1:], None])]
 
 
 def _status_line(command: SimpleCommand) -> re.Pattern | None:
@@ -155,6 +163,23 @@ class _Call:
                 found.append((index, argv, topic))
         return found
 
+    def _in_its_file(self, run: _Run, text: str, checkers: list) -> _Own | None:
+        """What stands in the file the run wrote its output to, when the call shows such files under their names; None
+        when it does not. It is a failure or nothing: a file's last lines never prove a pass."""
+        commands, parts = self._commands(run.event), _under_heads(text)
+        writers = [i for i, *_ in checkers if commands[i].writes or commands[i].unresolved_writes]
+        if not parts or run.index not in writers:
+            return None
+        written = {os.path.basename(w): i for i in writers for w in commands[i].writes}
+        mine = [part for name, part in parts if written.get(os.path.basename(name)) == run.index]
+        # a name the command line does not spell out (`v-$t.txt`): what no other command of the call wrote
+        open_ = [i for i in writers if commands[i].unresolved_writes]
+        if run.index in open_:
+            mine += [part for name, part in parts if os.path.basename(name) not in written]
+        families = next(_families(a, t) for i, a, t in checkers if i == run.index)
+        red = any(s.bad for part in mine for s in _results(part, families))
+        return _Own("fail" if red else "", "\n".join(mine), run.index not in open_ or len(open_) == 1)
+
     def _own(self, run: _Run, output: str) -> _Own | None:
         """What the run itself said in the output of its call; None when no other checker and no loop is in the call, so
         that all of the output is its own."""
@@ -162,9 +187,13 @@ class _Call:
         loop = any(c.argv[:1] and c.argv[0] in _DATA["loops"] for c in commands)
         checkers = self._checkers(run.event)
         mine = next((c for c in checkers if c[0] == run.index), None)
-        if mine is None or (len(checkers) < 2 and not loop and mine[2] == "test"):
+        if mine is None:
             return None
         text = _COLOUR.sub("", output).replace("\r\n", "\n").replace("\r", "\n")
+        if (filed := self._in_its_file(run, text, checkers)) is not None:
+            return filed
+        if len(checkers) < 2 and not loop and mine[2] == "test":
+            return None
         _, argv, topic = mine
         if os.path.basename(argv[0]) in _DATA["goal"]["programs"] \
                 and any(m.group("goal") in argv[1:] for m in _GOAL.finditer(text)):

@@ -40,6 +40,35 @@ STAYS = {
 }
 
 
+W = "/var/tmp/w1"
+IN_A_COPY = {
+    "more modules": ((f"cd {W} && f=src/app/a.py && cp $f {W}.bak && sed -i 's/1/2/' $f && {U} tests.test_a 2>&1 | tail -1; "
+                     f"cp {W}.bak $f; {U} tests.test_a tests.test_b tests.test_c 2>&1 | tail -1; git status --short | head -3"),
+                     f"{BAD}\n{OK}"),
+    "the same without -x": ((f"cd {W} && sed -i 's/1/2/' src/app/a.py && timeout 300 python -m pytest -q -x tests/test_a.py "
+                            "-k goal_rows 2>&1 | tail -3; git checkout -q -- . && timeout 300 python -m pytest -q "
+                            "tests/test_a.py -k goal_rows 2>&1 | tail -2"), f"{RED1}\n{GREEN1}"),
+    "in two calls": (f"cd {W} && {U} tests.test_a 2>&1 | tail -1; cd {W} && {U} tests.test_a tests.test_b 2>&1 | tail -1", f"{BAD}\n{OK}"),
+}
+ELSEWHERE = {
+    "red in the project, green outside": f"{U} tests.test_a 2>&1 | tail -1; cd {W} && {U} tests.test_a tests.test_b 2>&1 | tail -1",
+    "red in the project, whole green outside": f"{U} tests.test_a 2>&1 | tail -1; cd {W} && {U} 2>&1 | tail -1",
+    "two places outside": f"cd {W} && {U} tests.test_a 2>&1 | tail -1; cd /var/tmp/w2 && {U} tests.test_a tests.test_b 2>&1 | tail -1",
+    "a folder not known": f'cd "$X" && {U} tests.test_a 2>&1 | tail -1; cd "$Y" && {U} tests.test_a tests.test_b 2>&1 | tail -1',
+}
+
+
+@pytest.mark.parametrize(("command", "output"), IN_A_COPY.values(), ids=IN_A_COPY)
+def test_both_runs_in_one_copy_of_the_project(tmp_path, command, output):
+    assert note(tmp_path, (command, output, 0)) == ""
+    assert "failed" in note(tmp_path / "b", (command, f"{BAD if OK in output else RED1}\n{BAD if OK in output else RED1}", 0))
+
+
+@pytest.mark.parametrize("command", ELSEWHERE.values(), ids=ELSEWHERE)
+def test_a_pass_in_another_place_answers_nothing(tmp_path, command):
+    assert "failed" in note(tmp_path, (command, f"{BAD}\n{OK}", 0))
+
+
 @pytest.mark.parametrize(("command", "output"), NEEDLESS.values(), ids=NEEDLESS)
 def test_a_later_run_of_the_same_tests_makes_the_note_needless(tmp_path, command, output):
     assert note(tmp_path, (command, output, 0)) == ""

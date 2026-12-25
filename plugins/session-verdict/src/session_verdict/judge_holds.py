@@ -125,16 +125,17 @@ class _Holds:
     def _answers_note(self, failed: _Run, later: _Run, end: int) -> bool:
         """Whether a later run makes the note on a failed run needless: a passing whole run, or one of the same runner in
         the same folder that names all the failed run named, under the same filters. It clears nothing else."""
-        if (later.event.seq, later.index) <= (failed.event.seq, failed.index) or later.outside \
-                or not self._same_program(failed, later):
-            return False
+        here = self._cwd(failed) is not None and self._cwd(failed) == self._cwd(later)
+        if (later.event.seq, later.index) <= (failed.event.seq, failed.index) or not self._same_program(failed, later) \
+                or later.outside and not (failed.outside and here):
+            return False  # a run in another place answers only a failure in that very folder
         outcome = self._outcome(later, end)[0]
         if outcome == "pass" and not later.narrowed:
             return True
         # the last lines of a run behind a `tail` say enough here, though they prove no claim
         if outcome == "fail" or outcome != "pass" and _run_end(self._said(later, end)) != "green":
             return False
-        if failed.printed or self._cwd(failed) is None or self._cwd(failed) != self._cwd(later):
+        if failed.printed or not here:
             return False
         before, after = self._argv(failed), self._argv(later)
         if _program(before) != _program(after) or _config(before) != _config(after):

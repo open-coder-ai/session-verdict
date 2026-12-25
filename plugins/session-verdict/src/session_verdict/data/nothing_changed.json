@@ -1,0 +1,27 @@
+{
+  "note": "What the record itself shows changed no file: a formatter whose whole output says it left every file as it was, a removal of caches only, and a move to another commit after the tested work was committed that ends on that commit's tree.",
+  "formatters": [
+    [
+      "ruff",
+      "format"
+    ],
+    [
+      "black"
+    ]
+  ],
+  "unchanged_line": "^\\d+ files? (?:would be )?left unchanged\\.?$",
+  "other_lines": "^All done!.*$",
+  "caches": [
+    "__pycache__",
+    ".pytest_cache",
+    ".ruff_cache",
+    ".mypy_cache"
+  ],
+  "cache_files": "\\.py[co]$",
+  "moves": [
+    "checkout",
+    "switch",
+    "pull",
+    "merge"
+  ]
+}

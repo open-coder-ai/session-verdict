@@ -12,5 +12,6 @@
     "^pyenv: \\S+: command not found",
     "^No version is set for command \\S+",
     "^Volta error: Could not detect"
-  ]
+  ],
+  "generated_names": "(?:^|/)(?:_?_version\\.py|version_info\\.py|[\\w.-]*_pb2(?:_grpc)?\\.py|[\\w-]+\\.(?:g|gen|generated)\\.\\w+|(?:_?gen|_?generated)(?:[._-][\\w-]+)*\\.\\w+|(?:_?gen|_?generated|__generated__)/.+)$"
 }

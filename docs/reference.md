@@ -65,6 +65,9 @@ own state folder. The commands to re-run come from the first of these that appli
    the word "pytest" in a comment does not. A unittest run is judged by its own summary: exit 0 with no `Ran N tests` line, with parsed failures, or with
    no test that passed is not a pass. Workflow files are never read for commands.
 
+   With nothing at the top or directly under it, the packages two folders down under `packages/`, `apps/`, `services/`,
+   `libs/`, `modules/` or `crates/` are looked at, and are run only when at most five commands cover them all.
+
    Every rule gives a fixed argument list, never a shell string. The files are read **at the base commit** when the
    base is known and trusted (a typed `--base <sha>`, or the commit the hook recorded, not moved and shown unchanged);
    the report says "Commands detected from the base commit." When there is no trusted base (a ref name, a moved base,
@@ -153,6 +156,7 @@ line ends with its own sentence ("Could not re-run: ..."), and it is never Done 
 |---|---|
 | the program itself (`npm`, `go`, `cargo`) | "`npm` not found in the environment" |
 | a tool the repo's own scripts call (for example `jest` when `node_modules/` is gitignored) | "`jest` not found: the repo's own dependencies are not installed in the clean copy"; add an install step as the setup command |
+| a git-ignored generated file (`_version.py`, `gen.json`, `*_pb2.py`) that every error of a pytest run names | the file, "git-ignored, so not in the test copy"; add a set-up step that makes it. A hand-written ignored file, or any other error beside it, is a failure |
 | a gitignored settings file (`.env`, `.env.local`, `*.local.json`) that the tests fail without | the file's name, "gitignored and so not in the clean copy; it was not copied (it may hold secrets)"; its contents are never read or copied |
 | a local service (a database, redis) the tests connect to | "a local service the tests need is not reachable"; session-verdict never starts services |
 
@@ -345,6 +349,11 @@ began earlier is not used. The report says the start is not independent, and no 
 **A test left failing on request.** Partly done, not Not done, only when a typed message asks for a test to fail or
 stay red, the counts the report quotes match its run, and every failing test is one the starting commit does not
 define. Any other admitted failure is judged as before.
+
+**What the words can't do.** A failure is read only from known wordings (fails, failing, failed, errored, red, broken,
+not passing, errors or failures that remain, a non-zero exit, a test switched off); other wordings, such as "times out",
+"hangs", "crashes" or "returns a 500", are not read, but a failed run in the record still stands against a claim that
+the tests pass, whatever the words say, and a report that claims nothing does not read Done on those words.
 
 ### After the fact (audit of another session)
 

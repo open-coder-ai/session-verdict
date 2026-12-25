@@ -772,5 +772,6 @@
                  ["npm", "run", "serve"], ["npm", "start"], ["yarn", "dev"], ["yarn", "start"], ["pnpm", "dev"],
                  ["tail", "-f"], ["watch"], ["sleep"]],
     "words": ["--looponfail", "--watch", "--watchAll"]
-  }
+  },
+  "wider": {"quiet": ["-q", "--quiet", "--no-daemon", "--console=plain"], "runs": [{"after": ["pytest", "py.test", "python -m pytest", "python3 -m pytest"], "by": ["make test", "make check", "tox", "nox"], "word": "pytest"}, {"after": ["python -m unittest", "python3 -m unittest"], "by": ["make test", "make check", "tox", "nox"], "word": "unittest"}, {"after": ["go test"], "by": ["make test", "make check"], "word": "go test"}, {"after": ["cargo test"], "by": ["make test", "make check"], "word": "cargo test"}, {"after": ["npm test", "npm t", "npm run test"], "by": ["make test", "make check"], "word": "npm test"}, {"after": ["gradle test", "gradlew test", "gradle clean test", "gradlew clean test"], "by": ["gradle build", "gradlew build", "gradle check", "gradlew check", "gradle clean build", "gradlew clean build"], "word": null}], "files": {"make": ["Makefile", "makefile", "GNUmakefile"], "tox": ["tox.ini", "pyproject.toml", "setup.cfg"], "nox": ["noxfile.py"], "gradle": ["build.gradle", "build.gradle.kts"], "gradlew": ["build.gradle", "build.gradle.kts"]}}
 }

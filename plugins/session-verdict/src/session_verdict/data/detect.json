@@ -5,6 +5,7 @@
   "folders": {
     "note": "When no rule matches at the top of the repo, each folder directly under it is looked at the same way and a match runs the rule's own arguments with the folder as the working directory; at most `max` folders, and none of the `skip` names or a hidden one.",
     "max": 5,
+    "containers": ["packages", "apps", "services", "libs", "modules", "crates"],
     "skip": ["node_modules", "vendor", "venv", "env", "build", "dist", "target", "docs", "site-packages"]
   },
   "default_ignored": {

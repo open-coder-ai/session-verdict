@@ -27,6 +27,7 @@ from .gitrepo import (
     is_ignored,
     last_reflog_time,
     merged_cleanly,
+    on_commit_since,
     show_file,
     uncommitted,
     work_held,
@@ -165,7 +166,8 @@ def repo_view(top: Path, unsafe: GitError | None, has_commits: bool = True, base
                     defined_before=lambda name: _defined_before(top, base, name),
                     adds_test=lambda: _adds_test(top, base), holds_work=lambda when, until=None: _work_held(top, when, until),
                     part_of=lambda path: part_of(top, path),
-                    covers=lambda words, folder, part: covers(top, words, folder, part))
+                    covers=lambda words, folder, part: covers(top, words, folder, part),
+                    on_commit_since=lambda when: on_commit_since(top, when))
 
 
 def _inside(path: str, root: str) -> bool:

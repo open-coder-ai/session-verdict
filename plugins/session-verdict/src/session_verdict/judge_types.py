@@ -32,6 +32,8 @@ class RepoView:
     part_of: Callable[[str], Part | None] = lambda _path: None
     # whether a test command's words, run in a folder of the project, may run a part's tests
     covers: Callable[[tuple[str, ...], str | None, Part], bool] = lambda _words, _folder, _part: True
+    # whether HEAD's tree is that of the newest commit made from a time on; None when not known
+    on_commit_since: Callable[[str], bool | None] = lambda _when: None
 
 
 @dataclass(frozen=True)

@@ -5,9 +5,10 @@ from __future__ import annotations
 import os
 import posixpath
 import re
+from pathlib import Path
 
 from .command_writes import command_writes
-from .judge_data import _NEVER_RAN, PART_OF_FAILED_RUN
+from .judge_data import _NARROWING, _NEVER_RAN, PART_OF_FAILED_RUN
 from .judge_exec import _ENDS, _run_end
 from .judge_names import (
     _ambiguous,
@@ -28,6 +29,39 @@ from .model import Actor, Capture, Claim, Kind, Level
 from .shell import is_absolute, native_path
 from .testout import summarize
 from .text import inline, plain, redact, short_id
+
+_WIDER = _NARROWING["wider"]
+_WIDER_READ = 200_000
+
+
+def _words(argv: tuple[str, ...]) -> str:
+    """The command as words for the table of wider commands: the program by its file name, quiet options dropped."""
+    return " ".join([posixpath.basename(argv[0].replace("\\", "/")),
+                     *(w for w in argv[1:] if w not in _WIDER["quiet"])]) if argv else ""
+
+
+def _runs_it(folder: str, wider: str, word: str | None) -> bool:
+    """Whether the folder's own file for the wider command is there and names the runner (no word: gradle's `build` and
+    `check` run its tests). The file is only read, up to a size; a link is not followed."""
+    program = wider.split()[0]
+    for name in _WIDER["files"].get(program, ()):
+        path = Path(folder, name)
+        try:
+            if path.is_symlink() or not path.is_file():
+                continue
+            with path.open(encoding="utf-8", errors="replace") as handle:
+                text = handle.read(_WIDER_READ)
+        except OSError:
+            continue
+        if word is None:
+            return True
+        if program == "make":
+            target = re.escape(wider.split()[1])
+            text = "\n".join(re.findall(rf"^{target}\s*:.*\n((?:[\t ].*\n?)*)", text, re.MULTILINE))
+        if word in text:
+            return True
+    return False
+
 
 # SV-J N2: the record shows no write after the run; a write the record cannot show (a script, a tool) is not seen here
 _NO_LATER_CHANGE = "no later change recorded"
@@ -165,6 +199,30 @@ class _Clear:
         return next(((f, why, detail) for f, cleared, why, detail in reversed(self._clearing(runs, bound))
                      if cleared is None), None)
 
+    def _wider_after(self, failed: _Run, bound: int) -> str | None:
+        """A later command of the same folder that passed and whose own contents, which the record does not show, may
+        run the failing tests again (`make test`, `tox`, `gradlew build` after `gradlew test`); as `command`. It clears
+        nothing: it only keeps the failure from being the last word."""
+        before = " ".join(w for w in _words(self._argv(failed)).split() if not w.startswith("-") or w == "-m")
+        folder = self._cwd(failed)
+        where = native_path(folder) if folder is not None and is_absolute(folder) else self.root
+        by = {c for row in _WIDER["runs"] if any(before == a or before.startswith(f"{a} ") for a in row["after"])
+              for c in row["by"] if _runs_it(where, c, row["word"])}
+        if not by:
+            return None
+        for event in self.events:
+            if event.seq >= bound:
+                break
+            if event.kind is not Kind.SHELL or event.seq <= failed.event.seq:
+                continue
+            for index, command in enumerate(self._commands(event)):
+                if _words(command.argv) not in by:
+                    continue
+                run = _Run(event, index, False)
+                if self._cwd(run) == self._cwd(failed) and self._outcome(run, bound)[0] == "pass":
+                    return f"`{inline(redact(' '.join(command.argv)))}`"
+        return None
+
     def _shell_background(self, run: _Run) -> bool:
         """Whether the runner itself was sent to the background with `&`, by its own list or an enclosing one."""
         return self._commands(run.event)[run.index].background
@@ -246,6 +304,9 @@ class _Clear:
             if claim.scope != "subset":
                 if (alias := self._alias_after(run, claim.event_seq)) is not None:
                     why = f"{alias}, a shortcut the session made, may run it, but may differ from the failing command"
+                    return Level.CANT_TELL, f"{command} failed{where}; {why}", "not the same command", event, ()
+                if (wider := self._wider_after(run, claim.event_seq)) is not None:
+                    why = f"a later {wider} passed, and the record does not show whether it ran these tests again"
                     return Level.CANT_TELL, f"{command} failed{where}; {why}", "not the same command", event, ()
                 if (later := self._form_after(run, claim.event_seq)) is not None:
                     why = f"a later command may run the same tests in an unknown form ({later})"

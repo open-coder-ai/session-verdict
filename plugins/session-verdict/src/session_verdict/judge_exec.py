@@ -32,7 +32,7 @@ from .shell import (
     same_path,
     used_words,
 )
-from .testout import SINKS, crashed, final_pass, single_summary, summarize, tail_ok
+from .testout import SINKS, crashed, final_pass, interrupted, single_summary, summarize, tail_ok
 from .text import inline, redact
 
 _TIMEOUT = re.compile(r"(?<![\w/.=-])timeout\s+(?:-\S+\s+)*\d")
@@ -60,7 +60,9 @@ def _run_end(output: str) -> str | None:
         if any(p.search(line) for p in _RED_END):
             return "red"
         if any(p.search(line) for p in _GREEN_END):
-            return "red" if k and _FILES_RED.search(lines[k - 1]) else "green"
+            if k and _FILES_RED.search(lines[k - 1]):
+                return "red"
+            return None if interrupted("\n".join(lines[:k + 1])) else "green"
         if not any(p.search(line) for p in _TRAILER):
             return None
     return None
@@ -408,6 +410,8 @@ class _Exec(_Call):
         echoed = None if background else self._echoed(run, event.detail.get("output") or "")
         if echoed is not None:
             return ("pass" if echoed == 0 else "never_ran" if echoed in _NEVER_RAN else "fail"), echoed
+        if green and interrupted(output):
+            return "unproven", None  # the summary counts only what ran until the run was stopped
         if green and (not self._piped(run) or self._final_pass(run, output)):
             # a vendor shell event that carries no exit code (exit_evidence none) never passes on its output text alone
             if event.detail.get("exit_evidence") == EXIT_EVIDENCE[2]:

@@ -26,6 +26,7 @@ _OK = {e["id"]: re.compile(e["pattern"], re.MULTILINE) for e in _DATA["markers"]
 _TALLIES = [(t.get("sum", False), re.compile(t["pattern"], re.MULTILINE), re.compile(t["passed"]),
              re.compile(t["beside"])) for t in _DATA["tallies"]]
 _BESIDE = re.compile(r"\b(\d+) (?:skipped|xfailed|xpassed)\b|\bskipped=(\d+)")
+_INTERRUPTED = re.compile(_DATA["interrupted"])
 _THOUSANDS = re.compile(r"(?<![\d.,])\d{1,3}(?:[,\u00a0\u202f]\d{3})+(?![\d,]*\d)"
                         r"|(?<![\w.,-])(?<!\w )[1-9]\d{0,2}(?: \d{3})+(?= tests?\b)")
 # a piped run's own final summary: per runner, the lines that prove a pass; output that shows a kill or a crash proves none
@@ -260,6 +261,15 @@ def final_pass(output: str, words: tuple[str, ...]) -> bool:
     ok = sum(len(_OK[i].findall(text)) for i in entry["ok"])
     # a runner that prints one summary per binary or package: every one it printed must be a pass
     return ok > 0 and (("each" not in entry) or len(re.findall(entry["each"], text, re.MULTILINE)) == ok)
+
+
+def interrupted(output: str) -> bool:
+    """Whether pytest says, in its banner above the last summary, that the run was stopped before its end: the
+    summary then counts only the tests that ran until there."""
+    text = _plain_text(output)
+    ends = [start for start, _, runner, *_ in _summaries(text) if runner == "pytest"]
+    own = text[ends[-2]:ends[-1]] if len(ends) > 1 else text[:ends[0]] if ends else ""
+    return any(_INTERRUPTED.match(line) for line in own.splitlines())
 
 
 def crashed(output: str) -> bool:

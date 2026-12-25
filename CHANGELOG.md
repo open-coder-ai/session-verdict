@@ -12,6 +12,8 @@
 - A checker the report calls clean needs a run of its own. `ruff format --check` and `cargo clippy` count as linters;
   black, prettier, `go vet`, shellcheck and others are asked for by name.
 - A vitest or jest test file that did not load is a failure, also behind a pipe.
+- A pytest run that was stopped before its end (Ctrl-C, `pytest.exit`) is no pass, though its last line counts passed
+  tests. Behind `tail -1` the line that says so is cut away, and the run still reads as finished.
 - Work a helper agent left in its own work tree is named and is no Done.
 - When a changed folder has tests of another kind that did not run, "all tests pass" reads Can't tell.
 - A pass on one named Python version does not answer a failure on another.

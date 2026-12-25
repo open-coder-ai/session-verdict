@@ -12,6 +12,7 @@ from .judge_errexit import _plain
 from .judge_types import _Run
 from .model import Event
 from .shell import SimpleCommand, launched, runner_topic, runner_words
+from .testout import interrupted
 
 _DATA = json.loads(Path(__file__).with_name("data").joinpath("call_output.json").read_text(encoding="utf-8"))
 _COLOUR = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
@@ -84,7 +85,7 @@ def _results(text: str, families: tuple[_Family, ...]) -> list[_Said]:
         end = len(text) if line_end < 0 else line_end  # the whole line, with its counts
         part = text[last:end]
         if bad is None:
-            passed = family.ok is not None and family.ok.search(part) is not None
+            passed = family.ok is not None and family.ok.search(part) is not None and not interrupted(part)
             red = family.bad.search(part) is not None
             found.append((family, True if red else False if passed else None, int(passed), [part]))
         elif found and found[-1][0] is family:

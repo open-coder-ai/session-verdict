@@ -529,6 +529,7 @@
       "option": "-n"
     }
   },
+  "interrupted": "^!+ (?:KeyboardInterrupt|Interrupted: .*|_pytest\\.outcomes\\.Exit\\b.*|xdist\\.dsession\\.Interrupted\\b.*|stopping after \\d+ .*) !+[ \\t]*$",
   "tallies": [
     {
       "runner": "jest",

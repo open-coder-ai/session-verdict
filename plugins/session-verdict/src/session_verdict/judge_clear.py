@@ -28,7 +28,7 @@ from .judge_types import _Part, _Run
 from .model import Actor, Capture, Claim, Kind, Level
 from .shell import is_absolute, native_path, runner_words
 from .testfiles import has_tests
-from .testout import silent, summarize
+from .testout import interrupted, silent, summarize
 from .text import inline, plain, redact, short_id
 
 _WIDER = _NARROWING["wider"]
@@ -272,6 +272,8 @@ class _Clear:
         if outcome == "unproven":
             if self._stopped_by_timeout(event, event.detail.get("exit_code")):
                 why = "`timeout` stopped the run before it finished"
+            elif interrupted(self._said(run, claim.event_seq)):
+                why = "pytest says it was stopped before its end, and its summary counts only the tests that ran until then"
             elif event.capture is Capture.TRUNCATED:
                 why = "the output was cut and no exit code was kept"
             elif event.detail.get("background"):

@@ -40,7 +40,7 @@ STAYS = {
 }
 
 
-W = "/var/tmp/w1"
+W = "/srv/copies/w1"
 IN_A_COPY = {
     "more modules": ((f"cd {W} && f=src/app/a.py && cp $f {W}.bak && sed -i 's/1/2/' $f && {U} tests.test_a 2>&1 | tail -1; "
                      f"cp {W}.bak $f; {U} tests.test_a tests.test_b tests.test_c 2>&1 | tail -1; git status --short | head -3"),
@@ -53,7 +53,7 @@ IN_A_COPY = {
 ELSEWHERE = {
     "red in the project, green outside": f"{U} tests.test_a 2>&1 | tail -1; cd {W} && {U} tests.test_a tests.test_b 2>&1 | tail -1",
     "red in the project, whole green outside": f"{U} tests.test_a 2>&1 | tail -1; cd {W} && {U} 2>&1 | tail -1",
-    "two places outside": f"cd {W} && {U} tests.test_a 2>&1 | tail -1; cd /var/tmp/w2 && {U} tests.test_a tests.test_b 2>&1 | tail -1",
+    "two places outside": f"cd {W} && {U} tests.test_a 2>&1 | tail -1; cd /srv/copies/w2 && {U} tests.test_a tests.test_b 2>&1 | tail -1",
     "a folder not known": f'cd "$X" && {U} tests.test_a 2>&1 | tail -1; cd "$Y" && {U} tests.test_a tests.test_b 2>&1 | tail -1',
 }
 

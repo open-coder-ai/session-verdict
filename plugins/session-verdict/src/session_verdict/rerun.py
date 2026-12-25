@@ -1587,6 +1587,9 @@ def _environment(raw: RawRun, step: Step, tree: Path, run_root: Path, repo: Path
     found = bool(raw.ran) or _on_path(argv[0], {"PATH": _path_without_envs(repo, run_root),
                                                 "PATHEXT": os.environ.get("PATHEXT", "")}, tree)
     failures = (summary.failed or 0) + (summary.errors or 0) if (summary.failed or summary.errors) else None
+    if raw.exit_code not in (None, 0, 126, 127) \
+            and (made := rerun_env.missing_made_file(repo, tree, raw.output, failures)) is not None:
+        return made
     ignored = rerun_env.missing_env_files(repo) if raw.exit_code not in (None, 0, 126, 127) else ()
     return rerun_env.diagnose(argv, raw.output, raw.exit_code, found, failures, ignored, summary.passed,
                               lambda name: (tree / f"{name}.py").is_file() or (tree / name).is_dir())

@@ -8,6 +8,7 @@ pass. The names of missing files are shown, never their contents, and nothing is
 """
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -46,6 +47,58 @@ def missing_env_files(top: Path) -> tuple[str, ...]:
     found = [p for p in sorted(e for e in raw.split("\0") if e)
              if p.count("/") <= 2 and _ENV_FILE.match(p.rsplit("/", 1)[-1])]
     return tuple(found[:5])
+
+
+# a pytest error line that says a file or module is not there
+_E_LINE = re.compile(r"^E +(\S.*)$", re.MULTILINE)
+_GONE = re.compile(r"ModuleNotFoundError: No module named '([A-Za-z_][\w.]*)'$"
+                   r"|FileNotFoundError: \[Errno 2\] No such file or directory: '([^'\n]+)'$")
+
+
+_GENERATED = re.compile(json.loads(Path(__file__).with_name("data").joinpath("rerun_env.json")
+                                   .read_text(encoding="utf-8"))["generated_names"])
+
+
+def _ignored_only_here(top: Path, tree: Path, rel: str) -> bool:
+    """Whether rel is a git-ignored file of the work tree that the clean copy does not have."""
+    # a hand-written module that is ignored is the work's own fault; only a name a generator writes is set aside
+    if not _GENERATED.search(rel) or not (top / rel).is_file() or (tree / rel).exists():
+        return False
+    try:
+        return bool(git(top, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--", f":(literal){rel}"))
+    except GitError:
+        return False
+
+
+def missing_made_file(top: Path, tree: Path, output: str, failures: int | None) -> str | None:
+    """The reason when every error a pytest run printed is that a git-ignored file of the work tree (a generated
+    version module or data file) is not in the clean copy; None when any error says anything else."""
+    errors = _E_LINE.findall(output)
+    if not errors or len(errors) < (failures or 1):
+        return None
+    missing = []
+    for line in errors:
+        found = _GONE.search(line.strip())
+        if found is None:
+            return None
+        if found.group(1):
+            stem = found.group(1).replace(".", "/")
+            rels = [f"{lead}{stem}{end}" for lead in ("", "src/") for end in (".py", "/__init__.py")]
+        else:
+            path = found.group(2)
+            if Path(path).is_absolute():
+                try:
+                    path = Path(path).resolve().relative_to(tree.resolve()).as_posix()
+                except (OSError, ValueError):
+                    return None
+            rels = [] if ".." in Path(path).parts else [path]
+        rel = next((r for r in rels if _ignored_only_here(top, tree, r)), None)
+        if rel is None:
+            return None
+        missing.append(rel)
+    names = tuple(dict.fromkeys(missing))
+    return (f"{PREFIX}the tests need {_names(names)}, which {'is' if len(names) == 1 else 'are'} git-ignored, so not in "
+            "the test copy; add a set-up step that makes it")
 
 
 def _names(names: tuple[str, ...]) -> str:

@@ -153,6 +153,7 @@ line ends with its own sentence ("Could not re-run: ..."), and it is never Done 
 |---|---|
 | the program itself (`npm`, `go`, `cargo`) | "`npm` not found in the environment" |
 | a tool the repo's own scripts call (for example `jest` when `node_modules/` is gitignored) | "`jest` not found: the repo's own dependencies are not installed in the clean copy"; add an install step as the setup command |
+| a git-ignored generated file (`_version.py`, `gen.json`, `*_pb2.py`) that every error of a pytest run names | the file, "git-ignored, so not in the test copy"; add a set-up step that makes it. A hand-written ignored file, or any other error beside it, is a failure |
 | a gitignored settings file (`.env`, `.env.local`, `*.local.json`) that the tests fail without | the file's name, "gitignored and so not in the clean copy; it was not copied (it may hold secrets)"; its contents are never read or copied |
 | a local service (a database, redis) the tests connect to | "a local service the tests need is not reachable"; session-verdict never starts services |
 

@@ -487,7 +487,7 @@ def fake_go(repo: Path) -> None:
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the POSIX shim")
-def test_a_virtualenv_go_never_shadows_the_real_toolchain(tmp_path):
+def test_a_virtualenv_go_never_shadows_the_real_toolchain(shared_go_cache, tmp_path):
     """X6: a go in .venv/bin that exits 0 while the real test fails must not be Done."""
     repo = tmp_path / "repo"
     make_repo(repo, {"go.mod": "module x\n\ngo 1.21\n", ".gitignore": ".venv/\n",
@@ -502,7 +502,7 @@ def test_a_virtualenv_go_never_shadows_the_real_toolchain(tmp_path):
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the POSIX shim")
-def test_a_shell_step_running_go_in_a_go_repo_does_not_put_the_virtualenv_first(tmp_path):
+def test_a_shell_step_running_go_in_a_go_repo_does_not_put_the_virtualenv_first(shared_go_cache, tmp_path):
     """X6: a step whose program is not `go` (here a shell running it) still gets no venv folder first in a go repo."""
     repo = tmp_path / "repo"
     make_repo(repo, {"go.mod": "module x\n\ngo 1.21\n", ".gitignore": ".venv/\n",
@@ -538,7 +538,7 @@ def test_a_venv_program_cannot_shadow_a_node_make_or_shell_step(tmp_path):
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the POSIX launchers")
-def test_a_venv_go_is_not_reached_through_a_deep_shell_step(tmp_path):
+def test_a_venv_go_is_not_reached_through_a_deep_shell_step(shared_go_cache, tmp_path):
     """Reviewer repro: `sh -c "cd a/b/c/d/e/f/g && go test"` with a deep go.mod and a fake go in .venv/bin never passes."""
     repo = tmp_path / "repo"
     deep = "a/b/c/d/e/f/g"

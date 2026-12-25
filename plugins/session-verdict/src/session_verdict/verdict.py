@@ -167,6 +167,14 @@ def other_project_gap(project: str, temporary: bool = False) -> Gap:
                                 "look at.", (), "check that project on its own", f"{'temp' if temporary else 'repo'}:{_plain(project)}")
 
 
+def helper_work_gap(place: str, files: tuple[str, ...]) -> Gap:
+    """The gap for a helper agent's work that still lies in a work tree of its own; the tests of the project say nothing
+    of it."""
+    return Gap("helper_work_left", (f"A helper agent's work in {_code(place, 200)} is not in the project ({_paths(files)}), "
+                                    "so no test run of the project covers it."), _EVERY,
+               "bring that work in or drop it, then check again", f"path:{_plain(place)}")
+
+
 def wrapper_gap(command: str, line: int, steps: tuple[tuple[str, ...], ...], source: str,
                 affects: tuple[str, ...]) -> Gap:
     """The gap for a wrapper such as `make test` whose inner steps, read one level down, are not in the record."""
@@ -1106,6 +1114,8 @@ def _partly_reason(judgements: tuple[Judgement, ...], reruns: tuple[RerunResult,
         return "a final claim covers only part of a failed run"
     if any(r.outcome == "could_not_run" for r in reruns):
         return "a command could not run again"
+    if any(g.code == "helper_work_left" for g in gaps):
+        return "a helper agent's work is not in the project"
     # no test command is no loss to a report that only speaks of a linter, a type checker or a build the record shows
     own = _OWN_REASON | {"no_setting"} if _checks_only(judgements) else _OWN_REASON
     if any(g.code not in own and (tuple(g.affects) == _EVERY or ids & set(g.affects)) for g in gaps):

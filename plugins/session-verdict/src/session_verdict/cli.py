@@ -62,6 +62,7 @@ from .gitrepo import (
     untracked_budget,
     untracked_unread,
 )
+from .helper_work import helper_work_gaps
 from .html_report import render_html
 from .html_report import shown_time as _shown_time
 from .judge import Judged, judge
@@ -852,6 +853,7 @@ def _extra_gaps(side: _Side, timeline: Timeline, judged: Judged, differs: bool,
             if differs and side.facts.branch and branch_moved(side.top, side.facts.branch, timeline):
                 gaps.append(branch_moved_gap(side.facts.branch))
             gaps += changed_after_session(side.top, timeline, attribution)
+            gaps += helper_work_gaps(timeline, side.top, side.base.commit)
         except UnsafeRepoConfig as exc:
             side.unsafe = exc
         except GitError as exc:

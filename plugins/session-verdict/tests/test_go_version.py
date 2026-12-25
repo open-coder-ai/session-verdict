@@ -47,6 +47,7 @@ def test_a_go_of_the_project_is_not_asked(project, tmp_path, monkeypatch, entry)
     log = tmp_path / "log"
     _go(project, log, 30)
     _go(project / "bin", log, 30)
+    monkeypatch.setattr(os, "defpath", str(tmp_path / "no-system-go"))  # where PATH has nothing usable
     monkeypatch.setenv("PATH", str(project / "bin") if entry == "inside" else entry)
     assert not weaken_native.go_collected(project, "a_test.go")
     assert _calls(log) == []

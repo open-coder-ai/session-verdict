@@ -22,7 +22,7 @@ class TestShard(unittest.TestCase):
             files = test_shard.discover(os_name=os_name)
             names = sorted(n for n, _ in files)
             self.assertTrue(names)
-            for count in (1, 2, 4, 9):
+            for count in (1, 2, 3, 4, 9, 10):
                 shards = test_shard.split(files, count)
                 self.assertEqual(len(shards), count)
                 flat = [n for s in shards for n in s]
@@ -76,9 +76,9 @@ class TestShard(unittest.TestCase):
         return max(loads) <= 1.05 * sum(loads) / count
 
     def test_recorded_times_split_evenly_on_windows_and_ubuntu(self):
-        # Windows runs 9 shards under a 30 minute job limit; a stale times file left shard 4 at 27 minutes.
+        # Windows runs 10 shards under a 30 minute job limit; a stale times file left shard 4 at 27 minutes.
         # Only recorded files count, so a new test file without an entry yet never fails this.
-        for os_name, count in (("windows-latest", 9), ("ubuntu-latest", 2)):
+        for os_name, count in (("windows-latest", 10), ("ubuntu-latest", 3)):
             recorded = test_shard.load_times()[os_name]
             self.assertTrue(self._spread_ok(recorded, count), os_name)
 
@@ -97,10 +97,10 @@ class TestShard(unittest.TestCase):
 
     def test_command_line_takes_an_os(self):
         raw = subprocess.run(
-            [sys.executable, str(PLUGIN / "tools" / "test_shard.py"), "0", "9", "windows-latest"],
+            [sys.executable, str(PLUGIN / "tools" / "test_shard.py"), "0", "10", "windows-latest"],
             cwd=PLUGIN, capture_output=True, check=True,
         ).stdout
-        expected = test_shard.split(test_shard.discover(os_name="windows-latest"), 9)[0]
+        expected = test_shard.split(test_shard.discover(os_name="windows-latest"), 10)[0]
         self.assertEqual(raw.decode().split("\n")[:-1], expected)
 
     def test_an_empty_shard_is_refused(self):

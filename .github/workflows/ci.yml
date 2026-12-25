@@ -6,7 +6,7 @@ on:
   push:
     branches: [main]
 jobs:
-  # Ubuntu runs 2 shards per Python version (tools/test_shard.py, weighted by the recorded per-file seconds in
+  # Ubuntu runs 3 shards per Python version (tools/test_shard.py, weighted by the recorded per-file seconds in
   # tools/test_times.json). The shards are the real test jobs; the `test` job below only aggregates them.
   test-ubuntu:
     name: test (${{ matrix.os }}, ${{ matrix.python }}, shard ${{ matrix.shard }})
@@ -15,12 +15,12 @@ jobs:
       matrix:
         os: [ubuntu-latest]
         python: ["3.10", "3.x"]
-        shard: [0, 1]
+        shard: [0, 1, 2]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
       SHARD_INDEX: ${{ matrix.shard }}
-      SHARD_COUNT: 2
+      SHARD_COUNT: 3
       SHARD_OS: ${{ matrix.os }}
     defaults:
       run:
@@ -38,7 +38,7 @@ jobs:
       # once per Python version is enough
       - run: python -m ruff check .
         if: matrix.shard == 0
-      - name: pytest (shard ${{ matrix.shard }} of 2)
+      - name: pytest (shard ${{ matrix.shard }} of 3)
         run: |
           files=$(python tools/test_shard.py "$SHARD_INDEX" "$SHARD_COUNT" "$SHARD_OS")
           python -m pytest -q $files
@@ -62,8 +62,8 @@ jobs:
         run: |
           echo "test-ubuntu result: $SHARDS_RESULT"
           test "$SHARDS_RESULT" = success
-  # macOS (4 shards) and Windows (9 shards): process and git start-up is slow there, so split the files with
-  # tools/test_shard.py. SHARD_COUNT is 9 on Windows and 4 on macOS; the matrix excludes the macOS shards 4 to 8.
+  # macOS (4 shards) and Windows (10 shards): process and git start-up is slow there, so split the files with
+  # tools/test_shard.py. SHARD_COUNT is 10 on Windows and 4 on macOS; the matrix excludes the macOS shards 4 to 9.
   test-shard:
     name: test (${{ matrix.os }}, ${{ matrix.python }}, shard ${{ matrix.shard }})
     strategy:
@@ -71,7 +71,7 @@ jobs:
       matrix:
         os: [macos-latest, windows-latest]
         python: ["3.10", "3.x"]
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
         exclude:
           - os: macos-latest
             shard: 4
@@ -83,11 +83,13 @@ jobs:
             shard: 7
           - os: macos-latest
             shard: 8
+          - os: macos-latest
+            shard: 9
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:
       SHARD_INDEX: ${{ matrix.shard }}
-      SHARD_COUNT: ${{ matrix.os == 'windows-latest' && 9 || 4 }}
+      SHARD_COUNT: ${{ matrix.os == 'windows-latest' && 10 || 4 }}
       SHARD_OS: ${{ matrix.os }}
     defaults:
       run:
@@ -108,7 +110,7 @@ jobs:
         if: matrix.shard == 0
       # Windows keeps its default shell (PowerShell), as the unsharded job always ran: under Git-bash some tests
       # fail (seen in SV-C1: test_review_r11 and test_review_r4a).
-      - name: pytest (shard ${{ matrix.shard }} of 9)
+      - name: pytest (shard ${{ matrix.shard }} of 10)
         if: runner.os == 'Windows'
         run: |
           $files = python tools/test_shard.py $env:SHARD_INDEX $env:SHARD_COUNT $env:SHARD_OS

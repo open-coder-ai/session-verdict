@@ -165,6 +165,7 @@ class Attribution:
     others_late: tuple[str, ...] = ()  # paths in after_last_check that a commit the session did not make changed
     own_late: tuple[str, ...] = ()  # commits the session made after the last check
     recorded: tuple[str, ...] = ()  # the paths the session's record shows it edited or wrote
+    renamed: bool = False  # a command of the session sets who a commit says made it
 
 
 @dataclass(frozen=True)
@@ -252,7 +253,9 @@ def _attribute(repo: Path, timeline: Timeline, last_check_time: str | None, base
                        tuple(sorted(_predating(root, unattributed, timeline, dirty_at_start))), bool(opaque),
                        maybe_predating=tuple(sorted(_maybe_predating(root, unattributed, timeline, dirty_unknown))),
                        named=tuple(sorted(named)), others_late=tuple(sorted(late & _others_changed(repo, last_check_time, clock))),
-                       own_late=_own_after(last_check_time, clock), recorded=tuple(sorted(set(edits) | writes)))
+                       own_late=_own_after(last_check_time, clock), recorded=tuple(sorted(set(edits) | writes)),
+                       renamed=any(_RENAMES.search(str(e.detail.get("command") or "")) for e in timeline.events
+                                   if e.kind is Kind.SHELL))
 
 
 def _unseen(repo: Path, root: str, timeline: Timeline, last_check: str | None, clock: _Clock,
@@ -843,6 +846,8 @@ def _head_at(repo: Path, iso_time: str) -> str | None:
     return start
 
 
+_RENAMES = re.compile(r"GIT_(?:COMMITTER|AUTHOR)_(?:EMAIL|NAME)|\bEMAIL=|user\.(?:email|name)|--author\b|"
+                      r"\bcommit-tree\b")
 _DATED = re.compile(r"GIT_(?:COMMITTER|AUTHOR)_DATE|--date\b|--reset-author|\bcommit-tree\b|\bfaketime\b")
 _MAKES_COMMITS = re.compile(r"\bgit\b(?:\s+-\S+(?:\s+\S+)?)*\s+(?:commit|merge|rebase|cherry-pick|am|revert|pull)\b")
 _LATER = re.compile(r"(?<![&>])&(?![&>])|\bnohup\b|\bsetsid\b|\bat\s|\bdisown\b|\bsleep\b|\bwatch\b|\bcron")

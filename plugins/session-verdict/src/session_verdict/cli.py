@@ -21,6 +21,7 @@ from . import detect as detect_mod
 from .actions import same_file
 from .attribution import Attribution, attribute, known_runners
 from .claims import Claims, collect, in_session_cutoff
+from .commit_held import History
 from .commit_rows import confirm
 from .commit_rules import ordered_files
 from .export import MAX_ARTIFACT_BYTES, bounded_record, run_info_json
@@ -966,7 +967,8 @@ def _outcome(side: _Side, timeline: Timeline, claims: Claims, judged: Judged, at
     asks = _asks(side, out, timeline, ledger) if session_id != NO_SESSION else None
     commit_times, unchanged = _since_base(side, timeline, ledger)
     cap = _cap_reason(side)  # also reads which old tests changed
-    decision = decide(commit_times=commit_times, unchanged_files=unchanged, commit_missing=commit_missing, repo_named=repo_named,
+    history = History(side.top, side.base.commit) if commit_times else None
+    decision = decide(history=history, commit_times=commit_times, unchanged_files=unchanged, commit_missing=commit_missing, repo_named=repo_named,
                       judged=judged, attribution=attribution, reruns=side.reruns, copy=side.copy, timeline=timeline,
                       base=side.base, setting=side.setting, setting_gap=side.setting_gap,
                       suggestion=suggest(timeline.events) if no_setting else None, facts=side.facts,

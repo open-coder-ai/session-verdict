@@ -6,6 +6,8 @@
   read. A command that is not read is called too large only when it is.
 - A wish that cites no test is never Met by a written file. It stays Not shown and names the project files changed
   after it was asked. A wish to run the tests is Met only by a run after it was asked.
+- A rule such as "never commit secrets, `.env`, `data/`" adds its sentence to the Why line only when a later commit
+  holds such a file (a key or password file by name, or a known key form in an added line), or when that can't be told.
 
 ## 0.2.91
 

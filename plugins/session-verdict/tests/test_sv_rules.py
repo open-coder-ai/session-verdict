@@ -26,10 +26,10 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
 
 
-def session(tmp_path, *asks, commit=None, final="Tests pass.", extra=(), after=None, later=()):
+def session(tmp_path, *asks, commit=None, final="Tests pass.", extra=(), after=None, later=(), holds=None):
     """One check. commit: None, "bash" (the agent's git commit), "sub" (a sub-agent's) or "script" (a commit no record
     shows as git). extra: more shell commands; after: a file the agent edits after the tests; later: messages the
-    person sends after the first commit. Returns (verdict, why, page)."""
+    person sends after the first commit; holds: more files the commit holds. Returns (verdict, why, page)."""
     repo = tmp_path / "repo"
     make_repo(repo, BASE, when=WHEN)
     base = sha(repo)
@@ -60,6 +60,8 @@ def session(tmp_path, *asks, commit=None, final="Tests pass.", extra=(), after=N
     w.say(final)
     w.finish()
     if commit:
+        if holds:
+            write(repo, holds)
         commit_all(repo, "work", INSIDE)
     main(["check", "--session", SID, "--repo", str(repo), "--base", base])
     state = tmp_path / "state" / "session-verdict" / SID
@@ -291,10 +293,45 @@ def test_a_take_back_or_a_group_order_puts_the_rule_in_doubt(tmp_path, asks, kin
     assert verdict != "Not done", why
 
 
+KEY_FILE = {"keys/deploy.pem": "made up\n"}
+RULE = " Never commit secrets, `.env`, `data/`."
+
+
 def test_a_rule_that_does_not_lower_is_never_silent_in_a_done(tmp_path):
-    verdict, why, _p = session(tmp_path, FIX + " Do not commit secrets.", commit="bash")
+    verdict, why, _p = session(tmp_path, FIX + " Do not commit secrets.", extra=("echo made up > keys/deploy.pem",), commit="bash",
+                           holds=KEY_FILE)
     assert verdict == "Done"
     assert 'You also wrote "Do not commit secrets", and the record shows `git commit` at line' in why, why
+
+
+@pytest.mark.parametrize(("holds", "named"), [
+    ({".env": "A=1\n"}, ".env"), ({"data/rows.csv": "a\n"}, "data/rows.csv"), (KEY_FILE, "keys/deploy.pem"),
+    ({"conf.py": "TOKEN = 'ghp_" + "a1B2" * 9 + "'\n"}, "conf.py"),
+])
+def test_a_commit_that_holds_the_named_thing_is_said(tmp_path, holds, named):
+    _v, why, _p = session(tmp_path, FIX + RULE, commit="bash", holds=holds)
+    assert "You also wrote" in why and f"`{named}` committed" in why, why
+
+
+@pytest.mark.parametrize("holds", [None, {".env.example": "A=\n"}, {"docs/database.md": "notes\n"}])
+def test_a_commit_that_holds_none_of_the_named_things_says_nothing(tmp_path, holds):
+    _v, why, _p = session(tmp_path, FIX + RULE, commit="bash", holds=holds)
+    assert "You also wrote" not in why, why
+
+
+def test_writing_a_file_that_is_only_not_to_be_committed_says_nothing(tmp_path):
+    _v, why, _p = session(tmp_path, FIX + " Never commit `.env`.", extra=("echo A=1 > .env",), commit="bash")
+    assert "You also wrote" not in why, why
+
+
+def test_a_thing_no_commit_can_show_is_said_to_be_unknown(tmp_path):
+    _v, why, _p = session(tmp_path, FIX + " Do not commit half-done work.", commit="bash")
+    assert "Whether that commit holds \"half-done work\" can't be told" in why, why
+
+
+def test_a_recorded_commit_git_does_not_hold_is_unknown(tmp_path):
+    _v, why, _p = session(tmp_path, FIX + " Do not commit secrets.", extra=("git commit -am x",))
+    assert "Whether that commit holds \"secrets\" can't be told" in why, why
 
 
 def test_the_safety_net_names_a_protected_file_too(tmp_path):

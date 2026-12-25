@@ -68,9 +68,9 @@ def test_skipped_tests_said_as_the_run_shows_them(tmp_path, say):
     assert ends(tmp_path, say, shows(12, ", 2 skipped"))[0] != "Not done"
 
 
-def test_a_run_that_shows_no_number(tmp_path):
+def test_a_run_that_shows_no_number_leaves_nothing_to_compare(tmp_path):
     verdict, why = ends(tmp_path, "All 42 tests pass.", "ok  \texample.com/a\t0.002s", "go test ./...")
-    assert verdict not in ("Done", "Not done"), why
+    assert verdict == "Done", why
 
 
 @pytest.mark.parametrize(("say", "found"), [

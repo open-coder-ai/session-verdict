@@ -922,7 +922,8 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
   the session add up to it. Skipped and expected failures that make up the number are named and are no contradiction, and
   beside a passing run that prints no number (`go test`) a larger one cannot be told.
 - **A number of tests the report gives and no run shows is not compared, so its claim is Can't tell.** Both numbers stand
-  in the report ("the report says 139, the run shows 140"). It may be lower than the run's, or the run may print none.
+  in the report ("the report says 139, the run shows 140"). A run that prints
+  no number (`go test`) leaves nothing to compare, and the claim stands.
   Versions, lines, issues, times, percentages, dates and older counts are not read as tests (`data/said.json`). A part
   ("6 new tests"), a lower number beside the run's own, and numbers that add up to it are left alone, so a wrong part
   beside a right total is not seen.

@@ -104,17 +104,15 @@ def _tool_words(argv: tuple[str, ...]) -> tuple[str, ...]:
 
 
 def _unmatched(number: Number, named: list[Number], runs: Shown) -> str | None:
-    """What to say of a number no run shows; None when a run shows it, runs add up to it, it is a part that fits, a lower one
+    """What to say of a number no run shows; None when no run counts its tests, a run shows it, runs add up to it, it is a part that fits, a lower one
     beside the run's own number, or one of several that add up to a shown one."""
     if number.suites:
         if not runs.suites or number.value in runs.suites:
             return None
         return f"the report says {number.value} test files or suites, the run shows {max(runs.suites)}"
-    if number.value in runs.every or _made_up(number.value, list(runs.passed)):
+    if not runs.passed or number.value in runs.every or _made_up(number.value, list(runs.passed)):
         return None
-    if not runs.passed:
-        return f"the report says {number.value}, and the run shows no number of tests"
-    if number.part and number.value <= max(sum(runs.passed), 0):
+    if number.part and number.value <= sum(runs.passed):
         return None
     values = [n.value for n in named if not n.suites]
     if number.value < max(runs.passed) and any(v in runs.every and v > number.value for v in values):

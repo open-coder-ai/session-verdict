@@ -1147,6 +1147,8 @@ def _partly_reason(judgements: tuple[Judgement, ...], reruns: tuple[RerunResult,
     if mine:
         if attribution.scripted:
             return "a file changed after the last check, and the record does not show what wrote it"
+        if set(mine) <= set(attribution.anothers):
+            return "someone else's commit changed a file after the last check"
         return "someone changed a file by hand after the last check"
     if attribution.after_last_check:
         # SV-AT M1, refined: a later change by others to what defines the check is named; any other never lowers it

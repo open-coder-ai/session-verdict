@@ -15,7 +15,8 @@
 - A merge or push whose exit code a pipe took says so, not that it has no result on the record.
 - A Markdown link names the file it points to.
 - With `--rerun`, someone else's later commit to a file the session never wrote, which the new run passed with, no
-  longer lowers a Done; it is named. Tests, settings, workflows and build scripts keep the doubt.
+  longer lowers a Done; it is named. Tests, settings, workflows and build scripts keep the doubt. Without a new run
+  the line says that someone else's commit changed the file, not that it was changed by hand.
 - A token that only fills a variable (`export T=$(gh auth token)`) is not said to be printed.
 - Tests: the Go cases keep one build cache and the broken-reader cases check each session once, so they run several
   times faster and check the same.

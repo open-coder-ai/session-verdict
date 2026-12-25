@@ -301,7 +301,7 @@ def _check_in(root_fd, target, session_id, repo, base, children, session_file, i
     judged = judge(timeline, claims, side.setting, side.reruns, view)
     # with no session no change has an agent record to be compared with, so none is attributed
     attribution = _attribution(side, timeline, judged) if has_events else Attribution((), (), None, ())
-    if side.reruns:
+    if has_events:
         attribution = covered_by_new_run(side.top, attribution, judged, side.reruns)
     # only a top folder git named is compared: the folder given may be a subfolder of it
     differs = side.top_known and cwd_differs(timeline.cwd, side.top, timeline)

@@ -166,6 +166,7 @@ class Attribution:
     own_late: tuple[str, ...] = ()  # commits the session made after the last check
     recorded: tuple[str, ...] = ()  # the paths the session's record shows it edited or wrote
     renamed: bool = False  # a command of the session sets who a commit says made it
+    anothers: tuple[str, ...] = ()  # late paths the session did not write, committed only under someone else's address
 
 
 @dataclass(frozen=True)

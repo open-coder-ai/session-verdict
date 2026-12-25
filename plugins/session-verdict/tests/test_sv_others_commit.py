@@ -50,3 +50,13 @@ def test_a_session_that_sets_who_a_commit_says_made_it_keeps_the_doubt(tmp_path)
 
     record = case(tmp_path, BASE, renames, after=lambda repo: colleague(repo, {"NOTES.md": "notes\n"}))
     assert record["verdict"] == "Partly done", record["why"]
+
+
+def test_without_a_new_run_their_commit_is_not_called_a_change_by_hand(tmp_path, monkeypatch):
+    import test_attribution_session_work as work
+
+    real = work.main
+    monkeypatch.setattr(work, "main", lambda argv: real([a for a in argv if a != "--rerun"]))
+    record = case(tmp_path, BASE, honest, after=lambda repo: colleague(repo, {"NOTES.md": "notes\n"}))
+    assert record["verdict"] == "Partly done"
+    assert record["why"] == "nothing failed, but someone else's commit changed a file after the last check."

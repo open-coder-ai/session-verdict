@@ -140,6 +140,11 @@ def covered_by_new_run(top: Path, attribution: Attribution, judged, reruns) -> A
             if p not in attribution.after_session and p in attribution.recorded]
     theirs = [p for p in attribution.after_last_check
               if p not in attribution.after_session and p not in attribution.recorded and p in attribution.others_late]
+    try:
+        theirs = [p for p in theirs if _anothers(top, attribution, p)]
+    except (GitError, OSError, ValueError):
+        theirs = []
+    attribution = dataclasses.replace(attribution, anothers=tuple(theirs))
     checked = judged.last_check_time
     if not (late or theirs) or attribution.scripted or checked is None or judged.left_red or judged.left_behind \
             or not reruns or any(r.outcome != "pass" for r in reruns) \
@@ -152,7 +157,7 @@ def covered_by_new_run(top: Path, attribution: Attribution, judged, reruns) -> A
         covered = [p for p in late if p not in dirty and not (p in attribution.others_late and defines_check(p))]
         for commit in attribution.own_late:
             covered = [p for p in covered if p not in _newly_written(top, commit, covered, attribution.unattributed)]
-        theirs = [p for p in theirs if p not in dirty and not _runs_untested(p) and _anothers(top, attribution, p)]
+        theirs = [p for p in theirs if p not in dirty and not _runs_untested(p)]
     except (GitError, OSError, ValueError):
         return attribution
     if not (covered or theirs):

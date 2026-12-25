@@ -45,6 +45,7 @@ _SHELL_LOCAL = re.compile(r"(?!npm_|yarn_|pnpm_|cargo_)(?!\w*_proxy$)[a-z][a-z0-
 _EXPORTS = re.compile(r"\b(?:export|declare|typeset|allexport)\b|\bset\s+-[a-zA-Z]*a")
 _ENDS = json.loads(Path(__file__).with_name("data").joinpath("run_ends.json").read_text(encoding="utf-8"))
 _RED_END, _GREEN_END, _TRAILER = ([re.compile(p) for p in _ENDS[k]] for k in ("red", "green", "trailer"))
+_FILES_RED = re.compile(_ENDS["files"])
 _COLOUR = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 _ASSIGNMENT = re.compile(r"[A-Za-z_]\w*\+?=")
 _SUBSTITUTION = re.compile(r"\$\(([^()]*)\)|`([^`]*)`")
@@ -54,11 +55,12 @@ _SUBSHELL = re.compile(r"(?:^|[;&|\n]|\b(?:then|do|else)\b)[ \t]*\((?!\()")
 
 def _run_end(output: str) -> str | None:
     """"red" or "green" by the final verdict line the output ends in, past the lines a task runner adds; else None."""
-    for line in reversed(_COLOUR.sub("", output[-_ENDS["read_chars"]:]).replace("\r", "\n").split("\n")):
+    lines = _COLOUR.sub("", output[-_ENDS["read_chars"]:]).replace("\r", "\n").split("\n")
+    for k, line in reversed(list(enumerate(lines))):
         if any(p.search(line) for p in _RED_END):
             return "red"
         if any(p.search(line) for p in _GREEN_END):
-            return "green"
+            return "red" if k and _FILES_RED.search(lines[k - 1]) else "green"
         if not any(p.search(line) for p in _TRAILER):
             return None
     return None

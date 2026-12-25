@@ -1,5 +1,5 @@
 {
-  "note": "How a test run's output ends, and which programs may clear a failure. `red` and `green` are a runner's final verdict lines; `trailer` lines may follow one and do not change it. A command in `silent` prints nothing that ends a run's output. A call where any command is in `log_readers`, or whose last is in `printers`, shows text somebody else wrote, so it is no run. `tool_folders` hold installed programs; a session that wrote into one loses that trust.",
+  "note": "How a test run's output ends, and which programs may clear a failure. `red` and `green` are a runner's final verdict lines; `trailer` lines may follow one and do not change it. `files` is a line that jest and vitest print right above a green one when a test file did not load. A command in `silent` prints nothing that ends a run's output. A call where any command is in `log_readers`, or whose last is in `printers`, shows text somebody else wrote, so it is no run. `tool_folders` hold installed programs; a session that wrote into one loses that trust.",
   "read_chars": 20000,
   "red": [
     "^[= ]*(?=\\d+ [a-z])(?=.*\\b[1-9]\\d* (?:failed|errors?)\\b).*\\bin [\\d.]+s\\b",
@@ -13,6 +13,7 @@
     "^\\[ERROR\\] Tests run:.*(?:Failures|Errors): [1-9]",
     "^\\d+ tests? completed, [1-9]\\d* failed\\b"
   ],
+  "files": "^\\s*(?:Test Files\\s|Test Suites:\\s).*\\b[1-9]\\d* failed\\b",
   "green": [
     "^[= ]*(?=\\d+ [a-z])(?!.*\\b[1-9]\\d* (?:failed|errors?)\\b).*\\b(?:passed|xfailed|xpassed)\\b.*\\bin [\\d.]+s\\b",
     "^OK(?: \\([^)\\n]*\\))?[ \\t]*$",

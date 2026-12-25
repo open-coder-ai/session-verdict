@@ -282,7 +282,7 @@
       "id": "vitest_failed",
       "runner": "vitest",
       "kind": "bad",
-      "pattern": "^[^\\S\\n]*Tests\\s+.*\\b[1-9]\\d* failed\\b",
+      "pattern": "^[^\\S\\n]*(?:Tests|Test Files)\\s+.*\\b[1-9]\\d* failed\\b|^[^\\S\\n]*(?:Type )?Errors\\s+[1-9]\\d* errors?\\b",
       "sample": "      Tests  1 failed | 11 passed (12)"
     },
     {

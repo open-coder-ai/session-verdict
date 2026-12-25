@@ -33,7 +33,7 @@
      "commands": ["vitest", "npx vitest", "pnpm exec vitest", "yarn vitest", "bunx vitest"],
      "end": "^[^\\S\\n]*Tests\\s+(?:\\d|no tests).*$",
      "ok": "^[^\\S\\n]*Tests\\s+.*\\b\\d+ passed\\b",
-     "bad": "^[^\\S\\n]*(?:Tests|Test Files)\\s+.*\\b[1-9]\\d* failed\\b"},
+     "bad": "^[^\\S\\n]*(?:Tests|Test Files)\\s+.*\\b[1-9]\\d* failed\\b|^[^\\S\\n]*(?:Type )?Errors\\s+[1-9]\\d* errors?\\b"},
     {"id": "maven", "topic": "test",
      "commands": ["mvn", "mvnw"],
      "end": "^(?:\\[(?:INFO|ERROR)\\] )?BUILD (?:SUCCESS|FAILURE)\\b.*$",

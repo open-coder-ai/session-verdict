@@ -590,6 +590,12 @@ A claim matches an event by what ran (the command and its result), never by who 
 A contradicted claim is **Failed**: a run it rests on failed, or shows fewer passes than the claim counts. Changed
 2026-12-05 (review): the count case was added.
 
+**A wider command after a red run.** Changed 2026-12-25: `make test`, `make check`, `tox` or `nox` passing after a red
+test run, where the project's own file for that command names the same runner, or `gradlew build` / `check` after a red
+`gradlew test`, no longer reads as the opposite of the claim: it reads Can't tell, because the record does not show what
+ran inside it. It clears nothing. Without that file, or with another target or environment, the failure stands. The
+pairs are in `data/narrowing.json` `wider`.
+
 **Judged per command and per scope.** Changed 2026-12-07 (review, R8c, SV-4, SV-5): every command of a shell call
 that matches a claim's topic is judged, not only the last one (a failed `mypy` followed by a passing `ruff` in one call
 no longer gave Done for "All checks pass"; the earlier command was dropped). A call's exit code belongs to the last

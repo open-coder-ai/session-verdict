@@ -140,6 +140,9 @@ class _Claimed:
             text = (f"{command} failed{where}; `package.json` decides whether {later} runs the same tests, and the record does "
                     "not show it")
             return Level.CANT_TELL, text, "runner not known equal", failed.event, ()
+        if (wider := self._wider_after(failed, last.event.seq + 1)) is not None:
+            text = f"{command} failed{where}; a later {wider} passed, and the record does not show whether it ran these tests again"
+            return Level.CANT_TELL, text, "not the same command", failed.event, ()
         line = failed.event.source.line
         why = (f"{command} failed{where}; no later run of it, or of a wider one, passed (the last, {later}, differs)")
         return Level.FAILED, why, "failure not cleared", failed.event, \

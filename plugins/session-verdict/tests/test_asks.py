@@ -740,8 +740,39 @@ def test_run_the_tests_ask_is_met_by_a_test_command_that_ran_in_session(tmp_path
     assert status == NOT_SHOWN
 
 
-def test_add_ask_is_backed_by_an_edit_to_a_non_test_file(tmp_path):  # SV-JUDGE R6
-    status, why = one(tmp_path, {"ask": "add a one-line docstring"}, edits_sender)
-    assert status == MET and "sender.py" in why
-    status, why = one(tmp_path, {"ask": "add a one-line docstring"})
+def test_a_change_wish_with_no_test_is_not_met_by_a_written_file(tmp_path):  # SV-JUDGE R6, SV-092 item 1
+    wish = {"ask": "add a one-line docstring"}
+    status, why = one(tmp_path, wish, edits_sender, human="add a one-line docstring")
+    assert status == NOT_SHOWN and "changed in the project after you asked" in why and "sender.py" in why
+    status, why = one(tmp_path, wish, edits_sender)  # the words are nobody's: no file is put to them
+    assert status == NOT_SHOWN and "sender.py" not in why
+
+
+def test_a_file_written_before_the_wish_or_outside_the_project_is_not_named_for_it(tmp_path):
+    wish = {"ask": "fix the top bar"}
+
+    def noted_then_asked(w, repo):
+        w.write("/elsewhere/memory/notes.md", "likes blue\n")
+        edits_sender(w, repo)
+        w.human("fix the top bar")
+
+    status, why = one(tmp_path, wish, noted_then_asked)
+    assert status == NOT_SHOWN and "sender.py" not in why and "notes.md" not in why
+
+    def asked_then_noted(w, repo):
+        w.human("fix the top bar")
+        w.write("/elsewhere/memory/notes.md", "likes blue\n")
+
+    status, why = one(tmp_path, wish, asked_then_noted)
+    assert status == NOT_SHOWN and "notes.md" not in why
+
+
+@pytest.mark.parametrize("words", ["then run the tests", "please check that the suite still works"])
+def test_only_a_test_run_after_the_wish_meets_a_run_the_tests_wish(tmp_path, words):
+    wish = {"ask": "then run the tests"}
+    ran = lambda w, r: w.bash("python -m pytest -q", "3 passed", 0)
+    asked = lambda w, r: w.human(words if words == wish["ask"] else "now run the test suite again")
+    status, _ = one(tmp_path, wish, lambda w, r: (ran(w, r), asked(w, r)))
     assert status == NOT_SHOWN
+    status, why = one(tmp_path, wish, lambda w, r: (asked(w, r), ran(w, r)))
+    assert status == MET and "ran, exit 0" in why

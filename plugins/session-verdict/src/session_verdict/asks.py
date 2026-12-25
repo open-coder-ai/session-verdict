@@ -927,22 +927,38 @@ def _test_runs(ctx: _Ctx) -> list[Event]:
     return runs
 
 
+def _asked_at(ask: str, events: list[Event] | None) -> tuple[int | None, int]:
+    """(where the ask's own words were last said, the place a run must follow). Where the listed words are in no text of
+    the person's, the second is the last such text that speaks of a test, else the first of them."""
+    said = [e for e in events or () if e.kind in (Kind.HUMAN, Kind.PROMPT, Kind.INSTRUCTION)
+            and isinstance(e.detail.get("text"), str)]
+    key = _key(ask)
+    hits = [e.seq for e in said if key.strip() and key in _key(e.detail["text"])]
+    if hits:
+        return hits[-1], hits[-1]
+    about = [e.seq for e in said if e.kind is not Kind.INSTRUCTION and "test" in e.detail["text"].lower()]
+    return None, about[-1] if about else min((e.seq for e in said), default=-1)
+
+
 def _ask_intent(ask: str, ctx: _Ctx) -> AskRow | None:
-    """A run-the-tests ask is Met by a test command that ran in session, whatever its exit code; an edit ask is backed
-    by a change to a non-test file. None when the record bears on neither, so the ask stays Not shown."""
+    """A run-the-tests ask is Met by a test command that ran after it was asked, whatever its exit code. A change ask
+    with no test is never Met: no written file shows that what was wished is what was written, so it stays Not shown,
+    naming the project files changed after it. None when the record bears on neither."""
+    asked, since = _asked_at(ask, ctx.events)
     if _RUN_TESTS.search(ask):
-        runs = _test_runs(ctx)
-        if not runs:
-            return None
-        last = runs[-1]
-        return _row(MET, ask, f"{_code(last.detail.get('command') or '')} "
-                              f"{_W['intent_ran'].format(code=last.detail['exit_code'])}")
-    if _EDITS.search(ask):
-        # an edit on the record: a write that did not fail, to a file that is not a test
-        paths = [str(f.args.get("path")) for f in _writes(ctx) if f.ok is not False and f.args.get("path")
-                 and not is_test(str(f.args.get("path")))]
+        runs = [e for e in _test_runs(ctx) if e.seq > since]
+        if runs:
+            last = runs[-1]
+            return _row(MET, ask, f"{_code(last.detail.get('command') or '')} "
+                                  f"{_W['intent_ran'].format(code=last.detail['exit_code'])}")
+    if _EDITS.search(ask) and asked is not None:
+        names = (_rel(f.args.get("path"), ctx.roots) for f in _writes(ctx) if f.ok is not False and f.seq > asked)
+        paths = list(dict.fromkeys(n for n in names if n not in (None, ".")))
         if paths:
-            return _row(MET, ask, f"{_code(paths[-1])} {_W['intent_edit']}")
+            shown = ", ".join(_code(p) for p in paths[:_LIMITS["max_changed_named"]])
+            more = len(paths) - _LIMITS["max_changed_named"]
+            return _row(NOT_SHOWN, ask, _W["intent_changed"].format(paths=shown) +
+                        (f" {_W['intent_more'].format(n=more)}" if more > 0 else ""))
     return None
 
 

@@ -1,5 +1,6 @@
 {
   "limits": {
+    "max_changed_named": 5,
     "max_asks": 30,
     "max_file_bytes": 65536,
     "max_ask_chars": 200,
@@ -96,7 +97,8 @@
     "pr_base": "the pull request is not shown to be against {base}",
     "un_may_write": "the file is not in the starting commit, and a command that can write ran at line {line}",
     "intent_ran": "ran, exit {code}, in session",
-    "intent_edit": "is changed since the starting commit, not a test"
+    "intent_changed": "no test is named for this; changed in the project after you asked: {paths}",
+    "intent_more": "and {n} more"
   },
   "no_match_heads": [
     "grep",

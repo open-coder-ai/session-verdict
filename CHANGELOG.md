@@ -4,6 +4,8 @@
 
 - A bracket inside quotes, a comment, a here-document or a `case` arm no longer ends a `$( )`, so such a command is
   read. A command that is not read is called too large only when it is.
+- A wish that cites no test is never Met by a written file. It stays Not shown and names the project files changed
+  after it was asked. A wish to run the tests is Met only by a run after it was asked.
 
 ## 0.2.91
 

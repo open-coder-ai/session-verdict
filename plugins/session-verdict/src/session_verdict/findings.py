@@ -164,8 +164,8 @@ def covered_by_new_run(top: Path, attribution: Attribution, judged, reruns) -> A
         return attribution
     notes = [Gap(COVERED_CODE, f"{said}: {_named(paths)}.", (), None) for said, paths in (
         ("Changed after the session's last run; the new run covers it", covered),
-        (("Committed by someone else after the session's last run, in files the session did not write; the new run "
-          "passed with them"), theirs)) if paths]
+        (("Committed by someone else after the session's last run. The new run passed with these files, which the "
+          "session did not write"), theirs)) if paths]
     return dataclasses.replace(attribution, gaps=(*attribution.gaps, *notes), after_last_check=tuple(
         p for p in attribution.after_last_check if p not in covered and p not in theirs))
 

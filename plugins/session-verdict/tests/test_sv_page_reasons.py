@@ -55,7 +55,7 @@ def test_a_token_that_is_shown_is_still_said(tmp_path, command):
 
 def test_a_merge_whose_exit_a_pipe_took_is_not_said_to_have_no_result():
     row = one(sh(1, "gh pr merge 7 --squash 2>&1 | tail -2 && git status"), claim_text="I merged PR #7.")
-    assert row.level is Level.CANT_TELL and "a pipe gives the last command's exit code" in row.reason
+    assert row.level is Level.CANT_TELL and "pipe gives the last command's exit code" in row.reason
     assert "no result" not in row.reason
 
 

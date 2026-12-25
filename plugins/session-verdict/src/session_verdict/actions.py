@@ -678,8 +678,8 @@ def _decide(claim: ActionClaim, matches: list[Fact], none_reason: str, what: str
         return ActionRow(claim, Level.FAILED, f"{what} failed at {_where(failed[-1])}, and no later try worked", "")
     if matches:
         last = matches[-1]
-        why = "ran, but its output was piped on, and a pipe gives the last command's exit code, so whether it worked " \
-              "does not show" if last.note == "pipe" else "has no result on the record"
+        why = ("ran, but its output was piped on. A pipe gives the last command's exit code, so this one's does not "
+               "show") if last.note == "pipe" else "has no result on the record"
         return ActionRow(claim, Level.CANT_TELL, "", f"{what} at {_where(last)} {why}")
     return ActionRow(claim, Level.CANT_TELL, "", none_reason)
 

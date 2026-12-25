@@ -37,7 +37,9 @@ from .model import RerunResult
 from .records import read_repo_file
 from .setting import RESERVED as SETUP
 from .setting import Setting, Step
-from .testout import collection_cause, junit_counts, junit_results, pytest_totals, summarize
+from .shell import runner_words
+from .testfiles import has_tests
+from .testout import collection_cause, junit_counts, junit_results, pytest_totals, silent, summarize
 
 _KEEP = 32000
 _RESULTS_CAP = 1 << 25
@@ -886,7 +888,8 @@ def classify(raw: RawRun, *, is_setup: bool, setup_configured: bool, tree: Path 
         if tree is not None and _broken_code(raw.output, tree):
             return "failed", "the code does not load"
         return "could_not_run", "no set-up command is listed; the code did not load"
-    if summary is not None and summary.no_tests and not summary.collection_error:
+    # a failed exit of a runner with no summary of its own stays a failure, whatever else it printed
+    if summary is not None and summary.no_tests and summary.runner is not None and not summary.collection_error:
         return "could_not_run", "no tests collected"
     return bad, f"exit {raw.exit_code}"
 
@@ -1290,6 +1293,9 @@ def _judge(raw: RawRun, step: Step, tree: Path, xml: Path | None, setup_configur
     if outcome == "pass":
         if (checked := _results_check(xml) or (_unittest_check(raw.output) if _is_unittest(raw.ran or step.argv) else None)) is not None:
             outcome, reason = checked
+        elif silent(raw.output, runner_words(step.argv)) and not has_tests(tree):
+            outcome, reason = "could_not_run", ("no test seen: the output shows none and no test file was found in the "
+                                                "project")
         elif raw.ran:
             reason = f"ran with {_label(raw.ran, step.argv)}: {step.argv[0]} was not found"
         if outcome == "pass" and (live := stream.contradiction(

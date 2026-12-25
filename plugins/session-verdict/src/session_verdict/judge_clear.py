@@ -24,8 +24,9 @@ from .judge_picks import _config
 from .judge_text import _other_count, _passes, _short_count, _shown_passes, _skipped_count
 from .judge_types import _Part, _Run
 from .model import Actor, Capture, Claim, Kind, Level
-from .shell import is_absolute, native_path
-from .testout import summarize
+from .shell import is_absolute, native_path, runner_words
+from .testfiles import has_tests
+from .testout import silent, summarize
 from .text import inline, plain, redact, short_id
 
 # SV-J N2: the record shows no write after the run; a write the record cannot show (a script, a tool) is not seen here
@@ -43,7 +44,7 @@ class _Clear:
         """Each failed run with the first later pass of the same command, and why none (tests, background, command, runner)."""
         passes = []
         for k, run in enumerate(runs):
-            if self._outcome(run, bound)[0] == "pass":
+            if self._outcome(run, bound)[0] == "pass" and not self._ran_no_test(self._run_output(run.event, bound)):
                 argv = self._argv(run)
                 passes.append((k, run, *_identity(argv), _reach(argv), run.narrowed, _config(argv), self._cwd(run)))
         found = []
@@ -261,7 +262,13 @@ class _Clear:
             return Level.CANT_TELL, f"{shown}; " + ("; ".join(t for t in said if t) or "it ran only part of the suite"), \
                 "narrowed run", event, ()
         elif claim.topic in ("test", "all") and self._ran_no_test(self._run_output(event, claim.event_seq)):
+            if self._piped(run):  # a filtered output may have lost the lines of the tests that did run
+                return Level.CANT_TELL, f"{shown}; no test seen in the filtered output", "no test seen", event, ()
             return Level.NOT_BACKED, f"{shown}; the output shows that no test ran", "no test ran", event, ()
+        elif claim.topic in ("test", "all") and silent(self._run_output(event, claim.event_seq),
+                                                       runner_words(self._argv(run))) and not has_tests(self.root):
+            why = "no test seen: the output shows none and no test file was found in the project"
+            return Level.CANT_TELL, f"{shown}; {why}", "no test seen", event, ()
         elif (skip := _skipped_count(claim, _shown_passes(output := self._run_output(event, claim.event_seq)),
                                      summarize(output).skipped)) is not None:
             return Level.NOT_BACKED, f"{shown}; {skip}", "count includes skipped", event, ()

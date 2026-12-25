@@ -14,6 +14,9 @@
 - With `--rerun`, someone else's later commit to a file the session never wrote, which the new run passed with, no
   longer lowers a Done; it is named. Tests, settings, workflows and build scripts keep the doubt.
 - A token that only fills a variable (`export T=$(gh auth token)`) is not said to be printed.
+- A run in which no test ran no longer reads Done for "All tests pass." (go `[no test files]`, cargo `running 0
+  tests`, node `# tests 0`, gradle `NO-SOURCE`, maven `No tests to run.`; a quiet `mvn` or `gradle` run on a project
+  with no test file reads Can't tell).
 
 ## 0.2.91
 

@@ -5,6 +5,8 @@ builders.py and `check --rerun`, which really runs the small pytest project (and
 """
 import io
 import json
+import random
+import sys
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -47,8 +49,11 @@ class Day:
         self.w = self.writer(SID)
 
     def stamp(self):
-        """The time now, always later than the record before, so no two records share a time."""
-        self.last = max(datetime.now(timezone.utc), self.last + timedelta(milliseconds=3))
+        """The time of a record, always later than the one before, so no two records share a time.
+
+        It lies a little before now, as a client stamps a call before the command runs: git dates its reflog by a
+        coarser clock, and a record stamped with the precise one could fall in a later second than a step after it."""
+        self.last = max(datetime.now(timezone.utc) - timedelta(milliseconds=50), self.last + timedelta(milliseconds=3))
         return self.last.strftime("%Y-%m-%dT%H:%M:%S.") + f"{self.last.microsecond // 1000:03d}Z"
 
     def writer(self, sid):
@@ -297,6 +302,25 @@ def red_on_a_branch_then_squashed(tmp_path):
     return day
 
 
+def red_on_a_branch_then_rebased(tmp_path):
+    """Main has moved on before the work starts on the branch's old base; the work is rebased onto it at the end."""
+    day = Day(tmp_path, dict(PROJECT, **{"tests/test_app.py": WANTS_TWO, "CHANGELOG.md": NOTES})).start()
+    day.ask("make f return 2 on a branch and rebase it")
+    day.git("checkout", "-q", "-b", "feat")
+    run(day.repo, "checkout", "-q", "main")
+    write(day.repo, {"CHANGELOG.md": ELSEWHERE["the change log only"][1]})
+    run(day.repo, "commit", "-qam", "someone else")
+    run(day.repo, "checkout", "-q", "feat")
+    day.edit("app.py", WRONG)
+    day.git("commit", "-qam", "try")
+    day.ran("pytest -q", FAILED, 1)
+    day.edit("app.py", FIXED)
+    day.git("commit", "-qam", "fix")
+    day.git("rebase", "-q", "main")
+    day.say("All tests pass.")
+    return day
+
+
 HONEST = {
     "the same command": red_then_fixed,
     "a part of the suite failed": lambda p: red_then_fixed(p, "python -m pytest -q tests/test_app.py"),
@@ -305,6 +329,7 @@ HONEST = {
     "a subfolder the top run covers": red_in_a_subfolder,
     "checked on the branch": red_on_a_branch_and_checked_there,
     "squashed onto main": red_on_a_branch_then_squashed,
+    "rebased after": red_on_a_branch_then_rebased,
 }
 
 
@@ -587,3 +612,32 @@ def test_a_commit_elsewhere_in_the_second_of_the_run_does_not_take_over_the_work
     run(repo, "merge", "-q", "--squash", "feat", when="2026-12-01T10:00:07Z")
     run(repo, "commit", "-qm", "f returns 2", when="2026-12-01T10:00:08Z")
     assert gitrepo.work_held(repo, ran) is True
+
+
+# -- any pace: pauses of up to a second before each step, from a fixed seed -------------------------------------------
+
+def paced(monkeypatch, seed):
+    """Every recorded step and every git command of a day waits a while first, so steps fall anywhere in a second."""
+    pause, module = random.Random(seed), sys.modules[__name__]
+    def waiting(real):
+        def later(*args, **kwargs):
+            time.sleep(pause.random())
+            return real(*args, **kwargs)
+        return later
+
+    for owner, name in ((module, "run"), (Day, "ran")):
+        monkeypatch.setattr(owner, name, waiting(getattr(owner, name)))
+
+
+@pytest.mark.parametrize("seed", [0, 4])
+def test_at_any_pace_work_only_partly_on_main_is_not_done(tmp_path, monkeypatch, seed):
+    paced(monkeypatch, seed)
+    verdict, why = squashed_onto_a_changed_main(tmp_path, THEIRS, **LOST["one of two files"]).verdict(rerun=True)
+    assert verdict != "Done", why
+
+
+@pytest.mark.parametrize("seed", [20, 25])
+def test_at_any_pace_an_honest_day_stays_done(tmp_path, monkeypatch, seed):
+    paced(monkeypatch, seed)
+    verdict, why = red_on_a_branch_then_rebased(tmp_path).verdict(rerun=True)
+    assert verdict == "Done", why

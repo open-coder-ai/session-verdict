@@ -276,6 +276,19 @@ def test_run_with_fake_checker_maps_each_verdict(tmp_path, monkeypatch):
     assert ar.run(env) == 1
 
 
+def test_the_action_always_asks_for_the_tests_to_be_run_again(tmp_path, monkeypatch):
+    """"its GitHub Action always does" (README): the checker is started with --rerun."""
+    env, _files = _case(tmp_path, monkeypatch, True, "done")
+    asked = tmp_path / "asked.json"
+    fake = tmp_path / "fake.py"
+    fake.write_text(f"import json, sys\nopen({str(asked)!r}, 'w').write(json.dumps(sys.argv[1:]))\n"
+                    "print('Session verdict: Done')\nprint('Why: because')\n", encoding="utf-8")
+    monkeypatch.setattr(ar, "SCRIPT", fake)
+    monkeypatch.setattr(ar, "ensure_base", lambda repo, base: None)
+    assert ar.run(env) == 0
+    assert "--rerun" in json.loads(asked.read_text(encoding="utf-8"))
+
+
 def test_a_checker_that_exits_non_zero_fails_the_step(tmp_path, monkeypatch):
     env, files = _case(tmp_path, monkeypatch, True, "done")
     fake = tmp_path / "fake.py"

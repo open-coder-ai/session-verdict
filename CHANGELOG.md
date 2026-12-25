@@ -6,8 +6,8 @@
   that holds that work; otherwise the claim is judged from the record and the page names the command. The page also
   names the branch and commit the new run ran on. A committed file of the session that changed after its last run is no
   doubt when the new run covers it.
-- A command that moves to other work and runs the tests (`git checkout feature && pytest`, a `git stash` around
-  them) is judged by what that run stood on: when what is there now does not hold it, the claim reads out of date.
+- A command that moves to other work and runs the tests (`git checkout feature && pytest`, a `git stash` that set
+  the session's own work aside) is judged by what that run stood on: when what is there now does not hold it, the claim reads out of date.
 - The record made when a session starts asks git four times where it asked eight, so a slow git is more likely to
   finish inside the five seconds.
 - On Windows, a pass from a Python installed for the system or the user, named by its full path, clears a failure like

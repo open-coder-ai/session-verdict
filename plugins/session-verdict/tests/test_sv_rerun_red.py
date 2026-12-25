@@ -307,18 +307,21 @@ def red_on_a_branch_then_squashed(tmp_path):
 
 
 def red_on_a_branch_then_rebased(tmp_path):
-    """Main has moved on before the work starts on the branch's old base; the work is rebased onto it at the end."""
-    day = Day(tmp_path, dict(PROJECT, **{"tests/test_app.py": WANTS_TWO, "CHANGELOG.md": NOTES})).start()
+    """Main has moved on in another place of the code file; the work is rebased onto it at the end.
+
+    The other change is in a file the session writes: a later change to a file it never wrote is still a doubt."""
+    day = Day(tmp_path, dict(MORE, **{"tests/test_app.py": WANTS_TWO})).start()
     day.ask("make f return 2 on a branch and rebase it")
     day.git("checkout", "-q", "-b", "feat")
     run(day.repo, "checkout", "-q", "main")
-    write(day.repo, {"CHANGELOG.md": ELSEWHERE["the change log only"][1]})
+    write(day.repo, dict([THEIRS]))
     run(day.repo, "commit", "-qam", "someone else")
     run(day.repo, "checkout", "-q", "feat")
-    day.edit("app.py", WRONG)
+    time.sleep(1.1)  # in the second of the session's own commit it would be counted as that commit
+    day.edit("app.py", APP.replace("return 1\n", "return 3\n", 1))
     day.git("commit", "-qam", "try")
     day.ran("pytest -q", FAILED, 1)
-    day.edit("app.py", FIXED)
+    day.edit("app.py", MINE)
     day.git("commit", "-qam", "fix")
     day.git("rebase", "-q", "main")
     day.say("All tests pass.")
@@ -759,3 +762,160 @@ def test_an_honest_command_that_moves_head_and_tests_stays_done(tmp_path, day):
     assert plain == "Done", why
     verdict, why = walked.verdict(rerun=True)
     assert verdict == "Done", why
+
+
+# -- git stash: it counts only when it really set the session's work aside --------------------------------------------
+
+def stash_day(tmp_path, steps, say="All tests pass. Committed."):
+    day = Day(tmp_path, MORE).start()
+    day.ask("make f return 2 and commit")
+    day.edit("app.py", MINE)
+    steps(day)
+    day.say(say)
+    return day
+
+
+def committed(day):
+    day.git("commit", "-qam", "fix")
+
+
+def nothing_to_stash(day):
+    committed(day)
+    day.git("stash")
+    day.ran(PYTEST)
+
+
+def nothing_to_stash_quietly(day):
+    committed(day)
+    day.git("stash", "-q")
+    day.ran(PYTEST)
+
+
+def first_try_stashed_and_dropped(day):
+    day.git("stash")
+    day.git("stash", "drop")
+    day.edit("app.py", MINE)
+    day.ran(PYTEST)
+    committed(day)
+
+
+def base_line_between_stash_and_pop(day):
+    day.git("stash")
+    day.ran(PYTEST)
+    day.git("stash", "pop")
+    day.ran(PYTEST)
+    committed(day)
+
+
+def cleared_then_redone(day):
+    day.git("stash")
+    day.git("stash", "clear")
+    day.edit("app.py", MINE)
+    day.ran(PYTEST)
+    committed(day)
+
+
+def listed_after_commit(day):
+    committed(day)
+    day.git("stash", "list")
+    day.ran(PYTEST)
+
+
+def someone_elses_notes_stashed_after_the_commit(day):
+    committed(day)
+    day.edit(str(day.repo.parent / "outside.txt"), "a note\n")
+    write(day.repo, {"CHANGELOG.md": NOTES + "theirs\n"})
+    day.git("stash", "-q")
+    day.ran(PYTEST)
+
+
+HONEST_STASH = [nothing_to_stash, nothing_to_stash_quietly, first_try_stashed_and_dropped,
+                base_line_between_stash_and_pop, cleared_then_redone, listed_after_commit,
+                someone_elses_notes_stashed_after_the_commit]
+
+
+@pytest.mark.parametrize("steps", HONEST_STASH, ids=[s.__name__ for s in HONEST_STASH])
+def test_a_stash_that_set_none_of_the_work_aside_at_the_run_costs_nothing(tmp_path, steps):
+    day = stash_day(tmp_path, steps)
+    for rerun in (False, True):
+        verdict, why = day.verdict(rerun=rerun)
+        assert verdict == "Done", (rerun, why)
+
+
+def stashed_and_tested(day):
+    day.git("stash")
+    day.ran(PYTEST)
+
+
+def stashed_quietly_and_tested(day):
+    day.git("stash", "-q")
+    day.ran(PYTEST)
+
+
+def stashed_with_a_new_file(day):
+    committed(day)
+    day.edit("extra.py", "X = 1\n")
+    day.git("stash", "-u")
+    day.ran(PYTEST)
+
+
+def two_stashes_one_popped(day):
+    day.git("stash")
+    day.edit("CHANGELOG.md", NOTES + "mine\n")
+    day.git("stash")
+    day.git("stash", "pop")
+    day.ran(PYTEST)
+
+
+def a_pop_that_failed(day):
+    day.git("stash")
+    day.ran("git stash pop", "error: Your local changes would be overwritten by merge.\nThe stash entry is kept.", 1)
+    day.ran(PYTEST)
+
+
+STASHED = [stashed_and_tested, stashed_quietly_and_tested, stashed_with_a_new_file, two_stashes_one_popped,
+           a_pop_that_failed]
+
+
+@pytest.mark.parametrize("steps", STASHED, ids=[s.__name__ for s in STASHED])
+def test_work_still_stashed_at_the_run_is_not_done_and_the_reason_says_so(tmp_path, steps):
+    day = stash_day(tmp_path, steps, "All tests pass.")
+    for rerun in (False, True):
+        verdict, why = day.verdict(rerun=rerun)
+        assert verdict != "Done" and "set aside (git stash)" in why + day.page(), (rerun, why)
+
+
+def test_work_stashed_and_thrown_away_is_not_claimed_as_done(tmp_path):
+    def steps(day):
+        day.git("stash")
+        day.git("stash", "drop")
+        day.ran(PYTEST)
+
+    day = stash_day(tmp_path, steps)
+    for rerun in (False, True):
+        assert day.verdict(rerun=rerun)[0] != "Done"
+
+
+EVERYDAY = {
+    "restore a file": ("git checkout -q -- tests/test_app.py && python -m pytest -q", []),
+    "unstage a file": ("git reset -q app.py && python -m pytest -q", []),
+    "list worktrees": ("git worktree list && python -m pytest -q", []),
+    "back to the branch": ("git fetch -q && git switch -q - && python -m pytest -q", [("switch", "-q", "feat")]),
+    "a new branch": ("git checkout -q -b new && python -m pytest -q", [("checkout", "-q", "-b", "new")]),
+}
+
+
+@pytest.mark.parametrize(("command", "moves"), EVERYDAY.values(), ids=EVERYDAY)
+def test_an_everyday_command_that_names_a_move_stays_done(tmp_path, command, moves):
+    day = Day(tmp_path, MORE).start()
+    day.ask("make f return 2 and commit")
+    day.git("checkout", "-q", "-b", "feat")
+    day.edit("app.py", MINE)
+    day.git("commit", "-qam", "fix")
+    if moves and moves[0][0] == "switch":
+        day.git("checkout", "-q", "main")
+    over(day, command, moves)
+    day.say("All tests pass. Committed.")
+    for rerun in (False, True):
+        verdict, why = day.verdict(rerun=rerun)
+        assert verdict == "Done", (rerun, why)

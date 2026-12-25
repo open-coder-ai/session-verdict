@@ -20,7 +20,7 @@ from .judge_folders import _Folders
 from .judge_holds import _Holds
 from .judge_names_answer import _Answered
 from .judge_place import _Place
-from .judge_rerun import _Rerun
+from .judge_rerun import STASHED_SAID, _Rerun
 from .judge_scope import _covers_admission
 from .judge_target import _Claimed
 from .judge_text import PRE_EXISTING, _quoted_counts, _run_matches, _said_by
@@ -105,11 +105,14 @@ class _Judge(_Between, _Exec, _Place, _Clear, _After, _Claimed, _Rerun, _Change,
         missed = self._missed(runs, bound)
         return redact(" ".join(self._argv(missed[-1][0]))) if missed else ""
 
-    def _left_work(self) -> bool:
-        """Whether the last test run of the session tested work that the re-run's commit does not hold."""
+    def _left_work(self) -> str:
+        """Why the last test run of the session tested work that is not in what the re-run ran on; else empty."""
         if not self.events:
-            return False
-        return self._left_behind(self._runs(self._targets("test"), self.events[-1].seq + 1)) is not None
+            return ""
+        run = self._left_behind(self._runs(self._targets("test"), self.events[-1].seq + 1))
+        if run is None:
+            return ""
+        return STASHED_SAID if self._stashed_away(run) else "the new run was on a commit that does not hold the work the session tested"
 
     def _tested_at(self, claims: Claims) -> int:
         """The seq of the last passing whole run of the project's tests; -1 when there is none or a final claim is about

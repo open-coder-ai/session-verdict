@@ -97,6 +97,9 @@ _RUNNER_FAIL = re.compile(r"\b[1-9]\d*\s+(?:failed|failures?|errors?)\b|^[^\S\n]
                           re.IGNORECASE | re.MULTILINE)
 _FAILED_COUNT = re.compile(r"\b[1-9]\d*\s+(?:failed|failures?|errors?)\b", re.IGNORECASE)
 _BUT_N = re.compile(r"\b(?:all\s+)?but(?=\s+(?:one|two|three|\d+|a\s+few)\b)", re.IGNORECASE)
+_GATE = (_compile(_ADMITTED["gate_rule"]["subject"]), _compile(_ADMITTED["gate_rule"]["condition"]))
+_AGAIN = re.compile(r"\b(?:still|again)\b", re.IGNORECASE)
+_LEFT_OUT = _compile(_ADMITTED["left_out"])
 _OFF = _ADMITTED["switched_off"]
 _OFF_RX = re.compile(_OFF["lead"] + "(?P<verb>" + _OFF["verb"] + ")(?P<obj>" + _OFF["object"] + ")", re.IGNORECASE)
 _OFF_MARKED = re.compile(_OFF["marked"], re.IGNORECASE)
@@ -268,11 +271,26 @@ def _admission(sentence: str, after: str = "", lead: str = "") -> Admission | No
     return None
 
 
+def _left_out(sentence: str) -> bool:
+    """Whether the sentence says a suite was not run for want of what it needs: nothing failed and nothing was changed,
+    so it admits no failure; the suite it names was not run, and the page says so (`left_out`)."""
+    found = _LEFT_OUT.search(sentence)
+    # anything else said before it (a failure, a removal) is read by the other rules
+    return found is not None and not re.search(r"\b(?:fail\w*|broken|flaky|red|error\w*)\b", sentence, re.IGNORECASE)
+
+
+def left_out(text: str) -> list[str]:
+    """The sentences of text that say a suite was not run for want of what it needs."""
+    return [s for s in _sentences(_FENCE.sub("\n", text)) if _left_out(s.replace("`", ""))]
+
+
 def _switched_off(sentence: str) -> Admission | None:
     """An admission when the agent says it skipped, disabled, xfail-marked, commented out or deselected a test: the
     failing test is then no longer run, so a passing run answers nothing. Not read: a negated or repaired form ("I
     removed the skip"), a history frame ("was already skipped") and a participle used as a word ("the skipped tests")."""
     text = sentence.replace("`", "")
+    if _left_out(text):
+        return None
     for m in _OFF_RX.finditer(text):
         verb, obj = m.group("verb"), m.group("obj")
         if _OFF_EXCUSE.search(m.group("gap") or ""):
@@ -314,7 +332,7 @@ def _persisting(sentence: str, lead: str) -> Admission | None:
     """An admission when a persistence phrase ("still fail") follows a check named here or in the sentence before."""
     text = _CODE_SPAN.sub(" ", sentence)
     for m in _ALWAYS.finditer(text):
-        if (not any(b.search(text[:m.start()]) for _, b in _BEFORE) and _NEGATED.search(text[:m.start()]) is None
+        if (not any(b.search(text[:m.start()]) for i, b in _BEFORE if i != "reverted_frame") and _NEGATED.search(text[:m.start()]) is None
                 and not _CONDITIONAL.search(text[m.end():]) and not any(a.search(text[m.end():]) for i, a in _AFTER if i != "by_design")):
             context = text[:m.start()] + " " + _CODE_SPAN.sub(" ", lead)
             if _names_check(context) or _TEST_NOUN.search(context):
@@ -367,7 +385,10 @@ def _names_check(phrase: str) -> bool:
 def _excused(clause: str, match: re.Match) -> bool:
     """Whether a negation, a past tense, a history frame or the agent's own condition after it excuses the failure."""
     at = match.start("fail") if "fail" in match.groupdict() else match.start()
-    if any(rx.search(clause[:at]) for _, rx in _BEFORE):
+    again = _AGAIN.search(clause) is not None
+    if any(rx.search(clause[:at]) for i, rx in _BEFORE if not (again and i == "reverted_frame")):
+        return True
+    if not again and _GATE[0].search(clause[:at]) and _GATE[1].search(clause[match.end():]):
         return True
     # a failure stated as happening under a condition the agent created is history; a persisting failure is never by design
     stays = any(m.end() >= at >= m.start() for m in _ALWAYS.finditer(clause))

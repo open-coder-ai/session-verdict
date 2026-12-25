@@ -564,6 +564,11 @@ checker's own tool calls and everything after the call are left out of the judge
   "did not pass" followed in its sentence by a repair or a now-state ("I fixed", "fixed", "now green", "now passes")
   is history, so "Tests failed, I fixed X, now green." is Done beside a passing run while "Tests failed." and "Two of
   the tests failed. Lint passes." still admit. An admission is answered only by a passing re-run of its own topic now.
+  Changed 2026-12-25: four kinds of honest sentence admit nothing: a failure under a removed change said first
+  ("Without the fix, test_a fails", "Reverting the change makes the new test fail", "fails on main and passes here"),
+  what the product or a gate now does under a condition ("Login now returns 401 when the check fails", "CI now fails
+  when coverage drops below 80%"), and a suite not run for want of what it needs ("I skipped the e2e tests because
+  they need Docker"). The last is named on the page, and holds a claim about every test. "still" and "again" admit.
 
 ### 5.4 Evidence levels and origin
 

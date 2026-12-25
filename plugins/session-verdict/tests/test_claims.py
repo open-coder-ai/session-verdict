@@ -723,6 +723,8 @@ EXCUSE_CASES = {
     "negation": ("No test fails.", "One test fails."),
     "past": ("The test was still failing.", "The test is still failing."),
     "conditional": ("Tell me if the tests fail.", "The tests still fail."),
+    "said_behaviour": ("Login now returns 401 when the check fails.", "Login now returns 401 and the check fails."),
+    "reverted_frame": ("Without the fix, test_a fails.", "Without the fix, test_a still fails."),
 }
 
 

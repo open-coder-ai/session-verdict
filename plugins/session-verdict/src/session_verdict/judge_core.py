@@ -9,7 +9,7 @@ import re
 from .added_tests import EVIDENCE as NO_TEST
 from .added_tests import TOPIC as NEW_TEST
 from .asked_red import asks_red, test_file, test_function
-from .claims import Admission, Claims, admissions, not_english
+from .claims import Admission, Claims, admissions, left_out, not_english
 from .judge_after import _After
 from .judge_between import _Between
 from .judge_change import _Change
@@ -35,6 +35,11 @@ from .text import inline, plain, redact, unmark
 def _normalize(text: str) -> str:
     """A claim or admission text as a comparison key: emphasis off, blanks collapsed, the closing stop dropped."""
     return " ".join(unmark(text).split()).rstrip(" .")
+
+
+# "all tests", "the whole suite": a claim that names no part ("all unit tests" names one) and so covers a suite left out
+_EVERY_TEST = re.compile(r"\beverything\b|\b(?:all|every|whole|full|entire)\s+(?:of\s+)?(?:the\s+|my\s+|our\s+)?"
+                         r"(?:tests?|test\s+suite|suites?|checks?)\b", re.IGNORECASE)
 
 
 class _Judge(_Between, _Exec, _Place, _Clear, _After, _Claimed, _Rerun, _Change, _Holds, _Answered, _Folders):
@@ -85,6 +90,10 @@ class _Judge(_Between, _Exec, _Place, _Clear, _After, _Claimed, _Rerun, _Change,
         gaps += tuple(Gap(code, text, tuple(ids), None) for (code, _), (text, ids) in self.run_gaps.items())
         gaps += tuple(Gap("review_claim", (f"The final report says: {plain(redact(c.text))} A review is not a test, and this check did "
                                           "not repeat it."), (), None) for c in claims.notes)
+        # a suite the report says it did not run: named on the page, and held against a claim about every test
+        whole = tuple(j.claim.id for j in judgements if j.claim.topic in ("test", "all") and _EVERY_TEST.search(j.claim.text))
+        gaps += tuple(Gap("suite_left_out", f"The final report says part of the tests did not run: {plain(redact(s))}",
+                          whole, None) for s in left_out(claims.final_text))
         gaps += self._held(claims)
         if not claims.final and not_english(claims.final_text):
             gaps += (Gap("report_not_english", ("The final report is not in English, and this check reads only "

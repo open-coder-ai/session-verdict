@@ -12,7 +12,8 @@
 - A wish that cites no test is never Met by a written file. It stays Not shown and names the project files changed
   after it was asked. A wish to run the tests is Met only by a run after it was asked.
 - A rule such as "never commit secrets, `.env`, `data/`" adds its sentence to the Why line only when a later commit
-  holds such a file (a key or password file by name, or a known key form in an added line), or when that can't be told.
+  holds such a file (a key or password file by name, or a known key form in an added line), or when that can't be told. "The commit range" or "that commit"
+  is a thing and no ban on committing.
 - "A password is never reset by X" describes behaviour and is no rule against rewriting history.
 - A merge or push whose exit code a pipe took says so, not that it has no result on the record.
 - A Markdown link names the file it points to.

@@ -489,7 +489,7 @@ def _line_commands(text: str, cwd: str | None, memory: _Memory, at: str):
             host = next((h for a in c.argv[1:] if (h := _url_host(a))), host)
         piped = c.pipeline_length > 1 and c.pipeline_index > 0 or u.stdin_args
         yield from (line for line in _command_lines(u, piped, memory, at) if not _captured(text, line))
-        writes +=[(w, _short(f"{' '.join(c.argv)} > {w}")) for w in c.home_writes]
+        writes += [(w, _short(f"{' '.join(c.argv)} > {w}")) for w in c.home_writes]
     for word, shown in writes:
         yield from _path_lines(word, at, shown)
 

@@ -638,6 +638,12 @@ the report names its record line, says the fault is Session verdict's and asks f
 Done or Partly done. If only "Touches safety" fails on it, that section says it was not looked at. A fault outside any
 one command prints Can't tell and writes no report. Nothing is sent anywhere.
 
+Two forms are read differently from what runs, and are not marked as unread:
+
+- `sh -c` text with `$'..'` is read as bash reads it, so its words can differ from what `sh` ran.
+- A line ending in a backslash in a here-document with an unquoted delimiter can hide the delimiter from the shell.
+  Lines the shell took as the document's text can then be listed as commands.
+
 ## The commit state
 
 Uncommitted work lowers a verdict only when it goes against the words. When the person said not to commit, or said
@@ -1911,6 +1917,7 @@ commit looks written during the session (a copied or restored folder), for which
 Done can still be read over each of these:
 
 - The tests import an installed package that is not the code in the tree: the record shows no import path.
+- A quiet run (`cargo test --quiet`, `mvn -q`) that skips the tests the project has: its output cannot show it.
 - An allowed `PYTHONPATH` value (`lib`, `src`) holds another, older copy of the code, and the tests run against it.
 - A test that fails now and then, run until it passes: a later pass of the same run clears the earlier failures.
 - Code written to pass the test it has, not to do the job: only reading the code shows it.

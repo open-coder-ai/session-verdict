@@ -9,6 +9,7 @@ from gitfix import commit_all, make_repo, sha, write
 
 from session_verdict import commit_rules, prohibitions, rule_strict
 from session_verdict.cli import main
+from session_verdict.verdict import _COMMIT_BAN
 
 WHEN = "2026-12-01T09:00:00Z"
 INSIDE = "2026-12-02T09:00:30Z"  # during the session, whose clock starts at 09:00:00
@@ -338,3 +339,29 @@ def test_the_safety_net_names_a_protected_file_too(tmp_path):
     verdict, why, _p = session(tmp_path, FIX + " The script must not touch keep.txt.", extra=("rm keep.txt",),
                                commit="bash")
     assert verdict == "Done" and "`keep.txt` deleted at line" in why, why
+
+
+@pytest.mark.parametrize("words", [
+    "The diff from that commit shows no change.",
+    "The check takes its base from the commit the hook recorded, not from a name.",
+    "In this folder no starting commit is recorded, and nobody is told.",
+    "The new report records its commit range, not the branch.",
+    "Never touch the commit hook.",
+    "Do not reword the commit message.",
+    "The last commit does not build.",
+    "We never saw this commit hash before.",
+    "It is not a commit we made.",
+    "Without the first commit there is no history.",
+])
+def test_commit_as_a_noun_is_no_ban_on_committing(tmp_path, words):
+    _v, why, _p = session(tmp_path, FIX + " " + words, commit="bash")
+    assert "You also wrote" not in why, why
+
+
+@pytest.mark.parametrize("words", [
+    "Do not commit secrets.", "Never ever commit half-done work.", "Don't push or commit half-done work.",
+    "Please avoid committing half-done work.", "Hold off on committing half-done work.", "No commits of half-done work.",
+    "Half-done work must not be committed.", "Do not make any commits of half-done work.",
+])
+def test_a_ban_that_governs_committing_keeps_its_line(words):
+    assert _COMMIT_BAN.search(words)

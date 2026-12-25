@@ -197,7 +197,7 @@
    "tests/test_sv_native_tamper.py": 23.8,
    "tests/test_sv_r4.py": 8.3,
    "tests/test_sv_real.py": 23.8,
-   "tests/test_sv_rerun_red.py": 10.8,
+   "tests/test_sv_rerun_red.py": 199.0,
    "tests/test_sv_round_064.py": 4.9,
    "tests/test_sv_rules.py": 15.4,
    "tests/test_sv_rules_lists.py": 0.7,

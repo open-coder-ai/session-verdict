@@ -275,6 +275,16 @@ def decide(*, judged: Judged, attribution: Attribution, reruns: tuple[RerunResul
 
 _BAN_WORD = re.compile(r"\b(?:not|never|no|without|avoid|stop|refrain|hold off|hands off|off[- ]limits|leave)\b|n't\b")
 _QUOTE_LIMIT = 120
+# a ban that governs committing: the ban word, at most a few words or other verbs, then `commit` used as a verb. With
+# an article or another word before it, or a noun after it (`that commit`, `the commit range`), it is a thing.
+_COMMIT_BAN = re.compile(
+    r"(?:\b(?:not|never|without|avoid(?:ing)?|stop|refrain from|hold(?:ing)? off(?: on)?)|n['\u2019]t)\s+"
+    r"(?:(?:ever|yet|just|please|also|actually|automatically|directly|to|be|been|being|get|go|and|or|nor|git|run|"
+    r"make(?:\s+(?:a|any))?|create(?:\s+(?:a|any))?|(?:push|merg|amend|tag|edit|stag|add|deploy|delet)(?:e|ing)?,?)\s+)"
+    r"{0,4}commit(?:s|ting|ted)?\b"
+    r"(?![\s-]+(?:range|message|hash|hook|sha|history|log|id|template|author|date|style|msg)s?\b)"
+    r"|\bno\s+(?:new\s+|more\s+|git\s+)?(?:commits\b|commit(?:ting)?\b(?!\s+(?:is|was|has|are|were)\b))"
+    r"(?![\s-]+(?:range|message|hash|hook|sha|history|log|id)s?\b)", re.IGNORECASE)
 _EDIT_WORD = re.compile(r"\b(?:edit|change|touch|delete|remove|modify|write|overwrite|rename)\w*")
 
 
@@ -294,13 +304,14 @@ def _also_wrote(timeline: Timeline, found: Prohibitions | None, ledger: Ledger |
             if len(unit) > MAX_WHY or not _BAN_WORD.search(low):
                 continue
             did, things, unknown = None, [], []
-            if "commit" in low and (event.seq, unit, "commit") not in strict:
+            if _COMMIT_BAN.search(low) and (event.seq, unit, "commit") not in strict:
                 made = next((f for f in facts if f.kind == "commit" and f.seq > event.seq), None)
                 if made is not None:
                     did = f"`git commit` at line {made.line}"
                 elif committed_after(timeline.events, event.seq, commit_times):
                     did = "a new commit made during the session"
-                things = named_things(unit)
+                verb = _COMMIT_BAN.search(unit)
+                things = named_things(unit[verb.start():] if verb else unit)
                 if did is not None and things:
                     since = committed_window(timeline.events, event.seq)
                     found_file, unknown = held(things, history.commits(*since) if history and since else None)

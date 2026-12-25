@@ -51,6 +51,8 @@ def missing_env_files(top: Path) -> tuple[str, ...]:
 
 # a pytest error line that says a file or module is not there
 _E_LINE = re.compile(r"^E +(\S.*)$", re.MULTILINE)
+# the last line of a bare traceback, which a pytest that crashed while reporting the error prints in its place
+_CRASH_LINE = re.compile(r"^((?:ModuleNotFoundError|FileNotFoundError): .*)\s*\Z", re.MULTILINE)
 _GONE = re.compile(r"ModuleNotFoundError: No module named '([A-Za-z_][\w.]*)'$"
                    r"|FileNotFoundError: \[Errno 2\] No such file or directory: '([^'\n]+)'$")
 
@@ -70,10 +72,17 @@ def _ignored_only_here(top: Path, tree: Path, rel: str) -> bool:
         return False
 
 
+def crashed_on(output: str) -> str | None:
+    """The top-level name of the module whose absence ends the output's bare traceback; None when it ends otherwise."""
+    last = _CRASH_LINE.search(output.rstrip())
+    found = _GONE.search(last.group(1).strip()) if last is not None and "\nTraceback (" in f"\n{output}" else None
+    return found.group(1).split(".")[0] if found is not None and found.group(1) else None
+
+
 def missing_made_file(top: Path, tree: Path, output: str, failures: int | None) -> str | None:
     """The reason when every error a pytest run printed is that a git-ignored file of the work tree (a generated
     version module or data file) is not in the clean copy; None when any error says anything else."""
-    errors = _E_LINE.findall(output)
+    errors = _E_LINE.findall(output) or _CRASH_LINE.findall(output.rstrip())
     if not errors or len(errors) < (failures or 1):
         return None
     missing = []

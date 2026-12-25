@@ -4,7 +4,10 @@ import subprocess
 import sys
 
 import pytest
+from gitfix import make_repo
 from test_sv_rerun_red import PYTEST, TEST, Day, own_folders, write  # noqa: F401
+
+from session_verdict import rerun, rerun_env
 
 VERSION = ("app/__init__.py", "from app._version import v\n\n\ndef f():\n    return 1\n")
 DATA = ("app/__init__.py", "import json\n\n\ndef f():\n    return json.load(open('gen.json'))['n']\n")
@@ -46,3 +49,34 @@ def test_a_hand_written_module_that_git_ignores_is_a_failure(tmp_path):
     code = ("app/__init__.py", "from app.helpers import v\n\n\ndef f():\n    return 1\n")
     verdict, why = made(tmp_path, code, "app/helpers.py\n", {"app/helpers.py": "v = 1\n"})
     assert verdict == "Not done", f"{verdict}: {why}"
+
+
+CRASH = ("\nno tests ran in 0.08s\nTraceback (most recent call last):\n  File \"/x/_pytest/main.py\", line 333, in wrap_session\n"
+         "    session.exitstatus = doit(config, session) or 0\n  File \"/x/app/__init__.py\", line 1, in <module>\n"
+         "    from {0} import v\nModuleNotFoundError: No module named '{0}'\n")
+
+
+def crashed(tmp_path, module, code=1):
+    """What a pytest that crashed while it reported an import error is read as, in a project that holds `app`."""
+    (tmp_path / "app").mkdir()
+    raw = rerun.RawRun(code, None, False, CRASH.format(module))
+    return rerun.classify(raw, is_setup=False, setup_configured=False, tree=tmp_path)[0]
+
+
+def test_a_pytest_that_crashed_on_the_repo_s_own_module_failed(tmp_path):
+    """Python 3.15: pytest 9.2 ends in a bare traceback where it printed an `E` line before."""
+    assert crashed(tmp_path, "app.helpers") == "failed"
+
+
+@pytest.mark.parametrize(("module", "code"), [("requests", 1), ("app.helpers", 5)], ids=["not installed", "nothing to collect"])
+def test_a_crash_on_anything_else_could_not_run(tmp_path, module, code):
+    assert crashed(tmp_path, module, code) == "could_not_run"
+
+
+def test_a_crash_on_a_generated_file_names_it(tmp_path):
+    top, tree = tmp_path / "top", tmp_path / "tree"
+    make_repo(top, {".gitignore": "app/_version.py\n", "app/__init__.py": "\n"}, when="2026-12-01T09:00:00Z")
+    write(top, {"app/_version.py": "v = 1\n"})
+    (tree / "app").mkdir(parents=True)
+    assert "`app/_version.py`" in (rerun_env.missing_made_file(top, tree, CRASH.format("app._version"), None) or "")
+    assert rerun_env.missing_made_file(top, tree, CRASH.format("app.helpers"), None) is None

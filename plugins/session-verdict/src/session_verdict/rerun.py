@@ -889,6 +889,9 @@ def classify(raw: RawRun, *, is_setup: bool, setup_configured: bool, tree: Path 
             return "failed", "the code does not load"
         return "could_not_run", "no set-up command is listed; the code did not load"
     # a failed exit of a runner with no summary of its own stays a failure, whatever else it printed
+    if summary is not None and summary.no_tests and raw.exit_code == 1 and tree is not None \
+            and _own_module_gone(raw.output, tree):
+        return "failed", "the code does not load"
     if summary is not None and summary.no_tests and summary.runner is not None and not summary.collection_error:
         return "could_not_run", "no tests collected"
     return bad, f"exit {raw.exit_code}"
@@ -898,6 +901,13 @@ def _broken_code(output: str, tree: Path) -> bool:
     """Whether a pytest collection error says the repo's own code does not load (see testout.collection_cause)."""
     return collection_cause(output, os.path.realpath(tree),
                             lambda name: (tree / f"{name}.py").is_file() or (tree / name).is_dir()) == "code"
+
+
+def _own_module_gone(output: str, tree: Path) -> bool:
+    """Whether a pytest that crashed while it reported an import error (Python 3.15; it says "no tests ran" and exits 1,
+    where a run with nothing to collect exits 5) ends its bare traceback in a module of the repo that is not there."""
+    found = rerun_env.crashed_on(output)
+    return found is not None and ((tree / f"{found}.py").is_file() or (tree / found).is_dir())
 
 
 def _toolchain_missing(output: str) -> bool:

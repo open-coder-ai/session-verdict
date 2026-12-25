@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 from builders import SessionWriter
+from growth import assert_linear
 from review_c import PASS, SID, check_main, repo_with, state
 
 from session_verdict.shell import parse, unwrapped
@@ -105,3 +106,8 @@ def page(tmp_path, monkeypatch, command: str) -> str:
 def test_the_page_names_a_quote_not_understood_and_not_the_size(tmp_path, monkeypatch):
     report = page(tmp_path, monkeypatch, "echo 'open")
     assert "a quote or bracket that was not understood" in report and "too large to read" not in report
+
+
+@pytest.mark.parametrize("unit", ["$(<<E\n) ", '$(")" ', "$(` ) ", "$($' ) ", "$(case x in a) ", "$( "])
+def test_brackets_left_open_many_times_are_read_in_linear_time(unit):
+    assert_linear(lambda text: parse(text, CWD), lambda n: "echo " + unit * n, 2_000)

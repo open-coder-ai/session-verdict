@@ -88,6 +88,19 @@ def test_skipped_tests_that_make_up_the_number_are_no_contradiction(tmp_path, co
 
 
 @pytest.mark.parametrize("calls", [
+    ("cargo build && cargo test", "    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.08s\n" + CARGO),
+    ("cargo build; cargo test", "    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.08s\n" + CARGO),
+])
+def test_the_whole_line_belongs_to_the_checker(tmp_path, calls):
+    """The counts stand behind the words that tell whose line it is."""
+    d = web_day(tmp_path)
+    d.ran(*calls)
+    d.say("The crate builds and all 12 tests pass.")
+    verdict, why = d.verdict()
+    assert verdict == "Done", why
+
+
+@pytest.mark.parametrize("calls", [
     [(PYTEST, pytest_says("30 passed")), ("npx jest", JEST)],
     [("npx jest", JEST), (PYTEST, pytest_says("30 passed"))],
     [(PYTEST + "; npx jest", pytest_says("30 passed") + "\n" + JEST)],
@@ -149,7 +162,8 @@ def test_digits(text, read):
     ("All 1,204 tests pass.", 1204), ("All tests pass (42/42).", 42), ("Tests pass in src/42/42 too.", None),
     ("All tests pass on 3/3/2026.", None), ("Phase 3/3 is over and all tests pass.", None),
     ("All tests pass on port 5173 and all tests are quick.", None), ("The server runs on 5173 and all tests pass.", None),
-    ("All 7 test files pass.", None), ("19 test files, 402 tests, all pass.", 402), ("1 067 tests pass.", 1067),
+    ("All 7 test files pass.", None), ("Tests pass in all 6 packages.", None),
+    ("Tests pass on all three supported Node versions.", None), ("19 test files, 402 tests, all pass.", 402), ("1 067 tests pass.", 1067),
     ("I added 6 new tests, and the whole suite (218 tests) passes.", 218), ("All 6 new tests pass.", 6),
 ])
 def test_the_number_of_a_claim(say, count):

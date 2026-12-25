@@ -72,9 +72,10 @@
   "count_part": "^\\D*\\d+\\s+(?:\\w+\\s+)?(?:new|added|additional|more|extra)\\b",
   "count_all": [
     {"id": "total", "pattern": "\\btotal(?:\\s+(?:to|of|is|now))?\\s+(?P<count>\\d+)\\b(?=\\s*(?:[.,;)]|$|tests?\\b(?!\\s+(?:files?|suites?))))"},
+    {"id": "from_to", "pattern": "\\bfrom\\s+\\d+\\s+to\\s+(?P<count>\\d+)\\s+tests?\\b"},
     {"id": "in_total", "pattern": "\\b(?P<count>\\d+)\\s+in\\s+total\\b"},
     {"id": "n_of_n", "pattern": "(?<![\\w/.-])(?P<count>[1-9]\\d*)\\s?/\\s?(?P=count)(?![\\w/-]|\\.\\d)(?=\\s*(?:tests?\\s*)?(?:\\)|$|[.,;!]|(?:\\w+\\s+){0,2}?(?:tests?|pass(?:es|ed|ing)?|green)\\b))"},
-    {"id": "all_n", "pattern": "\\ball\\s+(?:the\\s+)?(?P<count>(?:\\d+|__WORDS__))\\b(?!\\s+(?:requirements?|criteria|acceptance|items?|findings?|issues?|points?|steps?|tasks?|files?|commits?|reviewers?|(?:\\w+\\s+)?tests?\\s+(?:files?|suites?|modules?|classes|runs?|jobs?))\\b)"},
+    {"id": "all_n", "pattern": "\\ball\\s+(?:the\\s+)?(?P<count>(?:\\d+|__WORDS__))\\b(?!\\s+(?:requirements?|criteria|acceptance|items?|findings?|issues?|points?|steps?|tasks?|files?|commits?|reviewers?|(?:\\w+\\s+){0,2}(?:versions?|packages?|platforms?|browsers?|runtimes?|environments?|modules?|crates?|projects?|services?)|(?:\\w+\\s+)?tests?\\s+(?:files?|suites?|modules?|classes|runs?|jobs?))\\b)"},
     {"id": "n_passed", "pattern": "\\b(?P<count>\\d+)\\s+passed\\b"},
     {"id": "n_tests", "pattern": "\\b(?P<count>\\d+)\\s+(?:(?!fail|error|broken|(?:and|or|all|the|of|in|on|with)\\b)\\w+\\s+){0,2}tests?\\b(?!\\s+(?:fail|still|error|broken))(?!\\s+(?:files?|suites?|modules?|classes|runs?|jobs?)\\b)"}
   ],

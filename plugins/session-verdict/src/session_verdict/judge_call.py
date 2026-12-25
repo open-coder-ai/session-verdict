@@ -77,7 +77,8 @@ def _results(text: str, families: tuple[_Family, ...]) -> list[_Said]:
             marks += [(m.start(), m.end(), family, False) for m in family.ok.finditer(text)]
     found: list[_Said] = []
     last = 0
-    for start, end, family, bad in sorted(marks, key=lambda m: m[:2]):
+    for _, end, family, bad in sorted(marks, key=lambda m: m[:2]):
+        end = max(end, text.find("\n", end) if "\n" in text[end:] else len(text))  # the whole line, with its counts
         part = text[last:end]
         if bad is None:
             passed = family.ok is not None and family.ok.search(part) is not None

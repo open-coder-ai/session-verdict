@@ -252,6 +252,7 @@ SUBSET_CASES = {
 }
 COUNT_CASES = {
     "total": ("12 new tests bring the total to 151, all tests pass.", 151, "All tests pass in a total of 3 files."),
+    "from_to": ("The suite grew from 85 to 93 tests and all of them pass.", 93, "All tests pass from 3 to 5 pm."),
     "in_total": ("The 5 new tests pass, so 17 in total.", 17, "All tests pass; 17 files in total."),
     "n_of_n": ("All tests pass (42/42).", 42, "All tests pass on 12/12/2026."),
     "all_n": ("T02's code passes all 65 tests and both real command runs", 65, "T02's code passes all tests."),

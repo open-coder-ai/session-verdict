@@ -1211,14 +1211,16 @@ def head_tree_at(repo: Path, iso_time: str) -> str | None:
 _CARRIES = ("commit", "merge", "cherry-pick", "revert", "pull")
 
 
-def work_held(repo: Path, iso_time: str) -> bool | None:
-    """Whether HEAD now holds the work HEAD stood on at iso_time, by HEAD's reflog; None when the reflog does not say.
+def work_held(repo: Path, iso_time: str, iso_until: str | None = None) -> bool | None:
+    """Whether HEAD now holds the work HEAD stood on from iso_time to iso_until (a run's call and its result; the one
+    second of iso_time without iso_until), by HEAD's reflog; None when the reflog does not say.
 
-    The work is every commit HEAD could have been on in that second, followed forward through commits, merges, amends
+    The work is every commit HEAD could have been on in that time, followed forward through commits, merges, amends
     and rebases made on top of it. HEAD holds it when it descends from each, or already has each one's change in every
     file it changed (a squash merge, a cherry-pick).
     """
     second = math.floor(epoch(iso_time))
+    last = max(second, math.floor(epoch(iso_until))) if iso_until else second
     if _ok(repo, "reflog", "exists", "HEAD") is None:
         return None
     out = _ok(repo, "log", "-g", "--date=unix", "--format=%H%x00%gd%x00%gs", "HEAD", "--")
@@ -1229,7 +1231,7 @@ def work_held(repo: Path, iso_time: str) -> bool | None:
         if found := re.search(r"@\{(\d+)\}$", selector):
             entries.append((commit, int(found.group(1)), subject))
     before = [c for c, at, _ in entries if at < second]
-    tips = set(before[-1:]) | {c for c, at, _ in entries if at == second}
+    tips = set(before[-1:]) | {c for c, at, _ in entries if second <= at <= last}
     head = _ok(repo, "rev-parse", "--verify", "-q", "HEAD^{commit}")
     if not tips or head is None:
         return None

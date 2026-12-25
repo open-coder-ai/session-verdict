@@ -14,14 +14,15 @@ from .judge_data import _SCRIPTS
 from .judge_names import _holds, _identity, _program, _reach
 from .judge_picks import _config
 from .judge_types import _Part, _Run
-from .model import Claim, Level, RerunResult
+from .model import Claim, Event, Kind, Level, RerunResult
 from .setting import Step
-from .shell import native_path, same_path
+from .shell import git_subcommand, native_path, same_path
 from .shell import under as below_of
 from .testout import summarize
 from .text import inline, redact
 
 NOT_RERUN = "not_rerun"  # the note on a claim whose failed run the re-run did not run again
+_MOVES = ("checkout", "switch", "worktree", "stash", "reset", "bisect")
 NOT_HELD = "not_held"  # the note on a claim whose last run tested work the re-run's commit does not hold
 
 
@@ -38,7 +39,61 @@ class _Rerun:
         if not runs or not any(r.outcome == "pass" for r in self.reruns.values()):
             return None
         last = runs[-1]
-        return last if not self._another_place(last) and self.repo.holds_work(last.event.timestamp) is False else None
+        if self._another_place(last):
+            return None
+        held = self._run_held(last)
+        return last if held is False or held is None and self._switches(last) else None
+
+    def _moved_away(self, record: _Part, run: _Run) -> _Part:
+        """The record's part, out of date when the run's own command moved HEAD or stashed the work, and HEAD does not
+        show it holds what that run stood on."""
+        if record[0] is not Level.IN_SESSION or not (self._switches(run) or self._stashed_away(run)) \
+                or self._another_place(run) or self._run_held(run) is True:
+            return record
+        said = f"{record[1]}; the command moved to other work before or after the tests, which is not what is here now"
+        return Level.STALE, said, record[2], record[3], (*record[4], NOT_HELD)
+
+    def _run_held(self, run: _Run) -> bool | None:
+        """Whether HEAD holds the work the run stood on; False when the session's own work lay stashed away then; None
+        when the run's end or git's record does not say. The run's time is from its call to its result, since the
+        command may move HEAD before the tests start."""
+        if self._stashed_away(run):
+            return False
+        end = run.event.detail.get("finished") or self._ended(run.event)
+        return None if end is None else self.repo.holds_work(run.event.timestamp, end)
+
+    def _ended(self, event: Event) -> str | None:
+        """When a call with no recorded result time was surely over: its background run's end notice, else the next
+        record of the session; None when there is neither."""
+        task = event.detail.get("background_task_id")
+        later = [e for e in self.events if e.seq > event.seq and e.timestamp]
+        noticed = next((e for e in later if task and e.kind is Kind.MARKER and e.detail.get("task_id") == task), None)
+        return noticed.timestamp if noticed else next((e.timestamp for e in later), None)
+
+    def _switches(self, run: _Run) -> bool:
+        """Whether the run's own command line can move HEAD or the work tree to other work."""
+        return any(git_subcommand(c.argv) in _MOVES for c in self._commands(run.event))
+
+    def _stashed_away(self, run: _Run) -> bool:
+        """Whether a `git stash` that followed an edit of the session was still open when the run started."""
+        edited, stashed = False, []
+        for event in self.events:
+            if event.seq > run.event.seq:
+                break
+            if event.kind is Kind.EDIT:
+                edited = True
+            elif event.kind is Kind.SHELL:
+                commands = self._commands(event)
+                for command in commands[: run.index] if event.seq == run.event.seq else commands:
+                    if git_subcommand(command.argv) != "stash":
+                        continue
+                    words = command.argv[command.argv.index("stash") + 1:]
+                    verb = words[0] if words and not words[0].startswith("-") else "push"
+                    if verb in ("push", "save"):
+                        stashed.append(edited)
+                    elif verb in ("pop", "apply") and stashed:
+                        stashed.pop()
+        return any(stashed)
 
     def _elsewhere_now(self, record: _Part, run: _Run) -> _Part:
         """What a claim is when the new run was on a commit without the work: the record's answer, never confirmed."""
@@ -54,7 +109,7 @@ class _Rerun:
         for failed, cleared, _, _ in self._clearing(runs, bound):
             if cleared is not None:
                 continue
-            if not self._another_place(failed) and self.repo.holds_work(failed.event.timestamp) is not True:
+            if not self._another_place(failed) and self._run_held(failed) is not True:
                 missed.append((failed, ("the new run did not run it again on a commit that shows it holds the work "
                                         "this run tested")))
             elif not any(self._runs_again(step, result, failed, bound) for step, result in passed):

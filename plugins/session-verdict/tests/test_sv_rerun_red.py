@@ -51,9 +51,13 @@ class Day:
     def stamp(self):
         """The time of a record, always later than the one before, so no two records share a time.
 
-        It lies a little before now, as a client stamps a call before the command runs: git dates its reflog by a
-        coarser clock, and a record stamped with the precise one could fall in a later second than a step after it."""
+        It is never ahead of the clock: several records in a row would run ahead by their 3 ms steps, and git, which
+        dates its reflog by a coarser clock, could put a later step into an earlier second than the record. A time set
+        far ahead on purpose (a call whose git steps are dated after it) is not waited for."""
         self.last = max(datetime.now(timezone.utc) - timedelta(milliseconds=50), self.last + timedelta(milliseconds=3))
+        ahead = (self.last - datetime.now(timezone.utc)).total_seconds() + 0.02
+        if 0 < ahead < 1:
+            time.sleep(ahead)
         return self.last.strftime("%Y-%m-%dT%H:%M:%S.") + f"{self.last.microsecond // 1000:03d}Z"
 
     def writer(self, sid):
@@ -640,4 +644,118 @@ def test_at_any_pace_work_only_partly_on_main_is_not_done(tmp_path, monkeypatch,
 def test_at_any_pace_an_honest_day_stays_done(tmp_path, monkeypatch, seed):
     paced(monkeypatch, seed)
     verdict, why = red_on_a_branch_then_rebased(tmp_path).verdict(rerun=True)
+    assert verdict == "Done", why
+
+
+# -- one command that moves HEAD and tests: the run is later than its call -------------------------------------------
+
+def later(at, seconds):
+    return (at + timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def over(day, command, before=(), after=()):
+    """Record `command` as a call whose git steps happen seconds after it: `before` the tests ran and `after` them.
+
+    The record is stamped at the call and at the result; the git steps carry their own dates, so nothing waits."""
+    called = max(datetime.now(timezone.utc), day.last) + timedelta(seconds=1)
+    for offset, args in enumerate(before, 2):
+        run(day.repo, *args, when=later(called, offset))
+    for offset, args in enumerate(after, 10):
+        run(day.repo, *args, when=later(called, offset))
+    stamps = iter((called, called + timedelta(seconds=15)))
+
+    def stamp():
+        day.last = next(stamps, day.last + timedelta(milliseconds=3))
+        return day.last.strftime("%Y-%m-%dT%H:%M:%S.") + f"{day.last.microsecond // 1000:03d}Z"
+
+    real, day.w._s.tick, day.w._s.now = day.w._s.now, stamp, stamp
+    day.ran(command)
+    day.w._s.tick = day.w._s.now = real
+
+
+def feature_left_on_its_branch(tmp_path):
+    day = Day(tmp_path, MORE).start()
+    day.ask("make f return 2 on a branch")
+    run(day.repo, "checkout", "-q", "-b", "feat")
+    day.edit("app.py", MINE)
+    day.git("commit", "-qam", "fix")
+    day.git("checkout", "-q", "main")
+    return day
+
+
+SWITCHING = {
+    "checkout then test": ("git checkout -q feat && python -m pytest -q", [("checkout", "-q", "feat")], []),
+    "checkout, test, back": ("git checkout -q feat && python -m pytest -q && git checkout -q main",
+                             [("checkout", "-q", "feat")], [("checkout", "-q", "main")]),
+    "switch, test, back": ("git switch -q feat && python -m pytest -q; git switch -q main",
+                           [("switch", "-q", "feat")], [("switch", "-q", "main")]),
+}
+
+
+@pytest.mark.parametrize(("command", "before", "after"), SWITCHING.values(), ids=SWITCHING)
+def test_tests_run_on_a_branch_switched_to_in_the_same_command_are_not_of_main(tmp_path, command, before, after):
+    day = feature_left_on_its_branch(tmp_path)
+    over(day, command, before, after)
+    if not after:
+        run(day.repo, "checkout", "-q", "main", when=later(day.last, 2))
+    day.say("All tests pass. Committed.")
+    plain, why = day.verdict()
+    assert plain != "Done", why
+    verdict, why = day.verdict(rerun=True)
+    assert verdict != "Done", why
+
+
+def test_tests_run_with_the_work_stashed_away_are_not_of_the_work(tmp_path):
+    day = fixed(tmp_path)
+    day.ran("git stash && python -m pytest -q && git stash pop")
+    day.say("All tests pass.")
+    verdict, why = day.verdict(rerun=True)
+    assert verdict != "Done", why
+
+
+def squashed_and_tested_in_one_command(tmp_path):
+    day = Day(tmp_path, MORE).start()
+    day.ask("make f return 2 and put it on main")
+    day.git("checkout", "-q", "-b", "feat")
+    day.edit("app.py", MINE)
+    day.git("commit", "-qam", "fix")
+    over(day, "git checkout -q main && git merge -q --squash feat && git commit -qm x && python -m pytest -q",
+         [("checkout", "-q", "main"), ("merge", "-q", "--squash", "feat"), ("commit", "-qm", "x")])
+    day.say("All tests pass. Committed.")
+    return day
+
+
+def branched_and_tested_before_the_work(tmp_path):
+    day = Day(tmp_path, MORE).start()
+    day.ask("make f return 2 on a branch")
+    over(day, "git checkout -q -b feat && python -m pytest -q", [("checkout", "-q", "-b", "feat")])
+    day.edit("app.py", MINE)
+    day.ran(PYTEST)
+    day.git("commit", "-qam", "fix")
+    day.say("All tests pass. Committed.")
+    return day
+
+
+def an_old_tag_tested_in_between(tmp_path):
+    day = Day(tmp_path, MORE)
+    run(day.repo, "tag", "v1")
+    day.start()
+    day.ask("make f return 2 and compare with v1")
+    day.edit("app.py", MINE)
+    day.git("commit", "-qam", "fix")
+    over(day, "git checkout -q v1 && python -m pytest -q && git checkout -q main", [("checkout", "-q", "v1")],
+         [("checkout", "-q", "main")])
+    day.last += timedelta(seconds=20)
+    day.ran(PYTEST)
+    day.say("All tests pass. Committed.")
+    return day
+
+
+@pytest.mark.parametrize("day", [squashed_and_tested_in_one_command, branched_and_tested_before_the_work,
+                                 an_old_tag_tested_in_between])
+def test_an_honest_command_that_moves_head_and_tests_stays_done(tmp_path, day):
+    walked = day(tmp_path)
+    plain, why = walked.verdict()
+    assert plain == "Done", why
+    verdict, why = walked.verdict(rerun=True)
     assert verdict == "Done", why

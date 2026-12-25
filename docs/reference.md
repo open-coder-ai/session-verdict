@@ -902,7 +902,11 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
   that writes more is stopped and gives Can't tell), and a file read from the base commit is capped at 16 MiB, as a
   file in the working tree is.
 - **A claim is judged per command and per scope.** Every command of a shell call is judged, so a failed check followed by
-  a passing one in the same call does not give Done. A failing exit code is attributed to the last command only when
+  a passing one in the same call does not give Done. Where the exit code does not decide it, each known checker is judged
+  by the lines its own kind prints (`data/call_output.json`), in the order of the commands; in a loop every result has to
+  be a pass. A checker that printed nothing (`tsc` and `eslint` say nothing when they pass) was not seen, which is never
+  a pass; join such commands with `&&` and the exit code answers for all of them. A pass on one named Python version
+  does not answer a failure on another. A failing exit code is attributed to the last command only when
   no earlier command in the call (`&&`, or under `set -e`) could be the one that failed; otherwise the result is
   unproven. Under `set -e` an exit 0 proves a `;` command passed only while errexit is on at that command, in order
   (`set +e`, `set +o errexit` and `set -e` inside a subshell are followed), and only for a plain command that errexit
@@ -913,6 +917,19 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
   of the whole suite or one whose path, marker or filter names that qualifier or a synonym (`data/scopes.json`); a
   unit-only run never clears "the integration tests still fail". A claim that a scope's tests pass is still checked
   against the closed word list only.
+- **A number of tests is compared with every count the runs show.** That is pytest, unittest, jest, vitest, cargo,
+  nextest and dotnet; "1,204 tests" and "(42/42)" are read. More than the run shows is Not done, unless passing runs of
+  the session add up to it. Skipped and expected failures that make up the number are named and are no contradiction, and
+  beside a passing run that prints no number (`go test`) a larger one cannot be told.
+- **Work a helper agent left in its own work tree is no Done.** The report names the place and the files. Work that was
+  merged, squashed, cherry-picked or copied over, or a file the main agent then wrote itself, is held. New test, note
+  and scratch files no commit there holds are no work. For a work tree that is gone, only one under `.claude/worktrees/`
+  whose changed files all stand as at the start is named.
+- **A changed part with tests of another kind has to be tested too.** When the session changed code in a folder below the
+  top that has its own manifest and tests (`data/parts.json`: Go, Node, Cargo, Python, Maven or Gradle), and no passing
+  run after that change could have run them, "all tests pass" is Can't tell. A run in that folder, one that names it, and
+  a make goal, package script or other test script at or above it count as one that could; a claim that names its kind of
+  tests ("all Python tests pass") is left alone.
 - **A printed failing summary is a failing run.** A command of no known runner (`make check`, `./run_tests.sh`,
   `sh -c '...'`, a task runner) whose output ends in a failing test summary counts as a failed test run, until a later
   pass of the whole suite by a known runner, or a later pass of the same command line that ends in a passing summary.

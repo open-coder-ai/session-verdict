@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import os
+
 from .judge_errexit import _plain
 from .judge_names import _bare, _names_test
 from .judge_text import _names_part
 from .judge_types import _Part, _Run, _Target
 from .model import Claim, Kind, Level, Status
 from .parts import KINDS, OWN_WORDS, Part
-from .shell import runner_topic
+from .shell import is_absolute, native_path, runner_topic
 from .text import inline, redact, scrub
 
 _BACKED = (Level.IN_SESSION, Level.CHECKED_NOW)
@@ -23,7 +25,7 @@ class _Parts:
             return None
         changed: dict[Part, tuple[int, str]] = {}
         for seq, path in self._own_writes(claim.event_seq):
-            if (self.repo.changed is None or path in self.repo.changed) and (part := self.repo.part_of(path)) is not None:
+            if path in (self.repo.changed or ()) and (part := self.repo.part_of(path)) is not None:
                 changed[part] = seq, path
         for part, (seq, path) in changed.items():
             if not self._part_ran(part, seq, claim.event_seq):
@@ -40,13 +42,21 @@ class _Parts:
             if event.seq >= bound:
                 break
             if event.kind is Kind.EDIT and event.status is not Status.FAILED:
-                paths = [self._in_repo(event.detail.get("path"), None)]
+                paths = [self._place_of(event.detail.get("path"), None)]
             elif event.kind is Kind.SHELL:
-                paths = [self._in_repo(w, c.cwd) for c in self._commands(event) for w in c.writes]
+                paths = [self._place_of(w, c.cwd) for c in self._commands(event) for w in c.writes]
             else:
                 continue
             found += [(event.seq, p) for p in paths if p is not None]
         return found
+
+    def _place_of(self, path, cwd: str | None) -> str | None:
+        """The repo-relative path, without asking git whether it is ignored: an ignored file is no changed one."""
+        if not isinstance(path, str) or not path or "\x00" in path:
+            return None
+        base = native_path(cwd) if cwd is not None and is_absolute(cwd) else self.root
+        found = self._under(os.path.join(base, native_path(path)))
+        return None if found is None else found.replace("\\", "/")
 
     def _part_ran(self, part: Part, since: int, bound: int) -> bool:
         """Whether a passing test run after since, a new run, or a command that may be one could have run the part."""

@@ -17,6 +17,8 @@
 - With `--rerun`, someone else's later commit to a file the session never wrote, which the new run passed with, no
   longer lowers a Done; it is named. Tests, settings, workflows and build scripts keep the doubt.
 - A token that only fills a variable (`export T=$(gh auth token)`) is not said to be printed.
+- Tests: the Go cases keep one build cache and the broken-reader cases check each session once, so they run several
+  times faster and check the same.
 
 ## 0.2.91
 

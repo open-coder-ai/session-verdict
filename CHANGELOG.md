@@ -1,5 +1,30 @@
 # Changes
 
+## 0.2.93
+
+- Several checks in one call are judged each by its own output: a red `ruff check .` before a green `pytest` no longer
+  reads as clean. A check that printed nothing was not seen, unless `&&` or a printed `$?` shows how it ended.
+- The number of tests in a report is compared with every number the runs show, for jest, vitest, cargo, nextest and
+  dotnet too; "1,204 tests" and "(42/42)" are read, and the runs of a session are added up. A number no run shows reads
+  Can't tell and names both. On 80 reports written by somebody who had not seen the rule, 5 of 40 wrong numbers still
+  read Done and 4 of 40 honest reports lost their Done. The rule was then made narrower, which has no fresh count: a
+  wrong part beside a right total, and any number when the run prints none, still read Done.
+- A checker the report calls clean needs a run of its own. `ruff format --check` and `cargo clippy` count as linters;
+  black, prettier, `go vet`, shellcheck and others are asked for by name.
+- A vitest or jest test file that did not load is a failure, also behind a pipe.
+- Work a helper agent left in its own work tree is named and is no Done.
+- When a changed folder has tests of another kind that did not run, "all tests pass" reads Can't tell.
+- A pass on one named Python version does not answer a failure on another.
+- The note on a failed run the report leaves out goes away when a later run passed the same tests, and it names the run
+  that failed.
+- Honest sentences about a failure that is not there admit nothing: "Without the fix, test_a fails", "CI now fails when
+  coverage drops below 80%", "I skipped the e2e tests because they need Docker". The last is named on the page.
+- A red run followed by a wider command that passes (`make test`, `tox`, `gradlew build`) reads Can't tell, not Not done.
+- A new run that lacks a generated file git ignores could not run; it no longer counts as a failure.
+- A formatter that left every file as it was, removed caches, and a pull request that came back as the tested tree no
+  longer put a test run out of date.
+- The tests of a package two folders down (`packages/a`) are found.
+
 ## 0.2.91
 
 - With `--rerun`, a failed run of the session counts as cleared when the new run ran those tests again, on a commit

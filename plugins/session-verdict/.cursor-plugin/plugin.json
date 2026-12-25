@@ -1,6 +1,6 @@
 {
   "name": "session-verdict",
-  "version": "0.2.91",
+  "version": "0.2.93",
   "description": "Judges whether a Cursor session's work was really done, from its transcript and a clean re-run.",
   "author": {
     "name": "open-coder-ai"

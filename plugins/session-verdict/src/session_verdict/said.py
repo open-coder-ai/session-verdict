@@ -23,7 +23,7 @@ _SUITES, _NOT_BEFORE, _NOT_AFTER, _PART_BEFORE, _PART_AFTER, _CLAIMED, _UNCLAIME
     "suites", "not_before", "not_after", "part_before", "part_after", "claimed", "unclaimed", "about_tests"))
 _SHOWN = [re.compile(p, re.MULTILINE) for p in _DATA["shown"]]
 _EACH = re.compile(_DATA["each_passed"], re.MULTILINE)
-_SUITES_SHOWN = re.compile(r"^\s*(?:Test Files|Test Suites:)\s.*$", re.MULTILINE)
+_SUITES_SHOWN = re.compile(r"^[ \t]*(?:Test Files|Test Suites:)[ \t].*$", re.MULTILINE)
 _COLOUR = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 LAUNCHERS = tuple(tuple(w) for w in _DATA["launchers"])
 WRAPPERS = frozenset(_DATA["wrappers"])

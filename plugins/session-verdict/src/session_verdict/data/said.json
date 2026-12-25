@@ -18,8 +18,8 @@
   "claimed": "\\b(?:pass(?:es|ed|ing)?|green|succeed(?:s|ed)?|ok|clean|work(?:s|ed)?)\\b|\\b(?:no|zero|0)\\s+(?:failures|failed|failing|errors)\\b|\\d\\s?/\\s?\\d",
   "unclaimed": "\\b(?:should|would|will|must|if|unless|until|whether|before\\s+(?:merg\\w*|you|we|it\\s+is)|expect\\w*|todo|please|target)\\b|\\?\\s*$",
   "about_tests": "\\b(?:tests?|specs?|suite|cases?|checks?|pass(?:es|ed|ing)?|green|totals?)\\b",
-  "shown": ["^(?:=+ )?.*\\b\\d+ (?:passed|failed|skipped)\\b.*$", "^\\s*(?:Test Files|Test Suites:|Tests:?|running)\\s.*$", "^Ran \\d+ tests?\\b.*$", "^\\[(?:INFO|WARNING)\\] Tests run:.*$", "^\\d+ examples?, .*$", "^(?:Passed|Failed)!.*$", "^.*\\b\\d+ (?:passing|pending|tests? completed)\\b.*$", "^OK \\(\\d+ tests?.*$"],
-  "each_passed": "^\\s*--- PASS: ",
+  "shown": ["^(?:=+ )?.*\\b\\d+ (?:passed|failed|skipped)\\b.*$", "^[ \\t]*(?:Test Files|Test Suites:|Tests:?|running)[ \\t].*$", "^Ran \\d+ tests?\\b.*$", "^\\[(?:INFO|WARNING)\\] Tests run:.*$", "^\\d+ examples?, .*$", "^(?:Passed|Failed)!.*$", "^.*\\b\\d+ (?:passing|pending|tests? completed)\\b.*$", "^OK \\(\\d+ tests?.*$"],
+  "each_passed": "^[ \\t]*--- PASS: ",
   "tools": [
     {"says": "clippy", "words": "clippy", "commands": ["cargo clippy"]},
     {"says": "the formatting check", "words": "formatting|format\\s+checks?|formatter|ruff\\s+format|code\\s+style", "commands": ["ruff format", "black", "prettier", "gofmt", "gofumpt", "go fmt", "rustfmt", "cargo fmt", "biome", "isort", "dprint"], "writes": true},

@@ -24,9 +24,14 @@ class _SaidIn:
             return judgements
         sentences = report_sentences(text)
         out = list(judgements)
+        gaps: dict[str, tuple[Level, str] | None] = {}
         for sentence in sentences:
             for tool in TOOLS:
-                if tool.claim.search(sentence) and not self._denied(sentence) and (found := self._tool_gap(tool)) is not None:
+                if not tool.claim.search(sentence) or self._denied(sentence):
+                    continue
+                if tool.says not in gaps:
+                    gaps[tool.says] = self._tool_gap(tool)
+                if (found := gaps[tool.says]) is not None:
                     self._open(out, sentence, ("test", "all", "lint", "typecheck", "build"), *found, TOOL_REASON)
         named = [n for s in sentences for n in numbers(s)]
         if named and any(j.level in _BACKED and j.claim.topic in ("test", "all") for j in out):
@@ -114,7 +119,7 @@ def _unmatched(number: Number, named: list[Number], runs: Shown) -> str | None:
         return None
     if number.part and number.value <= sum(runs.passed):
         return None
-    values = [n.value for n in named if not n.suites]
+    values = [n.value for n in named if not n.suites][:30]  # more than any report adds up
     if number.value < max(runs.passed) and any(v in runs.every and v > number.value for v in values):
         return None  # the report gives the run's own number too: a lower one beside it counts a part
     for start in range(len(values)):

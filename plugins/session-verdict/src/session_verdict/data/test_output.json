@@ -532,13 +532,13 @@
   "tallies": [
     {
       "runner": "jest",
-      "pattern": "^[^\\S\\n]*Tests:\\s+(?P<line>\\d.*\\b\\d+ total)",
+      "pattern": "^[ \\t]*Tests:[ \\t]+(?P<line>\\d.*\\b\\d+ total)",
       "passed": "\\b(\\d+) passed\\b",
       "beside": "\\b(\\d+) (?:skipped|todo)\\b"
     },
     {
       "runner": "vitest",
-      "pattern": "^[^\\S\\n]*Tests\\s+(?P<line>\\d.*\\(\\d+\\))",
+      "pattern": "^[ \\t]*Tests[ \\t]+(?P<line>\\d.*\\(\\d+\\))",
       "passed": "\\b(\\d+) passed\\b",
       "beside": "\\b(\\d+) (?:skipped|todo|expected fail)\\b"
     },
@@ -551,14 +551,14 @@
     },
     {
       "runner": "nextest",
-      "pattern": "^\\s*Summary \\[(?P<line>.*)$",
+      "pattern": "^[ \\t]*Summary \\[(?P<line>.*)$",
       "passed": "\\b(\\d+) passed\\b",
       "beside": "\\b(\\d+) skipped\\b"
     },
     {
       "runner": "dotnet",
       "sum": true,
-      "pattern": "^(?:Passed|Failed)!\\s+-\\s+(?P<line>.*)$",
+      "pattern": "^(?:Passed|Failed)![ \\t]+-[ \\t]+(?P<line>.*)$",
       "passed": "\\bPassed:\\s+(\\d+)",
       "beside": "\\bSkipped:\\s+(\\d+)"
     }

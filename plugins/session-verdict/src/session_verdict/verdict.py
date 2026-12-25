@@ -175,6 +175,12 @@ def helper_work_gap(place: str, files: tuple[str, ...]) -> Gap:
                "bring that work in or drop it, then check again", f"path:{_plain(place)}")
 
 
+def helper_work_uncompared_gap() -> Gap:
+    """The note for a look at helpers' work trees that was ended at its bound; it touches no claim."""
+    return Gap("helper_work_uncompared", ("A helper agent's work folder was too big to compare. The check does not know whether all of "
+                                          "its work is in the project."), (), "compare that folder with the project yourself")
+
+
 def wrapper_gap(command: str, line: int, steps: tuple[tuple[str, ...], ...], source: str,
                 affects: tuple[str, ...]) -> Gap:
     """The gap for a wrapper such as `make test` whose inner steps, read one level down, are not in the record."""

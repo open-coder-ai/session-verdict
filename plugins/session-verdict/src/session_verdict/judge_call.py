@@ -75,22 +75,24 @@ def _results(text: str, families: tuple[_Family, ...]) -> list[_Said]:
         marks += [(m.start(), m.end(), family, True) for m in family.bad.finditer(text)]
         if family.ok is not None:
             marks += [(m.start(), m.end(), family, False) for m in family.ok.finditer(text)]
-    found: list[_Said] = []
+    found: list[tuple[_Family, bool | None, int, list[str]]] = []
     last = 0
     for _, end, family, bad in sorted(marks, key=lambda m: m[:2]):
-        end = max(end, text.find("\n", end) if "\n" in text[end:] else len(text))  # the whole line, with its counts
+        line_end = text.find("\n", end)
+        end = len(text) if line_end < 0 else line_end  # the whole line, with its counts
         part = text[last:end]
         if bad is None:
             passed = family.ok is not None and family.ok.search(part) is not None
             red = family.bad.search(part) is not None
-            found.append(_Said(family, True if red else False if passed else None, int(passed), part))
-        elif found and found[-1].family is family:
-            before = found[-1]
-            found[-1] = _Said(family, before.bad or bad, before.count + (not bad), before.text + part)
+            found.append((family, True if red else False if passed else None, int(passed), [part]))
+        elif found and found[-1][0] is family:
+            _, red, passes, parts = found[-1]
+            parts.append(part)
+            found[-1] = family, red or bad, passes + (not bad), parts
         else:
-            found.append(_Said(family, bad, int(not bad), part))
+            found.append((family, bad, int(not bad), [part]))
         last = max(last, end)
-    return found
+    return [_Said(family, bad, passes, "".join(parts)) for family, bad, passes, parts in found]
 
 
 def _together(said: list[_Said], wanted: int) -> _Own:

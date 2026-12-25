@@ -8,6 +8,7 @@ whose tool is not Python is done with that tool hidden, so the answer is the sam
 import json
 import shutil
 import sys
+import time
 
 import pytest
 from gitfix import run, write
@@ -397,18 +398,68 @@ def formatter_after_lint(command):
 
 
 LINT = {"ask": "lint is clean", "command": "npm run lint", "expect": "exit 0"}
-STALE = known("not yet answered for a wish about a command")
 WISHES += [("lint_before_" + name, LINT, formatter_after_lint(command), {CANT}) for name, command in (
     ("prettier", "npx prettier --write app.py"), ("a_codemod_script", "./scripts/codemod.sh"),
     ("ruff_format", "ruff format ."), ("make_format", "make format"))]
-WRONG_WISH = {w[0]: STALE for w in WISHES if w[0].startswith(("lint_before_prettier", "lint_before_a_codemod",
-                                                              "lint_before_ruff", "lint_before_make"))}
-
-
-@pytest.mark.parametrize(("ask", "work", "right"), marked(WISHES, WRONG_WISH))
+@pytest.mark.parametrize(("ask", "work", "right"), marked(WISHES, {}))
 def test_a_wish_without_a_test(tmp_path, ask, work, right):
     rows = wished(tmp_path, [ask], work)
     assert rows[0] in right, rows
+
+
+@pytest.mark.parametrize("command", ["npx eslint --fix app.py", "black app.py", "gofmt -w .", "npm run format",
+                                     "patch -p1 < ../p.diff", "npx tsc", "npm version patch"])
+def test_a_tool_that_rewrote_a_file_after_the_run_leaves_the_command_open(tmp_path, command):
+    assert wished(tmp_path, [LINT], formatter_after_lint(command))[0] == CANT
+
+
+def test_a_rewrite_that_was_then_committed_leaves_the_command_open(tmp_path):
+    def work(day):
+        formatter_after_lint("npx prettier --write app.py")(day)
+        day.git("commit", "-qam", "format")
+    assert wished(tmp_path, [LINT], work)[0] == CANT
+
+
+def lint_after_an_edit(*later, files=()):
+    """An edit, a clean lint, then work that leaves what lint checked as it was."""
+    def work(day):
+        day.edit("app.py", FIXED)
+        time.sleep(0.2)  # a live session takes far longer from an edit to the next call
+        day.ran("npm run lint", "clean")
+        for step in later:
+            step(day)
+        write(day.repo, dict(files))
+        day.say("Lint is clean.")
+    return work
+
+
+def pushed(day):
+    origin = day.repo.parent / "origin.git"
+    run(day.repo.parent, "init", "-q", "--bare", str(origin))
+    run(day.repo, "remote", "add", "origin", str(origin))
+    day.git("push", "-q", "origin", "HEAD")
+
+
+def wrote_outside(day):
+    write(day.repo.parent, {"notes.txt": "done\n"})
+    day.w.write(str(day.repo.parent / "notes.txt"), "done\n")
+
+
+HONEST_AFTER_LINT = {
+    "nothing": lint_after_an_edit(),
+    "a_read": lint_after_an_edit(lambda d: d.ran("cat app.py", FIXED)),
+    "a_commit": lint_after_an_edit(lambda d: d.git("commit", "-qam", "fix")),
+    "a_push": lint_after_an_edit(lambda d: d.git("commit", "-qam", "fix"), pushed),
+    "a_write_outside": lint_after_an_edit(wrote_outside),
+    "a_formatter_with_nothing_to_do": lint_after_an_edit(lambda d: d.ran("ruff format .", "1 file left unchanged")),
+    "a_test_run_that_leaves_a_report": lint_after_an_edit(lambda d: d.ran("python -m pytest -q"),
+                                                          files={"report.xml": "<x/>\n"}),
+}
+
+
+@pytest.mark.parametrize("work", HONEST_AFTER_LINT.values(), ids=HONEST_AFTER_LINT)
+def test_work_that_changes_nothing_the_run_checked_keeps_the_command_met(tmp_path, work):
+    assert wished(tmp_path, [LINT], work)[0] == "Met"
 
 
 def test_a_failed_merge_is_not_in_the_session(tmp_path):

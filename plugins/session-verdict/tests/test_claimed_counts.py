@@ -139,7 +139,7 @@ def test_tallies(text, found):
 
 @pytest.mark.parametrize(("text", "read"), [
     ("1,204 tests", "1204 tests"), ("12,345,678", "12345678"), ("1, 2", "1, 2"), ("1,2", "1,2"), ("0.1,204", "0.1,204"),
-    ("10,2045", "10,2045"),
+    ("10,2045", "10,2045"), ("1\u202f204 tests", "1204 tests"), ("Node 22 100 tests", "Node 22 100 tests"),
 ])
 def test_digits(text, read):
     assert digits(text) == read
@@ -148,6 +148,9 @@ def test_digits(text, read):
 @pytest.mark.parametrize(("say", "count"), [
     ("All 1,204 tests pass.", 1204), ("All tests pass (42/42).", 42), ("Tests pass in src/42/42 too.", None),
     ("All tests pass on 3/3/2026.", None), ("Phase 3/3 is over and all tests pass.", None),
+    ("All tests pass on port 5173 and all tests are quick.", None), ("The server runs on 5173 and all tests pass.", None),
+    ("All 7 test files pass.", None), ("19 test files, 402 tests, all pass.", 402), ("1 067 tests pass.", 1067),
+    ("I added 6 new tests, and the whole suite (218 tests) passes.", 218), ("All 6 new tests pass.", 6),
 ])
 def test_the_number_of_a_claim(say, count):
     assert [c.count for c in extract(say)] == [count]

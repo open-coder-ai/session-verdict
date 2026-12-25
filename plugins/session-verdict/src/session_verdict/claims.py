@@ -38,6 +38,7 @@ _CLAUSE_BREAK = _compile(_DATA["clause_break"])
 _LIST_MARKER = re.compile(_DATA["list_marker"])
 _METHOD_TALK = _compile(_DATA["method_talk"])
 _PATH_WORD = _compile(_DATA["path_word"])
+_COUNT_PART = _compile(_DATA["count_part"])
 _ABILITY = _compile(_DATA["ability"])
 _HAPPENED = _compile(_DATA["happened"])
 _OTHER_FAILURE = _compile(_DATA["other_failure"])
@@ -551,7 +552,9 @@ def _clause_claim(clause: str, sentence: str, subjects: list, carried: str | Non
         # a review's or CI's claim has no test count: "all 11 requirements" and "49 unit tests" belong to other claims
         return ClaimDraft(sentence, topic, "all", None)
     clause = digits(clause)
-    count_all = next((m for _, rx in _TABLES["count_all"] if (m := rx.search(clause))), None)
+    named = [m for _, rx in _TABLES["count_all"] for m in rx.finditer(clause)]
+    # "6 new tests, and the whole suite (218 tests)": the number of the new ones only when no other is given
+    count_all = next((m for m in named if not _COUNT_PART.search(m.group())), named[0] if named else None)
     fallback = _number(count_all.group("count")) if count_all else None
     for _, rx in _TABLES["subset"]:
         match = rx.search(clause)

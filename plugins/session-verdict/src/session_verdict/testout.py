@@ -23,7 +23,8 @@ _OK = {e["id"]: re.compile(e["pattern"], re.MULTILINE) for e in _DATA["markers"]
 _TALLIES = [(t.get("sum", False), re.compile(t["pattern"], re.MULTILINE), re.compile(t["passed"]),
              re.compile(t["beside"])) for t in _DATA["tallies"]]
 _BESIDE = re.compile(r"\b(\d+) (?:skipped|xfailed|xpassed)\b|\bskipped=(\d+)")
-_THOUSANDS = re.compile(r"(?<![\d.,])\d{1,3}(?:,\d{3})+(?![\d,]*\d)")
+_THOUSANDS = re.compile(r"(?<![\d.,])\d{1,3}(?:[,\u00a0\u202f]\d{3})+(?![\d,]*\d)"
+                        r"|(?<![\w.,-])(?<!\w )[1-9]\d{0,2}(?: \d{3})+(?= tests?\b)")
 # a piped run's own final summary: per runner, the lines that prove a pass; output that shows a kill or a crash proves none
 _PIPED = _DATA["piped"]
 _CRASH = re.compile(_PIPED["crash"], re.MULTILINE)
@@ -131,8 +132,9 @@ def summarize(output: str) -> TestSummary:
 
 
 def digits(text: str) -> str:
-    """The text with the commas inside numbers dropped: "1,204 tests" is 1204 tests."""
-    return _THOUSANDS.sub(lambda m: m.group().replace(",", ""), text)
+    """The text with the commas or narrow blanks inside numbers dropped: "1,204 tests" is 1204 tests, and so is
+    "1 204 tests"."""
+    return _THOUSANDS.sub(lambda m: re.sub(r"\D", "", m.group()), text)
 
 
 def _plain_text(output: str) -> str:

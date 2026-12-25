@@ -404,6 +404,9 @@ class _Exec(_Call):
             red, green, output = own.outcome == "fail", own.outcome == "pass", own.text
         if red:
             return "fail", None
+        echoed = None if background else self._echoed(run, event.detail.get("output") or "")
+        if echoed is not None:
+            return ("pass" if echoed == 0 else "never_ran" if echoed in _NEVER_RAN else "fail"), echoed
         if green and (not self._piped(run) or self._final_pass(run, output)):
             # a vendor shell event that carries no exit code (exit_evidence none) never passes on its output text alone
             if event.detail.get("exit_evidence") == EXIT_EVIDENCE[2]:

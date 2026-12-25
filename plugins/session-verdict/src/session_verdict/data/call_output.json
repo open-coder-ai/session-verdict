@@ -112,5 +112,6 @@
     "programs": ["make", "gmake"],
     "bad": "^g?make(?:\\[\\d+\\])?: \\*\\*\\* \\[(?:[^\\]\\n]*:\\d+: )?(?P<goal>[^\\]\\s]+)\\] Error \\d+"
   },
+  "compound": ["for", "while", "until", "select", "if", "case", "function", "{"],
   "loops": ["for", "while", "until", "select"]
 }

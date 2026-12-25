@@ -101,7 +101,40 @@ def _together(said: list[_Said], wanted: int) -> _Own:
     return _Own("pass" if sum(s.count for s in said) >= wanted and all(s.bad is False for s in said) else "", text)
 
 
+def _status_line(command: SimpleCommand) -> re.Pattern | None:
+    """The line an `echo` with one `$?` prints, its number captured; None for any other command or a text not plain."""
+    words = command.argv[1:] if command.argv[:1] == ("echo",) and not command.writes else ()
+    text = " ".join(words)
+    if text.count("$?") != 1 or "$" in text.replace("$?", "") or "\\" in text or "`" in text or text.startswith("-"):
+        return None
+    before, after = (re.escape(part) for part in text.split("$?"))
+    return re.compile(rf"^{before}(\d{{1,3}}){after}[ \t]*$", re.MULTILINE)
+
+
 class _Call:
+    def _echoed(self, run: _Run, output: str) -> int | None:
+        """The run's exit code when the next command of the call prints it (`ruff check .; echo "lint: $?"`). A 0 also
+        answers for what `&&` joins to the command before the echo; another code only for that command alone."""
+        commands: list[SimpleCommand] = self._commands(run.event)
+        last = run.index
+        while commands[last].connector == "&&":
+            last += 1
+        alone = last == run.index and (last == 0 or commands[last - 1].connector == ";")
+        chain = commands[run.index:last + 1]
+        if last + 1 >= len(commands) or commands[last].connector != ";" or any(c.argv[:1] == ("!",) for c in chain) \
+                or any(c.pipeline_length != 1 or c.background or c.groups != commands[last + 1].groups for c in chain) \
+                or any(c.argv[:1] and c.argv[0] in _DATA["compound"] for c in commands):
+            return None
+        line = _status_line(commands[last + 1])
+        if line is None:
+            return None
+        same = [k for k, c in enumerate(commands) if (p := _status_line(c)) is not None and p.pattern == line.pattern]
+        shown = line.findall(_COLOUR.sub("", output).replace("\r\n", "\n"))
+        if len(shown) != len(same):
+            return None  # a line is missing, or somebody else printed one like it
+        code = int(shown[same.index(last + 1)])
+        return code if code == 0 or alone else None
+
     def _checkers(self, event: Event) -> list[tuple[int, tuple[str, ...], str]]:
         """(index, words, topic) of every known checker of the call."""
         found = []

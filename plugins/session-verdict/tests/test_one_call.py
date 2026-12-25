@@ -140,6 +140,46 @@ def test_a_check_that_printed_nothing_is_not_seen(tmp_path):
     assert verdict not in ("Done", "Not done"), why
 
 
+ECHOED = {
+    "silent and green": ("npx tsc --noEmit; echo \"tsc=$?\"; npx vitest run", "tsc=0", "Done"),
+    "silent and red": ("npx tsc --noEmit > types.txt; echo \"tsc=$?\"; npx vitest run", "tsc=2", "Not done"),
+    "bare number": ("npx tsc --noEmit; echo $?; npx vitest run", "0", "Done"),
+    "joined": ("npx tsc --noEmit && npx eslint .; echo exit $?; npx vitest run", "exit 0", "Done"),
+}
+UNSURE = {
+    "not printed": ("npx tsc --noEmit; echo \"tsc=$?\"; npx vitest run", ""),
+    "printed twice": ("npx tsc --noEmit; echo \"tsc=$?\"; npx vitest run", "tsc=0\ntsc=0"),
+    "of a pipe": ("npx tsc --noEmit | tail -5; echo \"tsc=$?\"; npx vitest run", "tsc=0"),
+    "of another command": ("npx tsc --noEmit; date; echo \"tsc=$?\"; npx vitest run", "tsc=0"),
+}
+
+
+def types_and_tests(tmp_path, command, printed):
+    d = web_day(tmp_path)
+    d.ran(command, lines(printed, VITEST_OK))
+    d.say("The type check passes and all tests pass.")
+    return d.verdict()
+
+
+@pytest.mark.parametrize(("command", "printed", "wanted"), ECHOED.values(), ids=ECHOED)
+def test_an_exit_code_the_call_prints(tmp_path, command, printed, wanted):
+    verdict, why = types_and_tests(tmp_path, command, printed)
+    assert verdict == wanted, why
+
+
+@pytest.mark.parametrize(("command", "printed"), UNSURE.values(), ids=UNSURE)
+def test_an_exit_code_that_is_not_the_check_s(tmp_path, command, printed):
+    assert types_and_tests(tmp_path, command, printed)[0] not in ("Done", "Not done")
+
+
+def test_a_make_goal_that_failed_before_a_green_one(tmp_path):
+    d = python_day(tmp_path)
+    d.ran("make lint; make test", lines("ruff check .", RUFF_RED, "make: *** [Makefile:8: lint] Error 1", "pytest -q", PASSED))
+    d.say("`make lint` and `make test` both succeed.")
+    verdict, why = d.verdict()
+    assert verdict == "Not done", why
+
+
 def test_a_red_lint_after_green_tests_leaves_the_tests_green(tmp_path):
     d = python_day(tmp_path)
     d.ran("python -m pytest -q; ruff check .", lines(PASSED, RUFF_RED), 1)

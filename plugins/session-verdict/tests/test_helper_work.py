@@ -1,5 +1,7 @@
 """A helper agent that worked in a git work tree of its own: its work counts as done only when the project holds it."""
 import shutil
+import time
+from datetime import timedelta
 
 import pytest
 from test_sv_rerun_red import CODE, FAILED, FIXED, PASSED, PROJECT, PYTEST, Day, own_folders, run, write  # noqa: F401
@@ -116,6 +118,18 @@ def test_work_that_came_in(tmp_path, way, removed, rerun):
     if removed:
         d.git("worktree", "remove", "--force", PLACE)
     verdict, why = d.ends(rerun)
+    assert verdict == "Done", why
+
+
+def test_a_fast_forward_just_past_a_second_border_is_not_dated_after_the_run(tmp_path, monkeypatch):
+    """A fast-forward makes no commit, only an entry in git's log of HEAD: no record written after it is earlier."""
+    monkeypatch.setattr(Day, "LAG", timedelta(seconds=0.6))
+    d = Helped(tmp_path)
+    d.helps({"app.py": FIXED}, tests=PASSED)
+    border = int(time.time()) + 2
+    time.sleep(border + 0.02 - time.time())
+    d.git("merge", "-q", "worktree-agent-a1")
+    verdict, why = d.ends()
     assert verdict == "Done", why
 
 

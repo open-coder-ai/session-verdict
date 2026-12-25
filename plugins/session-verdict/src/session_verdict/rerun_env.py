@@ -51,8 +51,10 @@ def missing_env_files(top: Path) -> tuple[str, ...]:
 
 # a pytest error line that says a file or module is not there
 _E_LINE = re.compile(r"^E +(\S.*)$", re.MULTILINE)
-# the last line of a bare traceback, which a pytest that crashed while reporting the error prints in its place
-_CRASH_LINE = re.compile(r"^((?:ModuleNotFoundError|FileNotFoundError): .*)\s*\Z", re.MULTILINE)
+# the last line of a bare traceback, which a pytest that crashed while reporting the error prints in its place; its
+# summary stands before or after it
+_CRASH_LINE = re.compile(r"^((?:ModuleNotFoundError|FileNotFoundError): [^\n]*)"
+                         r"(?:\n[ \t\r]*(?:=* ?no tests ran in [^\n]*)?)*\Z", re.MULTILINE)
 _GONE = re.compile(r"ModuleNotFoundError: No module named '([A-Za-z_][\w.]*)'$"
                    r"|FileNotFoundError: \[Errno 2\] No such file or directory: '([^'\n]+)'$")
 

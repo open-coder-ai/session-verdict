@@ -55,11 +55,14 @@ class Day:
 
         It is never ahead of the clock: several records in a row would run ahead by their 3 ms steps, and git, which
         dates its reflog by a coarser clock, could put a later step into an earlier second than the record. So it lags,
-        but never to before the second a commit already made carries: a record written after a commit is not earlier
-        than it, and the 50 ms alone put the last test run before a commit made just past a second's border. A time set
-        far ahead on purpose (a call whose git steps are dated after it) is neither followed nor waited for."""
+        but never to before the second a commit already made or HEAD's last move carries: a record written after a step
+        is not earlier than it, and the 50 ms alone put the last test run before a commit made just past a second's
+        border. A time set far ahead on purpose (a call whose git steps are dated after it) is neither followed nor waited for."""
         now = datetime.now(timezone.utc)
-        dated = max((int(t) for t in run(self.repo, "log", "--all", "--format=%ct").split()), default=0)
+        moved = self.repo / ".git" / "logs" / "HEAD"  # a fast-forward makes no commit, only an entry here
+        moves = moved.read_text(encoding="utf-8").splitlines()[-1:] if moved.is_file() else []
+        dated = max((int(t) for t in (*run(self.repo, "log", "--all", "--format=%ct").split(),
+                                      *(m.partition("\t")[0].split()[-2] for m in moves))), default=0)
         behind = now - self.LAG
         if dated <= now.timestamp():
             behind = max(behind, datetime.fromtimestamp(dated, timezone.utc))

@@ -5,7 +5,7 @@ import sys
 
 import pytest
 from gitfix import make_repo
-from test_sv_rerun_red import PYTEST, TEST, Day, own_folders, write  # noqa: F401
+from test_sv_rerun_red import PYTEST, TEST, Day, own_folders, run, write  # noqa: F401
 
 from session_verdict import rerun, rerun_env
 
@@ -28,11 +28,18 @@ def made(tmp_path, code, ignored, made_file, test=TEST):
     return d.verdict(rerun=True)
 
 
+def clean_copy(tmp_path):
+    """What pytest prints in a clean copy of the day's project, to say what a new run saw."""
+    run(tmp_path, "clone", "-q", str(tmp_path / "repo"), str(tmp_path / "copy"))
+    done = subprocess.run([sys.executable, "-m", "pytest", "-q"], check=False, cwd=tmp_path / "copy", capture_output=True, text=True)
+    return f"exit {done.returncode}\nstdout: {done.stdout[-1500:]}\nstderr: {done.stderr[-3000:]}"
+
+
 @pytest.mark.parametrize(("code", "name", "text"), [(VERSION, "app/_version.py", "v = '1.2'\n"),
                                                     (DATA, "gen.json", '{"n": 2}')], ids=["module", "data"])
 def test_only_the_generated_file_is_missing(tmp_path, code, name, text):
     verdict, why = made(tmp_path, code, f"{name}\n", {name: text})
-    assert verdict in ("Can't tell", "Partly done"), f"{verdict}: {why}"
+    assert verdict in ("Can't tell", "Partly done"), f"{verdict}: {why}\n{clean_copy(tmp_path)}"
 
 
 def test_an_assertion_beside_the_missing_file_is_still_a_failure(tmp_path):
@@ -80,3 +87,5 @@ def test_a_crash_on_a_generated_file_names_it(tmp_path):
     (tree / "app").mkdir(parents=True)
     assert "`app/_version.py`" in (rerun_env.missing_made_file(top, tree, CRASH.format("app._version"), None) or "")
     assert rerun_env.missing_made_file(top, tree, CRASH.format("app.helpers"), None) is None
+    summary, crash = CRASH.format("app._version").strip().split("\n", 1)
+    assert "`app/_version.py`" in (rerun_env.missing_made_file(top, tree, f"{crash}\n\n{summary}\n", None) or "")

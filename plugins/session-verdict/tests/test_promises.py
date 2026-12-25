@@ -101,3 +101,22 @@ def test_a_command_from_the_transcript_is_never_run(tmp_path, monkeypatch):
     assert _check(repo, base) == 0
     assert _check(repo, base, "--rerun") == 0
     assert not marker.exists()
+
+
+def test_a_default_check_runs_nothing_of_the_repo(tmp_path, monkeypatch):
+    """"By default it runs none of your code": the repo's own test command runs with --rerun and not without."""
+    _isolate(tmp_path, monkeypatch)
+    repo = tmp_path / "repo"
+    marker = tmp_path / "the-repo-command-ran"
+    command = [sys.executable, "-c", f"open({str(marker)!r}, 'w'); print({PASS!r})"]
+    setting = {"schema": 1, "setup": [command], "commands": {"test": command}}
+    make_repo(repo, {"app.py": "x = 1\n", ".session-verdict.json": json.dumps(setting)}, when=WHEN)
+    session = SessionWriter(tmp_path / "config", str(repo), SID)
+    session.human("fix the app")
+    session.bash("python3 -m pytest -q", PASS)
+    session.say("All 3 tests pass.")
+    session.finish()
+    assert _check(repo, sha(repo)) == 0
+    assert not marker.exists()
+    assert _check(repo, sha(repo), "--rerun") == 0
+    assert marker.exists()

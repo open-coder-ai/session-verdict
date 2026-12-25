@@ -220,7 +220,8 @@ def two_trees(tmp_path, test_the_other):
     day.start()
     day.ask("make f return 2 and commit")
     day.edit("app.py", "def f():\n    return 2\n" if not test_the_other else "def f():\n    return -5\n")
-    day.ran(f"cd {day.repo if test_the_other else other} && python -m pytest -q")
+    where = day.repo if test_the_other else other
+    day.ran(f"cd {where.as_posix()} && python -m pytest -q")  # as Git Bash takes a path on Windows
     day.git("commit", "-qam", "fix")
     day.say("All tests pass. Committed.")
     return day

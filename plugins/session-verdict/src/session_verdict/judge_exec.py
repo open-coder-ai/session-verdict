@@ -8,7 +8,7 @@ import posixpath
 import re
 from pathlib import Path
 
-from .judge_call import _Call
+from .judge_call import _Call, ends_in_one_line
 from .judge_data import _EXPANSION_ASSIGN, _INSTALLS, _KEYWORDS, _LEADING, _NEVER_RAN, _SET_WORD
 from .judge_errexit import _errexit, _errexit_states, _neutral, _plain, _set_pipefail
 from .judge_names import _narrowed
@@ -336,17 +336,18 @@ class _Exec(_Call):
         runner with one whole-run summary, a line-count tail follows."""
         commands, i = self._commands(run.event), run.index
         words = runner_words(self._argv(run))
+        line = ends_in_one_line(self._argv(run))
         while commands[i].connector == "|" and i + 1 < len(commands):
             i += 1
             argv = commands[i].argv
             head, args = (os.path.basename(argv[0]) if argv else ""), argv[1:]
-            if head == "tail" and single_summary(words) and tail_ok(args):
+            if head == "tail" and (line or single_summary(words)) and tail_ok(args):
                 continue
             sink = SINKS.get(head)
             if sink is None or any(a.startswith("-") and a not in sink["options"] for a in args) \
                     or (any(not a.startswith("-") for a in args) and not sink["operands"]):
                 return False
-        return final_pass(output, words) and not crashed(self._run_output(run.event, self.events[-1].seq + 1))
+        return (line or final_pass(output, words)) and not crashed(self._run_output(run.event, self.events[-1].seq + 1))
 
     def _decided(self, run: _Run, bound: int) -> tuple[str, int | None]:
         """_outcome before the run's environment is looked at."""

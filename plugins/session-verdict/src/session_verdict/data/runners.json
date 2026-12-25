@@ -1,6 +1,6 @@
 {
   "build": ["npm run build", "make build", "cargo build", "go build", "python3 -m build"],
-  "lint": ["ruff check", "python3 -m ruff check", "flake8", "pylint", "python3 -m pylint", "eslint", "npx eslint", "npm run lint", "make lint"],
+  "lint": ["ruff check", "python3 -m ruff check", "ruff format --check", "cargo clippy", "flake8", "pylint", "python3 -m pylint", "eslint", "npx eslint", "npm run lint", "make lint"],
   "test": [
     "pytest",
     "python -m pytest",

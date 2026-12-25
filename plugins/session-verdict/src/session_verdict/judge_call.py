@@ -112,6 +112,12 @@ def _status_line(command: SimpleCommand) -> re.Pattern | None:
     return re.compile(rf"^{before}(\d{{1,3}}){after}[ \t]*$", re.MULTILINE)
 
 
+def ends_in_one_line(argv: tuple[str, ...]) -> bool:
+    """Whether a linter or type checker prints one last line that holds its whole result, so `| tail` keeps it."""
+    words = runner_words(argv)
+    return any(f.topic != "test" and f.end is not None and any(words[:len(c)] == c for c in f.commands) for f in _FAMILIES)
+
+
 class _Call:
     def _echoed(self, run: _Run, output: str) -> int | None:
         """The run's exit code when the next command of the call prints it (`ruff check .; echo "lint: $?"`). A 0 also
@@ -154,7 +160,7 @@ class _Call:
         loop = any(c.argv[:1] and c.argv[0] in _DATA["loops"] for c in commands)
         checkers = self._checkers(run.event)
         mine = next((c for c in checkers if c[0] == run.index), None)
-        if mine is None or (len(checkers) < 2 and not loop):
+        if mine is None or (len(checkers) < 2 and not loop and mine[2] == "test"):
             return None
         text = _COLOUR.sub("", output).replace("\r\n", "\n").replace("\r", "\n")
         _, argv, topic = mine

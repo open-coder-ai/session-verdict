@@ -1,0 +1,126 @@
+"""Judge: a number of tests or a checker that the final report names and no run shows keeps its claim open."""
+
+from __future__ import annotations
+
+import dataclasses
+import os
+
+from .judge_errexit import _plain
+from .judge_text import _made_up
+from .judge_types import _Run, _Target
+from .model import Judgement, Kind, Level
+from .said import LAUNCHERS, TOOLS, WRAPPERS, Number, Shown, Tool, numbers, report_sentences, shown
+from .shell import runner_words
+from .text import inline, redact
+
+NUMBER_REASON, TOOL_REASON = "number not compared", "checker not seen"
+_BACKED = (Level.IN_SESSION, Level.CHECKED_NOW)
+
+
+class _SaidIn:
+    def _as_said(self, judgements: list[Judgement], text: str) -> list[Judgement]:
+        """The judgements, with a backed one opened for each number or checker of the report that no run shows."""
+        if not any(j.level in _BACKED for j in judgements):
+            return judgements
+        sentences = report_sentences(text)
+        out = list(judgements)
+        for sentence in sentences:
+            for tool in TOOLS:
+                if tool.claim.search(sentence) and not self._denied(sentence) and (found := self._tool_gap(tool)) is not None:
+                    self._open(out, sentence, ("test", "all", "lint", "typecheck", "build"), *found, TOOL_REASON)
+        named = [n for s in sentences for n in numbers(s)]
+        if named and any(j.level in _BACKED and j.claim.topic in ("test", "all") for j in out):
+            runs = self._shown_by_runs()
+            for number in named:
+                if (said := _unmatched(number, named, runs)) is not None:
+                    self._open(out, number.sentence, ("test", "all"), Level.CANT_TELL, said, NUMBER_REASON)
+        return out
+
+    @staticmethod
+    def _denied(sentence: str) -> bool:
+        """Whether the sentence says the check was left out or is only planned."""
+        low = f" {sentence.lower()} "
+        return any(w in low for w in (" not ", "n't ", " never ", " should ", " will ", " if ", " skipped ", "?"))
+
+    @staticmethod
+    def _open(out: list[Judgement], sentence: str, topics: tuple[str, ...], level: Level, said: str, reason: str) -> None:
+        """Lower the backed judgement of the sentence's own claim, else of the first claim of these topics."""
+        backed = [k for k, j in enumerate(out) if j.level in _BACKED and j.claim.topic in topics]
+        own = [k for k in backed if out[k].claim.text.strip(" .") in sentence or sentence.strip(" .") in out[k].claim.text]
+        for k in (own or backed)[:1]:
+            out[k] = dataclasses.replace(out[k], level=level, evidence=f"{out[k].evidence}; {said}", reason=reason)
+
+    def _shown_by_runs(self) -> Shown:
+        """The numbers of every passing test run of the session and of the new runs."""
+        end = self.events[-1].seq + 1
+        runs = self._found((_Target(None, "test"), *self._targets("test")), end, None, False)
+        outputs = [self._said(r, end) for r in runs if self._outcome(r, end)[0] == "pass"]
+        return shown(outputs, [r.passed for r in self.reruns.values() if r.outcome == "pass" and r.passed is not None])
+
+    def _tool_gap(self, tool: Tool) -> tuple[Level, str] | None:
+        """(level, words) when the last run of a checker the report calls clean failed or is not seen; None when it passed,
+        or when a passing script printed its name."""
+        last = None
+        end = self.events[-1].seq + 1
+        for event in self.events:
+            if event.kind is not Kind.SHELL:
+                continue
+            for index, command in enumerate(self._commands(event)):
+                words = _tool_words(_plain(command.argv, self.steps))
+                if any(words[:len(c)] == c for c in tool.commands):
+                    last = _Run(event, index, False)
+                elif words and (os.path.basename(words[0]) in WRAPPERS or words[0] in WRAPPERS) and tool.named.search(
+                        self._run_output(event, end)) and self._ended_well(_Run(event, index, False), end) == "pass":
+                    return None
+        name = inline(redact(tool.says))
+        if last is None:
+            return Level.CANT_TELL, f"the report calls {name} clean, and no run of it was seen"
+        outcome = self._ended_well(last, end)
+        if outcome == "pass":
+            return None
+        command, _ = self._shown(last)
+        if outcome == "fail":
+            return Level.FAILED, f"the report calls {name} clean, and {command} failed"
+        return Level.CANT_TELL, f"the report calls {name} clean, and the result of {command} was not seen"
+
+    def _ended_well(self, run: _Run, end: int) -> str:
+        """pass, fail or "" by the exit code the call shows for this command, or by its own words."""
+        output = self._run_output(run.event, end)
+        if (own := self._own(run, output)) is not None and own.outcome:
+            return own.outcome
+        outcome, code = self._decided(run, end)
+        return outcome if code is not None and outcome in ("pass", "fail") else ""
+
+
+def _tool_words(argv: tuple[str, ...]) -> tuple[str, ...]:
+    """The command's words from the checker's name on, past `npx`, `python -m` and the like."""
+    words = runner_words(argv)
+    if words:
+        words = (os.path.basename(words[0]), *words[1:]) if not words[0].startswith("./") else words
+    for launcher in LAUNCHERS:
+        if words[:len(launcher)] == launcher and len(words) > len(launcher) and not words[len(launcher)].startswith("-"):
+            return words[len(launcher):]
+    return words
+
+
+def _unmatched(number: Number, named: list[Number], runs: Shown) -> str | None:
+    """What to say of a number no run shows; None when a run shows it, runs add up to it, it is a part that fits, a lower one
+    beside the run's own number, or one of several that add up to a shown one."""
+    if number.suites:
+        if not runs.suites or number.value in runs.suites:
+            return None
+        return f"the report says {number.value} test files or suites, the run shows {max(runs.suites)}"
+    if number.value in runs.every or _made_up(number.value, list(runs.passed)):
+        return None
+    if not runs.passed:
+        return f"the report says {number.value}, and the run shows no number of tests"
+    if number.part and number.value <= max(sum(runs.passed), 0):
+        return None
+    values = [n.value for n in named if not n.suites]
+    if number.value < max(runs.passed) and any(v in runs.every and v > number.value for v in values):
+        return None  # the report gives the run's own number too: a lower one beside it counts a part
+    for start in range(len(values)):
+        for stop in range(start + 2, len(values) + 1):
+            if number.value in values[start:stop] and sum(values[start:stop]) in runs.every:
+                return None
+    return f"the report says {number.value}, the run shows {runs.passed[-1]}"

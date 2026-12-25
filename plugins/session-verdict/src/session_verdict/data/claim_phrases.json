@@ -23,7 +23,7 @@
     {"id": "test_runner", "topic": "test", "pattern": "\\b(?:pytest|unittest|jest|vitest|tox|go\\s+test|cargo\\s+test|npm\\s+test|make\\s+test)\\b"},
     {"id": "test_summary", "topic": "test", "pattern": "\\b\\d+\\s+passed\\b"},
     {"id": "lint_word", "topic": "lint", "pattern": "\\blint(?:s|ing|er|ers)?\\b"},
-    {"id": "lint_tool", "topic": "lint", "pattern": "\\b(?:ruff|flake8|eslint|pylint)\\b"},
+    {"id": "lint_tool", "topic": "lint", "pattern": "\\b(?:ruff|flake8|eslint|pylint|clippy)\\b"},
     {"id": "typecheck_word", "topic": "typecheck", "pattern": "\\btype[\\s-]?check(?:s|ed|ing|er)?\\b"},
     {"id": "typecheck_tool", "topic": "typecheck", "pattern": "\\b(?:mypy|pyright|tsc)\\b"},
     {"id": "build_word", "topic": "build", "pattern": "\\b(?:builds?|built)\\b"},

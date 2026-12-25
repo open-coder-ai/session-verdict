@@ -921,6 +921,14 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
   nextest and dotnet; "1,204 tests" and "(42/42)" are read. More than the run shows is Not done, unless passing runs of
   the session add up to it. Skipped and expected failures that make up the number are named and are no contradiction, and
   beside a passing run that prints no number (`go test`) a larger one cannot be told.
+- **A number of tests the report gives and no run shows is not compared, so its claim is Can't tell.** Both numbers stand
+  in the report ("the report says 139, the run shows 140"). It may be lower than the run's, or the run may print none.
+  Versions, lines, issues, times, percentages, dates and older counts are not read as tests (`data/said.json`). A part
+  ("6 new tests"), a lower number beside the run's own, and numbers that add up to it are left alone, so a wrong part
+  beside a right total is not seen.
+- **A checker the report calls clean is asked for its own run.** `ruff format --check` and `cargo clippy` count as
+  linters; for black, prettier, `go vet`, shellcheck and the like only an exit code the call shows, or a script that
+  passed and printed the name, answers. Never seen is Can't tell and names the checker; seen failing is Not done.
 - **Work a helper agent left in its own work tree is no Done.** The report names the place and the files. Work that was
   merged, squashed, cherry-picked or copied over, or a file the main agent then wrote itself, is held. New test, note
   and scratch files no commit there holds are no work. For a work tree that is gone, only one under `.claude/worktrees/`

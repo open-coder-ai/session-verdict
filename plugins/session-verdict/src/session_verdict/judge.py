@@ -117,6 +117,9 @@ from .judge_picks import (  # noqa: F401
     _selection,
     _selects,
 )
+from .judge_rerun import (  # noqa: F401
+    _Rerun,
+)
 from .judge_scope import (  # noqa: F401
     _FILE,
     _GLOB,

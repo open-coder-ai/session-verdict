@@ -21,6 +21,7 @@ from . import detect as detect_mod
 from .actions import same_file
 from .attribution import Attribution, attribute, known_runners
 from .claims import Claims, collect, in_session_cutoff
+from .commit_held import History
 from .commit_rows import confirm
 from .commit_rules import ordered_files
 from .export import MAX_ARTIFACT_BYTES, bounded_record, run_info_json
@@ -28,8 +29,10 @@ from .findings import (
     _work,
     branch_moved,
     changed_after_session,
+    covered_by_new_run,
     cwd_differs,
     global_ignore_gaps,
+    other_project_gaps,
     repo_mismatch,
     repo_view,
     submodule_work,
@@ -298,6 +301,8 @@ def _check_in(root_fd, target, session_id, repo, base, children, session_file, i
     judged = judge(timeline, claims, side.setting, side.reruns, view)
     # with no session no change has an agent record to be compared with, so none is attributed
     attribution = _attribution(side, timeline, judged) if has_events else Attribution((), (), None, ())
+    if has_events:
+        attribution = covered_by_new_run(side.top, attribution, judged, side.reruns)
     # only a top folder git named is compared: the folder given may be a subfolder of it
     differs = side.top_known and cwd_differs(timeline.cwd, side.top, timeline)
     extra = _extra_gaps(side, timeline, judged, differs, attribution) + _unread_gaps(claims)
@@ -829,6 +834,13 @@ def _nothing_changed(side: _Side, timeline: Timeline) -> bool:
     return _changes(side) == []
 
 
+def _trusted_start(base: BaseInfo) -> str | None:
+    """The starting commit when the agent could not have chosen it and nothing shows it moved, else None."""
+    if base.moved or base.unshown or not (base.independent or base.recorded):
+        return None
+    return base.commit
+
+
 def _extra_gaps(side: _Side, timeline: Timeline, judged: Judged, differs: bool,
                 attribution: Attribution) -> tuple[Gap, ...]:
     """The unsafe config, submodule work, a moved branch, wrappers not in the record, and global ignore files."""
@@ -852,10 +864,10 @@ def _extra_gaps(side: _Side, timeline: Timeline, judged: Judged, differs: bool,
     # a repo the session did not work in is not judged silently: the verdict is capped, with the reason
     if side.top_known and side.facts.is_repo:
         mismatch = repo_mismatch(timeline, side.top)
-        gaps += [mismatch] if mismatch is not None else []
+        gaps += [mismatch] if mismatch is not None else other_project_gaps(timeline, side.top)
     if _nothing_changed(side, timeline):
         gaps.append(no_change_gap())
-    gaps += wrapper_gaps(timeline, judged.judgements, side.top)
+    gaps += wrapper_gaps(timeline, judged.judgements, side.top, _trusted_start(side.base))
     gaps += unparsed_shell_gaps(timeline)
     gaps += unread_gaps(timeline)
     gaps += global_ignore_gaps(timeline, global_ignore())
@@ -955,7 +967,8 @@ def _outcome(side: _Side, timeline: Timeline, claims: Claims, judged: Judged, at
     asks = _asks(side, out, timeline, ledger) if session_id != NO_SESSION else None
     commit_times, unchanged = _since_base(side, timeline, ledger)
     cap = _cap_reason(side)  # also reads which old tests changed
-    decision = decide(commit_times=commit_times, unchanged_files=unchanged, commit_missing=commit_missing, repo_named=repo_named,
+    history = History(side.top, side.base.commit) if commit_times else None
+    decision = decide(history=history, commit_times=commit_times, unchanged_files=unchanged, commit_missing=commit_missing, repo_named=repo_named,
                       judged=judged, attribution=attribution, reruns=side.reruns, copy=side.copy, timeline=timeline,
                       base=side.base, setting=side.setting, setting_gap=side.setting_gap,
                       suggestion=suggest(timeline.events) if no_setting else None, facts=side.facts,

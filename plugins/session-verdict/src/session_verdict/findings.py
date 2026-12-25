@@ -1,18 +1,22 @@
 """What only the whole check can find: the repo view for the judge, a differing cwd, submodule work, wrappers."""
 from __future__ import annotations
 
+import dataclasses
+import fnmatch
 import json
 import os
 import re
+import tempfile
 from pathlib import Path
 
 from .added_tests import adds_test
-from .attribution import SESSION_END_GRACE, Attribution
+from .attribution import COVERED_CODE, SESSION_END_GRACE, Attribution, defines_check
 from .gitrepo import (
     GitError,
     GlobalIgnore,
     UnsafeRepoConfig,
     _expand_tilde,
+    changed_paths,
     commit_hunks,
     commit_time,
     commits_after,
@@ -22,15 +26,20 @@ from .gitrepo import (
     hunks_since,
     is_ignored,
     last_reflog_time,
+    merged_cleanly,
+    show_file,
+    uncommitted,
+    work_held,
 )
 from .judge import RepoView
-from .model import Event, Gap, Judgement, Kind, Status, Timeline
+from .model import Capture, Event, Gap, Judgement, Kind, Level, Status, Timeline
 from .records import read_repo_file
-from .shell import SimpleCommand, git_subcommand, inside, is_absolute, native_path, parse, runner_topic
+from .shell import SimpleCommand, git_subcommand, inside, is_absolute, native_path, parse, runner_topic, unwrapped
+from .shell_unwrap import TOO_BIG
 from .stale import git_place
-from .text import inline, untrusted
-from .verdict import lookup_failed_gap, repo_mismatch_gap, wrapper_gap
-from .wrappers import inner_steps
+from .text import inline, redact, untrusted
+from .verdict import lookup_failed_gap, other_project_gap, repo_mismatch_gap, wrapper_gap
+from .wrappers import PLAIN_TEST, inner_steps, plain_passes
 
 _GLOBAL_GIT = json.loads(Path(__file__).with_name("data").joinpath("global_git.json").read_text(encoding="utf-8"))
 
@@ -85,6 +94,109 @@ def _adds_test(top: Path, base: str | None) -> bool | None:
         return None
 
 
+def _work_held(top: Path, when: str, until: str | None) -> bool | None:
+    try:
+        return work_held(top, when, until)
+    except (GitError, OSError, ValueError):
+        return None
+
+
+def _newly_written(top: Path, commit: str, paths: list[str], unexplained) -> set[str]:
+    """The paths where the session's own commit writes what no record explains: it adds or removes a line of an
+    unexplained change there. A merge that only joins its parents writes nothing."""
+    touched = [p for p in paths if p in changed_paths(top, commit)]
+    if not touched:
+        return set()
+    joined = merged_cleanly(top, commit, touched)
+    if joined is not None:
+        return set(touched) - joined
+    hunks = commit_hunks(top, commit)
+    found = set()
+    for path in touched:
+        odd = [h for h in unexplained if h.path == path]
+        lines = {line for h in odd for line in (*h.added, *h.removed) if line.strip()}
+        written = {line for h in hunks if h.path == path for line in (*h.added, *h.removed)}
+        if lines & written or any(not h.added and not h.removed for h in odd):
+            found.add(path)
+    return found
+
+
+_UNTESTED = re.compile(r"(?:^|/)(?:ci|scripts|bin|hooks|deploy)/|"
+                       r"\.(?:sh|bash|zsh|ps1|bat|cmd|mk|ya?ml|toml|json|ini|cfg|gradle|tf)$")
+_BUILDS = frozenset({"Makefile", "Dockerfile", "Jenkinsfile", "Rakefile", "Procfile", "setup.py", "conftest.py",
+                     "build.rs", "CMakeLists.txt"})
+
+
+def covered_by_new_run(top: Path, attribution: Attribution, judged, reruns) -> Attribution:
+    """The attribution without the late changes the new run has tested, which are then named in a note.
+
+    Excused are a file the session itself wrote, and a file it never wrote that only someone else's commits changed (no
+    test, setting, workflow or build script). That takes a new run that passed and answers every claim, on a commit
+    that holds the work the session tested, and a late file that stands there as in the work tree. A commit the session
+    made after the last run has to be only work the record explains or that existed before it (a merge, a squash): what
+    it newly writes stays a doubt, as do a script the record does not show and a test or a runner setting that someone
+    else's commit changed."""
+    late = [p for p in attribution.after_last_check
+            if p not in attribution.after_session and p in attribution.recorded]
+    theirs = [p for p in attribution.after_last_check
+              if p not in attribution.after_session and p not in attribution.recorded and p in attribution.others_late]
+    try:
+        theirs = [p for p in theirs if _anothers(top, attribution, p)]
+    except (GitError, OSError, ValueError):
+        theirs = []
+    attribution = dataclasses.replace(attribution, anothers=tuple(theirs))
+    checked = judged.last_check_time
+    if not (late or theirs) or attribution.scripted or checked is None or judged.left_red or judged.left_behind \
+            or not reruns or any(r.outcome != "pass" for r in reruns) \
+            or any(j.level is not Level.CHECKED_NOW for j in judged.judgements):
+        return attribution
+    try:
+        if work_held(top, checked) is not True:
+            return attribution
+        dirty = {path for _, path in uncommitted(top)}
+        covered = [p for p in late if p not in dirty and not (p in attribution.others_late and defines_check(p))]
+        for commit in attribution.own_late:
+            covered = [p for p in covered if p not in _newly_written(top, commit, covered, attribution.unattributed)]
+        theirs = [p for p in theirs if p not in dirty and not _runs_untested(p)]
+    except (GitError, OSError, ValueError):
+        return attribution
+    if not (covered or theirs):
+        return attribution
+    notes = [Gap(COVERED_CODE, f"{said}: {_named(paths)}.", (), None) for said, paths in (
+        ("Changed after the session's last run; the new run covers it", covered),
+        (("Committed by someone else after the session's last run. The new run passed with these files, which the "
+          "session did not write"), theirs)) if paths]
+    return dataclasses.replace(attribution, gaps=(*attribution.gaps, *notes), after_last_check=tuple(
+        p for p in attribution.after_last_check if p not in covered and p not in theirs))
+
+
+def _named(paths: list[str]) -> str:
+    """Up to eight paths as code spans, and how many more."""
+    shown = ", ".join(f"`{inline(redact(p))}`" for p in sorted(paths)[:8])
+    return shown + (f" and {len(paths) - 8} more" if len(paths) > 8 else "")
+
+
+def _runs_untested(path: str) -> bool:
+    """Whether a file decides what a test run does, or may run where no test run reaches: a test, a runner setting, a
+    workflow, a build or install script, a hook or an agent setting."""
+    parts = path.split("/")
+    return defines_check(path) or bool(_UNTESTED.search(path)) or any(p.startswith(".") for p in parts) \
+        or parts[-1] in _BUILDS
+
+
+def _anothers(top: Path, attribution: Attribution, path: str) -> bool:
+    """Whether every commit since the start that changed path says someone else made it: neither its author nor its
+    committer is the address this repo commits with, or one of the session's own late commits carries."""
+    if attribution.renamed or attribution.start is None:
+        return False
+    mine = {git(top, "config", "--get", "user.email", check=False).strip().lower()}
+    for commit in attribution.own_late:
+        mine |= set(git(top, "show", "-s", "--no-show-signature", "--format=%ae%n%ce", commit, "--").lower().split())
+    theirs = git(top, "log", "--no-show-signature", "--format=%ae%n%ce", f"{attribution.start}..HEAD", "--",
+                 path).lower().split()
+    return "" not in mine and bool(theirs) and not mine & set(theirs)
+
+
 def repo_view(top: Path, unsafe: GitError | None, has_commits: bool = True, base: str | None = None) -> RepoView:
     """The repo as the judge sees it; unsafe or failed git: no git, every answer None; no commits: no tree. `base` is
     the commit the changed paths are counted from."""
@@ -95,7 +207,7 @@ def repo_view(top: Path, unsafe: GitError | None, has_commits: bool = True, base
     return RepoView(str(top), lambda rel: is_ignored(top, rel), lambda when: head_tree_at(top, when),
                     changed=_changed_since(top, base), test_files=lambda: _test_files(top, base),
                     defined_before=lambda name: _defined_before(top, base, name),
-                    adds_test=lambda: _adds_test(top, base))
+                    adds_test=lambda: _adds_test(top, base), holds_work=lambda when, until=None: _work_held(top, when, until))
 
 
 def _inside(path: str, root: str) -> bool:
@@ -259,7 +371,8 @@ def submodule_work(timeline: Timeline, top: Path, links: tuple[str, ...]) -> tup
     return tuple(link for link in links if link in found)
 
 
-def wrapper_gaps(timeline: Timeline, judgements: tuple[Judgement, ...], top: Path) -> list[Gap]:
+def wrapper_gaps(timeline: Timeline, judgements: tuple[Judgement, ...], top: Path,
+                 base: str | None = None) -> list[Gap]:
     """One gap per recorded wrapper run whose inner steps, read one level down, are not in the record."""
     linked = {a for a, info in timeline.agents.items() if info.linked}
     shells = sorted((e for e in timeline.events if e.kind is Kind.SHELL and e.agent_id in linked), key=lambda e: e.seq)
@@ -270,6 +383,8 @@ def wrapper_gaps(timeline: Timeline, judgements: tuple[Judgement, ...], top: Pat
             backs.setdefault(judgement.evidence_seq, []).append(judgement.claim.id)
     root = os.path.realpath(top)
     gaps = []
+    as_started: bool | None = None  # asked of git only for a run that could be proven, and once
+    counts = {j.claim.id: j.claim.count for j in judgements}
     for event in shells:
         for command in _commands(event, timeline):
             where = _resolved(command.cwd, None)
@@ -279,21 +394,96 @@ def wrapper_gaps(timeline: Timeline, judgements: tuple[Judgement, ...], top: Pat
                 continue
             steps, source = found
             missing = tuple(s for s in steps if s and not any(r[:len(s)] == s for r in recorded))
+            if missing and source == "package.json" and os.path.realpath(where) == root \
+                    and event.detail.get("exit_code") == 0 and event.capture is not Capture.TRUNCATED:
+                # a plain test script whose own output shows the suite passing ran what it says: nothing is unseen
+                passed = plain_passes(top, event.detail.get("command") or "", event.detail.get("output") or "")
+                if passed is not None and all(counts[i] in (None, passed) for i in backs.get(event.seq, ())):
+                    if as_started is None:
+                        as_started = _scripts_as_started(timeline, shells, top, base)
+                    if as_started:
+                        continue
             if missing:
                 ids = tuple(dict.fromkeys(backs.get(event.seq, ())))
                 gaps.append(wrapper_gap(" ".join(command.argv), event.source.line, missing, source, ids))
     return gaps
 
 
+def _is_runner_setting(path: str) -> bool:
+    """Whether a file says what a package's test run runs."""
+    return any(fnmatch.fnmatchcase(os.path.basename(path), pattern) for pattern in PLAIN_TEST["settings"])
+
+
+def _scripts_as_started(timeline: Timeline, shells: list[Event], top: Path, base: str | None) -> bool:
+    """Whether the package files are what the trusted starting commit holds and the record shows no write to them."""
+    if base is None:
+        return False
+    try:
+        if any(_is_runner_setting(h.path) for h in hunks_since(top, base)) \
+                or any(show_file(top, base, name) != read_repo_file(top / name) for name in PLAIN_TEST["files"]):
+            return False
+    except (GitError, OSError, UnsafeRepoConfig):
+        return False
+    written = [w for e in timeline.events for w in _places(e, timeline) if e.kind is Kind.EDIT]
+    written += [w for e in shells for c in _commands(e, timeline) for w in c.writes]
+    if any(_is_runner_setting(w) or f"{os.sep}node_modules{os.sep}" in w for w in written):
+        return False
+    return not any(re.search(PLAIN_TEST["writers"], e.detail.get("command") or "") for e in shells)
+
+
+def _temp_roots() -> list[str]:
+    """The system's temporary folders: this process's, those the environment names, and each system's usual ones."""
+    named = [os.environ.get(name) for name in ("TMPDIR", "TEMP", "TMP")]
+    under = [os.path.join(base, "Temp") for name in ("LOCALAPPDATA", "SystemRoot") if (base := os.environ.get(name))]
+    usual = ["/tmp", "/var/tmp", "/var/folders"] if os.sep == "/" else []
+    return [tempfile.gettempdir(), *usual, *under, *(n for n in named if n)]
+
+
+def _temporary(path: str) -> bool:
+    """Whether a folder lies in a temporary folder, where a copy of a project is a throwaway."""
+    real = os.path.normcase(os.path.realpath(path)) + os.sep
+    return any(real.startswith(os.path.normcase(os.path.realpath(root)).rstrip(os.sep) + os.sep)
+               for root in _temp_roots())
+
+
+def other_project_gaps(timeline: Timeline, top: Path) -> list[Gap]:
+    """One line for each other git project the agents changed files in: this check did not look there."""
+    root = os.path.realpath(top)
+    linked = {a for a, info in timeline.agents.items() if info.linked}
+    found: dict[str, None] = {}
+    for event in sorted(timeline.events, key=lambda e: e.seq):
+        if event.agent_id not in linked:
+            continue
+        if event.kind is Kind.EDIT and event.status is not Status.FAILED:
+            written = [_resolved(event.detail.get("path"), timeline.cwd)]
+        elif event.kind is Kind.SHELL:
+            written = [_resolved(w, c.cwd) for c in _commands(event, timeline) for w in c.writes]
+        else:
+            continue
+        for path in written:
+            if path is None or _inside(path, root) or f"{os.sep}.claude{os.sep}" in path:
+                continue
+            project = next((str(p) for p in Path(path).parents if os.path.exists(p / ".git")), None)
+            if project is not None and project != root:
+                found[project] = None
+    return [other_project_gap(project, _temporary(project)) for project in found]
+
+
 def unparsed_shell_gaps(timeline: Timeline) -> list[Gap]:
-    """One gap for the shell commands too large to read; what they ran or wrote is unknown."""
-    lines = [e.source.line for e in sorted(timeline.events, key=lambda e: e.seq)
-             if e.kind is Kind.SHELL and "unread" not in e.detail and any(c.unparsed for c in _commands(e, timeline))]
-    if not lines:
+    """One gap for the shell commands that were not read, saying why; what they ran or wrote is unknown."""
+    events = [e for e in sorted(timeline.events, key=lambda e: e.seq)
+              if e.kind is Kind.SHELL and "unread" not in e.detail and any(c.unparsed for c in _commands(e, timeline))]
+    if not events:
         return []
+    large = {unwrapped(e.detail.get("command") or "", e.detail.get("cwd") or timeline.cwd)[0].unreadable == TOO_BIG
+             for e in events}
+    lines = [e.source.line for e in events]
     shown = ", ".join(str(n) for n in lines[:5]) + (", ..." if len(lines) > 5 else "")
-    return [Gap("shell_not_parsed", (f"{len(lines)} shell command(s) were too large to read (record line {shown}). What they "
-                                    "did is unknown."), ("every",), "read those commands yourself")]
+    odd = "had a quote or bracket that was not understood, so they were not read"
+    why = "were too large to read" if large == {True} else odd if large == {False} else \
+        f"were too large to read, or {odd}"
+    return [Gap("shell_not_parsed", (f"{len(lines)} shell command(s) {why} (record line {shown}). What they "
+                                     "did is unknown."), ("every",), "read those commands yourself")]
 
 
 def global_ignore_gaps(timeline: Timeline, ignore: GlobalIgnore) -> list[Gap]:

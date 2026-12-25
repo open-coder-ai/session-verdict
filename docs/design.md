@@ -183,7 +183,10 @@ chain that grows past it makes the folder unknown, as a `cd $VAR` does). A comma
 with no arguments and no known writes, and the report says "N shell command(s) were too large to read", a gap that
 affects every claim and caps the verdict at Can't tell. Before, `env env ...` at 160 KB, `cd a;` 40,000 times, 100,000
 pipes, one 15 MB word and `A=1 ` 80,000 times each took seconds to minutes, and the `cd` chain reached 2 GB. The
-launcher and assignment peel is now a single index walk, linear in the words. Changed 2026-12-07 (review, R8d, SV-16):
+launcher and assignment peel is now a single index walk, linear in the words. A command that is not read for another
+reason is not called too large: the page says that a quote or bracket in it was not understood. The end of a `$( )` is
+found as bash finds it (`shell_group.py`): a `)` in quotes, a comment, a here-document or a `case` arm closes nothing,
+and a command that counting every bracket showed is still listed. Changed 2026-12-07 (review, R8d, SV-16):
 the 50,000 cap was checked before the append and refused the 50,002nd command; the 50,001st is now the first refused. Measured on `parse()` alone, one run
 each, before (22dfe21) and after: `env ` x 40,000 5.66 s then 0.06 s; `cd a;` x 40,000 10.8 s and 2,001 MB then 0.47 s
 and 77 MB; 100,000 pipes 0.96 s then 0.59 s; one 15 MB word 4.86 s then under 0.01 s; `A=1 ` x 80,000 27.04 s then

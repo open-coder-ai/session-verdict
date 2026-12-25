@@ -1,6 +1,7 @@
 """Shell parser: the lexer."""
 
 from .shell_data import _LIMITS, _OPS
+from .shell_group import PLAIN_COUNT, group_end
 
 
 class _TooBig(ValueError):
@@ -11,17 +12,35 @@ class _NotRead(ValueError):
     """The text has a construct this reader cannot read as bash (its message says which); it is left unread."""
 
 
+def closing_tick(s, i):
+    """The index of the backtick closing the one at s[i], or -1; an escaped backtick closes nothing."""
+    j = s.find("`", i + 1)
+    while j > 0 and not PLAIN_COUNT.get():
+        k = j - 1
+        while s[k] == "\\":
+            k -= 1
+        if (j - 1 - k) % 2 == 0:
+            break
+        j = s.find("`", j + 1)
+    return j
+
+
 def _tick(s, i):
     """Return the index just past the backtick substitution whose opening backtick is at s[i]. An unclosed one, and
     one that opens on a line break (a PowerShell continuation, never a bash command), is not read."""
-    j = s.find("`", i + 1)
+    j = closing_tick(s, i)
     if j < 0 or s[i + 1 : i + 2] == "\n":
         raise _NotRead("a backtick that is unclosed or ends a line (PowerShell, not bash) is not read")
     return j + 1
 
 
 def _group(s, i):
-    """Return the index just past the bracketed group whose opener is at s[i]; unterminated runs to the end."""
+    """Return the index just past the bracketed group whose opener is at s[i]; unterminated runs to the end.
+
+    A bracket in quotes, in a comment, in a here-document or in a `case` pattern closes nothing (`group_end`); where
+    that scan is not sure, every bracket counts."""
+    if not PLAIN_COUNT.get() and (end := group_end(s, i)) is not None:
+        return end
     depth = 0
     while i < len(s):
         depth += {"(": 1, ")": -1}.get(s[i], 0)
@@ -125,9 +144,15 @@ def _ansi_c(s, i):
     return "".join(out), j + 1
 
 
+class _Word(str):
+    """A word, with the parts of it the shell expands where they stand: not those in single quotes or escaped."""
+
+    live: tuple[str, ...] = ()
+
+
 def _read_word(s, i):
     """Read one shell word at s[i]; return (text, dynamic, quoted, next index). Raises ValueError on a bad quote."""
-    out, dyn, quoted, n = [], False, False, len(s)
+    out, dyn, quoted, n, live = [], False, False, len(s), []
     while i < n:
         c = s[i]
         if c.isspace() or (c in _OPS and not (c in "<>" and s[i + 1 : i + 2] == "(" and not out)):
@@ -152,11 +177,13 @@ def _read_word(s, i):
                 elif s[i : i + 2] == "$(":
                     j = _group(s, i + 1)
                     out.append(s[i:j])
+                    live.append(s[i:j])
                     dyn, i = True, j
                 elif s[i] == "`":
-                    j = s.find("`", i + 1)
+                    j = closing_tick(s, i)
                     j = n if j < 0 else j + 1
                     out.append(s[i:j])
+                    live.append(s[i:j])
                     dyn, i = True, j
                 else:
                     dyn = dyn or s[i] == "$"
@@ -168,6 +195,7 @@ def _read_word(s, i):
         elif c in "$<>" and s[i + 1 : i + 2] == "(":
             j = _group(s, i + 1)
             out.append(s[i:j])
+            live.append(s[i:j])
             dyn, i = True, j
         elif c == "$" and s[i + 1 : i + 2] == "'":
             text, i = _ansi_c(s, i)
@@ -180,16 +208,20 @@ def _read_word(s, i):
         elif c == "$" and s[i + 1 : i + 2] == "{":
             j = _brace(s, i + 1)
             out.append(s[i:j])
+            live.append(s[i:j])
             dyn, i = True, j
         elif c == "`":
             j = _tick(s, i)
             out.append(s[i:j])
+            live.append(s[i:j])
             dyn, i = True, j
         else:
             dyn = dyn or c == "$"
             out.append(c)
             i += 1
-    return "".join(out), dyn, quoted, i
+    word = _Word("".join(out))
+    word.live = tuple(live)
+    return word, dyn, quoted, i
 
 
 # a word after which a command starts, so `((` opens an arithmetic command
@@ -229,6 +261,8 @@ def _lex(s):
                 text = "\n".join(lines)
                 # an unquoted delimiter lets the shell expand the body: such a text is not what the program reads
                 body.append(text if literal or not any(c in text for c in "$`\\") else None)
+                if not literal and ("$(" in text or "`" in text):
+                    body.append(text)  # its substitutions run
             heredocs = []
         elif c.isspace():
             i += 1

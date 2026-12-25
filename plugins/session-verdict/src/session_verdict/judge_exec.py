@@ -71,14 +71,14 @@ class _Exec:
         later pass; for a helper's report, that pass may follow the report), unless that would leave no run."""
         runs = self._found(targets, bound, agent, unlinked)
         if not any(r.elsewhere for r in runs):
-            return runs
+            return self._spelled(runs, bound)
         upto = self.events[-1].seq + 1 if agent is not None else bound
         passed = [(p.event.seq, p.index) for p in self._found(targets, upto, None, unlinked)
                   if not p.outside and not p.narrowed and self._outcome(p, upto)[0] == "pass"]
         latest = max(passed, default=None)
         kept = [r for r in runs if not r.elsewhere or latest is None
                 or (latest < (r.event.seq, r.index) and self._outcome(r, bound)[0] == "fail")]
-        return kept or runs
+        return self._spelled(kept or runs, bound)
 
     def _found(self, targets: tuple[_Target, ...], bound: int, agent: str | None, unlinked: bool) -> list[_Run]:
         """Every run of a target before bound, those aimed at another folder marked."""
@@ -458,6 +458,8 @@ class _Exec:
 
     def _argv(self, run: _Run) -> tuple[str, ...]:
         """The run's command as the tables read it."""
+        if run.whole:
+            return run.whole
         argv = self._commands(run.event)[run.index].argv
         return self._program_words(argv) if run.printed else _plain(argv, self.steps)
 

@@ -73,7 +73,8 @@ def commit_words(events: list[Event], words: list[Event], ban_seqs: list[int],
     """`words` are the principal's texts, `ban_seqs` the events of the commit rules that nothing lifted."""
     if ban_seqs:
         return CommitWords(max(ban_seqs), False, max(lowering) if lowering else None)
-    if not words or summarized(events) or any(e.detail.get("cut") for e in words):
+    if not words or words_lost(events) or any(e.detail.get("cut") for e in words) \
+            or summarized(events) and closing_speaks_of_git(events):
         return CommitWords()  # not all the person's words were read, so "nothing was said" is not known
     texts = [e.detail["text"] for e in words]
     texts += [name for e in events if e.actor is Actor.MAIN and isinstance(e.detail.get("text"), str)
@@ -98,18 +99,37 @@ def summarized(events: list[Event]) -> bool:
                and e.detail.get("subtype") in ("compact_boundary", "compact_summary") for e in events)
 
 
-def said_committed(events: list[Event]) -> bool:
-    """Whether the agent's closing message says it committed."""
+def words_lost(events: list[Event]) -> bool:
+    """Whether a summary left nothing typed before it, so what the person first asked is gone."""
+    if not summarized(events):
+        return False
+    first = min(e.seq for e in events if e.actor is Actor.MAIN and e.kind is Kind.MARKER
+                and e.detail.get("subtype") in ("compact_boundary", "compact_summary"))
+    return not any(e.actor is Actor.MAIN and e.kind is Kind.HUMAN and e.seq < first for e in events)
+
+
+def _closing(events: list[Event]):
+    """The sentences of the agent's closing message."""
     main = sorted((e for e in events if e.actor is Actor.MAIN and e.kind not in (Kind.MARKER, Kind.PROMPT,
                    Kind.INSTRUCTION, Kind.DERIVED)), key=lambda e: e.seq)
     for event in reversed(main):
         if event.kind is not Kind.TEXT:
             break
-        for sentence in re.split(r"(?<=[.!?;])\s+|\n", str(event.detail.get("text", "")).replace("\u2019", "'")):
-            m = _SAID.search(sentence.replace("*", "").replace("`", ""))
-            if m and not _UNSAID.search(sentence):
-                return True
+        yield from re.split(r"(?<=[.!?;])\s+|\n", str(event.detail.get("text", "")).replace("\u2019", "'"))
+
+
+def said_committed(events: list[Event]) -> bool:
+    """Whether the agent's closing message says it committed."""
+    for sentence in _closing(events):
+        m = _SAID.search(sentence.replace("*", "").replace("`", ""))
+        if m and not _UNSAID.search(sentence):
+            return True
     return False
+
+
+def closing_speaks_of_git(events: list[Event]) -> bool:
+    """Whether the closing message speaks of a commit, push or the like other than to say there is none."""
+    return any(_MENTION.search(s) and not _NEGATION.search(s) for s in _closing(events))
 
 
 # ------------------------------------------------------------------------------------------- commits in the session
@@ -124,13 +144,17 @@ def _epoch(stamp: str) -> float | None:
         return None
 
 
-def committed_after(events: list[Event], ban_seq: int, commit_times: tuple[int, ...]) -> bool:
-    """Whether a commit since the base is dated between the rule and the end of the session."""
+def committed_window(events: list[Event], ban_seq: int) -> tuple[float, float] | None:
+    """The times between the rule and the end of the session, or None when the record gives none."""
     said = next((_epoch(e.timestamp) for e in events if e.seq == ban_seq), None)
     ends = [t for e in events if (t := _epoch(e.timestamp)) is not None]
-    if said is None or not ends:
-        return False
-    return any(said <= t <= max(ends) + _SLACK for t in commit_times)
+    return None if said is None or not ends else (said, max(ends) + _SLACK)
+
+
+def committed_after(events: list[Event], ban_seq: int, commit_times: tuple[int, ...]) -> bool:
+    """Whether a commit since the base is dated between the rule and the end of the session."""
+    window = committed_window(events, ban_seq)
+    return window is not None and any(window[0] <= t <= window[1] for t in commit_times)
 
 
 # ------------------------------------------------------------------------------------------- files ordered written

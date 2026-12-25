@@ -19,5 +19,25 @@
   ],
   "recipe_prefix_chars": "@- \t",
   "max_file_bytes": 1048576,
-  "max_split_chars": 4096
+  "max_split_chars": 4096,
+  "plain_test": {
+    "note": "A package's test script that is one test runner over its whole suite, and the lines its own output ends a run with. Such a script ran what `npm test` says it ran when those lines show passes and no failure. `commands` are the calls that run it as written; `files` may not differ from the starting commit, nor be written in the session; a script of `hooks` beside it may print or change anything, so it keeps the line.",
+    "commands": ["npm test", "npm run test", "npm t"],
+    "files": ["package.json", ".npmrc"],
+    "settings": ["package.json", ".npmrc", ".yarnrc*", ".pnpmfile.cjs", "jest.config.*", "jest.setup.*", "vitest.config.*",
+                 "vitest.workspace.*", "vite.config.*", ".mocharc*", "mocha.opts", "babel.config.*", ".babelrc*",
+                 "tsconfig*.json"],
+    "hooks": ["pretest", "posttest"],
+    "writers": "\\bnpm\\s+(?:pkg|config|set)\\b|\\bnpm_config_",
+    "options": "(?:\\s+--(?:ci|silent|verbose|coverage|runInBand))*",
+    "runners": [
+      {"script": "node\\s+--test", "passed": "^(?:#|\u2139) pass ([0-9]+)$",
+       "failed": "^(?:#|\u2139) (?:fail|cancelled) [1-9]"},
+      {"script": "jest", "passed": "^Tests:\\s+(?:[0-9]+ (?:skipped|todo), )*([0-9]+) passed, [0-9]+ total",
+       "failed": "^\\s*(?:Tests|Test Suites):.*\\b[1-9][0-9]* failed\\b"},
+      {"script": "vitest\\s+run", "passed": "^\\s*Tests\\s+(?:[0-9]+ (?:skipped|todo) \\| )*([0-9]+) passed\\b(?! \\|)",
+       "failed": "^\\s*Tests\\s.*\\b[1-9][0-9]* failed\\b"},
+      {"script": "mocha", "passed": "^\\s*([0-9]+) passing\\b", "failed": "^\\s*[1-9][0-9]* failing\\b"}
+    ]
+  }
 }

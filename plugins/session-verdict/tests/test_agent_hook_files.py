@@ -190,6 +190,17 @@ def run_hook(tmp_path, repo, command, path, root_var="CLAUDE_PLUGIN_ROOT", paylo
                           env=env, cwd=cwd or repo, timeout=120, check=False)
 
 
+def recorded_repo(body: dict) -> dict:
+    """The record's first repository; a record without one fails with the record's `note`, which says why."""
+    assert body["repos"], f"the start record holds no repository; its note: {body.get('note')!r}"
+    return body["repos"][0]
+
+
+def test_a_record_with_no_repository_fails_with_its_note():
+    with pytest.raises(AssertionError, match="git did not finish in time"):
+        recorded_repo({"repos": [], "note": "git did not finish in time"})
+
+
 def planted_repo(tmp_path):
     """A repo whose node_modules/.bin holds a python3 that leaves MARK, and a PATH that lists that relative folder
     first, as the reviewer's repro did."""
@@ -213,7 +224,7 @@ def test_a_python3_planted_in_the_repo_never_runs_and_the_base_is_still_recorded
     assert (done.returncode, done.stdout) == (0, b"")
     assert not (tmp_path / "MARK").exists()
     body = json.loads((tmp_path / "state" / "session-verdict" / SID / "base.json").read_bytes())
-    assert body["repos"][0]["head"] == sha(repo)
+    assert recorded_repo(body)["head"] == sha(repo)
     assert body.get("agent") == AGENT[agent]  # None for Claude Code: its file is written as it always was
 
 
@@ -244,7 +255,7 @@ def test_a_python3_planted_beside_an_in_repo_plugin_never_runs_whatever_relative
     assert (done.returncode, done.stdout) == (0, b"")
     assert not (tmp_path / "MARK").exists(), (tmp_path / "MARK").read_text()
     body = json.loads((tmp_path / "state" / "session-verdict" / SID / "base.json").read_bytes())
-    assert body["repos"][0]["head"] == sha(repo)
+    assert recorded_repo(body)["head"] == sha(repo)
 
 
 @posix_only
@@ -260,7 +271,7 @@ def test_a_python3_planted_in_an_absolute_repo_entry_never_runs_when_the_hook_st
     assert (done.returncode, done.stdout) == (0, b"")
     assert not (tmp_path / "MARK").exists(), (tmp_path / "MARK").read_text()
     body = json.loads((tmp_path / "state" / "session-verdict" / SID / "base.json").read_bytes())
-    assert body["repos"][0]["head"] == sha(repo)
+    assert recorded_repo(body)["head"] == sha(repo)
 
 
 @posix_only
@@ -495,7 +506,7 @@ def test_the_hook_still_records_the_base_with_no_planted_program(tmp_path):
     done = run_hook(tmp_path, repo, hook_command("claude"), f"{Path(sys.executable).parent}:/usr/bin:/bin")
     assert (done.returncode, done.stdout, done.stderr) == (0, b"", b"")
     body = json.loads((tmp_path / "state" / "session-verdict" / SID / "base.json").read_bytes())
-    assert body["repos"][0]["head"] == sha(repo) and body["cwd"] == str(repo)
+    assert recorded_repo(body)["head"] == sha(repo) and body["cwd"] == str(repo)
 
 
 @posix_only
@@ -514,7 +525,7 @@ def test_a_python3_too_old_for_the_launcher_falls_through_to_a_newer_named_pytho
     assert (done.returncode, done.stdout) == (0, b"")
     assert (tmp_path / "OLD").exists()
     body = json.loads((tmp_path / "state" / "session-verdict" / SID / "base.json").read_bytes())
-    assert body["repos"][0]["head"] == sha(repo)
+    assert recorded_repo(body)["head"] == sha(repo)
 
 
 # the manifests that name a hook file
@@ -589,5 +600,5 @@ def test_each_agents_session_start_payload_is_recorded_as_a_base(tmp_path, monke
     assert (done.returncode, done.stdout, done.stderr) == (0, b"", b"")
     body = json.loads((tmp_path / "state" / "session-verdict" / SID / "base.json").read_bytes())
     assert (body["session_id"], body["source"], body["cwd"]) == (SID, source, str(repo))
-    assert body["repos"][0]["head"] == sha(repo)
+    assert recorded_repo(body)["head"] == sha(repo)
     assert body.get("agent") == label

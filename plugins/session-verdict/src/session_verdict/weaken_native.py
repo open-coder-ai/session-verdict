@@ -16,21 +16,23 @@ A `return` inside a closure or a function literal returns from that, so it is no
 base already had, a new test with any of them, and edits to source are not named. A file that cannot be read (it ran
 past BUDGET_SECONDS, its brackets do not pair, it is too big) is named unchecked by the caller, never passed. Every
 pattern here stays on one line or is applied once to the text, and the string and comment scan is linear, so no input
-makes a scan outrun its bound. Nothing here runs anything from the repo.
+makes a scan outrun its bound. Nothing here runs anything from the repo: the one program started is the installed go,
+asked for its version outside the project.
 """
 from __future__ import annotations
 
 import bisect
 import functools
 import os
-import platform
 import posixpath
 import re
+import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path, PurePosixPath
 
+from . import gitrepo
 from .attribution import MAX_COMPARE_BYTES
 from .records import read_repo_file
 
@@ -550,7 +552,9 @@ _UNIX = frozenset({"aix", "android", "darwin", "dragonfly", "freebsd", "hurd", "
 def _platform() -> tuple[str, str]:
     """The GOOS and GOARCH the check runs on, as the go tool names them (best-effort from Python's view)."""
     goos = {"win32": "windows", "darwin": "darwin"}.get(sys.platform, sys.platform)
-    machine = platform.machine().lower()
+    # not platform.machine(): on Windows it can start a shell to ask for the system's version
+    machine = (os.uname().machine if hasattr(os, "uname") else
+               os.environ.get("PROCESSOR_ARCHITEW6432") or os.environ.get("PROCESSOR_ARCHITECTURE", "")).lower()
     goarch = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}.get(machine, machine)
     return goos, goarch
 
@@ -571,13 +575,32 @@ def _tokens(expr: str) -> list[str]:
     return re.findall(r"&&|\|\||!|\(|\)|[A-Za-z0-9_.]+", expr)
 
 
+def _go_exe(top: Path) -> str | None:
+    """The first go on an absolute PATH entry that is outside the project, found the way git is found; else None."""
+    roots = gitrepo._all_roots(top, ())
+    for entry in gitrepo.absolute_path(top).split(os.pathsep):
+        found = shutil.which("go", path=entry)
+        # Windows may answer from the current folder, as a relative path
+        if found and os.path.isabs(found) and not gitrepo._inside(os.path.realpath(found), roots):
+            return found
+    return None
+
+
 @functools.lru_cache(maxsize=1)
-def _go_minor() -> int | None:
-    """The minor version of the installed Go toolchain (1.23 gives 23), None when there is no readable go tool."""
+def _go_minor(top: Path) -> int | None:
+    """The minor version of the installed Go toolchain (1.23 gives 23), None when there is no readable go tool.
+
+    go is asked in an empty folder, with none of the caller's GO settings, to answer as installed and fetch nothing."""
     try:
-        out = subprocess.run(["go", "env", "GOVERSION"], capture_output=True, text=True, timeout=30, check=False,
-                             stdin=subprocess.DEVNULL).stdout
-    except (OSError, subprocess.SubprocessError):
+        exe = _go_exe(top)
+        if exe is None:
+            return None
+        env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GO")}
+        env.update(PATH=gitrepo.absolute_path(top), GOTOOLCHAIN="local", GOENV="off", GOFLAGS="", GOWORK="off",
+                   GOPROXY="off", GOSUMDB="off", GOVCS="*:off")
+        out = subprocess.run([exe, "env", "GOVERSION"], cwd=gitrepo.no_hooks_dir(), env=env, capture_output=True,
+                             text=True, timeout=30, check=False, stdin=subprocess.DEVNULL).stdout
+    except (OSError, ValueError, subprocess.SubprocessError):
         return None
     found = re.match(r"go1\.(\d+)", out.strip())
     return int(found.group(1)) if found else None
@@ -653,7 +676,7 @@ def go_collected(top: Path, path: str) -> bool:
         if stripped.startswith("package "):
             break
         if stripped.startswith("//go:build "):
-            return _build_true(stripped[len("//go:build "):], goos, goarch, _go_minor())
+            return _build_true(stripped[len("//go:build "):], goos, goarch, _go_minor(top))
     return True
 
 

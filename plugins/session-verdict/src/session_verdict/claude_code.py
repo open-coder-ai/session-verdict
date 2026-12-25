@@ -12,6 +12,7 @@ from pathlib import Path
 from .model import Actor, Capture, Event, Gap, Kind, Source, Status
 from .records import RawRecord, ReadResult, read_jsonl
 from .text import plain, redact, scrub, untrusted
+from .vendors.powershell import changes_nothing, plain_test
 
 _DATA = Path(__file__).with_name("data")
 _TOOLS = json.loads((_DATA / "tools.json").read_text(encoding="utf-8"))
@@ -109,6 +110,7 @@ class _Reader:
         self.slots: list[list[Event]] = []
         self.pending: dict[str, tuple[int, RawRecord, dict]] = {}
         self.spawn_ids: set[str] = set()
+        self.powershell_changed = False  # a PowerShell call may have changed its folder, variables or names
         self.parents: set[str] = set()  # the sessions this one was started from
         self.reports: list[tuple[int, Event]] = []
         self.gaps: list[Gap] = []
@@ -214,6 +216,11 @@ class _Reader:
         if isinstance(value, dict):
             return {k: self._clean(v) for k, v in value.items()}
         return value
+
+    def _stamp(self, record: RawRecord) -> str | None:
+        """The record's time, cleaned; None when it has none."""
+        stamp = record.data.get("timestamp")
+        return self._clean(stamp) if isinstance(stamp, str) else None
 
     def _event(self, record: RawRecord, kind: Kind, detail: dict, *, status: Status = Status.COMPLETED,
                capture: Capture = Capture.FULL, tool_use_id: str | None = None, name: str = "") -> Event:
@@ -441,6 +448,12 @@ class _Reader:
                 self._add(*reports)
                 return []
         kind = _TOOL_KIND.get(name, Kind.TOOL)
+        command = _first_str(tool_input.get("command")) or ""
+        if name == "PowerShell":
+            read = None if self.powershell_changed else plain_test(command)
+            if read is not None:
+                return [self._powershell_test(call, use["id"], name, {**tool_input, "command": read}, outcome)]
+            self.powershell_changed |= plain_test(command) is None and not changes_nothing(command)
         if kind is Kind.SHELL:
             return [self._shell(call, use["id"], name, tool_input, outcome)]
         if kind is Kind.SPAWN:
@@ -461,6 +474,8 @@ class _Reader:
             hint = result.data.get("mcpCallNotReadOnly") if result is not None else None
             detail = {"input_keys": sorted(self._key(k) for k in tool_input),
                       "read_only_hint": hint if isinstance(hint, str) else None}
+            if name == "PowerShell":
+                detail["command"] = self._kept(command, _HALF)[0]
             if name in _SKILL_TOOLS:
                 detail["skill"] = _first_str(tool_input.get("skill")) or ""
             if name.startswith(_MCP_PREFIX) or name in _MESSAGE_TOOLS:
@@ -581,9 +596,17 @@ class _Reader:
         detail = {"command": _first_str(tool_input.get("command")) or "", "cwd": _first_str(call.data.get("cwd")),
                   "exit_code": exit_code, "output": _cut(self._clean(outcome.output)), "background": background,
                   "background_task_id": task_id, "background_output_path": output_path,
+                  "finished": None if outcome.result is None or background else self._stamp(outcome.result),
                   "persisted_path": persisted_path, "full_output_available": full}
         return self._event(call, Kind.SHELL, detail, status=status, capture=Capture.TRUNCATED if cut else Capture.FULL,
                            tool_use_id=tool_use_id, name=name)
+
+    def _powershell_test(self, call: RawRecord, tool_use_id: str, name: str, tool_input: dict,
+                         outcome: _Outcome) -> Event:
+        """A plain test command run by PowerShell: a SHELL event with no exit code, so only its output is evidence."""
+        event = self._shell(call, tool_use_id, name, tool_input, outcome)
+        event.detail["exit_code"] = None
+        return event
 
     def _inside(self, named: str | None) -> tuple[str | None, bool]:
         """The resolved path when it lies inside the session folder, and whether it is a kept full copy."""

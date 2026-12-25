@@ -25,6 +25,8 @@ class RepoView:
     defined_before: Callable[[str], bool | None] = lambda _name: None
     # whether the change adds a test; None when not known
     adds_test: Callable[[], bool | None] = lambda: None
+    # whether HEAD holds the work HEAD stood on from a run's call to its result; None when not known
+    holds_work: Callable[[str, str | None], bool | None] = lambda _at, _until: None
 
 
 @dataclass(frozen=True)
@@ -59,6 +61,8 @@ class Judged:
     touched: frozenset[str] = frozenset()  # re-runs whose failing tests the session changed: not an old failure
     ci_unchecked: tuple[Claim, ...] = ()  # CI claims the session never looked into: noted, not judged
     tested_at: int = -1  # the last passing whole run of the project, when every final claim is about tests
+    left_red: str = ""  # a failed test run of the session that the re-run did not run again, as its command line
+    left_behind: str = ""  # why the last test run tested work that is not what the re-run ran on
 
 
 @dataclass(frozen=True)
@@ -84,6 +88,7 @@ class _Run:
     outside: bool = False  # the command ran in a folder, or on paths, outside the repo: not a run of its tree
     elsewhere: bool = False  # positively another folder (a copy, outside): may be set aside by a project pass
     printed: bool = False  # no known test runner: a failing run because its output ends in a failing test summary
+    whole: tuple[str, ...] = ()  # the words to compare, when the run named folders that hold the whole suite
 
 
 # a target's answer: level, evidence, reason, the session run it rests on, notes

@@ -53,6 +53,8 @@ class _Claimed:
         blocked = self._uncleared(runs, claim.event_seq) if runs and claim.scope != "subset" else None
         if blocked is not None and (record[0] in (Level.IN_SESSION, Level.STALE) or record[2] == "ran outside the repo"):
             record = self._not_cleared(blocked[0], blocked[1], blocked[2], runs[-1])
+        if runs:
+            record = self._moved_away(record, runs[-1])
         # the session run's own gap is kept whatever the re-run says; verdict drops the claims the re-run settled
         self._rests_on(claim, runs)
         if not runs:
@@ -63,6 +65,10 @@ class _Claimed:
         if rerun is None:
             return record
         name = target.step.name
+        if rerun.outcome == "pass" and (missed := self._not_run_again(claim)):
+            return self._stays(record, missed)
+        if rerun.outcome == "pass" and (behind := self._left_behind(runs)) is not None:
+            return self._elsewhere_now(record, behind)
         if rerun.outcome == "pass":
             evidence = f"`{inline(redact(name))}` exit 0 on a fresh copy"
             if (skip := _skipped_count(claim, rerun.passed, rerun.skipped)) is not None:

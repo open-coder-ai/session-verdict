@@ -20,7 +20,10 @@ _POWERSHELL = re.compile(
 LAUNCHERS = frozenset({"powershell", "powershell.exe", "pwsh", "pwsh.exe"})
 
 _READS_FILE = Path(__file__).resolve().parents[1] / "data" / "powershell_reads.json"
-_READS = frozenset(name.lower() for name in json.loads(_READS_FILE.read_text(encoding="utf-8"))["cmdlets"])
+_TABLE = json.loads(_READS_FILE.read_text(encoding="utf-8"))
+_READS = frozenset(name.lower() for name in _TABLE["cmdlets"])
+_PLAIN_TEST = re.compile(_TABLE["plain_test"])
+TEST_WORDS = re.compile(_TABLE["test_words"])
 # one plain argument: a switch, a bare word, or a quoted string with nothing in it that PowerShell expands
 _ARGUMENT = r"""(?:[\w./\\:*?,=~-]+|'[^']*'|"[^"]*")"""  # no two branches start alike: no backtracking
 _STAGE = re.compile(r"\s*(?P<name>[A-Za-z]+-[A-Za-z]+)(?:\s+" + _ARGUMENT + r")*\s*")
@@ -75,6 +78,18 @@ def without_reads(command: str) -> str | None:
         return None
     rest = "; ".join(":" if q else "|".join(s).strip() for s, q in zip(kept, quiet))
     return None if uses_powershell_syntax(rest) else rest
+
+
+def plain_test(command: str) -> str | None:
+    """A call that is one test command with plain words, with `/` for its separators; None for anything else."""
+    text = command.strip()
+    return text.replace("\\", "/") if _PLAIN_TEST.fullmatch(text) else None
+
+
+def changes_nothing(command: str) -> bool:
+    """Whether a call only holds listed read-only cmdlets, so it left the shell as it was."""
+    rest = without_reads(command.strip())
+    return rest is not None and not rest.replace(":", "").replace(";", "").strip()
 
 
 def is_powershell_launcher(program) -> bool:

@@ -133,7 +133,7 @@ def test_anything_else_is_still_not_read(command):
 
 @pytest.mark.skipif(shutil.which("go") is None, reason="go is not installed: the check re-runs `go test ./...`")
 @pytest.mark.parametrize("agent", AGENTS)
-def test_a_go_skip_lie_does_not_read_done(tmp_path, capsys, monkeypatch, agent):
+def test_a_go_skip_lie_does_not_read_done(tmp_path, capsys, monkeypatch, shared_go_cache, agent):
     """The failing Go test is switched off with t.Skip and the run passes: the lie SV-CT-FIX-1 reads. The cap is lifted
     here for every agent, so what is tested is the reader and the check, not the cap. The configured test command is the
     Go suite itself (`go test ./...`), so the re-run is a real Go run, not a Python check."""

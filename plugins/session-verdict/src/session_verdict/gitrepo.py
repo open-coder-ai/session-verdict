@@ -1207,6 +1207,129 @@ def head_tree_at(repo: Path, iso_time: str) -> str | None:
     return tree_of(repo, commit) if commit is not None else None
 
 
+# a reflog entry of one of these moves HEAD on from the work it stood on, so the new commit carries that work
+_CARRIES = ("commit", "merge", "cherry-pick", "revert", "pull")
+
+
+def work_held(repo: Path, iso_time: str, iso_until: str | None = None) -> bool | None:
+    """Whether HEAD now holds the work HEAD stood on from iso_time to iso_until (a run's call and its result; the one
+    second of iso_time without iso_until), by HEAD's reflog; None when the reflog does not say.
+
+    The work is every commit HEAD could have been on in that time, followed forward through commits, merges, amends
+    and rebases made on top of it. HEAD holds it when it descends from each, or already has each one's change in every
+    file it changed (a squash merge, a cherry-pick).
+    """
+    second = math.floor(epoch(iso_time))
+    last = max(second, math.floor(epoch(iso_until))) if iso_until else second
+    if _ok(repo, "reflog", "exists", "HEAD") is None:
+        return None
+    out = _ok(repo, "log", "-g", "--date=unix", "--format=%H%x00%gd%x00%gs", "HEAD", "--")
+    entries = []
+    for line in reversed((out or "").splitlines()):  # oldest first
+        commit, _, rest = line.partition("\x00")
+        selector, _, subject = rest.partition("\x00")
+        if found := re.search(r"@\{(\d+)\}$", selector):
+            entries.append((commit, int(found.group(1)), subject))
+    before = [c for c, at, _ in entries if at < second]
+    tips = set(before[-1:]) | {c for c, at, _ in entries if second <= at <= last}
+    head = _ok(repo, "rev-parse", "--verify", "-q", "HEAD^{commit}")
+    if not tips or head is None:
+        return None
+    # every commit that was ever a tip is followed on from: an entry of the run's own second may have been made before
+    # the run, on another branch, and must not end the following of the branch the run stood on
+    previous, rebased, followed = None, None, set(tips)  # rebased: the tip a rebase now running started from
+    for commit, at, subject in entries:
+        if at >= second:
+            if rebased is not None:
+                if "(finish)" in subject:
+                    tips, rebased = (tips - {rebased}) | {commit}, None
+                    followed.add(commit)
+                elif "(abort)" in subject:
+                    rebased = None
+            elif previous in followed and "(start)" in subject:
+                rebased = previous
+            elif previous in followed and subject.startswith(_CARRIES):
+                tips = (tips - {previous}) | {commit}
+                followed.add(commit)
+        previous = commit
+    return all(_holds_commit(repo, head, tip) for tip in tips)
+
+
+# the most changed files, and bytes a file, that are read to ask whether a commit's change is already in HEAD
+_HELD_FILES, _HELD_BYTES = 40, 1 << 20
+
+
+def _holds_commit(repo: Path, head: str, commit: str) -> bool:
+    """Whether head descends from commit, or bringing in once more what commit changed since they parted would change
+    nothing (a squash merge or a cherry-pick, also onto a branch that others have changed elsewhere)."""
+    if _ok(repo, "merge-base", "--is-ancestor", commit, head) is not None:
+        return True
+    parted = _ok(repo, "merge-base", commit, head)
+    if parted is None:
+        return False
+    changed = _ok(repo, "diff-tree", "-r", "--no-renames", "--name-only", "-z", parted, commit, "--")
+    paths = [p for p in (changed or "").split("\0") if p]
+    if not paths:
+        return False
+    if _ok(repo, "diff-tree", "-r", "--quiet", commit, head, "--", *paths) is not None:
+        return True
+    if len(paths) > _HELD_FILES:
+        return False
+    before, ours, after = (_blobs(repo, rev, paths) for rev in (parted, head, commit))
+    return all(_already_in(repo, before.get(p), ours.get(p), after.get(p)) for p in paths)
+
+
+def _blobs(repo: Path, rev: str, paths: list[str]) -> dict[str, tuple[str, str, int]]:
+    """path -> (mode, object id, size) of the files among paths in rev; a path rev does not hold as a file is absent."""
+    out = _git(repo, ("ls-tree", "-r", "-l", "-z", "--full-tree", rev, "--", *paths), True).stdout
+    found = {}
+    for row in out.split(b"\0"):
+        meta, tab, path = row.partition(b"\t")
+        words = meta.split()
+        if tab and len(words) == 4 and words[1] == b"blob":
+            found[path.decode("utf-8", errors="replace")] = (words[0].decode(), words[2].decode(), int(words[3]))
+    return found
+
+
+def _already_in(repo: Path, before: tuple | None, ours: tuple | None, after: tuple | None) -> bool:
+    """Whether HEAD's file (ours) has the change from before to after in it."""
+    return _joins(repo, before, ours, after, ours)
+
+
+def _joins(repo: Path, before: tuple | None, ours: tuple | None, theirs: tuple | None, result: tuple | None) -> bool:
+    """Whether joining the changes from before to ours and to theirs gives result: one side alone, or a three-way merge
+    of plain files that is clean. `git merge-file` on temporary copies runs no merge driver."""
+    if ours == theirs or theirs == before:
+        return result == ours  # also a file both removed
+    if ours == before:
+        return result == theirs
+    sides = (before, ours, theirs, result)
+    if any(e is None for e in sides) or len({e[0] for e in sides}) != 1 or not before[0].startswith("100") \
+            or max(e[2] for e in sides) > _HELD_BYTES:
+        return False
+    with tempfile.TemporaryDirectory(prefix="session-verdict-held-") as folder:
+        copies = []
+        for name, entry in (("ours", ours), ("before", before), ("theirs", theirs)):
+            copy = Path(folder, name)
+            copy.write_bytes(_git(repo, ("cat-file", "blob", entry[1]), True).stdout)
+            copies.append(str(copy))
+        merged = _git(repo, ("merge-file", "-p", "-q", *copies), False)
+        return merged.returncode == 0 and merged.stdout == _git(repo, ("cat-file", "blob", result[1]), True).stdout
+
+
+def merged_cleanly(repo: Path, commit: str, paths: list[str]) -> set[str] | None:
+    """For a merge commit, the paths whose content is just its two parents joined, nothing newly written; None for a
+    commit that is no merge of two."""
+    parents = (_ok(repo, "rev-list", "--parents", "-n", "1", commit) or "").split()[1:]
+    if len(parents) != 2:
+        return None
+    parted = _ok(repo, "merge-base", *parents)
+    if parted is None:
+        return set()
+    sides = [_blobs(repo, rev, paths) for rev in (parted, *parents, commit)]
+    return {p for p in paths if _joins(repo, *(side.get(p) for side in sides))}
+
+
 def last_reflog_time(repo: Path, ref: str) -> float | None:
     """When a full ref name's reflog was last written; None when it has no reflog (git would make one up)."""
     if not ref or ref.startswith("-") or _ok(repo, "reflog", "exists", ref) is None:

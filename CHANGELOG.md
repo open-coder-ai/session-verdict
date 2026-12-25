@@ -24,6 +24,7 @@
 - A formatter that left every file as it was, removed caches, and a pull request that came back as the tested tree no
   longer put a test run out of date.
 - The tests of a package two folders down (`packages/a`) are found.
+- "The repo has no commits yet" or "the folder is not committed yet" is a statement and no ban on committing.
 
 ## 0.2.92
 

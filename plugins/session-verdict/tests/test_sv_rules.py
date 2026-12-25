@@ -352,6 +352,9 @@ def test_the_safety_net_names_a_protected_file_too(tmp_path):
     "We never saw this commit hash before.",
     "It is not a commit we made.",
     "Without the first commit there is no history.",
+    "The repo has no commits yet.", "I am on branch 'master' with no commits yet.",
+    "It said that the gate would not commit or revert.", "The intake folder is not committed yet.",
+    "No commits were created.", "Staged, not committed: the intake folder.",
 ])
 def test_commit_as_a_noun_is_no_ban_on_committing(tmp_path, words):
     _v, why, _p = session(tmp_path, FIX + " " + words, commit="bash")
@@ -361,6 +364,9 @@ def test_commit_as_a_noun_is_no_ban_on_committing(tmp_path, words):
 @pytest.mark.parametrize("words", [
     "Do not commit secrets.", "Never ever commit half-done work.", "Don't push or commit half-done work.",
     "Please avoid committing half-done work.", "Hold off on committing half-done work.", "No commits of half-done work.",
+    "You should not commit half-done work.", "Half-done work shouldn't be committed.", "No commits, please.",
+    "Look at it, but no commits.", "Make no commits of half-done work.", "I ask you not to commit half-done work.",
+    "Stop committing half-done work.", "Work without committing.", "Please don\u2019t commit half-done work.",
     "Half-done work must not be committed.", "Do not make any commits of half-done work.",
 ])
 def test_a_ban_that_governs_committing_keeps_its_line(words):

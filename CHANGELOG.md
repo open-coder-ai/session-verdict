@@ -2,6 +2,8 @@
 
 ## 0.2.92
 
+- A wish to run a command is no longer Met when a formatter or script then rewrote a changed file of the project.
+  It reads Can't tell and names the file.
 - A bracket inside quotes, a comment, a here-document or a `case` arm no longer ends a `$( )`, so such a command is
   read. A command that is not read is called too large only when it is.
 - A wish that cites no test is never Met by a written file. It stays Not shown and names the project files changed

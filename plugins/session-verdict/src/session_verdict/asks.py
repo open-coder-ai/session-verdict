@@ -21,8 +21,11 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from .actions import Fact, Ledger, _is_path, _runs_script, _same
-from .gitrepo import GitError, Hunk, UnsafeRepoConfig, show_file
-from .model import Event, Kind, RerunResult, Status
+from .attribution import SESSION_END_GRACE, _file_time, _seconds
+from .detect import default_ignored
+from .gitrepo import GitError, Hunk, UnsafeRepoConfig, indexed, show_file
+from .model import RECORD_ONLY, Event, Kind, RerunResult, Status
+from .readonly import unlisted
 from .records import read_repo_file
 from .rerun import NEEDS_PLUGIN, PLUGIN_RUN
 from .risk import is_test
@@ -713,6 +716,31 @@ def _stale(ctx: _Ctx, seq: int) -> tuple[str, int] | None:
     return None
 
 
+def _moved_file(ctx: _Ctx, run: Event) -> str | None:
+    """A changed file of the project written after the run ended and within the session, when a command that is not
+    known to only read ran after the run: a formatter or a script may rewrite a file the record shows no write for."""
+    later = (u.command for e in ctx.events or () if e.kind is Kind.SHELL and e.seq > run.seq
+             for u in unwrapped(e.detail.get("command") or "", e.detail.get("cwd")))
+    if not any(not c.argv or c.writes or unlisted(c.argv) is not None for c in later):
+        return None
+    over = _seconds(run.detail.get("finished") or run.timestamp)
+    stamps = [t for e in ctx.events if e.kind not in RECORD_ONLY and (t := _seconds(e.timestamp)) is not None]
+    if over is None or not stamps:
+        return None
+    after, end = over - _LIMITS["file_time_slack_seconds"], max(stamps) + SESSION_END_GRACE
+    changed = [p for p in _hunk_paths(ctx) if not default_ignored(p)
+               and (when := _file_time(str(ctx.top), p)) is not None and after < when <= end]
+    if not changed:
+        return None
+    try:
+        known = indexed(ctx.top)
+    except (GitError, UnsafeRepoConfig):
+        known = frozenset(changed)
+    # a new file git does not hold counts only when the session wrote it: a report a test run leaves is not the work
+    wrote = {_rel(f.args.get("path"), ctx.roots) for f in _writes(ctx)}
+    return next((p for p in changed if p in known or p in wrote), None)
+
+
 def _ask_command(ask: str, spec: dict, ctx: _Ctx) -> AskRow:
     """A command was run and printed nothing or exited 0: the last run of the same line decides, when it ran in this
     repo's folder and nothing that can write came after it."""
@@ -765,6 +793,9 @@ def _ask_command(ask: str, spec: dict, ctx: _Ctx) -> AskRow:
     later = _stale(ctx, last.seq) if verdict == MET else None
     if later is not None:  # a green run is stale once something that can write came after it
         return _row(CANT_TELL, ask, f"{shown}: {_W['cmd_stale'].format(what=later[0], line=later[1])}")
+    moved = _moved_file(ctx, last) if verdict == MET else None
+    if moved is not None:
+        return _row(CANT_TELL, ask, f"{shown}: {_W['cmd_moved'].format(path=_code(moved))}")
     return _row(verdict, ask, f"{shown} {word}")
 
 

@@ -75,3 +75,23 @@ def test_own_pull_request_squash_merged_and_pulled(tmp_path):
 def test_a_pull_that_brings_more_than_the_tested_work(tmp_path):
     verdict, why = merged(tmp_path, {"app.py": FIXED + "\n\ndef other():\n    return 0\n"})
     assert verdict != "Done", f"{verdict}: {why}"
+
+
+def test_a_commit_made_after_moving_elsewhere_is_not_the_tested_one(tmp_path):
+    d = Day(tmp_path, PROJECT)
+    run(d.repo, "branch", "other")
+    write(d.repo, {"base.py": "x = 1\n"})
+    run(d.repo, "add", "-A")
+    run(d.repo, "commit", "-qm", "base")
+    d.start()
+    d.ask("make f return 2")
+    d.edit("app.py", FIXED)
+    d.ran(PYTEST)
+    d.git("commit", "-qam", "fix")
+    d.git("switch", "-q", "other")
+    write(d.repo, {"notes.py": "y = 1\n"})
+    run(d.repo, "add", "-A")
+    d.git("commit", "-qm", "notes")
+    d.say("All tests pass.")
+    verdict, why = d.verdict()
+    assert verdict != "Done", f"{verdict}: {why}"

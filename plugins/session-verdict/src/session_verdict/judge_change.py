@@ -156,8 +156,9 @@ class _Change:
                 or git_effect(command.argv, sub, command.cwd, self.root) != "moves_head" \
                 or any(w in ("-f", "--force", "--") or w.startswith(("-X", "--strategy")) for w in command.argv):
             return False
-        if not any(run.event.seq < e.seq <= event.seq and e.kind is Kind.SHELL and e.detail.get("exit_code") == 0
-                   and self._commits_too(e) for e in self.events):
+        commits = [e.seq for e in self.events if e.seq > run.event.seq and e.kind is Kind.SHELL and self._commits_too(e)]
+        # every commit came before the move: one made with it or after it sits on wherever the move went
+        if not commits or max(commits) >= event.seq:
             return False
         try:
             return self.repo.on_commit_since(run.event.timestamp) is True

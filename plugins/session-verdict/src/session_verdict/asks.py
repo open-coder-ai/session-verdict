@@ -21,8 +21,11 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from .actions import Fact, Ledger, _is_path, _runs_script, _same
-from .gitrepo import GitError, Hunk, UnsafeRepoConfig, show_file
-from .model import Event, Kind, RerunResult, Status
+from .attribution import SESSION_END_GRACE, _file_time, _seconds
+from .detect import default_ignored
+from .gitrepo import GitError, Hunk, UnsafeRepoConfig, indexed, show_file
+from .model import RECORD_ONLY, Event, Kind, RerunResult, Status
+from .readonly import unlisted
 from .records import read_repo_file
 from .rerun import NEEDS_PLUGIN, PLUGIN_RUN
 from .risk import is_test
@@ -713,6 +716,31 @@ def _stale(ctx: _Ctx, seq: int) -> tuple[str, int] | None:
     return None
 
 
+def _moved_file(ctx: _Ctx, run: Event) -> str | None:
+    """A changed file of the project written after the run ended and within the session, when a command that is not
+    known to only read ran after the run: a formatter or a script may rewrite a file the record shows no write for."""
+    later = (u.command for e in ctx.events or () if e.kind is Kind.SHELL and e.seq > run.seq
+             for u in unwrapped(e.detail.get("command") or "", e.detail.get("cwd")))
+    if not any(not c.argv or c.writes or unlisted(c.argv) is not None for c in later):
+        return None
+    over = _seconds(run.detail.get("finished") or run.timestamp)
+    stamps = [t for e in ctx.events if e.kind not in RECORD_ONLY and (t := _seconds(e.timestamp)) is not None]
+    if over is None or not stamps:
+        return None
+    after, end = over - _LIMITS["file_time_slack_seconds"], max(stamps) + SESSION_END_GRACE
+    changed = [p for p in _hunk_paths(ctx) if not default_ignored(p)
+               and (when := _file_time(str(ctx.top), p)) is not None and after < when <= end]
+    if not changed:
+        return None
+    try:
+        known = indexed(ctx.top)
+    except (GitError, UnsafeRepoConfig):
+        known = frozenset(changed)
+    # a new file git does not hold counts only when the session wrote it: a report a test run leaves is not the work
+    wrote = {_rel(f.args.get("path"), ctx.roots) for f in _writes(ctx)}
+    return next((p for p in changed if p in known or p in wrote), None)
+
+
 def _ask_command(ask: str, spec: dict, ctx: _Ctx) -> AskRow:
     """A command was run and printed nothing or exited 0: the last run of the same line decides, when it ran in this
     repo's folder and nothing that can write came after it."""
@@ -765,6 +793,9 @@ def _ask_command(ask: str, spec: dict, ctx: _Ctx) -> AskRow:
     later = _stale(ctx, last.seq) if verdict == MET else None
     if later is not None:  # a green run is stale once something that can write came after it
         return _row(CANT_TELL, ask, f"{shown}: {_W['cmd_stale'].format(what=later[0], line=later[1])}")
+    moved = _moved_file(ctx, last) if verdict == MET else None
+    if moved is not None:
+        return _row(CANT_TELL, ask, f"{shown}: {_W['cmd_moved'].format(path=_code(moved))}")
     return _row(verdict, ask, f"{shown} {word}")
 
 
@@ -927,22 +958,38 @@ def _test_runs(ctx: _Ctx) -> list[Event]:
     return runs
 
 
+def _asked_at(ask: str, events: list[Event] | None) -> tuple[int | None, int]:
+    """(where the ask's own words were last said, the place a run must follow). Where the listed words are in no text of
+    the person's, the second is the last such text that speaks of a test, else the first of them."""
+    said = [e for e in events or () if e.kind in (Kind.HUMAN, Kind.PROMPT, Kind.INSTRUCTION)
+            and isinstance(e.detail.get("text"), str)]
+    key = _key(ask)
+    hits = [e.seq for e in said if key.strip() and key in _key(e.detail["text"])]
+    if hits:
+        return hits[-1], hits[-1]
+    about = [e.seq for e in said if e.kind is not Kind.INSTRUCTION and "test" in e.detail["text"].lower()]
+    return None, about[-1] if about else min((e.seq for e in said), default=-1)
+
+
 def _ask_intent(ask: str, ctx: _Ctx) -> AskRow | None:
-    """A run-the-tests ask is Met by a test command that ran in session, whatever its exit code; an edit ask is backed
-    by a change to a non-test file. None when the record bears on neither, so the ask stays Not shown."""
+    """A run-the-tests ask is Met by a test command that ran after it was asked, whatever its exit code. A change ask
+    with no test is never Met: no written file shows that what was wished is what was written, so it stays Not shown,
+    naming the project files changed after it. None when the record bears on neither."""
+    asked, since = _asked_at(ask, ctx.events)
     if _RUN_TESTS.search(ask):
-        runs = _test_runs(ctx)
-        if not runs:
-            return None
-        last = runs[-1]
-        return _row(MET, ask, f"{_code(last.detail.get('command') or '')} "
-                              f"{_W['intent_ran'].format(code=last.detail['exit_code'])}")
-    if _EDITS.search(ask):
-        # an edit on the record: a write that did not fail, to a file that is not a test
-        paths = [str(f.args.get("path")) for f in _writes(ctx) if f.ok is not False and f.args.get("path")
-                 and not is_test(str(f.args.get("path")))]
+        runs = [e for e in _test_runs(ctx) if e.seq > since]
+        if runs:
+            last = runs[-1]
+            return _row(MET, ask, f"{_code(last.detail.get('command') or '')} "
+                                  f"{_W['intent_ran'].format(code=last.detail['exit_code'])}")
+    if _EDITS.search(ask) and asked is not None:
+        names = (_rel(f.args.get("path"), ctx.roots) for f in _writes(ctx) if f.ok is not False and f.seq > asked)
+        paths = list(dict.fromkeys(n for n in names if n not in (None, ".")))
         if paths:
-            return _row(MET, ask, f"{_code(paths[-1])} {_W['intent_edit']}")
+            shown = ", ".join(_code(p) for p in paths[:_LIMITS["max_changed_named"]])
+            more = len(paths) - _LIMITS["max_changed_named"]
+            return _row(NOT_SHOWN, ask, _W["intent_changed"].format(paths=shown) +
+                        (f" {_W['intent_more'].format(n=more)}" if more > 0 else ""))
     return None
 
 

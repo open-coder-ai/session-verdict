@@ -26,8 +26,9 @@ from .judge_picks import _config
 from .judge_text import _passes
 from .judge_types import _Part, _Run
 from .model import Actor, Capture, Claim, Kind, Level
-from .shell import is_absolute, native_path
-from .testout import summarize
+from .shell import is_absolute, native_path, runner_words
+from .testfiles import has_tests
+from .testout import silent, summarize
 from .text import inline, plain, redact, short_id
 
 _WIDER = _NARROWING["wider"]
@@ -78,7 +79,7 @@ class _Clear:
         """Each failed run with the first later pass of the same command, and why none (tests, background, command, runner)."""
         passes = []
         for k, run in enumerate(runs):
-            if self._outcome(run, bound)[0] == "pass":
+            if self._outcome(run, bound)[0] == "pass" and not self._ran_no_test(self._said_or_all(run, bound)):
                 argv = self._argv(run)
                 passes.append((k, run, *_identity(argv), _reach(argv), run.narrowed, _config(argv), self._cwd(run)))
         found = []
@@ -326,8 +327,14 @@ class _Clear:
                     f"it ran under another configuration ({_named(config)})" if config else ""]
             return Level.CANT_TELL, f"{shown}; " + ("; ".join(t for t in said if t) or "it ran only part of the suite"), \
                 "narrowed run", event, ()
-        elif claim.topic in ("test", "all") and self._ran_no_test(self._said(run, claim.event_seq)):
+        elif claim.topic in ("test", "all") and self._ran_no_test(self._said_or_all(run, claim.event_seq)):
+            if self._piped(run):  # a filtered output may have lost the lines of the tests that did run
+                return Level.CANT_TELL, f"{shown}; no test seen in the filtered output", "no test seen", event, ()
             return Level.NOT_BACKED, f"{shown}; the output shows that no test ran", "no test ran", event, ()
+        elif claim.topic in ("test", "all") and silent(self._said_or_all(run, claim.event_seq),
+                                                       runner_words(self._argv(run))) and not has_tests(self.root):
+            why = "no test seen: the output shows none and no test file was found in the project"
+            return Level.CANT_TELL, f"{shown}; {why}", "no test seen", event, ()
         elif (gap := self._count_gap(claim, run, self._said(run, claim.event_seq))) is not None:
             level, text, why, notes = gap
             return level, f"{shown}; {text}", why, event, notes

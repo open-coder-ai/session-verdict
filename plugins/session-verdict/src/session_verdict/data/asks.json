@@ -1,11 +1,13 @@
 {
   "limits": {
+    "max_changed_named": 5,
     "max_asks": 30,
     "max_file_bytes": 65536,
     "max_ask_chars": 200,
     "max_request_chars": 20000,
     "max_test_chars": 300,
     "max_source_bytes": 1000000,
+    "file_time_slack_seconds": 0.05,
     "max_shape_chars": 300,
     "max_command_chars": 500,
     "max_globs": 20,
@@ -90,13 +92,15 @@
     "cmd_quiet_exit": "ran at line {line} and ended with a non-zero code, which the record does not give",
     "cmd_elsewhere": "the same command ran at line {line}, but in another folder",
     "cmd_stale": "a later {what} (line {line}) may have changed what the run checked",
+    "cmd_moved": "{path} changed after the run, which may have changed what the run checked",
     "stale_edit": "write",
     "stale_cmd": "command that can write",
     "pr_other_base": "the pull request was opened against {got}, not {base}",
     "pr_base": "the pull request is not shown to be against {base}",
     "un_may_write": "the file is not in the starting commit, and a command that can write ran at line {line}",
     "intent_ran": "ran, exit {code}, in session",
-    "intent_edit": "is changed since the starting commit, not a test"
+    "intent_changed": "no test is named for this; changed in the project after you asked: {paths}",
+    "intent_more": "and {n} more"
   },
   "no_match_heads": [
     "grep",

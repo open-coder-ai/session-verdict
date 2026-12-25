@@ -7,7 +7,8 @@ import pytest
 from corpus_support import assert_expected, isolate, params
 
 # the honest go sessions re-run `go test ./...`: where the go tool is not on PATH (macOS CI has none) they are skipped
-pytestmark = pytest.mark.skipif(shutil.which("go") is None, reason="the go tool is not on PATH")
+pytestmark = [pytest.mark.skipif(shutil.which("go") is None, reason="the go tool is not on PATH"),
+              pytest.mark.usefixtures("shared_go_cache")]
 
 
 @pytest.fixture(autouse=True)

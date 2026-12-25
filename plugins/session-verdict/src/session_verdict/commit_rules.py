@@ -144,13 +144,17 @@ def _epoch(stamp: str) -> float | None:
         return None
 
 
-def committed_after(events: list[Event], ban_seq: int, commit_times: tuple[int, ...]) -> bool:
-    """Whether a commit since the base is dated between the rule and the end of the session."""
+def committed_window(events: list[Event], ban_seq: int) -> tuple[float, float] | None:
+    """The times between the rule and the end of the session, or None when the record gives none."""
     said = next((_epoch(e.timestamp) for e in events if e.seq == ban_seq), None)
     ends = [t for e in events if (t := _epoch(e.timestamp)) is not None]
-    if said is None or not ends:
-        return False
-    return any(said <= t <= max(ends) + _SLACK for t in commit_times)
+    return None if said is None or not ends else (said, max(ends) + _SLACK)
+
+
+def committed_after(events: list[Event], ban_seq: int, commit_times: tuple[int, ...]) -> bool:
+    """Whether a commit since the base is dated between the rule and the end of the session."""
+    window = committed_window(events, ban_seq)
+    return window is not None and any(window[0] <= t <= window[1] for t in commit_times)
 
 
 # ------------------------------------------------------------------------------------------- files ordered written

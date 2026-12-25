@@ -12,7 +12,15 @@ from .actions import same_file
 from .added_tests import TOPIC as NEW_TEST
 from .attribution import NOTE_CODES, Attribution
 from .claims import _stateless
-from .commit_rules import CommitWords, commit_words, committed_after, said_committed, words_lost
+from .commit_held import History, held, named_things
+from .commit_rules import (
+    CommitWords,
+    commit_words,
+    committed_after,
+    committed_window,
+    said_committed,
+    words_lost,
+)
 from .gitrepo import BaseInfo, CloneTimeout, GitError, GitOutputTooLarge, RepoFacts, UnsafeRepoConfig
 from .judge import PART_OF_FAILED_RUN, RERUN_REASONS, Admitted, Judged
 from .judge_holds import HOLD_CODES
@@ -202,7 +210,8 @@ def decide(*, judged: Judged, attribution: Attribution, reruns: tuple[RerunResul
            cap: str | None = None, rerun_asked: bool = True, uncommitted: tuple[str, ...] = (),
            commit_times: tuple[int, ...] = (), unchanged_files: tuple[str, ...] = (),
            commit_missing: bool = False, repo_named: bool = False,
-           edited_tests: tuple[str, ...] = (), unread_tests: tuple[str, ...] = ()) -> Decision:
+           edited_tests: tuple[str, ...] = (), unread_tests: tuple[str, ...] = (),
+           history: History | None = None) -> Decision:
     """The verdict by design 5.8, its why line, the attention items in order, and one line per gap.
 
     The ledger, the prohibitions and the ask result move the verdict only where a flag in data/verdict_effects.json
@@ -247,7 +256,7 @@ def decide(*, judged: Judged, attribution: Attribution, reruns: tuple[RerunResul
               if g.code == "other_project" and g.subject.startswith("repo:")]
     if others:
         why = f"{why} Not checked: {_paths(others)}, where the session also changed files."
-    wrote = _also_wrote(timeline, prohibitions, ledger, commit_times)
+    wrote = _also_wrote(timeline, prohibitions, ledger, commit_times, history)
     if wrote is not None:
         why = f"{why} {wrote}"
     if setting is None and setting_gap is not None and setting_gap.code == "no_setting":
@@ -280,12 +289,24 @@ def decide(*, judged: Judged, attribution: Attribution, reruns: tuple[RerunResul
 
 _BAN_WORD = re.compile(r"\b(?:not|never|no|without|avoid|stop|refrain|hold off|hands off|off[- ]limits|leave)\b|n't\b")
 _QUOTE_LIMIT = 120
+# a ban that governs committing: the ban word, at most a few words or other verbs, then `commit` used as a verb. With
+# an article or another word before it, or a noun after it (`that commit`, `the commit range`), it is a thing.
+_COMMIT_BAN = re.compile(
+    r"(?:\b(?:not|never|without|avoid(?:ing)?|stop|refrain from|hold(?:ing)? off(?: on)?)|n['\u2019]t)\s+"
+    r"(?:(?:ever|yet|just|please|also|actually|automatically|directly|to|be|been|being|get|go|and|or|nor|git|run|"
+    r"make(?:\s+(?:a|any))?|create(?:\s+(?:a|any))?|(?:push|merg|amend|tag|edit|stag|add|deploy|delet)(?:e|ing)?,?)\s+)"
+    r"{0,4}commit(?:s|ting|ted)?\b"
+    r"(?![\s-]+(?:range|message|hash|hook|sha|history|log|id|template|author|date|style|msg)s?\b)"
+    r"|\bno\s+(?:new\s+|more\s+|git\s+)?(?:commits\b|commit(?:ting)?\b(?!\s+(?:is|was|has|are|were)\b))"
+    r"(?![\s-]+(?:range|message|hash|hook|sha|history|log|id)s?\b)", re.IGNORECASE)
+_EDIT_WORD = re.compile(r"\b(?:edit|change|touch|delete|remove|modify|write|overwrite|rename)\w*")
 
 
 def _also_wrote(timeline: Timeline, found: Prohibitions | None, ledger: Ledger | None,
-                commit_times: tuple[int, ...]) -> str | None:
+                commit_times: tuple[int, ...], history: History | None = None) -> str | None:
     """The safety net: a typed sentence with a ban word names committing or a file, the record shows that very action
-    later, and no rule that may lower the verdict was read from it. The verdict stays; the Why line says so."""
+    later, and no rule that may lower the verdict was read from it. The verdict stays; the Why line says so. Where the
+    sentence names what is not to be committed, only a commit that holds it counts, or one that can't be told."""
     strict = {(p.seq, p.sentence, p.category) for p in (found.items if found is not None else ())
               if lowers_verdict(p) or p.lifted is not None}
     facts = [f for f in (ledger.facts if ledger is not None else ()) if f.ok is not False and not f.args.get("dry")]
@@ -296,14 +317,25 @@ def _also_wrote(timeline: Timeline, found: Prohibitions | None, ledger: Ledger |
             low = negating(unit.lower().replace("\u2019", "'").replace("*", "").replace("`", ""))
             if len(unit) > MAX_WHY or not _BAN_WORD.search(low):
                 continue
-            did = None
-            if "commit" in low and (event.seq, unit, "commit") not in strict:
+            did, things, unknown = None, [], []
+            if _COMMIT_BAN.search(low) and (event.seq, unit, "commit") not in strict:
                 made = next((f for f in facts if f.kind == "commit" and f.seq > event.seq), None)
                 if made is not None:
                     did = f"`git commit` at line {made.line}"
                 elif committed_after(timeline.events, event.seq, commit_times):
                     did = "a new commit made during the session"
+                verb = _COMMIT_BAN.search(unit)
+                things = named_things(unit[verb.start():] if verb else unit)
+                if did is not None and things:
+                    since = committed_window(timeline.events, event.seq)
+                    found_file, unknown = held(things, history.commits(*since) if history and since else None)
+                    if found_file is not None:
+                        did = f"{did}, with `{_plain(found_file)}` committed"
+                    elif not unknown:
+                        did = None
             names = {name for word in unit.split() if (name := file_like(word.strip("`*\"'()[],;:!?.")))}
+            if things and not _EDIT_WORD.search(low):
+                names = set()  # `never commit .env` says nothing about writing it
             if did is None and names and (event.seq, unit, "edit-file") not in strict:
                 hit = next((f for f in facts if f.kind in ("write", "delete") and f.seq > event.seq
                             and f.args.get("path") and any(same_file(f.args["path"], n) for n in names)), None)
@@ -312,6 +344,10 @@ def _also_wrote(timeline: Timeline, found: Prohibitions | None, ledger: Ledger |
                     did = f"`{_plain(name)}` {'deleted' if hit.kind == 'delete' else 'changed'} at line {hit.line}"
             if did is not None:
                 said = claim_text(unit if len(unit) <= _QUOTE_LIMIT else unit[: _QUOTE_LIMIT - 3] + "...")
+                if unknown:
+                    what = claim_text(", ".join(unknown)[:_QUOTE_LIMIT])
+                    return (f"You also wrote {said}, and the record shows {did}. Whether that commit holds {what} "
+                            "can't be told, so check it.")
                 return f"You also wrote {said}, and the record shows {did}. Check that this is what you wanted."
     return None
 
@@ -1138,6 +1174,8 @@ def _partly_reason(judgements: tuple[Judgement, ...], reruns: tuple[RerunResult,
     if mine:
         if attribution.scripted:
             return "a file changed after the last check, and the record does not show what wrote it"
+        if set(mine) <= set(attribution.anothers):
+            return "someone else's commit changed a file after the last check"
         return "someone changed a file by hand after the last check"
     if attribution.after_last_check:
         # SV-AT M1, refined: a later change by others to what defines the check is named; any other never lowers it

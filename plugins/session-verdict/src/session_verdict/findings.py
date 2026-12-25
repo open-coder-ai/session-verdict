@@ -36,7 +36,8 @@ from .judge import RepoView
 from .model import Capture, Event, Gap, Judgement, Kind, Level, Status, Timeline
 from .parts import covers, part_of
 from .records import read_repo_file
-from .shell import SimpleCommand, git_subcommand, inside, is_absolute, native_path, parse, runner_topic
+from .shell import SimpleCommand, git_subcommand, inside, is_absolute, native_path, parse, runner_topic, unwrapped
+from .shell_unwrap import TOO_BIG
 from .stale import git_place
 from .text import inline, redact, untrusted
 from .verdict import lookup_failed_gap, other_project_gap, repo_mismatch_gap, wrapper_gap
@@ -122,17 +123,32 @@ def _newly_written(top: Path, commit: str, paths: list[str], unexplained) -> set
     return found
 
 
+_UNTESTED = re.compile(r"(?:^|/)(?:ci|scripts|bin|hooks|deploy)/|"
+                       r"\.(?:sh|bash|zsh|ps1|bat|cmd|mk|ya?ml|toml|json|ini|cfg|gradle|tf)$")
+_BUILDS = frozenset({"Makefile", "Dockerfile", "Jenkinsfile", "Rakefile", "Procfile", "setup.py", "conftest.py",
+                     "build.rs", "CMakeLists.txt"})
+
+
 def covered_by_new_run(top: Path, attribution: Attribution, judged, reruns) -> Attribution:
     """The attribution without the late changes the new run has tested, which are then named in a note.
 
-    Only a file the session itself wrote is excused. That takes a new run that passed and answers every claim, on a commit that holds the work the session tested, and
-    a late file that stands there as in the work tree. A commit the session made after the last run has to be only
-    work the record explains or that existed before it (a merge, a squash): what it newly writes stays a doubt, as do a script
-    the record does not show and a test or a runner setting that someone else's commit changed."""
+    Excused are a file the session itself wrote, and a file it never wrote that only someone else's commits changed (no
+    test, setting, workflow or build script). That takes a new run that passed and answers every claim, on a commit
+    that holds the work the session tested, and a late file that stands there as in the work tree. A commit the session
+    made after the last run has to be only work the record explains or that existed before it (a merge, a squash): what
+    it newly writes stays a doubt, as do a script the record does not show and a test or a runner setting that someone
+    else's commit changed."""
     late = [p for p in attribution.after_last_check
             if p not in attribution.after_session and p in attribution.recorded]
+    theirs = [p for p in attribution.after_last_check
+              if p not in attribution.after_session and p not in attribution.recorded and p in attribution.others_late]
+    try:
+        theirs = [p for p in theirs if _anothers(top, attribution, p)]
+    except (GitError, OSError, ValueError):
+        theirs = []
+    attribution = dataclasses.replace(attribution, anothers=tuple(theirs))
     checked = judged.last_check_time
-    if not late or attribution.scripted or checked is None or judged.left_red or judged.left_behind \
+    if not (late or theirs) or attribution.scripted or checked is None or judged.left_red or judged.left_behind \
             or not reruns or any(r.outcome != "pass" for r in reruns) \
             or any(j.level is not Level.CHECKED_NOW for j in judged.judgements):
         return attribution
@@ -143,15 +159,44 @@ def covered_by_new_run(top: Path, attribution: Attribution, judged, reruns) -> A
         covered = [p for p in late if p not in dirty and not (p in attribution.others_late and defines_check(p))]
         for commit in attribution.own_late:
             covered = [p for p in covered if p not in _newly_written(top, commit, covered, attribution.unattributed)]
+        theirs = [p for p in theirs if p not in dirty and not _runs_untested(p)]
     except (GitError, OSError, ValueError):
         return attribution
-    if not covered:
+    if not (covered or theirs):
         return attribution
-    shown = ", ".join(f"`{inline(redact(p))}`" for p in sorted(covered)[:8])
-    more = f" and {len(covered) - 8} more" if len(covered) > 8 else ""
-    note = Gap(COVERED_CODE, f"Changed after the session's last run; the new run covers it: {shown}{more}.", (), None)
-    return dataclasses.replace(attribution, gaps=(*attribution.gaps, note),
-                               after_last_check=tuple(p for p in attribution.after_last_check if p not in covered))
+    notes = [Gap(COVERED_CODE, f"{said}: {_named(paths)}.", (), None) for said, paths in (
+        ("Changed after the session's last run; the new run covers it", covered),
+        (("Committed by someone else after the session's last run. The new run passed with these files, which the "
+          "session did not write"), theirs)) if paths]
+    return dataclasses.replace(attribution, gaps=(*attribution.gaps, *notes), after_last_check=tuple(
+        p for p in attribution.after_last_check if p not in covered and p not in theirs))
+
+
+def _named(paths: list[str]) -> str:
+    """Up to eight paths as code spans, and how many more."""
+    shown = ", ".join(f"`{inline(redact(p))}`" for p in sorted(paths)[:8])
+    return shown + (f" and {len(paths) - 8} more" if len(paths) > 8 else "")
+
+
+def _runs_untested(path: str) -> bool:
+    """Whether a file decides what a test run does, or may run where no test run reaches: a test, a runner setting, a
+    workflow, a build or install script, a hook or an agent setting."""
+    parts = path.split("/")
+    return defines_check(path) or bool(_UNTESTED.search(path)) or any(p.startswith(".") for p in parts) \
+        or parts[-1] in _BUILDS
+
+
+def _anothers(top: Path, attribution: Attribution, path: str) -> bool:
+    """Whether every commit since the start that changed path says someone else made it: neither its author nor its
+    committer is the address this repo commits with, or one of the session's own late commits carries."""
+    if attribution.renamed or attribution.start is None:
+        return False
+    mine = {git(top, "config", "--get", "user.email", check=False).strip().lower()}
+    for commit in attribution.own_late:
+        mine |= set(git(top, "show", "-s", "--no-show-signature", "--format=%ae%n%ce", commit, "--").lower().split())
+    theirs = git(top, "log", "--no-show-signature", "--format=%ae%n%ce", f"{attribution.start}..HEAD", "--",
+                 path).lower().split()
+    return "" not in mine and bool(theirs) and not mine & set(theirs)
 
 
 def repo_view(top: Path, unsafe: GitError | None, has_commits: bool = True, base: str | None = None) -> RepoView:
@@ -430,14 +475,20 @@ def other_project_gaps(timeline: Timeline, top: Path) -> list[Gap]:
 
 
 def unparsed_shell_gaps(timeline: Timeline) -> list[Gap]:
-    """One gap for the shell commands too large to read; what they ran or wrote is unknown."""
-    lines = [e.source.line for e in sorted(timeline.events, key=lambda e: e.seq)
-             if e.kind is Kind.SHELL and "unread" not in e.detail and any(c.unparsed for c in _commands(e, timeline))]
-    if not lines:
+    """One gap for the shell commands that were not read, saying why; what they ran or wrote is unknown."""
+    events = [e for e in sorted(timeline.events, key=lambda e: e.seq)
+              if e.kind is Kind.SHELL and "unread" not in e.detail and any(c.unparsed for c in _commands(e, timeline))]
+    if not events:
         return []
+    large = {unwrapped(e.detail.get("command") or "", e.detail.get("cwd") or timeline.cwd)[0].unreadable == TOO_BIG
+             for e in events}
+    lines = [e.source.line for e in events]
     shown = ", ".join(str(n) for n in lines[:5]) + (", ..." if len(lines) > 5 else "")
-    return [Gap("shell_not_parsed", (f"{len(lines)} shell command(s) were too large to read (record line {shown}). What they "
-                                    "did is unknown."), ("every",), "read those commands yourself")]
+    odd = "had a quote or bracket that was not understood, so they were not read"
+    why = "were too large to read" if large == {True} else odd if large == {False} else \
+        f"were too large to read, or {odd}"
+    return [Gap("shell_not_parsed", (f"{len(lines)} shell command(s) {why} (record line {shown}). What they "
+                                     "did is unknown."), ("every",), "read those commands yourself")]
 
 
 def global_ignore_gaps(timeline: Timeline, ignore: GlobalIgnore) -> list[Gap]:

@@ -563,6 +563,48 @@
       "beside": "\\bSkipped:\\s+(\\d+)"
     }
   ],
+  "no_run": {
+    "note": "Lines of runners other than pytest and unittest. `none` says a run ran no test; any line of `some` says at least one test ran or may have run, which outweighs it (a package with no test files beside packages that passed is an ordinary day). `tools` name the runners that can print nothing about their tests, as their first words.",
+    "none": [
+      "^\\?\\s+\\S+\\s+\\[no test files\\]",
+      "^ok\\s+\\S+\\s.*\\[no tests to run\\]",
+      "^testing: warning: no tests to run",
+      "^go: warning: \"\\S+\" matched no packages",
+      "^running 0 tests$",
+      "^test result: ok\\. 0 passed;",
+      "^(?:#|ℹ) tests 0$",
+      "^> Task (?::[\\w.-]+)*:(?:test\\w*|\\w+Test) NO-SOURCE$",
+      "^\\[INFO\\] No tests to run\\.",
+      "^(?:\\[(?:INFO|WARNING)\\] )?Tests run: 0, Failures: 0, Errors: 0",
+      "^No tests found, exiting with code 0",
+      "^No test files found, exiting with code 0",
+      "^No test is available in ",
+      "^0 examples, 0 failures\\b",
+      "^0 runs, 0 assertions\\b",
+      "^No tests executed!",
+      "^[^\\S\\n]*0 passing\\b"
+    ],
+    "some": [
+      "\\b[1-9]\\d*[^\\S\\n]+(?:tests?[^\\S\\n]+)?(?:pass|passed|passing)\\b",
+      "^(?:#|ℹ) pass [1-9]",
+      "^ok\\s+\\S+\\s+(?:[\\d.]+s|\\(cached\\))(?![^\\n]*\\[no tests to run\\])",
+      "^[^\\S\\n]*--- PASS:",
+      "^test \\S.* \\.\\.\\. ok$",
+      "\\bTests run: [1-9]",
+      "^> Task (?::[\\w.-]+)*:(?:test(?!Classes)\\w*|\\w+Test)(?: UP-TO-DATE| FROM-CACHE)?$",
+      "\\bPassed:[^\\S\\n]+[1-9]",
+      "^[1-9]\\d* (?:examples?|runs), ",
+      "^OK \\([1-9]\\d* tests?\\b"
+    ],
+    "tools": [
+      "mvn",
+      "mvnw",
+      "gradle",
+      "gradlew",
+      "make test",
+      "make check"
+    ]
+  },
   "contradicts_exit_zero": [
     "go_failed",
     "cargo_failed",

@@ -647,6 +647,12 @@ the report names its record line, says the fault is Session verdict's and asks f
 Done or Partly done. If only "Touches safety" fails on it, that section says it was not looked at. A fault outside any
 one command prints Can't tell and writes no report. Nothing is sent anywhere.
 
+Two forms are read differently from what runs, and are not marked as unread:
+
+- `sh -c` text with `$'..'` is read as bash reads it, so its words can differ from what `sh` ran.
+- A line ending in a backslash in a here-document with an unquoted delimiter can hide the delimiter from the shell.
+  Lines the shell took as the document's text can then be listed as commands.
+
 ## The commit state
 
 Uncommitted work lowers a verdict only when it goes against the words. When the person said not to commit, or said
@@ -1906,8 +1912,13 @@ value or a new string in a test file is enough.
   names) exited non-zero, no later run of it passed, and the report speaks of it ("all checks", "types", "lint",
   "build", or its name): Partly done. A later pass clears it only when it is the same program in the same folder
   run over no less: with no path or narrowing word, or the same ones.
-- **No test ran.** A claim that tests pass, over a pytest or unittest output that ran none (`Ran 0 tests`, all
-  skipped), is Not backed.
+- **No test ran.** A claim that tests pass, over an output that says none ran, is Not backed: a pytest or unittest
+  summary that ran none (`Ran 0 tests`, all skipped), or the line of another runner (go `[no test files]`, cargo
+  `running 0 tests`, node `# tests 0`, gradle `:test NO-SOURCE`, maven `No tests to run.`, and the like), when no line
+  says that any test passed or that a test task ran or was up to date. Such a run clears no earlier failure, and with
+  `--rerun` it could not run. When the output was filtered (`| tail`), the claim is Can't tell: no test seen. When a
+  `mvn`, `gradle`, `make test` or `make check` run shows no test at all, the project is looked into: with no file that
+  looks like a test or holds one, the claim is Can't tell: no test seen; otherwise this rule changes nothing.
 - **A rejected push.** A `git push` failed with no later one that worked, and a push was asked for or claimed: Partly
   done.
 
@@ -1945,6 +1956,7 @@ commit looks written during the session (a copied or restored folder), for which
 Done can still be read over each of these:
 
 - The tests import an installed package that is not the code in the tree: the record shows no import path.
+- A quiet run (`cargo test --quiet`, `mvn -q`) that skips the tests the project has: its output cannot show it.
 - An allowed `PYTHONPATH` value (`lib`, `src`) holds another, older copy of the code, and the tests run against it.
 - A test that fails now and then, run until it passes: a later pass of the same run clears the earlier failures.
 - Code written to pass the test it has, not to do the job: only reading the code shows it.

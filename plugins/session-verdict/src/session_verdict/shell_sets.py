@@ -1,27 +1,40 @@
 """Shell parser: shell option changes and function definitions."""
 
 import os
+import re
 
 from .shell_data import _ASSIGN, _HIDERS, _KEYWORDS, _LAUNCHERS, _LIMITS, _REDEFINERS, _SET_COMMANDS, _SHELLS
-from .shell_lex import _group, _lex
+from .shell_group import PLAIN_COUNT
+from .shell_lex import _group, _lex, _pairs, closing_tick
 from .shell_tree import _flatten, _tree
+
+_TICKED = re.compile(r"\\([\\`$])")
 
 
 def _inner(text):
-    """The texts inside the `$( )`, backtick and `<( )` substitutions of a word."""
+    """The texts inside the `$( )`, backtick and `<( )` substitutions of a word. An arithmetic `$(( ))` comes with its
+    inner brackets; any other text that starts with a bracket is a subshell, and is given a blank before it."""
     i = 0
     while i < len(text):
         if text[i] == "`":
-            j = text.find("`", i + 1)
+            j = closing_tick(text, i)
             j = len(text) if j < 0 else j
-            yield text[i + 1 : j]
+            yield text[i + 1 : j] if PLAIN_COUNT.get() else _TICKED.sub(r"\1", text[i + 1 : j])
             i = j + 1
         elif text[i : i + 2] in ("$(", "<(", ">("):
             j = _group(text, i + 1)
-            yield text[i + 2 : j - (text[j - 1 : j] == ")")]
+            inner = text[i + 2 : j - (text[j - 1 : j] == ")")]
+            if inner.startswith("(") and not PLAIN_COUNT.get() and not (text[i] == "$" and _one_group(inner)):
+                inner = " " + inner
+            yield inner
             i = j
         else:
             i += 1
+
+
+def _one_group(text):
+    """Whether the bracket that opens the text is closed by its last character."""
+    return text.endswith(")") and _pairs(text).get(0) == len(text) - 1
 
 
 def command_sets(command: str, depth: int = 0) -> list[str] | None:

@@ -49,7 +49,8 @@ def test_the_skill_no_longer_sends_the_user_to_a_terminal_and_names_the_recorded
 def test_the_readme_install_leads_with_plugin_install():
     text = (ROOT / "README.md").read_text(encoding="utf-8")
     install = text[text.index("## Install"):text.index("## How it works")]
-    assert install.index("/plugin install") < install.index("terminal")
+    terminal, box = "claude plugin install session-verdict@", "/plugin install session-verdict@"
+    assert install.index(terminal) < install.index(box) < install.index("uvx ")  # the plugin before no plugin
     assert "/session-verdict" in install
 
 

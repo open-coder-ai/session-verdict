@@ -2,10 +2,12 @@
 
 import os
 import re
+from collections import Counter
 from dataclasses import dataclass, replace
 
 from .shell_closed import opaque, running_functions, shell_call
 from .shell_data import _ASSIGN, _KEYWORDS, _LAUNCHERS, _LIMITS, _SHELLS, _UNWRAP, UNREAD
+from .shell_group import PLAIN_COUNT
 from .shell_lex import _lex, _NotRead, _TooBig
 from .shell_parse import _parse
 from .shell_sets import _definitions, all_words, function_names
@@ -81,7 +83,7 @@ def _read(text: str, cwd: str | None) -> tuple[list[SimpleCommand], str | None]:
     except _NotRead as exc:
         return [], exc.args[0]
     except _TooBig:
-        return [], "the text is over a size or nesting limit"
+        return [], TOO_BIG
     except ValueError:
         return [], "the text has an unbalanced quote"
     except Exception:  # noqa: BLE001 - the parser's contract is to never raise
@@ -89,6 +91,33 @@ def _read(text: str, cwd: str | None) -> tuple[list[SimpleCommand], str | None]:
 
 
 def unwrapped(command: str, cwd: str | None) -> list[Unwrapped]:
+    """`_unwrapped`, with no command lost that the plain bracket count showed.
+
+    A substitution's end is found as bash finds it (`shell_group`). A text that has one is also read with every bracket
+    counted: a command only that reading shows is listed after the others, proving nothing by the line's exit, and a
+    text only that reading could read is read that way."""
+    out = _unwrapped(command, cwd)
+    if not any(mark in command for mark in _SUBSTITUTIONS):
+        return out
+    token = PLAIN_COUNT.set(True)
+    try:
+        plain = _unwrapped(command, cwd)
+    finally:
+        PLAIN_COUNT.reset(token)
+    if len(plain) == 1 and plain[0].command.unparsed:
+        return out
+    if len(out) == 1 and out[0].command.unparsed:
+        return plain
+    shown = Counter(u.command.argv for u in out)
+    for u in plain:
+        if shown[u.command.argv]:
+            shown[u.command.argv] -= 1
+        elif u.command.argv:
+            out.append(replace(u, settled=False, final=False, unreadable=None))
+    return out
+
+
+def _unwrapped(command: str, cwd: str | None) -> list[Unwrapped]:
     """Every command of a line, and of the text inside each `bash -c STR`, `eval ARGS` and `xargs CMD` in it.
 
     Nothing is run or evaluated: the inner text is split by the same parser as the line. A wrapper is listed too,
@@ -106,6 +135,8 @@ def unwrapped(command: str, cwd: str | None) -> list[Unwrapped]:
     return out
 
 
+TOO_BIG = "the text is over a size or nesting limit"
+_SUBSTITUTIONS = ("$(", "<(", ">(", "`")
 _IDENT = re.compile(r"[A-Za-z_][\w.-]*")
 _STARTS = frozenset({";", "&&", "||", "|", "&", "(", ")"})
 _WRAPPING = frozenset({*_LAUNCHERS, "builtin", "eval", "xargs", *_SHELLS})
@@ -150,6 +181,23 @@ def used_words(command: str) -> frozenset[str]:
     return frozenset(found)
 
 
+_NAMED_FD = re.compile(r"\{[A-Za-z_]\w*\}")
+
+
+def _bare(argv: tuple[str, ...]) -> list[str]:
+    """The words of a command without what only opens it: a reserved word, `{`, `function NAME`, the header of a
+    `for ((;;))` loop, the `{name}` of a redirection."""
+    words = list(argv)
+    while words:
+        if words[0] in _KEYWORDS["leading"] or words[0] == "{" or len(words) > 1 and _NAMED_FD.fullmatch(words[0]):
+            del words[0]
+        elif len(words) > 2 and (words[0] == "function" or words[0] == "for" and words[1].startswith("((")):
+            del words[:2]
+        else:
+            break
+    return words
+
+
 def _last_stage(c: SimpleCommand) -> bool:
     """Whether c can speak for its line: not backgrounded, in no group, and the last stage of its pipeline."""
     return not c.background and not c.groups and c.pipeline_index == c.pipeline_length - 1
@@ -183,9 +231,7 @@ def _open(cmds: list[SimpleCommand], via: tuple[str, ...], stdin: bool, out: lis
             out.append(Unwrapped(c, via, unreadable="too many commands", stdin_args=stdin))
             return
         # a reserved word or `!` before the command is no part of it: `if ! git push -f`, `do git push -f`
-        words = list(c.argv)
-        while words and words[0] in _KEYWORDS["leading"]:
-            words.pop(0)
+        words = _bare(c.argv)
         if words and len(words) < len(c.argv):
             c = replace(c, argv=tuple(words))
         head = os.path.basename(c.argv[0]) if c.argv else ""

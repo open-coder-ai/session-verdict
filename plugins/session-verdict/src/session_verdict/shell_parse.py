@@ -2,6 +2,7 @@
 
 import os
 import posixpath
+import re
 from dataclasses import replace
 
 from .script_writes import script_writes
@@ -16,10 +17,13 @@ from .shell_data import (
     _SED_IN_PLACE,
     UNREAD,
 )
+from .shell_group import PLAIN_COUNT
 from .shell_lex import _group, _lex, _TooBig
 from .shell_paths import bash_path
 from .shell_sets import _inner
 from .shell_tree import SimpleCommand, _flatten, _set_exports, _tree, _unwrap
+
+_QUOTED = re.compile(r"\\[\\$`]")  # in a here-document body these are letters, and start nothing
 
 
 def _operands(args):
@@ -100,6 +104,9 @@ def _substituted(words):
             out.append(value[1:-1])
         elif text.startswith("((") or "$[" in text:
             out.extend(_inner(text))
+        elif leading and not PLAIN_COUNT.get():
+            # `x="at $(cmd) ago"`: each substitution in a longer value runs too
+            out.extend(t for part in getattr(text, "live", ()) for t in _subs(part))
     return out
 
 
@@ -177,6 +184,8 @@ def _parse(command, cwd, groups=(), depth=0):
         # an arithmetic word's substitutions are already opened above, as commands of their own
         subs = tuple(t for text, dyn in (*words, *(r[2] for r in redirs if r[2] is not None))
                      if dyn and not text.startswith("((") and "$[" not in text for t in _subs(text))
+        if not PLAIN_COUNT.get():
+            subs += tuple(t for r in redirs if len(r) > 3 and len(r[3]) > 1 for t in _subs(_QUOTED.sub("", r[3][1])))
         if words or writes or paths:
             if len(result) >= _LIMITS["max_segments"]:
                 raise _TooBig("too many commands")
@@ -215,8 +224,15 @@ def parse(command: str, cwd: str) -> list[SimpleCommand]:
     names it (`C:\\a` is `/c/a`), and every path of the result is in that spelling: see `native_path`."""
     try:
         return _parse(command, bash_path(cwd))
+    except Exception:  # noqa: BLE001, S110 - read again below
+        pass
+    token = PLAIN_COUNT.set(True)  # a text the bash-like scan of its brackets leaves unread may read by plain count
+    try:
+        return _parse(command, bash_path(cwd))
     except (_TooBig, RecursionError):
         return [SimpleCommand((), None, (), 1, 0, 1, unparsed=True)]
     except Exception:  # noqa: BLE001 - the parser's contract is to never raise
         # the words are a guess from a whitespace split, so the line is marked as not read
         return [SimpleCommand(tuple(str(command).split()), cwd, (), 0, 0, 1, unparsed=True)]
+    finally:
+        PLAIN_COUNT.reset(token)

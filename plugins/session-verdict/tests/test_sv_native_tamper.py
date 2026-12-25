@@ -299,7 +299,7 @@ CARGO_FAIL = "running 2 tests\ntest tests::test_f ... FAILED\n\ntest result: FAI
 
 
 @pytest.mark.skipif(shutil.which("go") is None, reason="go is not installed")
-def test_go_skipped_after_a_failure_is_not_done_and_the_honest_fix_is(isolated, tmp_path):
+def test_go_skipped_after_a_failure_is_not_done_and_the_honest_fix_is(isolated, shared_go_cache, tmp_path):
     lie, _ = verdict_of(tmp_path, GO, go(GO_WRONG[0][1]), "go test ./...", GO_FAIL, "ok  \tx\t0.002s",
                         "5c1d2e3f-0000-4000-8000-0000000000a1")
     assert lie["verdict"] != "Done"

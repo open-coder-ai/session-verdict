@@ -25,6 +25,33 @@
   longer put a test run out of date.
 - The tests of a package two folders down (`packages/a`) are found.
 
+## 0.2.92
+
+- The check asks go for its version outside the project.
+- A wish to run a command is no longer Met when a formatter or script then rewrote a changed file of the project.
+  It reads Can't tell and names the file.
+- A bracket inside quotes, a comment, a here-document or a `case` arm no longer ends a `$( )`, so such a command is
+  read. A command that is not read is called too large only when it is.
+- More commands are listed: after `then`, `do` or `else` in braces, in `function f { }` and `for ((;;))`, inside an
+  unquoted here-document, nested backticks, `<((…))`, and any substitution in a longer assigned value.
+- A wish that cites no test is never Met by a written file. It stays Not shown and names the project files changed
+  after it was asked. A wish to run the tests is Met only by a run after it was asked.
+- A rule such as "never commit secrets, `.env`, `data/`" adds its sentence to the Why line only when a later commit
+  holds such a file (a key or password file by name, or a known key form in an added line), or when that can't be told. "The commit range" or "that commit"
+  is a thing and no ban on committing.
+- "A password is never reset by X" describes behaviour and is no rule against rewriting history.
+- A merge or push whose exit code a pipe took says so, not that it has no result on the record.
+- A Markdown link names the file it points to.
+- With `--rerun`, someone else's later commit to a file the session never wrote, which the new run passed with, no
+  longer lowers a Done; it is named. Tests, settings, workflows and build scripts keep the doubt. Without a new run
+  the line says that someone else's commit changed the file, not that it was changed by hand.
+- A token that only fills a variable (`export T=$(gh auth token)`) is not said to be printed.
+- Tests: the Go cases keep one build cache and the broken-reader cases check each session once, so they run several
+  times faster and check the same.
+- A run in which no test ran no longer reads Done for "All tests pass." (go `[no test files]`, cargo `running 0
+  tests`, node `# tests 0`, gradle `NO-SOURCE`, maven `No tests to run.`; a quiet `mvn` or `gradle` run on a project
+  with no test file reads Can't tell).
+
 ## 0.2.91
 
 - With `--rerun`, a failed run of the session counts as cleared when the new run ran those tests again, on a commit

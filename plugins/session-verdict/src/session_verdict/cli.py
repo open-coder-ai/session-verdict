@@ -21,6 +21,7 @@ from . import detect as detect_mod
 from .actions import same_file
 from .attribution import Attribution, attribute, known_runners
 from .claims import Claims, collect, in_session_cutoff
+from .commit_held import History
 from .commit_rows import confirm
 from .commit_rules import ordered_files
 from .export import MAX_ARTIFACT_BYTES, bounded_record, run_info_json
@@ -301,7 +302,7 @@ def _check_in(root_fd, target, session_id, repo, base, children, session_file, i
     judged = judge(timeline, claims, side.setting, side.reruns, view)
     # with no session no change has an agent record to be compared with, so none is attributed
     attribution = _attribution(side, timeline, judged) if has_events else Attribution((), (), None, ())
-    if side.reruns:
+    if has_events:
         attribution = covered_by_new_run(side.top, attribution, judged, side.reruns)
     # only a top folder git named is compared: the folder given may be a subfolder of it
     differs = side.top_known and cwd_differs(timeline.cwd, side.top, timeline)
@@ -968,7 +969,8 @@ def _outcome(side: _Side, timeline: Timeline, claims: Claims, judged: Judged, at
     asks = _asks(side, out, timeline, ledger) if session_id != NO_SESSION else None
     commit_times, unchanged = _since_base(side, timeline, ledger)
     cap = _cap_reason(side)  # also reads which old tests changed
-    decision = decide(commit_times=commit_times, unchanged_files=unchanged, commit_missing=commit_missing, repo_named=repo_named,
+    history = History(side.top, side.base.commit) if commit_times else None
+    decision = decide(history=history, commit_times=commit_times, unchanged_files=unchanged, commit_missing=commit_missing, repo_named=repo_named,
                       judged=judged, attribution=attribution, reruns=side.reruns, copy=side.copy, timeline=timeline,
                       base=side.base, setting=side.setting, setting_gap=side.setting_gap,
                       suggestion=suggest(timeline.events) if no_setting else None, facts=side.facts,

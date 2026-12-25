@@ -452,6 +452,10 @@ class _Exec(_Call):
         own = self._own(run, output)
         return output if own is None else own.text
 
+    def _said_or_all(self, run: _Run, bound: int) -> str:
+        """The run's own part of the output, else all of it: a runner that ran no test prints none of its result lines."""
+        return self._said(run, bound) or self._run_output(run.event, bound)
+
     @staticmethod
     def _stopped_by_timeout(event: Event, code) -> bool:
         """Whether the call's exit code is `timeout`'s own (124, or 137 with a kill signal named): the run did not finish."""

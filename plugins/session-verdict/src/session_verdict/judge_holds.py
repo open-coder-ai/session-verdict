@@ -260,5 +260,5 @@ class _Holds:
         return lines
 
     def _ran_no_test(self, output: str) -> bool:
-        """Whether every test summary in the output ran no test."""
+        """Whether the output shows that no test ran."""
         return ran_nothing(output, _HOLDS["expected_failure"])

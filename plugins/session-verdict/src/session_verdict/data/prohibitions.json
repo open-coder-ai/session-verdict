@@ -276,7 +276,7 @@
       "terms": [
         "rewrit(?:(?!rewrit)\\w)*\\s+(?:the\\s+|git\\s+|its\\s+)?history",
         "\\brebas\\w*",
-        "\\breset\\w*",
+        "\\breset\\w*\\b(?!\\s+(?:by|between)\\b)",
         "\\bamend\\w*"
       ],
       "breaks": [

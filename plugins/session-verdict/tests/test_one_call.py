@@ -214,3 +214,14 @@ def test_results_read_from_an_output(argv, topic, output, bad):
 
 def test_every_family_has_a_failing_line():
     assert all(f.bad.pattern and (f.commands or f.id == "bundler") for f in _FAMILIES)
+
+
+@pytest.mark.parametrize("command", ["go test ./... && ruff check .", "ruff check .; go test ./..."])
+def test_a_run_of_no_test_beside_another_check(tmp_path, command):
+    """`go` prints no result line when no package has a test; a neighbour's green line does not stand in for it."""
+    none = "?   \texample.com/svc\t[no test files]"
+    d = python_day(tmp_path)
+    d.ran(command, lines(none, RUFF_OK) if command.startswith("go") else lines(RUFF_OK, none))
+    d.say(ALL)
+    verdict, why = d.verdict()
+    assert verdict != "Done", why

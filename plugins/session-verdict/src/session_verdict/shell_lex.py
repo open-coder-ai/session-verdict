@@ -12,10 +12,23 @@ class _NotRead(ValueError):
     """The text has a construct this reader cannot read as bash (its message says which); it is left unread."""
 
 
+def closing_tick(s, i):
+    """The index of the backtick closing the one at s[i], or -1; an escaped backtick closes nothing."""
+    j = s.find("`", i + 1)
+    while j > 0 and not PLAIN_COUNT.get():
+        k = j - 1
+        while s[k] == "\\":
+            k -= 1
+        if (j - 1 - k) % 2 == 0:
+            break
+        j = s.find("`", j + 1)
+    return j
+
+
 def _tick(s, i):
     """Return the index just past the backtick substitution whose opening backtick is at s[i]. An unclosed one, and
     one that opens on a line break (a PowerShell continuation, never a bash command), is not read."""
-    j = s.find("`", i + 1)
+    j = closing_tick(s, i)
     if j < 0 or s[i + 1 : i + 2] == "\n":
         raise _NotRead("a backtick that is unclosed or ends a line (PowerShell, not bash) is not read")
     return j + 1
@@ -167,7 +180,7 @@ def _read_word(s, i):
                     live.append(s[i:j])
                     dyn, i = True, j
                 elif s[i] == "`":
-                    j = s.find("`", i + 1)
+                    j = closing_tick(s, i)
                     j = n if j < 0 else j + 1
                     out.append(s[i:j])
                     live.append(s[i:j])
@@ -248,6 +261,8 @@ def _lex(s):
                 text = "\n".join(lines)
                 # an unquoted delimiter lets the shell expand the body: such a text is not what the program reads
                 body.append(text if literal or not any(c in text for c in "$`\\") else None)
+                if not literal and ("$(" in text or "`" in text):
+                    body.append(text)  # its substitutions run
             heredocs = []
         elif c.isspace():
             i += 1

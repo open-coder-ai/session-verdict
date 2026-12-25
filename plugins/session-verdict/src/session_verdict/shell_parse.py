@@ -2,6 +2,7 @@
 
 import os
 import posixpath
+import re
 from dataclasses import replace
 
 from .script_writes import script_writes
@@ -21,6 +22,8 @@ from .shell_lex import _group, _lex, _TooBig
 from .shell_paths import bash_path
 from .shell_sets import _inner
 from .shell_tree import SimpleCommand, _flatten, _set_exports, _tree, _unwrap
+
+_QUOTED = re.compile(r"\\[\\$`]")  # in a here-document body these are letters, and start nothing
 
 
 def _operands(args):
@@ -181,6 +184,8 @@ def _parse(command, cwd, groups=(), depth=0):
         # an arithmetic word's substitutions are already opened above, as commands of their own
         subs = tuple(t for text, dyn in (*words, *(r[2] for r in redirs if r[2] is not None))
                      if dyn and not text.startswith("((") and "$[" not in text for t in _subs(text))
+        if not PLAIN_COUNT.get():
+            subs += tuple(t for r in redirs if len(r) > 3 and len(r[3]) > 1 for t in _subs(_QUOTED.sub("", r[3][1])))
         if words or writes or paths:
             if len(result) >= _LIMITS["max_segments"]:
                 raise _TooBig("too many commands")

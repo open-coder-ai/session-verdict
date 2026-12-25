@@ -111,3 +111,25 @@ def test_the_page_names_a_quote_not_understood_and_not_the_size(tmp_path, monkey
 @pytest.mark.parametrize("unit", ["$(<<E\n) ", '$(")" ', "$(` ) ", "$($' ) ", "$(case x in a) ", "$( "])
 def test_brackets_left_open_many_times_are_read_in_linear_time(unit):
     assert_linear(lambda text: parse(text, CWD), lambda n: "echo " + unit * n, 2_000)
+
+
+@pytest.mark.parametrize("command", [
+    "if true; then { git push; }; fi", "for i in a; do { git push; }; done", "! { git push; }",
+    "function f { true; git push; }; f", "for ((;;)) { git push; }", "if { git push; }; then true; fi",
+    "if a; then b; else { git push; }; fi", "{v}>out git push", "cat <((git push origin))",
+    "echo $((git status); (git push))", "cat <<EOF\n$(git push)\nEOF", "cat <<EOF\n`git push`\nEOF",
+    "echo `echo \\`git push\\``", 'v="x $(git push)"', "v=a$(git push)", 'v="$(git push)x"',
+])
+def test_a_push_in_a_form_that_was_not_listed_is_shown(command):
+    assert ("git", "push") in [argv[:2] for argv in shown(command)]
+
+
+@pytest.mark.parametrize("command", [
+    "cat <<'EOF'\n$(git push)\nEOF", "cat <<EOF\n\\$(git push)\nEOF", "echo $((git + push))", "echo '{ git push; }'",
+])
+def test_what_bash_takes_as_text_stays_text(command):
+    assert ("git", "push") not in [argv[:2] for argv in shown(command)]
+
+
+def test_a_reading_by_plain_count_adds_no_unread_mark():
+    shown('$(( $(grep ")" f) + 1 ))')

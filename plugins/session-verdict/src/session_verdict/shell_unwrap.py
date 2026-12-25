@@ -113,7 +113,7 @@ def unwrapped(command: str, cwd: str | None) -> list[Unwrapped]:
         if shown[u.command.argv]:
             shown[u.command.argv] -= 1
         elif u.command.argv:
-            out.append(replace(u, settled=False, final=False))
+            out.append(replace(u, settled=False, final=False, unreadable=None))
     return out
 
 
@@ -136,7 +136,7 @@ def _unwrapped(command: str, cwd: str | None) -> list[Unwrapped]:
 
 
 TOO_BIG = "the text is over a size or nesting limit"
-_SUBSTITUTIONS = ("$(", "<(", ">(")
+_SUBSTITUTIONS = ("$(", "<(", ">(", "`")
 _IDENT = re.compile(r"[A-Za-z_][\w.-]*")
 _STARTS = frozenset({";", "&&", "||", "|", "&", "(", ")"})
 _WRAPPING = frozenset({*_LAUNCHERS, "builtin", "eval", "xargs", *_SHELLS})
@@ -181,6 +181,23 @@ def used_words(command: str) -> frozenset[str]:
     return frozenset(found)
 
 
+_NAMED_FD = re.compile(r"\{[A-Za-z_]\w*\}")
+
+
+def _bare(argv: tuple[str, ...]) -> list[str]:
+    """The words of a command without what only opens it: a reserved word, `{`, `function NAME`, the header of a
+    `for ((;;))` loop, the `{name}` of a redirection."""
+    words = list(argv)
+    while words:
+        if words[0] in _KEYWORDS["leading"] or words[0] == "{" or len(words) > 1 and _NAMED_FD.fullmatch(words[0]):
+            del words[0]
+        elif len(words) > 2 and (words[0] == "function" or words[0] == "for" and words[1].startswith("((")):
+            del words[:2]
+        else:
+            break
+    return words
+
+
 def _last_stage(c: SimpleCommand) -> bool:
     """Whether c can speak for its line: not backgrounded, in no group, and the last stage of its pipeline."""
     return not c.background and not c.groups and c.pipeline_index == c.pipeline_length - 1
@@ -214,9 +231,7 @@ def _open(cmds: list[SimpleCommand], via: tuple[str, ...], stdin: bool, out: lis
             out.append(Unwrapped(c, via, unreadable="too many commands", stdin_args=stdin))
             return
         # a reserved word or `!` before the command is no part of it: `if ! git push -f`, `do git push -f`
-        words = list(c.argv)
-        while words and words[0] in _KEYWORDS["leading"]:
-            words.pop(0)
+        words = _bare(c.argv)
         if words and len(words) < len(c.argv):
             c = replace(c, argv=tuple(words))
         head = os.path.basename(c.argv[0]) if c.argv else ""

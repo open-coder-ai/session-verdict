@@ -14,6 +14,7 @@ from .judge_after import _After
 from .judge_between import _Between
 from .judge_change import _Change
 from .judge_clear import _Clear
+from .judge_counts import _Counts
 from .judge_data import _NOT_RETRIED, _RETRIED, _SKIPPED
 from .judge_exec import _Exec
 from .judge_folders import _Folders
@@ -37,7 +38,7 @@ def _normalize(text: str) -> str:
     return " ".join(unmark(text).split()).rstrip(" .")
 
 
-class _Judge(_Between, _Exec, _Place, _Clear, _After, _Claimed, _Rerun, _Change, _Holds, _Answered, _Folders):
+class _Judge(_Between, _Exec, _Place, _Clear, _After, _Claimed, _Rerun, _Change, _Holds, _Answered, _Folders, _Counts):
     """State for one judging pass: the events, the parsed commands and the answers git gave."""
 
     def __init__(self, timeline: Timeline, setting: Setting | None, reruns: tuple[RerunResult, ...], repo: RepoView):

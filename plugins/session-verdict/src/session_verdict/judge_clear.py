@@ -22,7 +22,7 @@ from .judge_names import (
     _reach,
 )
 from .judge_picks import _config
-from .judge_text import _other_count, _passes, _short_count, _shown_passes, _skipped_count
+from .judge_text import _passes
 from .judge_types import _Part, _Run
 from .model import Actor, Capture, Claim, Kind, Level
 from .shell import is_absolute, native_path
@@ -267,13 +267,9 @@ class _Clear:
                 "narrowed run", event, ()
         elif claim.topic in ("test", "all") and self._ran_no_test(self._said(run, claim.event_seq)):
             return Level.NOT_BACKED, f"{shown}; the output shows that no test ran", "no test ran", event, ()
-        elif (skip := _skipped_count(claim, _shown_passes(output := self._said(run, claim.event_seq)),
-                                     summarize(output).skipped)) is not None:
-            return Level.NOT_BACKED, f"{shown}; {skip}", "count includes skipped", event, ()
-        elif (short := _short_count(claim, _shown_passes(output), summarize(output).skipped)) is not None:
-            return Level.FAILED, f"{shown}; {short}", "count contradicted", event, (f"count_contradicted={short}",)
-        elif (other := _other_count(claim, _shown_passes(output), summarize(output).skipped)) is not None:
-            return Level.NOT_BACKED, f"{shown}; {other}", "count differs", event, (f"count_differs={other}",)
+        elif (gap := self._count_gap(claim, run, self._said(run, claim.event_seq))) is not None:
+            level, text, why, notes = gap
+            return level, f"{shown}; {text}", why, event, notes
         if outcome == "pass" and (later := self._failed_after(run, claim.event_seq)) is not None:
             why = f"a later command {later[0]} exited {later[1]} and may be a failing test run"
             return Level.CANT_TELL, f"{shown}; {why}", "later command may have failed", event, ()

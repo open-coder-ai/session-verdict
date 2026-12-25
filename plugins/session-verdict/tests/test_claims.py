@@ -251,6 +251,7 @@ SUBSET_CASES = {
     "admitted_failure": ("44 tests passing, 2 failing.", 44, "I fixed 3 failing tests and the suite is green."),
 }
 COUNT_CASES = {
+    "n_of_n": ("All tests pass (42/42).", 42, "All tests pass on 12/12/2026."),
     "all_n": ("T02's code passes all 65 tests and both real command runs", 65, "T02's code passes all tests."),
     "n_passed": ("46 passed, 0 failed.", 46, "All passed."),
     "n_tests": ("The full suite passed with 46 tests.", 46, "I fixed 3 failing tests and the suite is green."),

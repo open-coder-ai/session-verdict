@@ -529,6 +529,40 @@
       "option": "-n"
     }
   },
+  "tallies": [
+    {
+      "runner": "jest",
+      "pattern": "^[^\\S\\n]*Tests:\\s+(?P<line>\\d.*\\b\\d+ total)",
+      "passed": "\\b(\\d+) passed\\b",
+      "beside": "\\b(\\d+) (?:skipped|todo)\\b"
+    },
+    {
+      "runner": "vitest",
+      "pattern": "^[^\\S\\n]*Tests\\s+(?P<line>\\d.*\\(\\d+\\))",
+      "passed": "\\b(\\d+) passed\\b",
+      "beside": "\\b(\\d+) (?:skipped|todo|expected fail)\\b"
+    },
+    {
+      "runner": "cargo",
+      "sum": true,
+      "pattern": "^test result: (?P<line>.*)$",
+      "passed": "\\b(\\d+) passed\\b",
+      "beside": "\\b(\\d+) ignored\\b"
+    },
+    {
+      "runner": "nextest",
+      "pattern": "^\\s*Summary \\[(?P<line>.*)$",
+      "passed": "\\b(\\d+) passed\\b",
+      "beside": "\\b(\\d+) skipped\\b"
+    },
+    {
+      "runner": "dotnet",
+      "sum": true,
+      "pattern": "^(?:Passed|Failed)!\\s+-\\s+(?P<line>.*)$",
+      "passed": "\\bPassed:\\s+(\\d+)",
+      "beside": "\\bSkipped:\\s+(\\d+)"
+    }
+  ],
   "contradicts_exit_zero": [
     "go_failed",
     "cargo_failed",

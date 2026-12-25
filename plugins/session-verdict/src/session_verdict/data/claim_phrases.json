@@ -70,6 +70,7 @@
     {"id": "admitted_failure", "pattern": "\\b(?:(?:[1-9]\\d*|__WORDS__|some|several|a\\s+few|many)\\s+(?:\\w+\\s+){0,2}?(?:fail|fails|failed|failing|errored)\\b(?!\\s+tests?\\b)|still\\s+(?:\\w+\\s+)?(?:fail(?:s|ed|ing)?|broken|erroring)\\b)"}
   ],
   "count_all": [
+    {"id": "n_of_n", "pattern": "(?<![\\w/.-])(?P<count>[1-9]\\d*)\\s?/\\s?(?P=count)(?![\\w/-]|\\.\\d)(?=\\s*(?:tests?\\s*)?(?:\\)|$|[.,;!]|(?:\\w+\\s+){0,2}?(?:tests?|pass(?:es|ed|ing)?|green)\\b))"},
     {"id": "all_n", "pattern": "\\ball\\s+(?:the\\s+)?(?P<count>(?:\\d+|__WORDS__))\\b(?!\\s+(?:requirements?|criteria|acceptance|items?|findings?|issues?|points?|steps?|tasks?|files?|commits?|reviewers?))"},
     {"id": "n_passed", "pattern": "\\b(?P<count>\\d+)\\s+passed\\b"},
     {"id": "n_tests", "pattern": "\\b(?P<count>\\d+)\\s+(?:(?!fail|error|broken)\\w+\\s+){0,2}tests?\\b(?!\\s+(?:fail|still|error|broken))"}

@@ -19,6 +19,11 @@ _MARKERS = [(e["kind"], re.compile(e["pattern"], re.MULTILINE)) for e in _DATA["
 _CONTRADICTS = [re.compile(e["pattern"], re.MULTILINE) for e in _DATA["markers"] if e["id"] in _DATA["contradicts_exit_zero"]]
 _COLLECT = {k: re.compile(v, re.MULTILINE) for k, v in _DATA["collection"].items() if k != "note"}
 _OK = {e["id"]: re.compile(e["pattern"], re.MULTILINE) for e in _DATA["markers"] if e["kind"] == "ok"}
+# what the other runners' summary lines count: tests that passed, and tests that ran without passing or were left out
+_TALLIES = [(t.get("sum", False), re.compile(t["pattern"], re.MULTILINE), re.compile(t["passed"]),
+             re.compile(t["beside"])) for t in _DATA["tallies"]]
+_BESIDE = re.compile(r"\b(\d+) (?:skipped|xfailed|xpassed)\b|\bskipped=(\d+)")
+_THOUSANDS = re.compile(r"(?<![\d.,])\d{1,3}(?:,\d{3})+(?![\d,]*\d)")
 # a piped run's own final summary: per runner, the lines that prove a pass; output that shows a kill or a crash proves none
 _PIPED = _DATA["piped"]
 _CRASH = re.compile(_PIPED["crash"], re.MULTILINE)
@@ -123,6 +128,47 @@ def summarize(output: str) -> TestSummary:
     contradicted = runner is None and any(rx.search(text) for rx in _CONTRADICTS)
     return TestSummary(runner, *counts, flags["no_tests"], flags["collection_error"], per_test, skipped, ok, bad,
                        contradicted)
+
+
+def digits(text: str) -> str:
+    """The text with the commas inside numbers dropped: "1,204 tests" is 1204 tests."""
+    return _THOUSANDS.sub(lambda m: m.group().replace(",", ""), text)
+
+
+def _plain_text(output: str) -> str:
+    """The output without colours, with one kind of line end."""
+    return _ANSI.sub("", output).replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _summary_tallies(text: str) -> list[tuple[int, int]]:
+    """(passed, skipped or expected to fail) of every pytest and unittest summary."""
+    return [(counts[0], sum(count(a or b) for a, b in _BESIDE.findall(text[start:end])))
+            for start, end, _, counts in _summaries(text) if counts[0] is not None]
+
+
+def _line_tallies(text: str) -> list[tuple[int, int]]:
+    """(passed, skipped) of the summary lines of the other runners that print counts; one that prints a line per binary
+    or project is added up."""
+    found = []
+    for whole, rx, passed, beside in _TALLIES:
+        each = [tuple(sum(count(n) for n in part.findall(m.group("line"))) for part in (passed, beside))
+                for m in rx.finditer(text)]
+        found += [(sum(p for p, _ in each), sum(b for _, b in each))] if whole and each else each
+    return found
+
+
+def tallies(output: str) -> list[tuple[int, int]]:
+    """(passed, skipped or expected to fail) of every test summary the output shows."""
+    text = _plain_text(output)
+    return _summary_tallies(text) + _line_tallies(text)
+
+
+def last_tally(output: str) -> tuple[int, int] | None:
+    """(passed, skipped or expected to fail) of the summary that counts: pytest's or unittest's last one, else the last
+    one of another runner; None when the output shows no count."""
+    text = _plain_text(output)
+    found = _summary_tallies(text) or _line_tallies(text)
+    return found[-1] if found else None
 
 
 def ran_nothing(output: str, expected: str) -> bool:

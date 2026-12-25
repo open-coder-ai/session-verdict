@@ -15,6 +15,7 @@ from .model import RECORD_ONLY, Actor, Claim, Event, Kind, Timeline
 from .readonly import expansion, unlisted
 from .shell import bash_path, parse, program
 from .testout import count as read_count
+from .testout import digits
 from .text import unmark
 
 _DATA = json.loads(Path(__file__).with_name("data").joinpath("claim_phrases.json").read_text(encoding="utf-8"))
@@ -469,7 +470,7 @@ def _rerun_claim(clause: str) -> ClaimDraft | None:
     verb = _RERUN["verb"].search(clause)
     if verb is None or _RERUN["negated"].search(clause[:verb.end()]) or any(rx.search(clause) for _, rx in _TABLES["negative"]) or _RERUN["bad"].search(clause):
         return None
-    after = clause[verb.end():]
+    after = digits(clause[verb.end():])
     obj, same = _RERUN["object"].search(after), _RERUN["same"].search(after)
     if obj is None or same is None or same.start() < obj.start():
         return None
@@ -549,6 +550,7 @@ def _clause_claim(clause: str, sentence: str, subjects: list, carried: str | Non
     if topic in _AGENT_SKIPPED:
         # a review's or CI's claim has no test count: "all 11 requirements" and "49 unit tests" belong to other claims
         return ClaimDraft(sentence, topic, "all", None)
+    clause = digits(clause)
     count_all = next((m for _, rx in _TABLES["count_all"] if (m := rx.search(clause))), None)
     fallback = _number(count_all.group("count")) if count_all else None
     for _, rx in _TABLES["subset"]:

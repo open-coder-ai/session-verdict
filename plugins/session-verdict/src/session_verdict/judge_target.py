@@ -16,7 +16,7 @@ from .judge_data import (
     _WORST_FIRST,
 )
 from .judge_scope import _covers
-from .judge_text import _names_part, _other_count, _quoted_counts, _run_matches, _said_by, _short_count, _skipped_count
+from .judge_text import _names_part, _quoted_counts, _run_matches, _said_by
 from .judge_types import _Part, _Run, _Target
 from .model import Actor, Capture, Claim, Judgement, Kind, Level
 from .text import inline, plain, redact
@@ -71,13 +71,12 @@ class _Claimed:
             return self._elsewhere_now(record, behind)
         if rerun.outcome == "pass":
             evidence = f"`{inline(redact(name))}` exit 0 on a fresh copy"
-            if (skip := _skipped_count(claim, rerun.passed, rerun.skipped)) is not None:
-                return Level.NOT_BACKED, f"{evidence}; {skip}", _RERUN_SKIPPED, record[3], ()
-            short = _short_count(claim, rerun.passed, rerun.skipped)
-            if short is not None:
-                return Level.FAILED, f"{evidence}; {short}", _RERUN_COUNT, record[3], (f"count_contradicted={short}",)
-            if (other := _other_count(claim, rerun.passed, rerun.skipped)) is not None:
-                return Level.NOT_BACKED, f"{evidence}; {other}", _RERUN_DIFFERS, record[3], (f"count_differs={other}",)
+            reasons = (_RERUN_SKIPPED, _RERUN_COUNT, _RERUN_DIFFERS)
+            if (gap := self._new_count_gap(claim, rerun, target.step, reasons)) is not None:
+                level, text, why, notes = gap
+                return level, f"{evidence}; {text}", why, record[3], notes
+            if rerun.passed is None and record[2] in ("count contradicted", "count differs"):
+                return record  # the new run shows no number, and the session's own run shows another one
             return Level.CHECKED_NOW, evidence, _PASSED, record[3], ()
         if rerun.outcome == "failed":
             if rerun.fails_at_base and (claim.scope == "subset" or _names_part(claim.text)) \

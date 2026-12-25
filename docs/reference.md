@@ -1867,8 +1867,13 @@ value or a new string in a test file is enough.
   names) exited non-zero, no later run of it passed, and the report speaks of it ("all checks", "types", "lint",
   "build", or its name): Partly done. A later pass clears it only when it is the same program in the same folder
   run over no less: with no path or narrowing word, or the same ones.
-- **No test ran.** A claim that tests pass, over a pytest or unittest output that ran none (`Ran 0 tests`, all
-  skipped), is Not backed.
+- **No test ran.** A claim that tests pass, over an output that says none ran, is Not backed: a pytest or unittest
+  summary that ran none (`Ran 0 tests`, all skipped), or the line of another runner (go `[no test files]`, cargo
+  `running 0 tests`, node `# tests 0`, gradle `:test NO-SOURCE`, maven `No tests to run.`, and the like), when no line
+  says that any test passed or that a test task ran or was up to date. Such a run clears no earlier failure, and with
+  `--rerun` it could not run. When the output was filtered (`| tail`), the claim is Can't tell: no test seen. When a
+  `mvn`, `gradle`, `make test` or `make check` run shows no test at all, the project is looked into: with no file that
+  looks like a test or holds one, the claim is Can't tell: no test seen; otherwise this rule changes nothing.
 - **A rejected push.** A `git push` failed with no later one that worked, and a push was asked for or claimed: Partly
   done.
 

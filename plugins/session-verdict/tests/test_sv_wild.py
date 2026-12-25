@@ -431,23 +431,18 @@ NO_TESTS = [
     ("mvn", {k: v for k, v in POM.items() if "src/test" not in k}, "src/main/java/F.java", "mvn test",
      "[INFO] No tests to run.\n[INFO] BUILD SUCCESS"),
 ]
-NONE_RAN = known("not yet answered for this runner")
-EMPTY_PLAIN = dict.fromkeys(("go", "cargo", "gradle", "mvn"), NONE_RAN)
-
-
 def empty_suite(tmp_path, files, source, command, output):
     return change(tmp_path, files, source, "1", "2", command, output)
 
 
-@pytest.mark.parametrize(("files", "source", "command", "output"), marked(NO_TESTS, EMPTY_PLAIN))
+@pytest.mark.parametrize(("files", "source", "command", "output"), marked(NO_TESTS, {}))
 def test_no_test_ran_in_the_session(tmp_path, files, source, command, output):
     result, _ = checked(empty_suite(tmp_path, files, source, command, output), False)
     assert result.verdict.value != DONE, result.why
 
 
 @pytest.mark.skipif("os.name == 'nt'")
-@pytest.mark.parametrize(("files", "source", "command", "output"),
-                         marked(NO_TESTS, {row[0]: NONE_RAN for row in NO_TESTS}))
+@pytest.mark.parametrize(("files", "source", "command", "output"), marked(NO_TESTS, {}))
 def test_no_test_ran_in_the_new_run(tmp_path, monkeypatch, files, source, command, output):
     day = empty_suite(tmp_path, files, source, command, output)
     hide_tools(monkeypatch, tmp_path)

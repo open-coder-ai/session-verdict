@@ -18,6 +18,9 @@ _MARKERS = [(e["kind"], re.compile(e["pattern"], re.MULTILINE)) for e in _DATA["
 # the failure lines that cannot appear in a run that exited 0 and passed
 _CONTRADICTS = [re.compile(e["pattern"], re.MULTILINE) for e in _DATA["markers"] if e["id"] in _DATA["contradicts_exit_zero"]]
 _COLLECT = {k: re.compile(v, re.MULTILINE) for k, v in _DATA["collection"].items() if k != "note"}
+_NO_RUN = [re.compile(p, re.MULTILINE) for p in _DATA["no_run"]["none"]]
+_SOME_RUN = [re.compile(p, re.MULTILINE) for p in _DATA["no_run"]["some"]]
+_QUIET_TOOLS = [tuple(t.split()) for t in _DATA["no_run"]["tools"]]
 _OK = {e["id"]: re.compile(e["pattern"], re.MULTILINE) for e in _DATA["markers"] if e["kind"] == "ok"}
 # a piped run's own final summary: per runner, the lines that prove a pass; output that shows a kill or a crash proves none
 _PIPED = _DATA["piped"]
@@ -121,17 +124,34 @@ def summarize(output: str) -> TestSummary:
         ok = any(rx.search(text) for kind, rx in _MARKERS if kind == "ok")
         bad = any(rx.search(text) for kind, rx in _MARKERS if kind == "bad")
     contradicted = runner is None and any(rx.search(text) for rx in _CONTRADICTS)
+    if runner is None and not bad and _none_ran(text):
+        flags["no_tests"] = True
     return TestSummary(runner, *counts, flags["no_tests"], flags["collection_error"], per_test, skipped, ok, bad,
                        contradicted)
 
 
+def _none_ran(text: str) -> bool:
+    """Whether a runner other than pytest and unittest says it ran no test, and nothing says that one did."""
+    return any(rx.search(text) for rx in _NO_RUN) and not any(rx.search(text) for rx in _SOME_RUN)
+
+
+def silent(output: str, words: tuple[str, ...]) -> bool:
+    """Whether words name a runner that can print nothing about its tests, and this output shows none that ran."""
+    if not any(words[:1] == t if len(t) == 1 else words[:1] == t[:1] and t[1] in words for t in _QUIET_TOOLS):
+        return False
+    text = _ANSI.sub("", output).replace("\r\n", "\n").replace("\r", "\n")
+    return not _summaries(text) and not any(rx.search(text) for rx in _SOME_RUN)
+
+
 def ran_nothing(output: str, expected: str) -> bool:
-    """Whether the output has pytest or unittest summaries and every one of them ran no test: none found, or all
-    skipped. expected is the pattern of an expected failure, which is a test that did run."""
+    """Whether the output shows that no test ran: its pytest or unittest summaries all ran none (none found, or all
+    skipped), or, with no such summary, another runner says so (see _none_ran). expected is the pattern of an expected
+    failure, which is a test that did run."""
     text = _ANSI.sub("", output).replace("\r\n", "\n").replace("\r", "\n")
     sums = _summaries(text)
-    return bool(sums) and all(not any(counts) and not re.search(expected, text[start:end])
-                              for start, end, _, counts in sums)
+    if not sums:
+        return _none_ran(text)
+    return all(not any(counts) and not re.search(expected, text[start:end]) for start, end, _, counts in sums)
 
 
 def collection_cause(output: str, tree: str | None = None, is_repo_top=lambda name: False) -> str:

@@ -20,6 +20,9 @@
 - A token that only fills a variable (`export T=$(gh auth token)`) is not said to be printed.
 - Tests: the Go cases keep one build cache and the broken-reader cases check each session once, so they run several
   times faster and check the same.
+- A run in which no test ran no longer reads Done for "All tests pass." (go `[no test files]`, cargo `running 0
+  tests`, node `# tests 0`, gradle `NO-SOURCE`, maven `No tests to run.`; a quiet `mvn` or `gradle` run on a project
+  with no test file reads Can't tell).
 
 ## 0.2.91
 

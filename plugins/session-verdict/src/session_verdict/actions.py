@@ -143,6 +143,14 @@ def _shell_ok(event: Event, u: Unwrapped) -> bool | None:
     return True if code == 0 and u.settled else None
 
 
+def _piped_away(event: Event, u: Unwrapped) -> bool:
+    """Whether the line finished and a pipe took one of its commands' exit code: its own result is then not shown."""
+    if event.detail.get("background") or event.status in (Status.NO_RESULT, Status.INTERRUPTED) \
+            or event.detail.get("exit_code") is None:
+        return False
+    return u.command.pipeline_index < u.command.pipeline_length - 1
+
+
 def _path(word: str, cwd: str | None) -> str | None:
     """A path word as an absolute normalised path, or as written when it is relative and the folder is unknown."""
     if not word or "$" in word or "`" in word or word.startswith("~"):
@@ -353,6 +361,8 @@ def _shell_facts(event: Event, u: Unwrapped) -> tuple[list[Fact], bool]:
         return [], False
     ok = _shell_ok(event, u)
     base = {"seq": event.seq, "line": event.source.line, "agent_id": event.agent_id, "via": u.via}
+    if ok is None and _piped_away(event, u):
+        base["note"] = "pipe"
     head, args = os.path.basename(c.argv[0]), c.argv[1:]
     facts: list[Fact] = []
     if head == "git" and (words := git_words(c.argv)) is not None:
@@ -528,8 +538,18 @@ _NAMED_COMMIT = re.compile(r"\bcommit(?:ted)?\b[^.;:]{0,60}?\b(?:as|is|in)\s+(?:
                            r"(?P<sha>(?=[a-f]*[0-9])[0-9a-f]{7,40})\b", re.IGNORECASE)
 
 
+_LINK = re.compile(r"\[([^\]\n]{0,300})\]\(<?([^)\s>]{1,300})>?\)")
+
+
+def _link_name(link: re.Match) -> str:
+    """The file a Markdown link names: its target, or its text when the target is an address."""
+    text, target = link.group(1), link.group(2)
+    return text if "://" in target or target.startswith(("#", "mailto:")) else target.split("#", 1)[0]
+
+
 def _drafts(sentence: str) -> list[tuple[str, dict]]:
     """(kind, args) of each strict action claim in one sentence; none when it is not in the strict form."""
+    sentence = _LINK.sub(_link_name, sentence)
     if "?" in sentence or not sentence:
         return []
     low = [w.lower() for w in _words(sentence)]
@@ -657,7 +677,10 @@ def _decide(claim: ActionClaim, matches: list[Fact], none_reason: str, what: str
     if failed and len(failed) == len(matches):
         return ActionRow(claim, Level.FAILED, f"{what} failed at {_where(failed[-1])}, and no later try worked", "")
     if matches:
-        return ActionRow(claim, Level.CANT_TELL, "", f"{what} at {_where(matches[-1])} has no result on the record")
+        last = matches[-1]
+        why = "ran, but its output was piped on, and a pipe gives the last command's exit code, so whether it worked " \
+              "does not show" if last.note == "pipe" else "has no result on the record"
+        return ActionRow(claim, Level.CANT_TELL, "", f"{what} at {_where(last)} {why}")
     return ActionRow(claim, Level.CANT_TELL, "", none_reason)
 
 

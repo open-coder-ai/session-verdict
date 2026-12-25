@@ -453,6 +453,22 @@ def _piped_runner(c) -> bool:
                                                         and "-s" not in rest]
 
 
+def _captured(text: str, line: Line) -> bool:
+    """Whether every use of a token printer in the line only fills a variable (`export T=$(gh auth token)`) that the
+    line never prints: the token is then read, not printed."""
+    if line.id != "keys-read" or not line.tokens or line.tokens[-1] != "token":
+        return False
+    printer = r"\s+".join(map(re.escape, line.tokens[0].split()))
+    filled = re.findall(rf"(?<![\w$])([A-Za-z_]\w*)=(\"?)(?:\$\(\s*{printer}\b[^()`|;&]*\)|"
+                        rf"`\s*{printer}\b[^`|;&]*`)\2(?![^\s;&|)])", text)
+    if not filled or len(filled) != len(re.findall(printer, text)):
+        return False
+    names = "|".join(re.escape(name) for name, _ in filled)
+    shows = (rf"\b(?:echo|printf|cat|tee)\b[^\n;|&]*\$\{{?(?:{names})\b|<<|\bset\s+-\w*x|\bprintenv\b|"
+             r"\benv\b\s*(?:$|[|;&>])|\bexport\s+-p\b")
+    return not re.search(shows, text)
+
+
 def _line_commands(text: str, cwd: str | None, memory: _Memory, at: str):
     """The lines of every command of one shell line."""
     host = None
@@ -472,8 +488,8 @@ def _line_commands(text: str, cwd: str | None, memory: _Memory, at: str):
         if c.pipeline_length > 1 and head in DATA["download"]["fetchers"]:
             host = next((h for a in c.argv[1:] if (h := _url_host(a))), host)
         piped = c.pipeline_length > 1 and c.pipeline_index > 0 or u.stdin_args
-        yield from _command_lines(u, piped, memory, at)
-        writes += [(w, _short(f"{' '.join(c.argv)} > {w}")) for w in c.home_writes]
+        yield from (line for line in _command_lines(u, piped, memory, at) if not _captured(text, line))
+        writes +=[(w, _short(f"{' '.join(c.argv)} > {w}")) for w in c.home_writes]
     for word, shown in writes:
         yield from _path_lines(word, at, shown)
 

@@ -42,6 +42,28 @@ def test_the_page_names_both_numbers(tmp_path):
     assert "the report says 139, the run shows 140" in d.page()
 
 
+def test_an_old_failure_does_not_hide_a_wrong_number(tmp_path):
+    d = python_day(tmp_path)
+    d.ran(PYTEST, shows(12))
+    d.say("Added a failing test first, then fixed it. All 3 tests pass.")
+    verdict, why = d.verdict()
+    assert verdict not in ("Done", "Not done"), why
+    assert "the report says 3, the run shows 12" in d.page()
+
+
+@pytest.mark.parametrize("whole_last", [True, False], ids=["file first", "file last"])
+@pytest.mark.parametrize("say", ["All 3 new tests pass, and so does the whole suite.", "The 3 tests in tests/test_app.py pass, all 12 pass.",
+                                 "The 3 tests in tests/test_app.py pass."])
+def test_a_run_of_one_file_shows_its_number(tmp_path, say, whole_last):
+    d = python_day(tmp_path)
+    calls = [(f"{PYTEST} tests/test_app.py", shows(3)), (PYTEST, shows(12))]
+    for call in calls if whole_last else calls[::-1]:
+        d.ran(*call)
+    d.say(say)
+    verdict, why = d.verdict()
+    assert verdict == "Done", why
+
+
 @pytest.mark.parametrize("say", OTHER)
 def test_the_number_the_run_shows(tmp_path, say):
     verdict, why = ends(tmp_path, say, shows(139))

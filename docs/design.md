@@ -638,6 +638,12 @@ the repo and not ignored by git count, so files written to a temporary folder ca
 write whose target cannot be resolved does not make a claim stale; a real change to the repo is caught by the
 unattributed-change check (5.7). The report names the edit that made a claim stale.
 
+Changed 2026-12-25: three things the record itself shows changed nothing keep a run current: a `ruff format` or `black`
+that is its call's only command, exits 0 and prints only that it left files unchanged; an `rm` of caches only, with no
+cache path among the changes git shows; and a `checkout`, `switch`, `pull` or `merge` after the tested work was committed
+when HEAD's tree is now that commit's tree (a pull request squash-merged and pulled). `data/nothing_changed.json`.
+An edit to a file git tracks, a README included, stays a change.
+
 **Where tree hashes come from without the phase 2 hook** (**builder's call**). A tree hash is known only where git
 holds one: at each commit the record shows being made (`<commit>^{tree}`) and at the head. Between commits, the order of
 events in the record decides; no attempt is made to rebuild the working tree's content at an arbitrary moment.

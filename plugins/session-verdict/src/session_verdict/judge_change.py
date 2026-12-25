@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
+from pathlib import Path
 
 from .attribution import is_writer
 from .judge_data import _ALL_PASS, _DENIED, _EXPECTED_RED, _NEVER_RAN, _QUIET_PREFIXES, _QUIET_WORDS
@@ -15,6 +17,11 @@ from .readonly import unlisted
 from .shell import SimpleCommand, git_subcommand, is_absolute, native_path, runner_topic, same_path
 from .stale import git_effect, new_branch_here
 from .text import inline, redact, scrub
+
+_STILL = json.loads(Path(__file__).with_name("data").joinpath("nothing_changed.json").read_text(encoding="utf-8"))
+_UNCHANGED = re.compile(_STILL["unchanged_line"])
+_UNCHANGED_TOO = re.compile(_STILL["other_lines"])
+_CACHE_FILE = re.compile(_STILL["cache_files"])
 
 
 class _Change:
@@ -99,6 +106,8 @@ class _Change:
                            len(commands))
                 commands = commands[end + 1:]
             for command in commands:
+                if self._only_caches(command) or self._formatted_nothing(command, event, bound):
+                    continue
                 path = next((p for w in command.writes if (p := self._in_repo(w, command.cwd)) is not None), None)
                 if path is not None:
                     return f"wrote `{inline(redact(scrub(path)[0]))}` at record line {line}"
@@ -106,7 +115,8 @@ class _Change:
                     # a formatter, package manager or generator rewrites files the way an edit does
                     return f"ran `{inline(redact(' '.join(command.argv)))}` at record line {line}"
                 sub = git_subcommand(command.argv)
-                if sub is not None and self._git_changes(command, sub, event, bound):
+                if sub is not None and self._git_changes(command, sub, event, bound) \
+                        and not (run is not None and self._back_on_the_tested_commit(command, sub, event, run)):
                     return f"ran `git {inline(redact(sub))}` at record line {line}"
         return None
 
@@ -116,6 +126,43 @@ class _Change:
         if effect == "moves_head" and new_branch_here(command.argv, sub) and self._commits_too(event):
             return False  # no file changes, and HEAD's tree differs afterwards because this call commits
         return effect == "changes" or (effect == "moves_head" and not self._same_tree(event, bound))
+
+    def _only_caches(self, command: SimpleCommand) -> bool:
+        """Whether the command removes caches and nothing git shows as changed."""
+        if command.argv[:1] != ("rm",) or self.repo.changed is None:
+            return False
+        targets = [w.rstrip("/").replace("\\", "/") for w in command.argv[1:] if not w.startswith("-")]
+        if not targets or not all(t.rsplit("/", 1)[-1] in _STILL["caches"] or _CACHE_FILE.search(t) for t in targets):
+            return False
+        return not any(part in _STILL["caches"] for path in self.repo.changed for part in path.split("/"))
+
+    def _formatted_nothing(self, command: SimpleCommand, event: Event, bound: int) -> bool:
+        """Whether a formatter's whole output says it left every file as it was: the call's only writing command,
+        exit 0, and no line of another kind."""
+        if not any(list(command.argv[:len(f)]) == f for f in _STILL["formatters"]) or command.writes:
+            return False
+        if event.detail.get("exit_code") != 0 or event.detail.get("background") \
+                or len(self._commands(event)) != 1:
+            return False
+        lines = [ln.strip() for ln in self._run_output(event, bound).splitlines() if ln.strip()]
+        return any(_UNCHANGED.match(ln) for ln in lines) \
+            and all(_UNCHANGED.match(ln) or _UNCHANGED_TOO.match(ln) for ln in lines)
+
+    def _back_on_the_tested_commit(self, command: SimpleCommand, sub: str, event: Event, run: _Run) -> bool:
+        """Whether a move to another commit (a checkout, a pull after the pull request was merged) ends where the
+        work was: the tested work was committed after the run, and HEAD's tree is that commit's tree now.
+        A commit that holds only part of the work leaves the rest uncommitted, which the verdict says by itself."""
+        if sub not in _STILL["moves"] \
+                or git_effect(command.argv, sub, command.cwd, self.root) != "moves_head" \
+                or any(w in ("-f", "--force", "--") or w.startswith(("-X", "--strategy")) for w in command.argv):
+            return False
+        if not any(run.event.seq < e.seq <= event.seq and e.kind is Kind.SHELL and e.detail.get("exit_code") == 0
+                   and self._commits_too(e) for e in self.events):
+            return False
+        try:
+            return self.repo.on_commit_since(run.event.timestamp) is True
+        except Exception:  # noqa: BLE001 - an unanswerable question is a change, the safe side
+            return False
 
     def _commits_too(self, event: Event) -> bool:
         """Whether the call also runs `git commit`."""

@@ -27,6 +27,8 @@ class RepoView:
     adds_test: Callable[[], bool | None] = lambda: None
     # whether HEAD holds the work HEAD stood on from a run's call to its result; None when not known
     holds_work: Callable[[str, str | None], bool | None] = lambda _at, _until: None
+    # whether HEAD's tree is that of the newest commit made from a time on; None when not known
+    on_commit_since: Callable[[str], bool | None] = lambda _when: None
 
 
 @dataclass(frozen=True)

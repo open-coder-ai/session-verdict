@@ -14,7 +14,7 @@ from .judge_data import _SCRIPTS
 from .judge_names import _holds, _identity, _other_python, _program, _reach
 from .judge_picks import _config
 from .judge_types import _Part, _Run
-from .model import Claim, Event, Kind, Level, RerunResult
+from .model import Claim, Event, Kind, Level, RerunResult, Status
 from .setting import Step
 from .shell import git_subcommand, native_path, same_path
 from .shell import under as below_of
@@ -22,6 +22,13 @@ from .testout import summarize
 from .text import inline, redact
 
 NOT_RERUN = "not_rerun"  # the note on a claim whose failed run the re-run did not run again
+# what git prints when a stash saved nothing, when it saved something, and when a pop or apply left the stash in place
+_NOTHING_STASHED, _SAVED = "No local changes to save", "Saved working directory"
+_NOT_RESTORED = ("The stash entry is kept", "would be overwritten", "CONFLICT", "could not restore")
+STASHED = "stashed"  # the note on a claim whose run was made with the session's own work stashed away
+STASHED_SAID = "the session's own changes were set aside (git stash) when the tests ran"
+MOVED = "moved"  # the note on a claim whose run's command moved to work that is not here now
+MOVED_SAID = "the command moved to other work before or after the tests, which is not what is here now"
 _MOVES = ("checkout", "switch", "worktree", "stash", "reset", "bisect")
 NOT_HELD = "not_held"  # the note on a claim whose last run tested work the re-run's commit does not hold
 
@@ -50,8 +57,9 @@ class _Rerun:
         if record[0] is not Level.IN_SESSION or not (self._switches(run) or self._stashed_away(run)) \
                 or self._another_place(run) or self._run_held(run) is True:
             return record
-        said = f"{record[1]}; the command moved to other work before or after the tests, which is not what is here now"
-        return Level.STALE, said, record[2], record[3], (*record[4], NOT_HELD)
+        stashed = self._stashed_away(run)
+        why = STASHED_SAID if stashed else MOVED_SAID
+        return Level.STALE, f"{record[1]}; {why}", record[2], record[3], (*record[4], STASHED if stashed else MOVED)
 
     def _run_held(self, run: _Run) -> bool | None:
         """Whether HEAD holds the work the run stood on; False when the session's own work lay stashed away then; None
@@ -75,32 +83,56 @@ class _Rerun:
         return any(git_subcommand(c.argv) in _MOVES for c in self._commands(run.event))
 
     def _stashed_away(self, run: _Run) -> bool:
-        """Whether a `git stash` that followed an edit of the session was still open when the run started."""
-        edited, stashed = False, []
+        """Whether a `git stash` that set the session's own work aside was still open when the run started.
+
+        A stash counts when it put something aside (not when git says there was nothing) after an edit of the session
+        in this repo; when its output does not say what it saved, the edit has to be newer than the last commit. `pop`,
+        `apply` and `branch` bring the latest back, unless that failed; `drop` and `clear` end it on purpose."""
+        edited, since_commit, stashed = False, False, []
         for event in self.events:
             if event.seq > run.event.seq:
                 break
             if event.kind is Kind.EDIT:
-                edited = True
+                if self._edits_the_repo(event):
+                    edited = since_commit = True
             elif event.kind is Kind.SHELL:
                 commands = self._commands(event)
-                for command in commands[: run.index] if event.seq == run.event.seq else commands:
-                    if git_subcommand(command.argv) != "stash":
+                own = event.seq == run.event.seq
+                output = event.detail.get("output") or ""
+                nothing, kept = output.count(_NOTHING_STASHED), any(t in output for t in _NOT_RESTORED)
+                for command in commands[: run.index] if own else commands:
+                    sub = git_subcommand(command.argv)
+                    if sub == "commit" and event.status is not Status.FAILED:
+                        since_commit = False
+                    if sub != "stash":
                         continue
                     words = command.argv[command.argv.index("stash") + 1:]
                     verb = words[0] if words and not words[0].startswith("-") else "push"
                     if verb in ("push", "save"):
-                        stashed.append(edited)
-                    elif verb in ("pop", "apply") and stashed:
+                        if nothing:
+                            nothing -= 1
+                        else:
+                            stashed.append(edited if _SAVED in output else since_commit)
+                    elif stashed and (verb == "drop" or verb in ("pop", "apply", "branch") and not kept):
                         stashed.pop()
+                    elif verb == "clear":
+                        stashed.clear()
         return any(stashed)
+
+    def _edits_the_repo(self, event: Event) -> bool:
+        """Whether the edit is of a path in the repo, told from the path alone: no git is asked."""
+        path, cwd = event.detail.get("path"), event.detail.get("cwd") or self.root
+        if not isinstance(path, str) or not path or "\x00" in path:
+            return False
+        return self._under(os.path.join(native_path(cwd), native_path(path))) is not None
 
     def _elsewhere_now(self, record: _Part, run: _Run) -> _Part:
         """What a claim is when the new run was on a commit without the work: the record's answer, never confirmed."""
         level = Level.STALE if record[0] in (Level.IN_SESSION, Level.CHECKED_NOW) else record[0]
         command, _ = self._shown(run)
-        said = f"{record[1]}; the new run was on a commit that does not hold the work {command} tested"
-        return level, said, record[2], record[3], (*record[4], NOT_HELD)
+        stashed = self._stashed_away(run)
+        why = STASHED_SAID if stashed else f"the new run was on a commit that does not hold the work {command} tested"
+        return level, f"{record[1]}; {why}", record[2], record[3], (*record[4], STASHED if stashed else NOT_HELD)
 
     def _missed(self, runs: list[_Run], bound: int) -> list[tuple[_Run, str]]:
         """The failed runs among runs, not cleared in the session, that no passing re-run ran again, with why."""
@@ -110,8 +142,9 @@ class _Rerun:
             if cleared is not None:
                 continue
             if not self._another_place(failed) and self._run_held(failed) is not True:
-                missed.append((failed, ("the new run did not run it again on a commit that shows it holds the work "
-                                        "this run tested")))
+                missed.append((failed, STASHED_SAID if self._stashed_away(failed) else
+                               ("the new run did not run it again on a commit that shows it holds the work "
+                                "this run tested")))
             elif any(_other_python(self._argv(failed), self._argv(r)) for r in runs):
                 missed.append((failed, "the new run does not show that it used the same Python"))
             elif not any(self._runs_again(step, result, failed, bound) for step, result in passed):

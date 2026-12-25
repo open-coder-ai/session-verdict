@@ -94,9 +94,9 @@ def _adds_test(top: Path, base: str | None) -> bool | None:
         return None
 
 
-def _work_held(top: Path, when: str) -> bool | None:
+def _work_held(top: Path, when: str, until: str | None) -> bool | None:
     try:
-        return work_held(top, when)
+        return work_held(top, when, until)
     except (GitError, OSError, ValueError):
         return None
 
@@ -163,7 +163,7 @@ def repo_view(top: Path, unsafe: GitError | None, has_commits: bool = True, base
     return RepoView(str(top), lambda rel: is_ignored(top, rel), lambda when: head_tree_at(top, when),
                     changed=_changed_since(top, base), test_files=lambda: _test_files(top, base),
                     defined_before=lambda name: _defined_before(top, base, name),
-                    adds_test=lambda: _adds_test(top, base), holds_work=lambda when: _work_held(top, when))
+                    adds_test=lambda: _adds_test(top, base), holds_work=lambda when, until=None: _work_held(top, when, until))
 
 
 def _inside(path: str, root: str) -> bool:

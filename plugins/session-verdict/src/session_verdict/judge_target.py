@@ -53,6 +53,8 @@ class _Claimed:
         blocked = self._uncleared(runs, claim.event_seq) if runs and claim.scope != "subset" else None
         if blocked is not None and (record[0] in (Level.IN_SESSION, Level.STALE) or record[2] == "ran outside the repo"):
             record = self._not_cleared(blocked[0], blocked[1], blocked[2], runs[-1])
+        if runs:
+            record = self._moved_away(record, runs[-1])
         # the session run's own gap is kept whatever the re-run says; verdict drops the claims the re-run settled
         self._rests_on(claim, runs)
         if not runs:

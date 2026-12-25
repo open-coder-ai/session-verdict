@@ -217,6 +217,11 @@ class _Reader:
             return {k: self._clean(v) for k, v in value.items()}
         return value
 
+    def _stamp(self, record: RawRecord) -> str | None:
+        """The record's time, cleaned; None when it has none."""
+        stamp = record.data.get("timestamp")
+        return self._clean(stamp) if isinstance(stamp, str) else None
+
     def _event(self, record: RawRecord, kind: Kind, detail: dict, *, status: Status = Status.COMPLETED,
                capture: Capture = Capture.FULL, tool_use_id: str | None = None, name: str = "") -> Event:
         """One event at this record, its text cleaned."""
@@ -591,6 +596,7 @@ class _Reader:
         detail = {"command": _first_str(tool_input.get("command")) or "", "cwd": _first_str(call.data.get("cwd")),
                   "exit_code": exit_code, "output": _cut(self._clean(outcome.output)), "background": background,
                   "background_task_id": task_id, "background_output_path": output_path,
+                  "finished": None if outcome.result is None or background else self._stamp(outcome.result),
                   "persisted_path": persisted_path, "full_output_available": full}
         return self._event(call, Kind.SHELL, detail, status=status, capture=Capture.TRUNCATED if cut else Capture.FULL,
                            tool_use_id=tool_use_id, name=name)

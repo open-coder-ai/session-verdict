@@ -25,8 +25,8 @@ class RepoView:
     defined_before: Callable[[str], bool | None] = lambda _name: None
     # whether the change adds a test; None when not known
     adds_test: Callable[[], bool | None] = lambda: None
-    # whether HEAD holds the work HEAD stood on at a time; None when not known
-    holds_work: Callable[[str], bool | None] = lambda _at: None
+    # whether HEAD holds the work HEAD stood on from a run's call to its result; None when not known
+    holds_work: Callable[[str, str | None], bool | None] = lambda _at, _until: None
 
 
 @dataclass(frozen=True)

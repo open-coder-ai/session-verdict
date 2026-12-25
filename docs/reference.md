@@ -17,6 +17,9 @@ when a configured command of the same runner ran it again in the same folder (or
 folder's failing tests by name), showed that tests ran, and the commit checked holds the work that run tested.
 Otherwise the claim is judged from the session record, and the report names the command. A passing run of the session on work that commit does not hold
 (a branch left behind) is not confirmed by the re-run either.
+A run's work is every commit `HEAD` stood on from the call to its result, so a command that switches and tests is
+judged by both sides; a `git stash` that set the session's own edits aside and was still open at the run is not the
+work.
 A committed file the session wrote that changed after the last recorded run is no reason against Done when the re-run passed on that
 state; the report names it as covered. A test or runner setting that someone else's commit changed still is. The footer names the branch
 and commit the re-run ran on.

@@ -63,7 +63,10 @@ def _tree(toks, i, closer, depth=0):
                     continue
                 inner, i = _tree(toks, i, "}", depth + 1)
                 stage["group"] = ("{", inner)
-            elif not stage["group"]:
+            else:
+                if stage["group"]:  # a word after a group: a `case` arm in brackets, read as its own command
+                    end_stage()
+                    end_chain(";")
                 stage["words"].append(val)
         elif val == "(" and not stage["words"] and not stage["group"]:
             inner, i = _tree(toks, i, ")", depth + 1)

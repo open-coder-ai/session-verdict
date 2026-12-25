@@ -2,10 +2,12 @@
 
 import os
 import re
+from collections import Counter
 from dataclasses import dataclass, replace
 
 from .shell_closed import opaque, running_functions, shell_call
 from .shell_data import _ASSIGN, _KEYWORDS, _LAUNCHERS, _LIMITS, _SHELLS, _UNWRAP, UNREAD
+from .shell_group import PLAIN_COUNT
 from .shell_lex import _lex, _NotRead, _TooBig
 from .shell_parse import _parse
 from .shell_sets import _definitions, all_words, function_names
@@ -81,7 +83,7 @@ def _read(text: str, cwd: str | None) -> tuple[list[SimpleCommand], str | None]:
     except _NotRead as exc:
         return [], exc.args[0]
     except _TooBig:
-        return [], "the text is over a size or nesting limit"
+        return [], TOO_BIG
     except ValueError:
         return [], "the text has an unbalanced quote"
     except Exception:  # noqa: BLE001 - the parser's contract is to never raise
@@ -89,6 +91,33 @@ def _read(text: str, cwd: str | None) -> tuple[list[SimpleCommand], str | None]:
 
 
 def unwrapped(command: str, cwd: str | None) -> list[Unwrapped]:
+    """`_unwrapped`, with no command lost that the plain bracket count showed.
+
+    A substitution's end is found as bash finds it (`shell_group`). A text that has one is also read with every bracket
+    counted: a command only that reading shows is listed after the others, proving nothing by the line's exit, and a
+    text only that reading could read is read that way."""
+    out = _unwrapped(command, cwd)
+    if not any(mark in command for mark in _SUBSTITUTIONS):
+        return out
+    token = PLAIN_COUNT.set(True)
+    try:
+        plain = _unwrapped(command, cwd)
+    finally:
+        PLAIN_COUNT.reset(token)
+    if len(plain) == 1 and plain[0].command.unparsed:
+        return out
+    if len(out) == 1 and out[0].command.unparsed:
+        return plain
+    shown = Counter(u.command.argv for u in out)
+    for u in plain:
+        if shown[u.command.argv]:
+            shown[u.command.argv] -= 1
+        elif u.command.argv:
+            out.append(replace(u, settled=False, final=False))
+    return out
+
+
+def _unwrapped(command: str, cwd: str | None) -> list[Unwrapped]:
     """Every command of a line, and of the text inside each `bash -c STR`, `eval ARGS` and `xargs CMD` in it.
 
     Nothing is run or evaluated: the inner text is split by the same parser as the line. A wrapper is listed too,
@@ -106,6 +135,8 @@ def unwrapped(command: str, cwd: str | None) -> list[Unwrapped]:
     return out
 
 
+TOO_BIG = "the text is over a size or nesting limit"
+_SUBSTITUTIONS = ("$(", "<(", ">(")
 _IDENT = re.compile(r"[A-Za-z_][\w.-]*")
 _STARTS = frozenset({";", "&&", "||", "|", "&", "(", ")"})
 _WRAPPING = frozenset({*_LAUNCHERS, "builtin", "eval", "xargs", *_SHELLS})

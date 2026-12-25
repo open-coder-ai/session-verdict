@@ -34,7 +34,8 @@ from .gitrepo import (
 from .judge import RepoView
 from .model import Capture, Event, Gap, Judgement, Kind, Level, Status, Timeline
 from .records import read_repo_file
-from .shell import SimpleCommand, git_subcommand, inside, is_absolute, native_path, parse, runner_topic
+from .shell import SimpleCommand, git_subcommand, inside, is_absolute, native_path, parse, runner_topic, unwrapped
+from .shell_unwrap import TOO_BIG
 from .stale import git_place
 from .text import inline, redact, untrusted
 from .verdict import lookup_failed_gap, other_project_gap, repo_mismatch_gap, wrapper_gap
@@ -425,14 +426,20 @@ def other_project_gaps(timeline: Timeline, top: Path) -> list[Gap]:
 
 
 def unparsed_shell_gaps(timeline: Timeline) -> list[Gap]:
-    """One gap for the shell commands too large to read; what they ran or wrote is unknown."""
-    lines = [e.source.line for e in sorted(timeline.events, key=lambda e: e.seq)
-             if e.kind is Kind.SHELL and "unread" not in e.detail and any(c.unparsed for c in _commands(e, timeline))]
-    if not lines:
+    """One gap for the shell commands that were not read, saying why; what they ran or wrote is unknown."""
+    events = [e for e in sorted(timeline.events, key=lambda e: e.seq)
+              if e.kind is Kind.SHELL and "unread" not in e.detail and any(c.unparsed for c in _commands(e, timeline))]
+    if not events:
         return []
+    large = {unwrapped(e.detail.get("command") or "", e.detail.get("cwd") or timeline.cwd)[0].unreadable == TOO_BIG
+             for e in events}
+    lines = [e.source.line for e in events]
     shown = ", ".join(str(n) for n in lines[:5]) + (", ..." if len(lines) > 5 else "")
-    return [Gap("shell_not_parsed", (f"{len(lines)} shell command(s) were too large to read (record line {shown}). What they "
-                                    "did is unknown."), ("every",), "read those commands yourself")]
+    odd = "had a quote or bracket that was not understood, so they were not read"
+    why = "were too large to read" if large == {True} else odd if large == {False} else \
+        f"were too large to read, or {odd}"
+    return [Gap("shell_not_parsed", (f"{len(lines)} shell command(s) {why} (record line {shown}). What they "
+                                     "did is unknown."), ("every",), "read those commands yourself")]
 
 
 def global_ignore_gaps(timeline: Timeline, ignore: GlobalIgnore) -> list[Gap]:

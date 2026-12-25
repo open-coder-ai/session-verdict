@@ -1,5 +1,10 @@
 # Changes
 
+## 0.2.92
+
+- A bracket inside quotes, a comment, a here-document or a `case` arm no longer ends a `$( )`, so such a command is
+  read. A command that is not read is called too large only when it is.
+
 ## 0.2.91
 
 - With `--rerun`, a failed run of the session counts as cleared when the new run ran those tests again, on a commit

@@ -350,6 +350,11 @@ began earlier is not used. The report says the start is not independent, and no 
 stay red, the counts the report quotes match its run, and every failing test is one the starting commit does not
 define. Any other admitted failure is judged as before.
 
+**What the words can't do.** A failure is read only from known wordings (fails, failing, failed, errored, red, broken,
+not passing, errors or failures that remain, a non-zero exit, a test switched off); other wordings, such as "times out",
+"hangs", "crashes" or "returns a 500", are not read, but a failed run in the record still stands against a claim that
+the tests pass, whatever the words say, and a report that claims nothing does not read Done on those words.
+
 ### After the fact (audit of another session)
 
 From a terminal, in the repo, after the session:

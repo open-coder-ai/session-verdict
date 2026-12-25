@@ -10,7 +10,7 @@ import pytest
 from builders import SessionWriter
 from gitfix import make_repo, run, sha, write
 
-from session_verdict import basefile, cli, recorder, rerun, rerun_env
+from session_verdict import basefile, cli, recorder, rerun, rerun_env, setting
 from session_verdict.cli import main
 
 SID = "5d0c8a11-0000-4000-8000-0000000000a1"
@@ -208,3 +208,25 @@ def test_the_not_checked_page_and_record_blank_a_secret_in_the_reason():
     for name in (cli.REPORT_PAGE, cli.RECORD):
         written = cli._not_checked(name, "Not checked", f"git said {TOKEN}").decode()
         assert "REDACTED" in written and TOKEN not in written
+
+
+@pytest.mark.skipif(os.name == "nt", reason="links and file owners are checked another way on Windows")
+def test_the_settings_file_is_read_only_when_it_is_a_plain_file_of_the_users_own(tmp_path, monkeypatch):
+    """"read only when it is a plain file of your own, no part of its path is a link": each wrong case, and the right one."""
+    _isolate(tmp_path, monkeypatch)
+    repo = tmp_path / "repo"
+    make_repo(repo, {"app.py": "x = 1\n"}, when=WHEN)
+    path = setting.pinned_path(repo)
+    body = json.dumps({"schema": 1, "commands": {"test": ["true"]}}).encode()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / path.name).write_bytes(body)
+    path.parent.parent.mkdir(parents=True)
+    path.parent.symlink_to(elsewhere, target_is_directory=True)
+    assert setting._read_pinned(repo) is None
+    path.parent.unlink()
+    path.parent.mkdir()
+    path.write_bytes(body)
+    assert setting._read_pinned(repo)[0] == body
+    monkeypatch.setattr(setting.fsops, "mine", lambda info, fd=None: False)
+    assert setting._read_pinned(repo) is None

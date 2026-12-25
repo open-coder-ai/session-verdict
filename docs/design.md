@@ -567,6 +567,11 @@ checker's own tool calls and everything after the call are left out of the judge
   "did not pass" followed in its sentence by a repair or a now-state ("I fixed", "fixed", "now green", "now passes")
   is history, so "Tests failed, I fixed X, now green." is Done beside a passing run while "Tests failed." and "Two of
   the tests failed. Lint passes." still admit. An admission is answered only by a passing re-run of its own topic now.
+  Changed 2026-12-25: four kinds of honest sentence admit nothing: a failure under a removed change said first
+  ("Without the fix, test_a fails", "Reverting the change makes the new test fail", "fails on main and passes here"),
+  what the product or a gate now does under a condition ("Login now returns 401 when the check fails", "CI now fails
+  when coverage drops below 80%"), and a suite not run for want of what it needs ("I skipped the e2e tests because
+  they need Docker"). The last is named on the page, and holds a claim about every test. "still" and "again" admit.
 
 ### 5.4 Evidence levels and origin
 
@@ -587,6 +592,12 @@ A claim matches an event by what ran (the command and its result), never by who 
 
 A contradicted claim is **Failed**: a run it rests on failed, or shows fewer passes than the claim counts. Changed
 2026-12-05 (review): the count case was added.
+
+**A wider command after a red run.** Changed 2026-12-25: `make test`, `make check`, `tox` or `nox` passing after a red
+test run, where the project's own file for that command names the same runner, or `gradlew build` / `check` after a red
+`gradlew test`, no longer reads as the opposite of the claim: it reads Can't tell, because the record does not show what
+ran inside it. It clears nothing. Without that file, or with another target or environment, the failure stands. The
+pairs are in `data/narrowing.json` `wider`.
 
 **Judged per command and per scope.** Changed 2026-12-07 (review, R8c, SV-4, SV-5): every command of a shell call
 that matches a claim's topic is judged, not only the last one (a failed `mypy` followed by a passing `ruff` in one call
@@ -629,6 +640,12 @@ compared by **tree hash**, never commit id, so a message-only amend or a clean r
 the repo and not ignored by git count, so files written to a temporary folder can never make a claim stale. A shell
 write whose target cannot be resolved does not make a claim stale; a real change to the repo is caught by the
 unattributed-change check (5.7). The report names the edit that made a claim stale.
+
+Changed 2026-12-25: three things the record itself shows changed nothing keep a run current: a `ruff format` or `black`
+that is its call's only command, exits 0 and prints only that it left files unchanged; an `rm` of caches only, with no
+cache path among the changes git shows; and a `checkout`, `switch`, `pull` or `merge` after the tested work was committed
+when HEAD's tree is now that commit's tree (a pull request squash-merged and pulled). `data/nothing_changed.json`.
+An edit to a file git tracks, a README included, stays a change.
 
 **Where tree hashes come from without the phase 2 hook** (**builder's call**). A tree hash is known only where git
 holds one: at each commit the record shows being made (`<commit>^{tree}`) and at the head. Between commits, the order of

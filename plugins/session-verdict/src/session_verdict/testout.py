@@ -22,6 +22,13 @@ _NO_RUN = [re.compile(p, re.MULTILINE) for p in _DATA["no_run"]["none"]]
 _SOME_RUN = [re.compile(p, re.MULTILINE) for p in _DATA["no_run"]["some"]]
 _QUIET_TOOLS = [tuple(t.split()) for t in _DATA["no_run"]["tools"]]
 _OK = {e["id"]: re.compile(e["pattern"], re.MULTILINE) for e in _DATA["markers"] if e["kind"] == "ok"}
+# what the other runners' summary lines count: tests that passed, and tests that ran without passing or were left out
+_TALLIES = [(t.get("sum", False), re.compile(t["pattern"], re.MULTILINE), re.compile(t["passed"]),
+             re.compile(t["beside"])) for t in _DATA["tallies"]]
+_BESIDE = re.compile(r"\b(\d+) (?:skipped|xfailed|xpassed)\b|\bskipped=(\d+)")
+_INTERRUPTED = re.compile(_DATA["interrupted"])
+_THOUSANDS = re.compile(r"(?<![\d.,])\d{1,3}(?:[,\u00a0\u202f]\d{3})+(?![\d,]*\d)"
+                        r"|(?<![\w.,-])(?<!\w )[1-9]\d{0,2}(?: \d{3})+(?= tests?\b)")
 # a piped run's own final summary: per runner, the lines that prove a pass; output that shows a kill or a crash proves none
 _PIPED = _DATA["piped"]
 _CRASH = re.compile(_PIPED["crash"], re.MULTILINE)
@@ -130,6 +137,48 @@ def summarize(output: str) -> TestSummary:
                        contradicted)
 
 
+def digits(text: str) -> str:
+    """The text with the commas or narrow blanks inside numbers dropped: "1,204 tests" is 1204 tests, and so is
+    "1 204 tests"."""
+    return _THOUSANDS.sub(lambda m: re.sub(r"\D", "", m.group()), text)
+
+
+def _plain_text(output: str) -> str:
+    """The output without colours, with one kind of line end."""
+    return _ANSI.sub("", output).replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _summary_tallies(text: str) -> list[tuple[int, int]]:
+    """(passed, skipped or expected to fail) of every pytest and unittest summary."""
+    return [(counts[0], sum(count(a or b) for a, b in _BESIDE.findall(text[start:end])))
+            for start, end, _, counts in _summaries(text) if counts[0] is not None]
+
+
+def _line_tallies(text: str) -> list[tuple[int, int]]:
+    """(passed, skipped) of the summary lines of the other runners that print counts; one that prints a line per binary
+    or project is added up."""
+    found = []
+    for whole, rx, passed, beside in _TALLIES:
+        each = [tuple(sum(count(n) for n in part.findall(m.group("line"))) for part in (passed, beside))
+                for m in rx.finditer(text)]
+        found += [(sum(p for p, _ in each), sum(b for _, b in each))] if whole and each else each
+    return found
+
+
+def tallies(output: str) -> list[tuple[int, int]]:
+    """(passed, skipped or expected to fail) of every test summary the output shows."""
+    text = _plain_text(output)
+    return _summary_tallies(text) + _line_tallies(text)
+
+
+def last_tally(output: str) -> tuple[int, int] | None:
+    """(passed, skipped or expected to fail) of the summary that counts: pytest's or unittest's last one, else the last
+    one of another runner; None when the output shows no count."""
+    text = _plain_text(output)
+    found = _summary_tallies(text) or _line_tallies(text)
+    return found[-1] if found else None
+
+
 def _none_ran(text: str) -> bool:
     """Whether a runner other than pytest and unittest says it ran no test, and nothing says that one did."""
     return any(rx.search(text) for rx in _NO_RUN) and not any(rx.search(text) for rx in _SOME_RUN)
@@ -212,6 +261,20 @@ def final_pass(output: str, words: tuple[str, ...]) -> bool:
     ok = sum(len(_OK[i].findall(text)) for i in entry["ok"])
     # a runner that prints one summary per binary or package: every one it printed must be a pass
     return ok > 0 and (("each" not in entry) or len(re.findall(entry["each"], text, re.MULTILINE)) == ok)
+
+
+def interrupted(output: str) -> bool:
+    """Whether pytest says, on the line directly above the last summary, that the run was stopped before its end: the
+    summary then counts only the tests that ran until there. What a test prints stands further up."""
+    text = _plain_text(output)
+    ends = [start for start, _, runner, *_ in _summaries(text) if runner == "pytest"]
+    above = text[:ends[-1]].splitlines() if ends else []
+    return bool(above) and _INTERRUPTED.match(above[-1]) is not None
+
+
+def crashed(output: str) -> bool:
+    """Whether the output shows that something in the call was killed or crashed."""
+    return _CRASH.search(_ANSI.sub("", output)) is not None
 
 
 def tail_ok(args: tuple[str, ...]) -> bool:

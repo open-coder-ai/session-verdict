@@ -9,7 +9,7 @@ from .judge_data import _FORMS, _GRAMMAR, _LOCAL_FILE, _UNSAFE_VALUE
 from .judge_picks import _allowed, _own_args
 from .model import Claim
 from .shell import MAKE_KEPT, RUN_ENV, runner_words
-from .testout import summarize
+from .testout import digits, last_tally, summarize
 from .text import plain, redact, short_id
 
 
@@ -22,7 +22,27 @@ def _passes(output: str) -> int:
 def _shown_passes(output: str) -> int | None:
     """The passes the output shows, or None when it shows no test count."""
     summary = summarize(output)
-    return _passes(output) if summary.passed is not None or summary.per_test else None
+    if summary.passed is not None or summary.per_test:
+        return _passes(output)
+    found = last_tally(output)
+    return None if found is None else found[0]
+
+
+def _shown_beside(output: str) -> int | None:
+    """The tests the output shows as skipped or expected to fail, or None when it shows no test count."""
+    found = last_tally(output)
+    return None if found is None else found[1]
+
+
+def _made_up(count: int, parts: list[int]) -> bool:
+    """Whether the count is one of the parts or the sum of some of them, as a report adds up the runs of a session.
+    With many parts only each one and their sum are tried."""
+    if len(parts) > 10:
+        return count in parts or count == sum(parts)
+    sums = {0}
+    for part in parts:
+        sums |= {s + part for s in sums}
+    return count in sums - {0}
 
 
 def _short_count(claim: Claim, shown: int | None, skipped: int | None = None) -> str | None:
@@ -70,7 +90,7 @@ _QUOTED_FAILED = re.compile(r"\b(\d+)\s+failed\b", re.IGNORECASE)
 
 def _quoted_counts(text: str) -> dict[str, int] | None:
     """The pass and fail counts a claim quotes ("394 passed and 10 failed"), or None when it quotes none."""
-    quoted = {}
+    quoted, text = {}, digits(text)
     if (m := _QUOTED_PASSED.search(text)) is not None:
         quoted["passed"] = int(m.group(1))
     if (m := _QUOTED_FAILED.search(text)) is not None:
@@ -81,7 +101,8 @@ def _quoted_counts(text: str) -> dict[str, int] | None:
 def _run_matches(output: str, quoted: dict[str, int]) -> bool:
     """Whether a run's output shows every count the claim quotes; a count the claim does not quote is not compared."""
     summary = summarize(output)
-    shown = {"passed": summary.passed or 0, "failed": summary.failed or 0}
+    passed = summary.passed if summary.passed is not None else (last_tally(output) or (0, 0))[0]
+    shown = {"passed": passed, "failed": summary.failed or 0}
     return all(shown[key] == value for key, value in quoted.items())
 
 

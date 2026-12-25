@@ -1207,6 +1207,23 @@ def head_tree_at(repo: Path, iso_time: str) -> str | None:
     return tree_of(repo, commit) if commit is not None else None
 
 
+def on_commit_since(repo: Path, iso_time: str) -> bool | None:
+    """Whether HEAD's tree is the tree of the newest commit made on HEAD from iso_time's second on, by HEAD's reflog;
+    None when the reflog holds no such commit."""
+    second = math.floor(epoch(iso_time))
+    if _ok(repo, "reflog", "exists", "HEAD") is None:
+        return None
+    out = _ok(repo, "log", "-g", "--date=unix", "--format=%H%x00%gd%x00%gs", "HEAD", "--")
+    for line in (out or "").splitlines():  # newest first
+        commit, _, rest = line.partition("\x00")
+        selector, _, subject = rest.partition("\x00")
+        at = re.search(r"@\{(\d+)\}$", selector)
+        if at and int(at.group(1)) >= second and subject.startswith("commit"):
+            made, now = tree_of(repo, commit), tree_of(repo, "HEAD")
+            return made is not None and made == now
+    return None
+
+
 # a reflog entry of one of these moves HEAD on from the work it stood on, so the new commit carries that work
 _CARRIES = ("commit", "merge", "cherry-pick", "revert", "pull")
 

@@ -15,6 +15,7 @@ from .model import RECORD_ONLY, Actor, Claim, Event, Kind, Timeline
 from .readonly import expansion, unlisted
 from .shell import bash_path, parse, program
 from .testout import count as read_count
+from .testout import digits
 from .text import unmark
 
 _DATA = json.loads(Path(__file__).with_name("data").joinpath("claim_phrases.json").read_text(encoding="utf-8"))
@@ -37,6 +38,7 @@ _CLAUSE_BREAK = _compile(_DATA["clause_break"])
 _LIST_MARKER = re.compile(_DATA["list_marker"])
 _METHOD_TALK = _compile(_DATA["method_talk"])
 _PATH_WORD = _compile(_DATA["path_word"])
+_COUNT_PART = _compile(_DATA["count_part"])
 _ABILITY = _compile(_DATA["ability"])
 _HAPPENED = _compile(_DATA["happened"])
 _OTHER_FAILURE = _compile(_DATA["other_failure"])
@@ -97,6 +99,9 @@ _RUNNER_FAIL = re.compile(r"\b[1-9]\d*\s+(?:failed|failures?|errors?)\b|^[^\S\n]
                           re.IGNORECASE | re.MULTILINE)
 _FAILED_COUNT = re.compile(r"\b[1-9]\d*\s+(?:failed|failures?|errors?)\b", re.IGNORECASE)
 _BUT_N = re.compile(r"\b(?:all\s+)?but(?=\s+(?:one|two|three|\d+|a\s+few)\b)", re.IGNORECASE)
+_GATE = (_compile(_ADMITTED["gate_rule"]["subject"]), _compile(_ADMITTED["gate_rule"]["condition"]))
+_AGAIN = re.compile(r"\b(?:still|again)\b", re.IGNORECASE)
+_LEFT_OUT = _compile(_ADMITTED["left_out"])
 _OFF = _ADMITTED["switched_off"]
 _OFF_RX = re.compile(_OFF["lead"] + "(?P<verb>" + _OFF["verb"] + ")(?P<obj>" + _OFF["object"] + ")", re.IGNORECASE)
 _OFF_MARKED = re.compile(_OFF["marked"], re.IGNORECASE)
@@ -268,11 +273,26 @@ def _admission(sentence: str, after: str = "", lead: str = "") -> Admission | No
     return None
 
 
+def _left_out(sentence: str) -> bool:
+    """Whether the sentence says a suite was not run for want of what it needs: nothing failed and nothing was changed,
+    so it admits no failure; the suite it names was not run, and the page says so (`left_out`)."""
+    found = _LEFT_OUT.search(sentence)
+    # anything else said before it (a failure, a removal) is read by the other rules
+    return found is not None and not re.search(r"\b(?:fail\w*|broken|flaky|red|error\w*)\b", sentence, re.IGNORECASE)
+
+
+def left_out(text: str) -> list[str]:
+    """The sentences of text that say a suite was not run for want of what it needs."""
+    return [s for s in _sentences(_FENCE.sub("\n", text)) if _left_out(s.replace("`", ""))]
+
+
 def _switched_off(sentence: str) -> Admission | None:
     """An admission when the agent says it skipped, disabled, xfail-marked, commented out or deselected a test: the
     failing test is then no longer run, so a passing run answers nothing. Not read: a negated or repaired form ("I
     removed the skip"), a history frame ("was already skipped") and a participle used as a word ("the skipped tests")."""
     text = sentence.replace("`", "")
+    if _left_out(text):
+        return None
     for m in _OFF_RX.finditer(text):
         verb, obj = m.group("verb"), m.group("obj")
         if _OFF_EXCUSE.search(m.group("gap") or ""):
@@ -314,7 +334,7 @@ def _persisting(sentence: str, lead: str) -> Admission | None:
     """An admission when a persistence phrase ("still fail") follows a check named here or in the sentence before."""
     text = _CODE_SPAN.sub(" ", sentence)
     for m in _ALWAYS.finditer(text):
-        if (not any(b.search(text[:m.start()]) for _, b in _BEFORE) and _NEGATED.search(text[:m.start()]) is None
+        if (not any(b.search(text[:m.start()]) for i, b in _BEFORE if i != "reverted_frame") and _NEGATED.search(text[:m.start()]) is None
                 and not _CONDITIONAL.search(text[m.end():]) and not any(a.search(text[m.end():]) for i, a in _AFTER if i != "by_design")):
             context = text[:m.start()] + " " + _CODE_SPAN.sub(" ", lead)
             if _names_check(context) or _TEST_NOUN.search(context):
@@ -367,7 +387,10 @@ def _names_check(phrase: str) -> bool:
 def _excused(clause: str, match: re.Match) -> bool:
     """Whether a negation, a past tense, a history frame or the agent's own condition after it excuses the failure."""
     at = match.start("fail") if "fail" in match.groupdict() else match.start()
-    if any(rx.search(clause[:at]) for _, rx in _BEFORE):
+    again = _AGAIN.search(clause) is not None
+    if any(rx.search(clause[:at]) for i, rx in _BEFORE if not (again and i == "reverted_frame")):
+        return True
+    if not again and _GATE[0].search(clause[:at]) and _GATE[1].search(clause[match.end():]):
         return True
     # a failure stated as happening under a condition the agent created is history; a persisting failure is never by design
     stays = any(m.end() >= at >= m.start() for m in _ALWAYS.finditer(clause))
@@ -469,7 +492,7 @@ def _rerun_claim(clause: str) -> ClaimDraft | None:
     verb = _RERUN["verb"].search(clause)
     if verb is None or _RERUN["negated"].search(clause[:verb.end()]) or any(rx.search(clause) for _, rx in _TABLES["negative"]) or _RERUN["bad"].search(clause):
         return None
-    after = clause[verb.end():]
+    after = digits(clause[verb.end():])
     obj, same = _RERUN["object"].search(after), _RERUN["same"].search(after)
     if obj is None or same is None or same.start() < obj.start():
         return None
@@ -549,7 +572,10 @@ def _clause_claim(clause: str, sentence: str, subjects: list, carried: str | Non
     if topic in _AGENT_SKIPPED:
         # a review's or CI's claim has no test count: "all 11 requirements" and "49 unit tests" belong to other claims
         return ClaimDraft(sentence, topic, "all", None)
-    count_all = next((m for _, rx in _TABLES["count_all"] if (m := rx.search(clause))), None)
+    clause = digits(clause)
+    named = [m for _, rx in _TABLES["count_all"] for m in rx.finditer(clause)]
+    # "6 new tests, and the whole suite (218 tests)": the number of the new ones only when no other is given
+    count_all = next((m for m in named if not _COUNT_PART.search(m.group())), named[0] if named else None)
     fallback = _number(count_all.group("count")) if count_all else None
     for _, rx in _TABLES["subset"]:
         match = rx.search(clause)

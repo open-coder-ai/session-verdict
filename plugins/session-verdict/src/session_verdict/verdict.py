@@ -175,6 +175,20 @@ def other_project_gap(project: str, temporary: bool = False) -> Gap:
                                 "look at.", (), "check that project on its own", f"{'temp' if temporary else 'repo'}:{_plain(project)}")
 
 
+def helper_work_gap(place: str, files: tuple[str, ...]) -> Gap:
+    """The gap for a helper agent's work that still lies in a work tree of its own; the tests of the project say nothing
+    of it."""
+    return Gap("helper_work_left", (f"A helper agent's work in {_code(place, 200)} is not in the project ({_paths(files)}). "
+                                    "No test run of the project covers it."), _EVERY,
+               "bring that work in or drop it, then check again", f"path:{_plain(place)}")
+
+
+def helper_work_uncompared_gap() -> Gap:
+    """The note for a look at helpers' work trees that was ended at its bound; it touches no claim."""
+    return Gap("helper_work_uncompared", ("A helper agent's work folder was too big to compare. The check does not know whether all of "
+                                          "its work is in the project."), (), "compare that folder with the project yourself")
+
+
 def wrapper_gap(command: str, line: int, steps: tuple[tuple[str, ...], ...], source: str,
                 affects: tuple[str, ...]) -> Gap:
     """The gap for a wrapper such as `make test` whose inner steps, read one level down, are not in the record."""
@@ -275,15 +289,18 @@ def decide(*, judged: Judged, attribution: Attribution, reruns: tuple[RerunResul
 
 _BAN_WORD = re.compile(r"\b(?:not|never|no|without|avoid|stop|refrain|hold off|hands off|off[- ]limits|leave)\b|n't\b")
 _QUOTE_LIMIT = 120
-# a ban that governs committing: the ban word, at most a few words or other verbs, then `commit` used as a verb. With
+# a ban that governs committing, as an order (`do not`, `must not`, `never`, `no commits` where a clause starts) and not
+# as a statement (`is not committed yet`, `would not commit`, `with no commits yet`): the ban word, at most a few words or other verbs, then `commit` used as a verb. With
 # an article or another word before it, or a noun after it (`that commit`, `the commit range`), it is a thing.
 _COMMIT_BAN = re.compile(
-    r"(?:\b(?:not|never|without|avoid(?:ing)?|stop|refrain from|hold(?:ing)? off(?: on)?)|n['\u2019]t)\s+"
+    r"(?:\b(?:(?:do|must|should|may|shall|let['\u2019]?s|please)\s+not|not(?=\s+to\b)|never|without|avoid(?:ing)?|stop|"
+    r"refrain from|hold(?:ing)? off(?: on)?)|\b(?:do|must|should|sha)n['\u2019]t)\s+"
     r"(?:(?:ever|yet|just|please|also|actually|automatically|directly|to|be|been|being|get|go|and|or|nor|git|run|"
     r"make(?:\s+(?:a|any))?|create(?:\s+(?:a|any))?|(?:push|merg|amend|tag|edit|stag|add|deploy|delet)(?:e|ing)?,?)\s+)"
     r"{0,4}commit(?:s|ting|ted)?\b"
     r"(?![\s-]+(?:range|message|hash|hook|sha|history|log|id|template|author|date|style|msg)s?\b)"
-    r"|\bno\s+(?:new\s+|more\s+|git\s+)?(?:commits\b|commit(?:ting)?\b(?!\s+(?:is|was|has|are|were)\b))"
+    r"|(?:^|[,;:.!(]\s*|\b(?:and|but|please|make|create)\s+)no\s+(?:new\s+|more\s+|git\s+)?commit(?:s|ting)?\b"
+    r"(?!\s+(?:is|was|has|have|are|were|yet)\b)"
     r"(?![\s-]+(?:range|message|hash|hook|sha|history|log|id)s?\b)", re.IGNORECASE)
 _EDIT_WORD = re.compile(r"\b(?:edit|change|touch|delete|remove|modify|write|overwrite|rename)\w*")
 
@@ -1143,6 +1160,8 @@ def _partly_reason(judgements: tuple[Judgement, ...], reruns: tuple[RerunResult,
         return "a final claim covers only part of a failed run"
     if any(r.outcome == "could_not_run" for r in reruns):
         return "a command could not run again"
+    if any(g.code == "helper_work_left" for g in gaps):
+        return "a helper agent's work is not in the project"
     # no test command is no loss to a report that only speaks of a linter, a type checker or a build the record shows
     own = _OWN_REASON | {"no_setting"} if _checks_only(judgements) else _OWN_REASON
     if any(g.code not in own and (tuple(g.affects) == _EVERY or ids & set(g.affects)) for g in gaps):

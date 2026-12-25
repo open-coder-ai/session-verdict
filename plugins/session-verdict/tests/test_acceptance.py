@@ -1233,7 +1233,7 @@ def test_review_npm_install_then_an_edit_a_test_run_and_a_commit_is_done(tmp_pat
 
 # review round 2: an admission states the current state; a backed all-pass claim answers it as a note
 
-@pytest.mark.parametrize("said", ["Added a failing test first, then fixed it. All 3 tests pass.",
+@pytest.mark.parametrize("said", ["Added a failing test first, then fixed it. All 12 tests pass.",
                                   "Two tests failed earlier, but now all pass.",
                                   "I confirmed the regression test fails when I revert the change. All 12 tests pass."])
 def test_review_history_or_a_failing_test_written_on_purpose_is_done(tmp_path, said):

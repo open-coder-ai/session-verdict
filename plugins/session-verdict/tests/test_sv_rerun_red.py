@@ -48,13 +48,25 @@ class Day:
         self.sid = SID
         self.w = self.writer(SID)
 
+    LAG = timedelta(milliseconds=50)
+
     def stamp(self):
         """The time of a record, always later than the one before, so no two records share a time.
 
         It is never ahead of the clock: several records in a row would run ahead by their 3 ms steps, and git, which
-        dates its reflog by a coarser clock, could put a later step into an earlier second than the record. A time set
-        far ahead on purpose (a call whose git steps are dated after it) is not waited for."""
-        self.last = max(datetime.now(timezone.utc) - timedelta(milliseconds=50), self.last + timedelta(milliseconds=3))
+        dates its reflog by a coarser clock, could put a later step into an earlier second than the record. So it lags,
+        but never to before the second a commit already made or HEAD's last move carries: a record written after a step
+        is not earlier than it, and the 50 ms alone put the last test run before a commit made just past a second's
+        border. A time set far ahead on purpose (a call whose git steps are dated after it) is neither followed nor waited for."""
+        now = datetime.now(timezone.utc)
+        moved = self.repo / ".git" / "logs" / "HEAD"  # a fast-forward makes no commit, only an entry here
+        moves = moved.read_text(encoding="utf-8").splitlines()[-1:] if moved.is_file() else []
+        dated = max((int(t) for t in (*run(self.repo, "log", "--all", "--format=%ct").split(),
+                                      *(m.partition("\t")[0].split()[-2] for m in moves))), default=0)
+        behind = now - self.LAG
+        if dated <= now.timestamp():
+            behind = max(behind, datetime.fromtimestamp(dated, timezone.utc))
+        self.last = max(behind, self.last + timedelta(milliseconds=3))
         ahead = (self.last - datetime.now(timezone.utc)).total_seconds() + 0.02
         if 0 < ahead < 1:
             time.sleep(ahead)
@@ -468,6 +480,31 @@ def squashed_onto_a_changed_main(tmp_path, theirs, red=False, mine=None, take=No
 @pytest.mark.parametrize("theirs", ELSEWHERE.values(), ids=ELSEWHERE)
 def test_work_squashed_onto_a_main_changed_elsewhere_is_still_held(tmp_path, theirs, red):
     verdict, why = squashed_onto_a_changed_main(tmp_path, theirs, red).verdict(rerun=True)
+    assert verdict == "Done", why
+
+
+@pytest.mark.parametrize("red", [False, True], ids=["green", "failed first"])
+def test_their_commit_just_past_a_second_border_is_not_dated_after_the_run(tmp_path, monkeypatch, red):
+    """The border forced: their commit opens a second and the records lag 0.6 s, so the last test run would be
+    recorded in the second before it, and the session's commit, made later, in the same second as theirs."""
+    lag, border, real_run, real_ran = 0.6, [], run, Day.ran
+
+    def their_commit_opens_a_second(repo, *args, **kwargs):
+        if "someone else" in args:
+            border.append(int(time.time()) + 1)
+            time.sleep(max(0, border[0] - time.time()) + 0.02)
+        return real_run(repo, *args, **kwargs)
+
+    def commit_after_the_lag(day, command, *args, **kwargs):
+        out = real_ran(day, command, *args, **kwargs)
+        if command == PYTEST and border:
+            time.sleep(max(0, border[0] + lag + 0.05 - time.time()))
+        return out
+
+    monkeypatch.setattr(Day, "LAG", timedelta(seconds=lag))
+    monkeypatch.setattr(Day, "ran", commit_after_the_lag)
+    monkeypatch.setitem(globals(), "run", their_commit_opens_a_second)
+    verdict, why = squashed_onto_a_changed_main(tmp_path, ELSEWHERE["the same code file"], red).verdict(rerun=True)
     assert verdict == "Done", why
 
 

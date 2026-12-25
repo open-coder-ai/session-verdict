@@ -9,6 +9,10 @@ from pathlib import Path
 
 from .asked_red import asks_red
 from .claims import Claims, admissions, not_english
+from .judge_exec import _run_end
+from .judge_names import _folders, _program, _reach
+from .judge_picks import _config
+from .judge_types import _Run
 from .model import Actor, Gap, Kind
 from .shell import git_subcommand, runner_topic
 from .testout import ran_nothing
@@ -46,6 +50,18 @@ def _narrowing(args: list[str]) -> frozenset[str]:
     while args and args[0] in _HOLDS["subcommands"]:
         args = args[1:]
     return frozenset(a for a in args if ("=" in a or not a.startswith("-")) and a not in _HOLDS["whole"])
+
+
+def _named_and_filters(argv: tuple[str, ...]) -> tuple[frozenset[str], frozenset[str]]:
+    """(the files, folders or modules a run names, the options that choose among their tests)."""
+    folders = _folders(argv) or frozenset()
+    reach = _reach(argv)
+    return frozenset(p for p in reach if not p.startswith("-")) | folders, frozenset(p for p in reach if p.startswith("-"))
+
+
+def _within(name: str, wide: str) -> bool:
+    """Whether a named test, file or module is the wider one or lies in it."""
+    return name == wide or name.startswith((f"{wide}/", f"{wide}::", f"{wide}.")) and not wide.startswith("-")
 
 
 class _Holds:
@@ -93,20 +109,39 @@ class _Holds:
                        for e in self.events):
             return None
         runs = self._runs(self._targets("test"), end)
-        left = self._uncleared(runs, end)
-        if left is None:
-            return None
-        failed = left[0]
-        if any(not r.narrowed and not r.outside and (r.event.seq, r.index) > (failed.event.seq, failed.index)
-               and self._same_program(failed, r)
-               and self._outcome(r, end)[0] == "pass" for r in runs):
+        failed = next((f for f, cleared, _, _ in reversed(self._clearing(runs, end)) if cleared is None
+                       and not any(self._answers_note(f, r, end) for r in runs)), None)
+        if failed is None:
             return None
         command, where = self._shown(failed)
+        own = None if failed.printed else self._own(failed, self._run_output(failed.event, end))
+        begin = f"The test run {command} failed{where}" if own is None or own.sure \
+            else f"One of the test runs of the call at record line {failed.event.source.line} failed"
         # a report in a language the patterns do not read may well say it: say what is not known, accuse nobody
         said = "this check reads only English, so it cannot tell whether the final report says so" \
             if not_english(claims.final_text) else "the final report does not say so"
-        return Gap("red_run_unmentioned", f"The test run {command} failed{where}, no later run of the whole suite "
-                                          f"passed, and {said}.", (), None)
+        return Gap("red_run_unmentioned", f"{begin}, no later run of the whole suite passed, and {said}.", (), None)
+
+    def _answers_note(self, failed: _Run, later: _Run, end: int) -> bool:
+        """Whether a later run makes the note on a failed run needless: a passing whole run, or one of the same runner in
+        the same folder that names all the failed run named, under the same filters. It clears nothing else."""
+        here = self._cwd(failed) is not None and self._cwd(failed) == self._cwd(later)
+        if (later.event.seq, later.index) <= (failed.event.seq, failed.index) or not self._same_program(failed, later) \
+                or later.outside and not (failed.outside and here):
+            return False  # a run in another place answers only a failure in that very folder
+        outcome = self._outcome(later, end)[0]
+        if outcome == "pass" and not later.narrowed:
+            return True
+        # the last lines of a run behind a `tail` say enough here, though they prove no claim
+        if outcome == "fail" or outcome != "pass" and _run_end(self._said(later, end)) != "green":
+            return False
+        if failed.printed or not here:
+            return False
+        before, after = self._argv(failed), self._argv(later)
+        if _program(before) != _program(after) or _config(before) != _config(after):
+            return False
+        (names, filters), (wide, others) = _named_and_filters(before), _named_and_filters(after)
+        return filters == others and (not wide or bool(names) and all(any(_within(n, w) for w in wide) for n in names))
 
     def _check_failed(self, claims: Claims) -> Gap | None:
         """A check the report speaks of (a type checker, a linter, a build, a project's check script, or a script it

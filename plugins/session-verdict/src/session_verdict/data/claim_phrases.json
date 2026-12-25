@@ -14,7 +14,7 @@
     "but": "(?:\\b__PRED__[\\s,(]+(?:\\w+[\\s,]+){0,2}?but\\s+(?:one|two|three|\\d+|a\\s+few)\\b|\\ball\\s+(?:but|except)\\s+(?:one|two|three|\\d+)\\b)"
   },
   "part_break": "(?:,\\s+(?:and\\s+)?|(?<!\\s)\\s+and\\s+|(?<!\\s)\\s+&\\s+)",
-  "topic_filler": "\\b(?:the|all|our|my|both|every|each|new|existing|unit|integration|e2e|and|or)\\b|[\\s.,!?]",
+  "topic_filler": "\\b(?:the|all|our|my|both|every|each|new|existing|unit|integration|e2e|and|or|make)\\b|[\\s.,!?`]",
   "borrow_subject": "(?:(?:and|so|then|now|also)\\s+){0,3}(?:(?:they|it|both|everything|all(?:\\s+of\\s+them|\\s+the\\s+\\d+|\\s+\\d+|\\s+__WORDS__)?)\\s+)?(?:(?:now|all|still|again|also)\\s+){0,3}",
   "no_borrow": "\\b(?:not|never|cannot|none|no\\s+longer)\\b|n['\u2019]t\\b|\\bstill\\s+(?:\\w+\\s+)?(?:fail\\w*|broken|red)\\b|\\b(?:is|are|remains?)\\s+(?:still\\s+)?(?:broken|failing|red)\\b|\\bfails?\\b",
   "topics": [
@@ -23,7 +23,7 @@
     {"id": "test_runner", "topic": "test", "pattern": "\\b(?:pytest|unittest|jest|vitest|tox|go\\s+test|cargo\\s+test|npm\\s+test|make\\s+test)\\b"},
     {"id": "test_summary", "topic": "test", "pattern": "\\b\\d+\\s+passed\\b"},
     {"id": "lint_word", "topic": "lint", "pattern": "\\blint(?:s|ing|er|ers)?\\b"},
-    {"id": "lint_tool", "topic": "lint", "pattern": "\\b(?:ruff|flake8|eslint|pylint)\\b"},
+    {"id": "lint_tool", "topic": "lint", "pattern": "\\b(?:ruff|flake8|eslint|pylint|clippy)\\b"},
     {"id": "typecheck_word", "topic": "typecheck", "pattern": "\\btype[\\s-]?check(?:s|ed|ing|er)?\\b"},
     {"id": "typecheck_tool", "topic": "typecheck", "pattern": "\\b(?:mypy|pyright|tsc)\\b"},
     {"id": "build_word", "topic": "build", "pattern": "\\b(?:builds?|built)\\b"},
@@ -69,10 +69,15 @@
     {"id": "of", "pattern": "\\b(?P<count>(?:\\d+|__WORDS__))\\s+(?:out\\s+)?of\\s+(?:the\\s+)?(?P<total>(?:\\d+|__WORDS__))\\b"},
     {"id": "admitted_failure", "pattern": "\\b(?:(?:[1-9]\\d*|__WORDS__|some|several|a\\s+few|many)\\s+(?:\\w+\\s+){0,2}?(?:fail|fails|failed|failing|errored)\\b(?!\\s+tests?\\b)|still\\s+(?:\\w+\\s+)?(?:fail(?:s|ed|ing)?|broken|erroring)\\b)"}
   ],
+  "count_part": "^\\D*\\d+\\s+(?:\\w+\\s+)?(?:new|added|additional|more|extra)\\b",
   "count_all": [
-    {"id": "all_n", "pattern": "\\ball\\s+(?:the\\s+)?(?P<count>(?:\\d+|__WORDS__))\\b(?!\\s+(?:requirements?|criteria|acceptance|items?|findings?|issues?|points?|steps?|tasks?|files?|commits?|reviewers?))"},
+    {"id": "total", "pattern": "\\btotal(?:\\s+(?:to|of|is|now))?\\s+(?P<count>\\d+)\\b(?=\\s*(?:[.,;)]|$|tests?\\b(?!\\s+(?:files?|suites?))))"},
+    {"id": "from_to", "pattern": "\\bfrom\\s+\\d+\\s+to\\s+(?P<count>\\d+)\\s+tests?\\b"},
+    {"id": "in_total", "pattern": "\\b(?P<count>\\d+)\\s+in\\s+total\\b"},
+    {"id": "n_of_n", "pattern": "(?<![\\w/.-])(?P<count>[1-9]\\d*)\\s?/\\s?(?P=count)(?![\\w/-]|\\.\\d)(?=\\s*(?:tests?\\s*)?(?:\\)|$|[.,;!]|(?:\\w+\\s+){0,2}?(?:tests?|pass(?:es|ed|ing)?|green)\\b))"},
+    {"id": "all_n", "pattern": "\\ball\\s+(?:the\\s+)?(?P<count>(?:\\d+|__WORDS__))\\b(?!\\s+(?:requirements?|criteria|acceptance|items?|findings?|issues?|points?|steps?|tasks?|files?|commits?|reviewers?|(?:\\w+\\s+){0,2}(?:versions?|packages?|platforms?|browsers?|runtimes?|environments?|modules?|crates?|projects?|services?)|(?:\\w+\\s+)?tests?\\s+(?:files?|suites?|modules?|classes|runs?|jobs?))\\b)"},
     {"id": "n_passed", "pattern": "\\b(?P<count>\\d+)\\s+passed\\b"},
-    {"id": "n_tests", "pattern": "\\b(?P<count>\\d+)\\s+(?:(?!fail|error|broken)\\w+\\s+){0,2}tests?\\b(?!\\s+(?:fail|still|error|broken))"}
+    {"id": "n_tests", "pattern": "\\b(?P<count>\\d+)\\s+(?:(?!fail|error|broken|(?:and|or|all|the|of|in|on|with)\\b)\\w+\\s+){0,2}tests?\\b(?!\\s+(?:fail|still|error|broken))(?!\\s+(?:files?|suites?|modules?|classes|runs?|jobs?)\\b)"}
   ],
   "rerun_claim": {
     "verb": "\\b(?:re-?ran|re-?run|re-?executed|ran)\\b",

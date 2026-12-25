@@ -8,6 +8,7 @@ import posixpath
 import re
 from pathlib import Path
 
+from .judge_call import _Call, ends_in_one_line
 from .judge_data import _EXPANSION_ASSIGN, _INSTALLS, _KEYWORDS, _LEADING, _NEVER_RAN, _SET_WORD
 from .judge_errexit import _errexit, _errexit_states, _neutral, _plain, _set_pipefail
 from .judge_names import _narrowed
@@ -31,7 +32,7 @@ from .shell import (
     same_path,
     used_words,
 )
-from .testout import SINKS, final_pass, single_summary, summarize, tail_ok
+from .testout import SINKS, crashed, final_pass, interrupted, single_summary, summarize, tail_ok
 from .text import inline, redact
 
 _TIMEOUT = re.compile(r"(?<![\w/.=-])timeout\s+(?:-\S+\s+)*\d")
@@ -44,6 +45,7 @@ _SHELL_LOCAL = re.compile(r"(?!npm_|yarn_|pnpm_|cargo_)(?!\w*_proxy$)[a-z][a-z0-
 _EXPORTS = re.compile(r"\b(?:export|declare|typeset|allexport)\b|\bset\s+-[a-zA-Z]*a")
 _ENDS = json.loads(Path(__file__).with_name("data").joinpath("run_ends.json").read_text(encoding="utf-8"))
 _RED_END, _GREEN_END, _TRAILER = ([re.compile(p) for p in _ENDS[k]] for k in ("red", "green", "trailer"))
+_FILES_RED = re.compile(_ENDS["files"])
 _COLOUR = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 _ASSIGNMENT = re.compile(r"[A-Za-z_]\w*\+?=")
 _SUBSTITUTION = re.compile(r"\$\(([^()]*)\)|`([^`]*)`")
@@ -53,17 +55,20 @@ _SUBSHELL = re.compile(r"(?:^|[;&|\n]|\b(?:then|do|else)\b)[ \t]*\((?!\()")
 
 def _run_end(output: str) -> str | None:
     """"red" or "green" by the final verdict line the output ends in, past the lines a task runner adds; else None."""
-    for line in reversed(_COLOUR.sub("", output[-_ENDS["read_chars"]:]).replace("\r", "\n").split("\n")):
+    lines = _COLOUR.sub("", output[-_ENDS["read_chars"]:]).replace("\r", "\n").split("\n")
+    for k, line in reversed(list(enumerate(lines))):
         if any(p.search(line) for p in _RED_END):
             return "red"
         if any(p.search(line) for p in _GREEN_END):
-            return "green"
+            if k and _FILES_RED.search(lines[k - 1]):
+                return "red"
+            return None if interrupted("\n".join(lines[:k + 1])) else "green"
         if not any(p.search(line) for p in _TRAILER):
             return None
     return None
 
 
-class _Exec:
+class _Exec(_Call):
     def _runs(self, targets: tuple[_Target, ...], bound: int, agent: str | None = None, *,
               unlinked: bool = False) -> list[_Run]:
         """Linked (or, when unlinked, only unlinked) agents' SHELL events before bound that run a target. A run aimed
@@ -333,17 +338,18 @@ class _Exec:
         runner with one whole-run summary, a line-count tail follows."""
         commands, i = self._commands(run.event), run.index
         words = runner_words(self._argv(run))
+        line = ends_in_one_line(self._argv(run))
         while commands[i].connector == "|" and i + 1 < len(commands):
             i += 1
             argv = commands[i].argv
             head, args = (os.path.basename(argv[0]) if argv else ""), argv[1:]
-            if head == "tail" and single_summary(words) and tail_ok(args):
+            if head == "tail" and (line or single_summary(words)) and tail_ok(args):
                 continue
             sink = SINKS.get(head)
             if sink is None or any(a.startswith("-") and a not in sink["options"] for a in args) \
                     or (any(not a.startswith("-") for a in args) and not sink["operands"]):
                 return False
-        return final_pass(output, words)
+        return (line or final_pass(output, words)) and not crashed(self._run_output(run.event, self.events[-1].seq + 1))
 
     def _decided(self, run: _Run, bound: int) -> tuple[str, int | None]:
         """_outcome before the run's environment is looked at."""
@@ -391,10 +397,22 @@ class _Exec:
                 return ("no_result", None) if done_missing else ("unproven", None)
         elif event.capture is Capture.TRUNCATED:
             return "unproven", None
-        summary = summarize(output)
-        if summary.failed or summary.errors or summary.collection_error or summary.bad:
+        own = self._own(run, output)
+        if own is None:
+            summary = summarize(output)
+            red = summary.failed or summary.errors or summary.collection_error or summary.bad
+            green = summary.passed or summary.ok
+        else:
+            # several checkers in one call: a result counts only for the command that printed it
+            red, green, output = own.outcome == "fail", own.outcome == "pass", own.text
+        if red:
             return "fail", None
-        if (summary.passed or summary.ok) and (not self._piped(run) or self._final_pass(run, output)):
+        echoed = None if background else self._echoed(run, event.detail.get("output") or "")
+        if echoed is not None:
+            return ("pass" if echoed == 0 else "never_ran" if echoed in _NEVER_RAN else "fail"), echoed
+        if green and interrupted(output):
+            return "unproven", None  # the summary counts only what ran until the run was stopped
+        if green and (not self._piped(run) or self._final_pass(run, output)):
             # a vendor shell event that carries no exit code (exit_evidence none) never passes on its output text alone
             if event.detail.get("exit_evidence") == EXIT_EVIDENCE[2]:
                 return "unproven", None
@@ -431,6 +449,16 @@ class _Exec:
         if not event.detail.get("background"):
             return output
         return self._linked_output(event, bound) or output
+
+    def _said(self, run: _Run, bound: int) -> str:
+        """The part of _run_output the run itself printed: all of it, unless the call holds another checker."""
+        output = self._run_output(run.event, bound)
+        own = self._own(run, output)
+        return output if own is None else own.text
+
+    def _said_or_all(self, run: _Run, bound: int) -> str:
+        """The run's own part of the output, else all of it: a runner that ran no test prints none of its result lines."""
+        return self._said(run, bound) or self._run_output(run.event, bound)
 
     @staticmethod
     def _stopped_by_timeout(event: Event, code) -> bool:

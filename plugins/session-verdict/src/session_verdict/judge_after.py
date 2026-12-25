@@ -80,8 +80,15 @@ class _After:
         """The run's command and what decided its result: its exit code, else the counts its output shows."""
         command, where = self._shown(run)
         if code is None:
-            return f"{command} output shows {_counts(self._run_output(run.event, bound))}{where}"
+            return f"{command} output shows {self._shows(run, bound)}{where}"
         return f"{command} exit {code}{where}"
+
+    def _shows(self, run: _Run, bound: int) -> str:
+        """What the run's own output shows, as counts, or as a passing or failing result where it prints none."""
+        said, own = self._said(run, bound), self._own(run, self._run_output(run.event, bound))
+        if own is not None and own.outcome and summarize(said).runner is None:
+            return "a failing result" if own.outcome == "fail" else "a passing result"
+        return _counts(said)
 
     def _since_change(self, claim: Claim) -> tuple[_Part, _Run] | None:
         """The last failed run after the last change before the claim, else the last unsettled one that did not pass."""

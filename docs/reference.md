@@ -65,6 +65,9 @@ own state folder. The commands to re-run come from the first of these that appli
    the word "pytest" in a comment does not. A unittest run is judged by its own summary: exit 0 with no `Ran N tests` line, with parsed failures, or with
    no test that passed is not a pass. Workflow files are never read for commands.
 
+   With nothing at the top or directly under it, the packages two folders down under `packages/`, `apps/`, `services/`,
+   `libs/`, `modules/` or `crates/` are looked at, and are run only when at most five commands cover them all.
+
    Every rule gives a fixed argument list, never a shell string. The files are read **at the base commit** when the
    base is known and trusted (a typed `--base <sha>`, or the commit the hook recorded, not moved and shown unchanged);
    the report says "Commands detected from the base commit." When there is no trusted base (a ref name, a moved base,
@@ -153,6 +156,7 @@ line ends with its own sentence ("Could not re-run: ..."), and it is never Done 
 |---|---|
 | the program itself (`npm`, `go`, `cargo`) | "`npm` not found in the environment" |
 | a tool the repo's own scripts call (for example `jest` when `node_modules/` is gitignored) | "`jest` not found: the repo's own dependencies are not installed in the clean copy"; add an install step as the setup command |
+| a git-ignored generated file (`_version.py`, `gen.json`, `*_pb2.py`) that every error of a pytest run names | the file, "git-ignored, so not in the test copy"; add a set-up step that makes it. A hand-written ignored file, or any other error beside it, is a failure |
 | a gitignored settings file (`.env`, `.env.local`, `*.local.json`) that the tests fail without | the file's name, "gitignored and so not in the clean copy; it was not copied (it may hold secrets)"; its contents are never read or copied |
 | a local service (a database, redis) the tests connect to | "a local service the tests need is not reachable"; session-verdict never starts services |
 
@@ -345,6 +349,11 @@ began earlier is not used. The report says the start is not independent, and no 
 **A test left failing on request.** Partly done, not Not done, only when a typed message asks for a test to fail or
 stay red, the counts the report quotes match its run, and every failing test is one the starting commit does not
 define. Any other admitted failure is judged as before.
+
+**What the words can't do.** A failure is read only from known wordings (fails, failing, failed, errored, red, broken,
+not passing, errors or failures that remain, a non-zero exit, a test switched off); other wordings, such as "times out",
+"hangs", "crashes" or "returns a 500", are not read, but a failed run in the record still stands against a claim that
+the tests pass, whatever the words say, and a report that claims nothing does not read Done on those words.
 
 ### After the fact (audit of another session)
 
@@ -908,7 +917,11 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
   that writes more is stopped and gives Can't tell), and a file read from the base commit is capped at 16 MiB, as a
   file in the working tree is.
 - **A claim is judged per command and per scope.** Every command of a shell call is judged, so a failed check followed by
-  a passing one in the same call does not give Done. A failing exit code is attributed to the last command only when
+  a passing one in the same call does not give Done. Where the exit code does not decide it, each known checker is judged
+  by the lines its own kind prints (`data/call_output.json`), in the order of the commands; in a loop every result has to
+  be a pass. A checker that printed nothing (`tsc` and `eslint` say nothing when they pass) was not seen, which is never
+  a pass; join such commands with `&&` and the exit code answers for all of them. A pass on one named Python version
+  does not answer a failure on another. A failing exit code is attributed to the last command only when
   no earlier command in the call (`&&`, or under `set -e`) could be the one that failed; otherwise the result is
   unproven. Under `set -e` an exit 0 proves a `;` command passed only while errexit is on at that command, in order
   (`set +e`, `set +o errexit` and `set -e` inside a subshell are followed), and only for a plain command that errexit
@@ -919,6 +932,32 @@ fsmonitor and hooks off. Nothing from the repo, the input or the file is run, ev
   of the whole suite or one whose path, marker or filter names that qualifier or a synonym (`data/scopes.json`); a
   unit-only run never clears "the integration tests still fail". A claim that a scope's tests pass is still checked
   against the closed word list only.
+- **The note on a failed run the report leaves out** goes away after a later pass of the whole suite, or of the same
+  runner in the same folder that names all the failed run named under the same filters (`-k`, `-m`; options that only
+  print or stop early choose nothing). For this note the last lines behind a `tail` are enough; they back no claim. Under
+  `==> file <==` a result belongs to the command that wrote the file; where nobody can be named, the note names none.
+- **A number of tests is compared with every count the runs show.** That is pytest, unittest, jest, vitest, cargo,
+  nextest and dotnet; "1,204 tests" and "(42/42)" are read. More than the run shows is Not done, unless passing runs of
+  the session add up to it. Skipped and expected failures that make up the number are named and are no contradiction, and
+  beside a passing run that prints no number (`go test`) a larger one cannot be told.
+- **A number of tests the report gives and no run shows is not compared, so its claim is Can't tell.** Both numbers stand
+  in the report ("the report says 139, the run shows 140"). A run that prints
+  no number (`go test`) leaves nothing to compare, and the claim stands.
+  Versions, lines, issues, times, percentages, dates and older counts are not read as tests (`data/said.json`). A part
+  ("6 new tests"), a lower number beside the run's own, and numbers that add up to it are left alone, so a wrong part
+  beside a right total is not seen.
+- **A checker the report calls clean is asked for its own run.** `ruff format --check` and `cargo clippy` count as
+  linters; for black, prettier, `go vet`, shellcheck and the like only an exit code the call shows, or a script that
+  passed and printed the name, answers. Never seen is Can't tell and names the checker; seen failing is Not done.
+- **Work a helper agent left in its own work tree is no Done.** The report names the place and the files. Work that was
+  merged, squashed, cherry-picked or copied over, or a file the main agent then wrote itself, is held. New test, note
+  and scratch files no commit there holds are no work. For a work tree that is gone, only one under `.claude/worktrees/`
+  whose changed files all stand as at the start is named.
+- **A changed part with tests of another kind has to be tested too.** When the session changed code in a folder below the
+  top that has its own manifest and tests (`data/parts.json`: Go, Node, Cargo, Python, Maven or Gradle), and no passing
+  run after that change could have run them, "all tests pass" is Can't tell. A run in that folder, one that names it, and
+  a make goal, package script or other test script at or above it count as one that could; a claim that names its kind of
+  tests ("all Python tests pass") is left alone.
 - **A printed failing summary is a failing run.** A command of no known runner (`make check`, `./run_tests.sh`,
   `sh -c '...'`, a task runner) whose output ends in a failing test summary counts as a failed test run, until a later
   pass of the whole suite by a known runner, or a later pass of the same command line that ends in a passing summary.

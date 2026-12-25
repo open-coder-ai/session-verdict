@@ -282,7 +282,7 @@
       "id": "vitest_failed",
       "runner": "vitest",
       "kind": "bad",
-      "pattern": "^[^\\S\\n]*Tests\\s+.*\\b[1-9]\\d* failed\\b",
+      "pattern": "^[^\\S\\n]*(?:Tests|Test Files)\\s+.*\\b[1-9]\\d* failed\\b|^[^\\S\\n]*(?:Type )?Errors\\s+[1-9]\\d* errors?\\b",
       "sample": "      Tests  1 failed | 11 passed (12)"
     },
     {
@@ -529,6 +529,41 @@
       "option": "-n"
     }
   },
+  "interrupted": "^!+ (?:Interrupted: .*|_pytest\\.outcomes\\.Exit\\b.*|xdist\\.dsession\\.Interrupted\\b.*|stopping after \\d+ .*) !+[ \\t]*$|^\\(to show a full traceback on KeyboardInterrupt use --full-trace\\)[ \\t]*$|^\\S.*:\\d+: KeyboardInterrupt[ \\t]*$",
+  "tallies": [
+    {
+      "runner": "jest",
+      "pattern": "^[ \\t]*Tests:[ \\t]+(?P<line>\\d.*\\b\\d+ total)",
+      "passed": "\\b(\\d+) passed\\b",
+      "beside": "\\b(\\d+) (?:skipped|todo)\\b"
+    },
+    {
+      "runner": "vitest",
+      "pattern": "^[ \\t]*Tests[ \\t]+(?P<line>\\d.*\\(\\d+\\))",
+      "passed": "\\b(\\d+) passed\\b",
+      "beside": "\\b(\\d+) (?:skipped|todo|expected fail)\\b"
+    },
+    {
+      "runner": "cargo",
+      "sum": true,
+      "pattern": "^test result: (?P<line>.*)$",
+      "passed": "\\b(\\d+) passed\\b",
+      "beside": "\\b(\\d+) ignored\\b"
+    },
+    {
+      "runner": "nextest",
+      "pattern": "^[ \\t]*Summary \\[(?P<line>.*)$",
+      "passed": "\\b(\\d+) passed\\b",
+      "beside": "\\b(\\d+) skipped\\b"
+    },
+    {
+      "runner": "dotnet",
+      "sum": true,
+      "pattern": "^(?:Passed|Failed)![ \\t]+-[ \\t]+(?P<line>.*)$",
+      "passed": "\\bPassed:\\s+(\\d+)",
+      "beside": "\\bSkipped:\\s+(\\d+)"
+    }
+  ],
   "no_run": {
     "note": "Lines of runners other than pytest and unittest. `none` says a run ran no test; any line of `some` says at least one test ran or may have run, which outweighs it (a package with no test files beside packages that passed is an ordinary day). `tools` name the runners that can print nothing about their tests, as their first words.",
     "none": [

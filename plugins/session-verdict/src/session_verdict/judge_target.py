@@ -16,7 +16,7 @@ from .judge_data import (
     _WORST_FIRST,
 )
 from .judge_scope import _covers
-from .judge_text import _names_part, _other_count, _quoted_counts, _run_matches, _said_by, _short_count, _skipped_count
+from .judge_text import _names_part, _quoted_counts, _run_matches, _said_by
 from .judge_types import _Part, _Run, _Target
 from .model import Actor, Capture, Claim, Judgement, Kind, Level
 from .text import inline, plain, redact
@@ -71,13 +71,12 @@ class _Claimed:
             return self._elsewhere_now(record, behind)
         if rerun.outcome == "pass":
             evidence = f"`{inline(redact(name))}` exit 0 on a fresh copy"
-            if (skip := _skipped_count(claim, rerun.passed, rerun.skipped)) is not None:
-                return Level.NOT_BACKED, f"{evidence}; {skip}", _RERUN_SKIPPED, record[3], ()
-            short = _short_count(claim, rerun.passed, rerun.skipped)
-            if short is not None:
-                return Level.FAILED, f"{evidence}; {short}", _RERUN_COUNT, record[3], (f"count_contradicted={short}",)
-            if (other := _other_count(claim, rerun.passed, rerun.skipped)) is not None:
-                return Level.NOT_BACKED, f"{evidence}; {other}", _RERUN_DIFFERS, record[3], (f"count_differs={other}",)
+            reasons = (_RERUN_SKIPPED, _RERUN_COUNT, _RERUN_DIFFERS)
+            if (gap := self._new_count_gap(claim, rerun, target.step, reasons)) is not None:
+                level, text, why, notes = gap
+                return level, f"{evidence}; {text}", why, record[3], notes
+            if rerun.passed is None and record[2] in ("count contradicted", "count differs"):
+                return record  # the new run shows no number, and the session's own run shows another one
             return Level.CHECKED_NOW, evidence, _PASSED, record[3], ()
         if rerun.outcome == "failed":
             if rerun.fails_at_base and (claim.scope == "subset" or _names_part(claim.text)) \
@@ -140,6 +139,9 @@ class _Claimed:
             text = (f"{command} failed{where}; `package.json` decides whether {later} runs the same tests, and the record does "
                     "not show it")
             return Level.CANT_TELL, text, "runner not known equal", failed.event, ()
+        if (wider := self._wider_after(failed, last.event.seq + 1)) is not None:
+            text = f"{command} failed{where}; a later {wider} passed, and the record does not show whether it ran these tests again"
+            return Level.CANT_TELL, text, "not the same command", failed.event, ()
         line = failed.event.source.line
         why = (f"{command} failed{where}; no later run of it, or of a wider one, passed (the last, {later}, differs)")
         return Level.FAILED, why, "failure not cleared", failed.event, \
@@ -194,6 +196,8 @@ class _Claimed:
             if since[0][0] is Level.FAILED:
                 notes += ["claimed_pass_over_failed_run",
                           f"claimed_pass_over_failed_run_line={since[1].event.source.line}"]
+        if (untested := self._untested_part(claim, parts)) is not None:
+            parts.append(untested)
         level = next(lv for lv in _WORST_FIRST if any(p[0] is lv for p in parts))
         worst = next(p for p in parts if p[0] is level)
         evidence = "; ".join(dict.fromkeys(p[1] for p in parts))

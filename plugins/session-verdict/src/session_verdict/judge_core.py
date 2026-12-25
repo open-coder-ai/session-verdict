@@ -9,18 +9,21 @@ import re
 from .added_tests import EVIDENCE as NO_TEST
 from .added_tests import TOPIC as NEW_TEST
 from .asked_red import asks_red, test_file, test_function
-from .claims import Admission, Claims, admissions, not_english
+from .claims import Admission, Claims, admissions, left_out, not_english
 from .judge_after import _After
 from .judge_between import _Between
 from .judge_change import _Change
 from .judge_clear import _Clear
+from .judge_counts import _Counts
 from .judge_data import _NOT_RETRIED, _RETRIED, _SKIPPED
 from .judge_exec import _Exec
 from .judge_folders import _Folders
 from .judge_holds import _Holds
 from .judge_names_answer import _Answered
+from .judge_parts import _Parts
 from .judge_place import _Place
 from .judge_rerun import STASHED_SAID, _Rerun
+from .judge_said import _SaidIn
 from .judge_scope import _covers_admission
 from .judge_target import _Claimed
 from .judge_text import PRE_EXISTING, _quoted_counts, _run_matches, _said_by
@@ -37,7 +40,12 @@ def _normalize(text: str) -> str:
     return " ".join(unmark(text).split()).rstrip(" .")
 
 
-class _Judge(_Between, _Exec, _Place, _Clear, _After, _Claimed, _Rerun, _Change, _Holds, _Answered, _Folders):
+# "all tests", "the whole suite": a claim that names no part ("all unit tests" names one) and so covers a suite left out
+_EVERY_TEST = re.compile(r"\beverything\b|\b(?:all|every|whole|full|entire)\s+(?:of\s+)?(?:the\s+|my\s+|our\s+)?"
+                         r"(?:tests?|test\s+suite|suites?|checks?)\b", re.IGNORECASE)
+
+
+class _Judge(_Between, _Exec, _Place, _Clear, _After, _Claimed, _Rerun, _Change, _Holds, _Answered, _Folders, _Counts, _Parts, _SaidIn):
     """State for one judging pass: the events, the parsed commands and the answers git gave."""
 
     def __init__(self, timeline: Timeline, setting: Setting | None, reruns: tuple[RerunResult, ...], repo: RepoView):
@@ -79,12 +87,17 @@ class _Judge(_Between, _Exec, _Place, _Clear, _After, _Claimed, _Rerun, _Change,
             judgements.append(judgement)
             if agent is not None:
                 relayed.add((claim.topic, agent))
+        judgements = self._as_said(judgements, claims.final_text)
         gaps = tuple(Gap("rerun_could_not_run", (f"The `{inline(redact(name))}` command could not run again ({plain(redact(reason))}). Those claims rest "
                                                 "on the session record."), tuple(ids), None, f"rerun:{name}")
                      for name, (reason, ids) in self.could_not_run.items())
         gaps += tuple(Gap(code, text, tuple(ids), None) for (code, _), (text, ids) in self.run_gaps.items())
         gaps += tuple(Gap("review_claim", (f"The final report says: {plain(redact(c.text))} A review is not a test, and this check did "
                                           "not repeat it."), (), None) for c in claims.notes)
+        # a suite the report says it did not run: named on the page, and held against a claim about every test
+        whole = tuple(j.claim.id for j in judgements if j.claim.topic in ("test", "all") and _EVERY_TEST.search(j.claim.text))
+        gaps += tuple(Gap("suite_left_out", f"The final report says part of the tests did not run: {plain(redact(s))}",
+                          whole, None) for s in left_out(claims.final_text))
         gaps += self._held(claims)
         if not claims.final and not_english(claims.final_text):
             gaps += (Gap("report_not_english", ("The final report is not in English, and this check reads only "

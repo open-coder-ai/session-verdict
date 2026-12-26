@@ -34,7 +34,7 @@ class _Code:
         self.word = ""  # the word being read, as written; a quoted or expanded part marks it as no keyword
         self.first = True  # the next word starts a command
         self.cases = []  # "word" (before `in`), "pattern" or "body", one for each open `case`
-        self.heredocs = []  # (delimiter, strip tabs)
+        self.heredocs = []  # (delimiter, strip tabs, quoted)
 
     def end_word(self):
         word, self.word = self.word, ""
@@ -130,50 +130,67 @@ def _quoted(s, i, stack, ends):
     return i + 1
 
 
+def body_line(s, i, join):
+    """One line of a here-document body from s[i]: (the line, the next index, whether lines were joined). join, for a
+    delimiter without quotes: as in bash, a backslash that no backslash escapes joins the line to the next."""
+    parts = []
+    while True:
+        j = s.find("\n", i)
+        line = s[i:] if j < 0 else s[i:j]
+        i = len(s) if j < 0 else j + 1
+        if join and j >= 0 and (len(line) - len(line.rstrip("\\"))) % 2:
+            parts.append(line[:-1])
+            continue
+        parts.append(line)
+        return "".join(parts), i, len(parts) > 1
+
+
 def _bodies(s, i, heredocs, ends):
     """The index past the here-document bodies that start at s[i]."""
-    for delim, strip in heredocs:
+    for delim, strip, quoted in heredocs:
         start = i
-        if start >= ends.get((delim, strip), len(s) + 1):
+        if start >= ends.get((delim, strip, quoted), len(s) + 1):
             raise _Unsure
         while True:
             if i >= len(s):
-                ends[delim, strip] = start
+                ends[delim, strip, quoted] = start
                 raise _Unsure
-            j = s.find("\n", i)
-            j = len(s) if j < 0 else j
-            line = s[i:j].lstrip("\t") if strip else s[i:j]
+            line, j, joined = body_line(s, i, not quoted)
+            if strip:
+                line = line.lstrip("\t")
             if line == delim:
-                i = j + 1
+                i = j
                 break
             if line.startswith(delim + ")"):
-                i = j - len(line) + len(delim)  # bash ends the body here and reads the `)`
+                if joined:
+                    raise _Unsure
+                i = j - (s[j - 1] == "\n") - len(line) + len(delim)  # bash ends the body here and reads the `)`
                 break
-            i = j + 1
+            i = j
     return i
 
 
 def _delimiter(s, i):
-    """The here-document delimiter word at s[i], its quotes removed, and the index past it."""
+    """The here-document delimiter word at s[i] with its quotes removed, the index past it, and whether it had any."""
     while s[i : i + 1] in (" ", "\t"):
         i += 1
-    out = []
+    out, quoted = [], False
     while i < len(s) and s[i] not in _BREAKS:
         if s[i] in "'\"":
             j = s.find(s[i], i + 1)
             if j < 0:
                 raise _Unsure
             out.append(s[i + 1 : j])
-            i = j + 1
+            quoted, i = True, j + 1
         elif s[i] == "\\":
             out.append(s[i + 1 : i + 2])
-            i += 2
+            quoted, i = quoted or s[i + 1 : i + 2] != "\n", i + 2
         else:
             out.append(s[i])
             i += 1
     if not out:
         raise _Unsure
-    return "".join(out), i
+    return "".join(out), i, quoted
 
 
 def _code(s, i, stack, ends):
@@ -202,8 +219,8 @@ def _code(s, i, stack, ends):
     if s.startswith("<<", i) and not s.startswith("<<<", i):
         top.end_word()
         strip = s[i + 2 : i + 3] == "-"
-        delim, j = _delimiter(s, i + 2 + strip)
-        top.heredocs.append((delim, strip))
+        delim, j, quoted = _delimiter(s, i + 2 + strip)
+        top.heredocs.append((delim, strip, quoted))
         return j
     if c not in _BREAKS:
         top.word += c

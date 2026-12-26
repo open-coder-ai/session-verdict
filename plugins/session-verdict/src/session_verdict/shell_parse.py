@@ -18,12 +18,19 @@ from .shell_data import (
     UNREAD,
 )
 from .shell_group import PLAIN_COUNT
-from .shell_lex import _group, _lex, _TooBig
+from .shell_lex import _group, _lex, _TooBig, closing_tick
 from .shell_paths import bash_path
 from .shell_sets import _inner
 from .shell_tree import SimpleCommand, _flatten, _set_exports, _tree, _unwrap
 
-_QUOTED = re.compile(r"\\[\\$`]")  # in a here-document body these are letters, and start nothing
+# a path under a home folder that is not resolved: `$HOME/x`, `${HOME}/x`, `~name/x`, with nothing else to expand
+_UNDER_HOME = re.compile(r"(?:\$HOME|\$\{HOME\}|~[\w.-]+)/[^$`]*")
+
+
+def _under_home(targets):
+    """(the `~` targets, the other home folder targets as written). A `$HOME` in single quotes is only letters."""
+    home = tuple(t for t, dyn in targets if not dyn and (t == "~" or t.startswith("~/")))
+    return home, tuple(t for t, dyn in targets if _UNDER_HOME.fullmatch(t) and dyn == t.startswith("$"))
 
 
 def _operands(args):
@@ -122,6 +129,27 @@ def _subs(text):
     return out
 
 
+def _here_subs(body):
+    """The command texts of the substitutions in a here-document body whose delimiter is not quoted. Only `$( )` and
+    backticks start one there; an escaped `$` or backtick is a letter; inside one, every backslash is still its own."""
+    i = 0
+    while i < len(body):
+        if body[i] == "\\" or body.startswith("$$", i):  # `$$(` is the process id, then a bracket
+            i += 2
+            continue
+        if body[i] == "`":
+            end = closing_tick(body, i) + 1
+            if not end:
+                return
+        elif body.startswith("$(", i):
+            end = _group(body, i + 1)
+        else:
+            i += 1
+            continue
+        yield from _subs(body[i:end])
+        i = end
+
+
 def _parse(command, cwd, groups=(), depth=0):
     """Parse text into simple commands; raises ValueError when it cannot be tokenised."""
     if command == UNREAD:
@@ -143,7 +171,9 @@ def _parse(command, cwd, groups=(), depth=0):
                 last = result[-1]
                 ok = tuple(p for p in paths if p is not None)
                 lost = last.unresolved_writes + len(paths) - len(ok)
-                result[-1] = replace(last, writes=last.writes + ok, unresolved_writes=lost)
+                home, said = _under_home(targets)
+                result[-1] = replace(last, writes=last.writes + ok, unresolved_writes=lost,
+                                     home_writes=last.home_writes + home, said_writes=last.said_writes + said)
             continue
         words, redirs, index, length, solo, link, bg = seg
         here = (*groups, *(g[2] for g in saved))
@@ -180,19 +210,19 @@ def _parse(command, cwd, groups=(), depth=0):
         # rg makes even a read run a program: counted as a write that cannot be resolved, so it is no read-only step
         runs_program = head in _PROGRAM_ENV_USERS and any(_PROGRAM_ENV.match(e.partition("=")[0]) for e in here_env)
         # a ~ target is not resolved here (the session's home may not be this one), but kept as written
-        home = tuple(t[0] for t in targets if not t[1] and (t[0] == "~" or t[0].startswith("~/")))
+        home, said = _under_home(targets)
         # an arithmetic word's substitutions are already opened above, as commands of their own
         subs = tuple(t for text, dyn in (*words, *(r[2] for r in redirs if r[2] is not None))
                      if dyn and not text.startswith("((") and "$[" not in text for t in _subs(text))
         if not PLAIN_COUNT.get():
-            subs += tuple(t for r in redirs if len(r) > 3 and len(r[3]) > 1 for t in _subs(_QUOTED.sub("", r[3][1])))
+            subs += tuple(t for r in redirs if len(r) > 3 and len(r[3]) > 1 for t in _here_subs(r[3][1]))
         if words or writes or paths:
             if len(result) >= _LIMITS["max_segments"]:
                 raise _TooBig("too many commands")
             result.append(
                 SimpleCommand(
                     tuple(w[0] for w in words), cur, writes, len(paths) - len(writes) + runs_program, index, length,
-                    link, bg, home, groups=here, env=here_env, subs=subs[: _LIMITS["max_subs"]],
+                    link, bg, home, said_writes=said, groups=here, env=here_env, subs=subs[: _LIMITS["max_subs"]],
                     script_writes=scripted, script_read=script_read,
                 )
             )

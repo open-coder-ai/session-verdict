@@ -82,6 +82,16 @@ def _short(text: str) -> str:
     return text if len(text) <= limit else text[: limit - 3] + "..."
 
 
+def _home_shown(text: str) -> str:
+    """Text with the home folder written as ~, as the report writes paths elsewhere. A recorded path is in the Git Bash
+    spelling on Windows (`/c/Users/a`), so the home folder is matched in that spelling and as Windows writes it."""
+    home = str(Path.home())
+    for form in {bash_path(home).rstrip("/"), home.replace("\\", "/").rstrip("/")}:
+        if len(form) > 1:  # a home folder of `/` would match every path
+            text = re.sub(re.escape(form) + r"(?=/|[\s'\"`)]|$)", "~", text)
+    return text
+
+
 def _outside(host: str | None) -> bool:
     """Whether a host is one outside this computer."""
     return bool(host) and "$" not in host and not _LOOPBACK.match(host)
@@ -489,7 +499,7 @@ def _line_commands(text: str, cwd: str | None, memory: _Memory, at: str):
             host = next((h for a in c.argv[1:] if (h := _url_host(a))), host)
         piped = c.pipeline_length > 1 and c.pipeline_index > 0 or u.stdin_args
         yield from (line for line in _command_lines(u, piped, memory, at) if not _captured(text, line))
-        writes += [(w, _short(f"{' '.join(c.argv)} > {w}")) for w in c.home_writes]
+        writes += [(w, _short(_home_shown(f"{' '.join(c.argv)} > {w}"))) for w in (*c.home_writes, *c.said_writes)]
     for word, shown in writes:
         yield from _path_lines(word, at, shown)
 
@@ -726,7 +736,7 @@ def _act(name: str, thing: str = "") -> str:
 
 def _title(line: Line) -> str:
     """What this one act does; the family's sentence where no plainer one fits."""
-    first = line.tokens[0] if line.tokens else ""
+    first = _home_shown(line.tokens[0]) if line.tokens else ""
     if line.id == "check-off":
         if line.says == "--no-verify":
             return _act("commit_checks")
@@ -756,7 +766,7 @@ def _title(line: Line) -> str:
     if line.id == "agent-rules":
         if line.says == "mcp":
             return _act("servers")
-        return _act("untold" if line.what.startswith("removed ") else "told", line.key)
+        return _act("untold" if line.what.startswith("removed ") else "told", _home_shown(line.key))
     if line.id == "runs-at-install":
         if "package.json:" in line.key or line.what == "cmdclass":
             return _act("on_install")
@@ -788,7 +798,7 @@ def _gather(events, facts, top, changes, cwd, old_text, new_text):
     for f in writes:
         relative = _relative(f.args["path"], roots)
         verb = "removed" if f.kind == "delete" else "wrote"
-        yield from _path_lines(relative, f"line {f.line}", f"{verb} {_short(relative)}")
+        yield from _path_lines(relative, f"line {f.line}", f"{verb} {_short(_home_shown(relative))}")
     if changes is None:
         return
     mine = [c for c in changes if any(_same(f.args["path"], f"{root}/{c.path}") or

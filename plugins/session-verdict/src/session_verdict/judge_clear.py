@@ -33,6 +33,42 @@ from .text import inline, plain, redact, short_id
 
 _WIDER = _NARROWING["wider"]
 _WIDER_READ = 200_000
+_OFF = {tool: {name: re.compile(p) for name, p in files.items()}
+        for tool, files in _NARROWING["switched_off"].items() if tool != "note"}
+_ALIASES = {"mvnw": "mvn", "gradlew": "gradle"}
+
+
+def _read_head(path: Path) -> str | None:
+    """The start of a plain file of the project, up to a size; None for a link, a missing file or one not readable."""
+    try:
+        if path.is_symlink() or not path.is_file():
+            return None
+        with path.open(encoding="utf-8", errors="replace") as handle:
+            return handle.read(_WIDER_READ)
+    except OSError:
+        return None
+
+
+def _without_comments(text: str) -> str:
+    """The XML text with its comments cut, in one pass; an unclosed comment runs to the end."""
+    kept, at = [], 0
+    while (start := text.find("<!--", at)) >= 0:
+        kept.append(text[at:start])
+        end = text.find("-->", start + 4)
+        if end < 0:
+            return "".join(kept)
+        at = end + 3
+    return "".join([*kept, text[at:]])
+
+
+def _switched_off(folder: str, program: str) -> str:
+    """The file of the folder that switches this build tool's tests off; else empty. An XML comment is not read."""
+    name = posixpath.basename(program.replace("\\", "/")).removesuffix(".cmd").removesuffix(".bat")
+    for file, rx in _OFF.get(_ALIASES.get(name, name), {}).items():
+        text = _read_head(Path(folder, file))
+        if text is not None and rx.search(_without_comments(text) if file.endswith(".xml") else text):
+            return file
+    return ""
 
 
 def _words(argv: tuple[str, ...]) -> str:
@@ -46,13 +82,8 @@ def _runs_it(folder: str, wider: str, word: str | None) -> bool:
     `check` run its tests). The file is only read, up to a size; a link is not followed."""
     program = wider.split()[0]
     for name in _WIDER["files"].get(program, ()):
-        path = Path(folder, name)
-        try:
-            if path.is_symlink() or not path.is_file():
-                continue
-            with path.open(encoding="utf-8", errors="replace") as handle:
-                text = handle.read(_WIDER_READ)
-        except OSError:
+        text = _read_head(Path(folder, name))
+        if text is None:
             continue
         if word is None:
             return True
@@ -224,6 +255,15 @@ class _Clear:
                     return f"`{inline(redact(' '.join(command.argv)))}`"
         return None
 
+    def _tests_off(self, run: _Run, bound: int) -> str:
+        """The project file that switches off the tests of a run of a build tool that showed none; else empty."""
+        argv = runner_words(self._argv(run))
+        if not argv or "-DskipTests=false" in argv or not silent(self._said_or_all(run, bound), argv):
+            return ""
+        cwd = self._cwd(run)
+        folder = native_path(cwd) if cwd is not None and is_absolute(cwd) else self.root
+        return _switched_off(folder, argv[0])
+
     def _shell_background(self, run: _Run) -> bool:
         """Whether the runner itself was sent to the background with `&`, by its own list or an enclosing one."""
         return self._commands(run.event)[run.index].background
@@ -274,6 +314,9 @@ class _Clear:
                 why = "`timeout` stopped the run before it finished"
             elif interrupted(self._said(run, claim.event_seq)):
                 why = "pytest says it was stopped before its end, and its summary counts only the tests that ran until then"
+            elif self._cut_to_one_line(run) and (against := self._against_one_line(
+                    run, self._said(run, claim.event_seq), claim.event_seq)):
+                why = f"only the last line of the run was kept, and {against}"
             elif event.capture is Capture.TRUNCATED:
                 why = "the output was cut and no exit code was kept"
             elif event.detail.get("background"):
@@ -333,6 +376,9 @@ class _Clear:
             if self._piped(run):  # a filtered output may have lost the lines of the tests that did run
                 return Level.CANT_TELL, f"{shown}; no test seen in the filtered output", "no test seen", event, ()
             return Level.NOT_BACKED, f"{shown}; the output shows that no test ran", "no test ran", event, ()
+        elif claim.topic in ("test", "all") and (off := self._tests_off(run, claim.event_seq)):
+            why = f"the run printed nothing about its tests, and `{off}` switches them off"
+            return Level.CANT_TELL, f"{shown}; {why}", "no test seen", event, ()
         elif claim.topic in ("test", "all") and silent(self._said_or_all(run, claim.event_seq),
                                                        runner_words(self._argv(run))) and not has_tests(self.root):
             why = "no test seen: the output shows none and no test file was found in the project"

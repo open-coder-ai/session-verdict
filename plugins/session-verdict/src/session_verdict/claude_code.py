@@ -5,7 +5,7 @@ import json
 import os
 import re
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -25,6 +25,8 @@ _MESSAGE_TOOLS = frozenset(_TOOLS["message"])  # the built-in SendMessage: its i
 _SKILL_TOOLS = frozenset(_TOOLS["skill"])
 _QUESTION_TOOLS = frozenset(json.loads((_DATA / "asks.json").read_text(encoding="utf-8"))["question_tools"])
 _IGNORED = frozenset(json.loads((_DATA / "record_types.json").read_text(encoding="utf-8")))
+# a second copy of what other entries say (a request sent, a file snapshot): known, not read, noted once
+_COPIES = frozenset(json.loads((_DATA / "copy_types.json").read_text(encoding="utf-8")))
 _HANDLED = frozenset({"user", "assistant", "system", "attachment", "queue-operation"})
 _CHAIN = frozenset({"user", "assistant", "system"})
 # real 2.1.337 chain records step back by up to 0.183 s (concurrent tool results); more than this is a break
@@ -84,6 +86,7 @@ class FileEvents:
     unknown_types: dict[str, int]
     invisible_removed: int
     read: ReadResult
+    copies: dict[str, int] = field(default_factory=dict)
 
 
 def read_file(path: Path, *, session_id: str, agent_id: str, parent_agent_id: str | None, actor: Actor,
@@ -121,6 +124,7 @@ class _Reader:
     def run(self, read: ReadResult) -> FileEvents:
         """Walk the records once, then close calls that never got a result."""
         unknown: Counter[str] = Counter()
+        copies: Counter[str] = Counter()
         version = None
         seen: set[str] = set()
         logical: set[str] = set()
@@ -147,6 +151,9 @@ class _Reader:
             if record_type in _CHAIN and isinstance(data.get("uuid"), str):
                 chain.append((record.line, record_type, _message_id(data)))
                 previous = self._check_time(record, previous)
+            if record_type in _COPIES:
+                copies[record_type] += 1
+                continue
             if record_type in _IGNORED:
                 continue
             if record_type not in _HANDLED:
@@ -169,7 +176,11 @@ class _Reader:
             self._gap("consistency_break", f"Tool call {untrusted(tool_use_id)} has no matching result; the chain of ids breaks at {where}.")
         if version is not None and version not in _KNOWN_VERSIONS:
             self._gap("unknown_version", f"{untrusted(self.source_name)}: this check was not tested on Claude Code version {untrusted(version)}.")
-        return FileEvents(self._events(), version, self.gaps, dict(unknown), self.removed, read)
+        if copies:
+            many = sum(copies.values())
+            self._gap("copies_not_read", f"{untrusted(self.source_name)}: {many} entr{'y' if many == 1 else 'ies'} copied from other "
+                      f"entries {'was' if many == 1 else 'were'} not read.")
+        return FileEvents(self._events(), version, self.gaps, dict(unknown), self.removed, read, dict(copies))
 
     def _events(self) -> list[Event]:
         """The events in file order, keeping one REPORT per agent id."""
@@ -336,9 +347,9 @@ class _Reader:
                 continue
             shown, cut = self._kept(item["content"], _INSTRUCTION_CAP // 2)
             detail = {"text": shown, "cut": cut}
-            for key, field in (("file_type", "type"), ("path", "path")):
-                if isinstance(item.get(field), str):
-                    detail[key] = item[field]
+            for key, source in (("file_type", "type"), ("path", "path")):
+                if isinstance(item.get(source), str):
+                    detail[key] = item[source]
             self._add(self._event(record, Kind.INSTRUCTION, detail))
 
     def _system(self, record: RawRecord) -> None:

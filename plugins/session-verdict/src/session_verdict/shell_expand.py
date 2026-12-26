@@ -41,6 +41,15 @@ _FED_AS_DATA = re.compile(
 _RUNS = r"(?<![\w./-])(?:bash|sh|zsh|source|\.|python[\d.]*|node|perl|ruby)\s[^;|&\n]*"
 
 
+def _joined(lines, i, join):
+    """(one line of a body from lines[i], the next index); join, for a delimiter without quotes: as bash joins them."""
+    parts = []
+    while join and i + 1 < len(lines) and (len(lines[i]) - len(lines[i].rstrip("\\"))) % 2:
+        parts.append(lines[i][:-1])
+        i += 1
+    return "".join([*parts, lines[i]]), i + 1
+
+
 def data_heredocs(command: str) -> list[str] | None:
     """When every here-document of the call is only stored (`cat > notes.md <<EOF`, `tee a.log <<EOF`): the files they
     go to. None when one may be run: fed to a shell or an interpreter, piped on, sent to a file that is not plainly
@@ -61,11 +70,12 @@ def data_heredocs(command: str) -> list[str] | None:
                 return None
             targets += [w.strip("\"'") for group in found.groups() if group for w in group.split()]
         for backslash, quote, delimiter in opened:
-            while i < len(lines) and lines[i].strip() != delimiter:
-                if not (backslash or quote) and any(c in lines[i] for c in ("$(", "`", "<(")):
+            while i < len(lines):
+                body, i = _joined(lines, i, not (backslash or quote))
+                if body.strip() == delimiter:
+                    break
+                if not (backslash or quote) and any(c in body for c in ("$(", "`", "<(")):
                     return None
-                i += 1
-            i += 1
     text = "\n".join(outside)
     if any(re.search(_RUNS + re.escape(t.rsplit("/", 1)[-1]), text) for t in targets):
         return None

@@ -30,6 +30,8 @@ class SimpleCommand:
     # read in full: it then writes nothing else
     script_writes: tuple[str, ...] = ()
     script_read: bool = False
+    # write targets under a home folder, as written (`$HOME/x`, `~name/x`): for the safety section only
+    said_writes: tuple[str, ...] = ()
 
 
 def _tree(toks, i, closer, depth=0):

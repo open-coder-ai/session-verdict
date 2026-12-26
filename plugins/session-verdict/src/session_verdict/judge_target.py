@@ -161,6 +161,8 @@ class _Claimed:
             found = "truncated_output", "The output was cut and no exit code was kept, so the result is unproven."
         elif cut and outcome == "fail" and code is not None:
             found = "truncated_output", f"The output was cut. It failed with exit code {code}."
+        elif outcome == "pass" and self._cut_to_one_line(run):
+            found = "one_line_kept", "Only the last line of a test run was kept. A stopped run can print the same line."
         else:
             return
         ids = self.run_gaps.setdefault((found[0], run.event.seq), (found[1], []))[1]

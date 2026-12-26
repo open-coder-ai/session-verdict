@@ -3,6 +3,7 @@
   "openers": ["if", "while", "until", "for", "case", "select"],
   "closers": ["fi", "done", "esac"],
   "unknown": ["eval", "exec", "trap"],
+  "posix_shells": ["sh", "dash"],
   "shells": ["bash", "sh", "dash", "zsh", "ksh"],
   "redefiners": ["alias", "function", "enable"]
 }

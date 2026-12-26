@@ -8,7 +8,8 @@
     "\\b(?:tests?|specs?|cases?|passing|passed|green|totals?|suite)\\b(?:\\s+(?:count|now|is|are|at|of|to|has|have|holds?|stands?|runs?|total)\\b){0,4}\\s*[:=(\\u2014-]*\\s*(?P<n>\\d+)\\b(?=\\s*(?:$|[).,;|!]|tests?\\b(?!\\s+(?:files?|suites?))|pass\\w*|green\\b|in\\s+total|and\\b))",
     "\\ball\\s+(?:the\\s+|of\\s+the\\s+)?(?P<n>\\d+|__WORDS__)\\b(?=\\s+(?:(?:are|were|now|still|of\\s+them|unit|integration|existing)\\s+){0,2}(?:tests?|specs?|cases?|pass\\w*|green|succeed\\w*|ok)\\b(?!\\s+(?:files?|suites?|modules?|classes|runs?|jobs?)))",
     "\\b(?P<n>\\d+)\\s+of\\s+(?:the|our|my|its|their)\\s+(?:[\\w'\\u2019-]+\\s+){0,2}(?:tests?|specs?|cases?)\\b",
-    "\\b(?P<n>\\d+)\\s+in\\s+total\\b"
+    "\\b(?P<n>\\d+)\\s+in\\s+total\\b",
+    "\\b\\d+\\s+before\\s?[,;]\\s?(?P<n>\\d+)\\s+now\\b"
   ],
   "suites": "\\b(?P<n>\\d+)\\s+(?:test\\s+)?(?:files|suites)\\b",
   "not_before": "(?:[.:#$@v/_-]$|\\b(?:from|was|were|previously|formerly|versus|vs\\.?|than|remov(?:ed|es)|delet(?:ed|es)|dropped|fixed|repaired|skipped|lines?|issues?|pr|ticket|port|exit|code|status|steps?|phase|part|version|python|node|go|rust|java|ruby|php|django|react|(?:jan|feb|mar|apr|may|june?|july?|aug|sep|sept|oct|nov|dec)[a-z]*)\\b\\s*$)",

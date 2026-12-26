@@ -1,5 +1,19 @@
 # Changes
 
+## 0.2.94
+
+- A Python version named in a report needs a passing run on that version.
+- A total of tests is refused only when the record states another number. A total beside a passing run that prints
+  none stays Done, with a note that it is not checked.
+- A test run cut to its last line stays Done, with a note, unless the record speaks against it.
+- A quiet maven or gradle run is no pass when the project's settings switch its tests off.
+- The text of `sh -c` or `dash -c` holding `$'..'` reads as not read. In a `$'..'` word, a zero character ends the
+  text, as in bash.
+- A backslash in a here-document without quotes is read as bash reads it.
+- Touches safety lists a write to `$HOME/..`, `${HOME}/..` or `~name/..`, and a group redirected to `~/..`.
+- Touches safety shows the home folder as `~`.
+- Fewer kinds of session log entries are reported as new. Copies of other entries get one note.
+
 ## 0.2.93
 
 - Several checks in one call are judged each by its own output: a red `ruff check .` before a green `pytest` no longer

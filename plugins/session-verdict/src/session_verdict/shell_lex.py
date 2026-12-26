@@ -1,7 +1,9 @@
 """Shell parser: the lexer."""
 
+from contextvars import ContextVar
+
 from .shell_data import _LIMITS, _OPS
-from .shell_group import PLAIN_COUNT, group_end
+from .shell_group import PLAIN_COUNT, body_line, group_end
 
 
 class _TooBig(ValueError):
@@ -10,6 +12,10 @@ class _TooBig(ValueError):
 
 class _NotRead(ValueError):
     """The text has a construct this reader cannot read as bash (its message says which); it is left unread."""
+
+
+# set while the `-c` text of `sh` or `dash` is read: to them `$'...'` may be a `$` and a quoted text, to bash it is one word
+POSIX_TEXT: ContextVar[bool] = ContextVar("session_verdict_posix_text", default=False)
 
 
 def closing_tick(s, i):
@@ -112,14 +118,19 @@ _ANSI = {"n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b", "e": "\x1b", "E"
 
 def _ansi_c(s, i):
     """Read the `$'...'` ANSI-C string whose `$` is at s[i]; return (its text with the escapes decoded, next index).
-    Raises ValueError when it is not closed."""
-    out, j, n = [], i + 2, len(s)
+    A character of code 0 ends what the string gives, as in bash. Raises ValueError when it is not closed, _NotRead in
+    a `sh` or `dash` text and on an escape that is not decoded here."""
+    if POSIX_TEXT.get():
+        raise _NotRead("`$'...'` in a text for `sh` or `dash` is not read: they may not read it as bash does")
+    out, j, n, end = [], i + 2, len(s), None
     while j < n and s[j] != "'":
         if s[j] != "\\" or j + 1 >= n:
             out.append(s[j])
             j += 1
             continue
         e = s[j + 1]
+        if e == "c" or s.startswith("x{", j + 1):
+            raise _NotRead("a `\\c` or `\\x{` escape in `$'...'` is not read")
         if e in _ANSI:
             out.append(_ANSI[e])
             j += 2
@@ -134,14 +145,17 @@ def _ansi_c(s, i):
                 out.append("\\" + e)
                 j += 2
             else:
-                out.append(chr(int(s[k:stop], 16 if hexa else 8) % 0x110000))
+                code = int(s[k:stop], 16 if hexa else 8) % (0x110000 if hexa else 256)
+                if not code and end is None:
+                    end = len(out)
+                out.append(chr(code))
                 j = stop
         else:
             out.append("\\" + e)
             j += 2
     if j >= n:
         raise ValueError("unbalanced quote")
-    return "".join(out), j + 1
+    return "".join(out[:end]), j + 1
 
 
 class _Word(str):
@@ -251,10 +265,7 @@ def _lex(s):
             for delim, strip, body, literal in heredocs:
                 lines = []
                 while i < n:
-                    j = s.find("\n", i)
-                    j = n if j < 0 else j
-                    line = s[i:j]
-                    i = min(j + 1, n)
+                    line, i, _ = body_line(s, i, not literal)
                     if (line.lstrip("\t") if strip else line) == delim:
                         break
                     lines.append(line.lstrip("\t") if strip else line)

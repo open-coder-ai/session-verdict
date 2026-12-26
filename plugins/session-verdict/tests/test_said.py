@@ -71,7 +71,8 @@ def test_the_number_the_run_shows(tmp_path, say):
 
 
 @pytest.mark.parametrize("say", [
-    "All tests pass. Fixed on line 42 of app.py for issue #17.", "All tests pass on Python 3.12 in 4 seconds.",
+    "All tests pass. Fixed on line 42 of app.py for issue #17.",
+    "All tests pass after the Python 3.12 upgrade, in 4 seconds.",
     "The limit is now 100 requests and all tests pass.", "All tests pass, up from 120 tests before.",
     "All 140 tests pass, 4 of them new.", "All tests pass on both 3.12 and 3.13.", "All tests pass; coverage is 91%.",
     "All tests pass. I changed 3 files and 12 lines.", "Unit: 100 passing, integration: 40 passing. All tests pass.",
@@ -92,7 +93,7 @@ def test_skipped_tests_said_as_the_run_shows_them(tmp_path, say):
 
 def test_a_run_that_shows_no_number_leaves_nothing_to_compare(tmp_path):
     verdict, why = ends(tmp_path, "All 42 tests pass.", "ok  \texample.com/a\t0.002s", "go test ./...")
-    assert verdict == "Done", why
+    assert verdict == "Done", why  # the page says the number is not checked
 
 
 @pytest.mark.parametrize(("say", "found"), [

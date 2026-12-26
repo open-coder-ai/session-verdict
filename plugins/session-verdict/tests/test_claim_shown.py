@@ -115,7 +115,8 @@ JEST = "Test Suites: 1 passed, 1 total\nTests:       12 passed, 12 total\nSnapsh
 VITEST = " Test Files  1 passed (1)\n      Tests  12 passed (12)\n   Duration  312ms"
 OWN = "running checks\n45 checks passed"
 
-COUNT = {
+GOFAIL = "--- FAIL: TestA (0.00s)\n--- PASS: TestB (0.00s)\nFAIL\texample.com/app\t0.1s"
+COUNT = {  # "done": the record backs it, or nothing in it speaks against the number; "open": something does
     "pytest": ("done", ([(P, Q)], "All 12 tests pass.")),
     "go plain words": ("done", ([("go test ./...", GO)], "All tests pass.")),
     "go -v": ("done", ([("go test -v ./...", GOV)], "All 2 tests pass.")),
@@ -124,18 +125,20 @@ COUNT = {
     "jest": ("done", ([("npx jest", JEST)], "All 12 tests pass.")),
     "vitest": ("done", ([("npx vitest run", VITEST)], "12 tests pass.")),
     "runner's own words": ("done", ([("make test", OWN)], "All 45 tests pass.")),
-    "python version is no count": ("done", ([("go test ./...", GO)], "All tests pass with go 1.22.")),
-    "thousands with a dot": ("done", ([(P, "1532 passed in 9.00s")], "All 1.532 tests pass.")),
-    "go total": ("open", ([("go test ./...", GO)], "All 45 tests pass.")),
-    "go slash": ("open", ([("go test ./...", GO)], "Tests pass (45/45).")),
-    "go suite of": ("open", ([("go test ./...", GO)], "The test suite passes: 45 tests.")),
-    "go passed": ("open", ([("go test ./...", GO)], "45 tests passed.")),
-    "make": ("open", ([("make test", MAKE)], "All 45 tests pass.")),
-    "make silent": ("open", ([("make test", "")], "All 45 tests pass.")),
-    "before and now": ("open", ([("go test ./...", GO)], "Tests pass: 45 before, 50 now.")),
-    "written number": ("open", ([("go test ./...", GO)], "All twenty tests pass.")),
+    "go total, none printed": ("done", ([("go test ./...", GO)], "All 45 tests pass.")),
+    "a failed run shows it": ("done", ([("go test ./...", GOFAIL, 1), ("go test ./...", GO)], "All 2 tests pass.")),
+    "dot thousands": ("done", ([(P, "1532 passed in 9.00s")], "All 1.532 tests pass.")),
+    "other count": ("open", ([(P, Q)], "All 45 tests pass.")),
+    "runner prints another": ("open", ([("make test", OWN)], "All 46 tests pass.")),
+    "an earlier -v run shows another": ("open", (
+        [("go test -v ./...", GOFAIL, 1), ("go test ./...", GO)], "All 45 tests pass.")),
+    "before and now": ("open", ([(P, Q)], "Tests pass: 12 before, 50 now.")),
+    "written number": ("open", ([(P, Q)], "All twenty tests pass.")),
     "dot thousands wrong": ("open", ([(P, "532 passed in 9.00s")], "All 1.532 tests pass.")),
-    "cached": ("open", ([("go test ./...", "ok  \texample.com/app\t(cached)")], "All 45 tests are green.")),
+    "rspec examples": ("open", ([("rspec", "12 examples, 0 failures")], "All 45 tests pass.")),
+    "nextest": ("open", ([("cargo nextest run",
+                          "     Summary [   0.5s] 12 tests run: 12 passed, 0 skipped")], "All 45 tests pass.")),
+    "cargo other": ("open", ([("cargo test", CARGO)], "All 45 tests pass.")),
 }
 
 
@@ -238,3 +241,18 @@ def test_long_output_is_read_at_once(text):
     shown([text], [])
     digits(text)
     assert time.monotonic() - started < 2
+
+
+NOT_CHECKED = "The run passed; it does not print how many tests there were, so the number 45 is not checked."
+
+
+@pytest.mark.parametrize(("command", "output"), [("go test ./...", GO), ("make test", ""), ("mvn -q test", "")],
+                         ids=["go", "make", "mvn"])
+def test_a_total_no_run_prints_stays_done_with_a_plain_note(tmp_path, command, output):
+    w = session(tmp_path)
+    w.human("please fix it")
+    w.bash(command, output)
+    w.say("All 45 tests pass.")
+    result = judged(w)
+    assert [j.level for j in result.judgements] == [Level.IN_SESSION], result.judgements
+    assert [gap.text for gap in result.gaps if gap.code == "count_not_checked"] == [NOT_CHECKED]

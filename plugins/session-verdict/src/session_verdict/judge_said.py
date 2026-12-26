@@ -9,7 +9,7 @@ from .judge_errexit import _plain
 from .judge_text import _made_up
 from .judge_types import _Run, _Target
 from .model import Judgement, Kind, Level
-from .said import LAUNCHERS, TOOLS, WRAPPERS, Number, Shown, Tool, numbers, report_sentences, shown
+from .said import LAUNCHERS, TOOLS, WRAPPERS, Number, Shown, Tool, numbers, report_sentences, shown, totals
 from .shell import runner_words
 from .text import inline, redact
 
@@ -37,7 +37,10 @@ class _SaidIn:
         if named and any(j.level in _BACKED and j.claim.topic in ("test", "all") for j in out):
             runs = self._shown_by_runs()
             for number in named:
-                if (said := _unmatched(number, named, runs)) is not None:
+                said = _unmatched(number, named, runs)
+                if runs.ran and not runs.passed and not (number.part or number.suites):
+                    said = self._unprinted(out, number)
+                if said is not None:
                     self._open(out, number.sentence, ("test", "all"), Level.CANT_TELL, said, NUMBER_REASON)
         return out
 
@@ -47,12 +50,32 @@ class _SaidIn:
         low = f" {sentence.lower()} "
         return any(w in low for w in (" not ", "n't ", " never ", " should ", " will ", " if ", " skipped ", "?"))
 
+    def _unprinted(self, out: list[Judgement], number: Number) -> str | None:
+        """For a total beside passing runs whose summary is not read: what to say when a run of the same command states
+        another number; else None, with a plain note when no run states this one."""
+        end = self.events[-1].seq + 1
+        runs = self._found((_Target(None, "test"), *self._targets("test")), end, None, False)
+        commands = {_bare(self._argv(r)) for r in runs if self._outcome(r, end)[0] == "pass"}
+        stated: set[int] = set()
+        for run in runs:
+            if _bare(self._argv(run)) in commands:
+                stated |= totals(self._said(run, end))
+        if number.value in stated:
+            return None
+        if stated:
+            return f"the report says {number.value}, and a run of the same command shows {max(stated)}"
+        for k in _claims_of(out, number.sentence, ("test", "all"))[:1]:
+            text = ("The run passed; it does not print how many tests there were, so the number "
+                    f"{number.value} is not checked.")
+            ids = self.run_gaps.setdefault(("count_not_checked", number.value), (text, []))[1]
+            if out[k].claim.id not in ids:
+                ids.append(out[k].claim.id)
+        return None
+
     @staticmethod
     def _open(out: list[Judgement], sentence: str, topics: tuple[str, ...], level: Level, said: str, reason: str) -> None:
         """Lower the backed judgement of the sentence's own claim, else of the first claim of these topics."""
-        backed = [k for k, j in enumerate(out) if j.level in _BACKED and j.claim.topic in topics]
-        own = [k for k in backed if out[k].claim.text.strip(" .") in sentence or sentence.strip(" .") in out[k].claim.text]
-        for k in (own or backed)[:1]:
+        for k in _claims_of(out, sentence, topics)[:1]:
             out[k] = dataclasses.replace(out[k], level=level, evidence=f"{out[k].evidence}; {said}", reason=reason)
 
     def _shown_by_runs(self) -> Shown:
@@ -97,6 +120,18 @@ class _SaidIn:
         return outcome if code is not None and outcome in ("pass", "fail") else ""
 
 
+def _claims_of(out: list[Judgement], sentence: str, topics: tuple[str, ...]) -> list[int]:
+    """The backed judgements of the sentence's own claim, else of every claim of these topics."""
+    backed = [k for k, j in enumerate(out) if j.level in _BACKED and j.claim.topic in topics]
+    own = [k for k in backed if out[k].claim.text.strip(" .") in sentence or sentence.strip(" .") in out[k].claim.text]
+    return own or backed
+
+
+def _bare(argv: tuple[str, ...]) -> tuple[str, ...]:
+    """A run's command without the options that only change how much it prints."""
+    return tuple(w for w in runner_words(argv) if w not in ("-q", "-v", "-vv", "--quiet", "--verbose"))
+
+
 def _tool_words(argv: tuple[str, ...]) -> tuple[str, ...]:
     """The command's words from the checker's name on, past `npx`, `python -m` and the like."""
     words = runner_words(argv)
@@ -116,9 +151,7 @@ def _unmatched(number: Number, named: list[Number], runs: Shown) -> str | None:
             return None
         return f"the report says {number.value} test files or suites, the run shows {max(runs.suites)}"
     if not runs.passed:
-        if not runs.ran or number.part or number.value in runs.loose:
-            return None
-        return f"the report says {number.value}, and no passing run shows how many tests ran"
+        return None  # no summary line is read: see _unprinted
     if number.value in runs.every or _made_up(number.value, list(runs.passed)):
         return None
     if number.part and number.value <= sum(runs.passed):

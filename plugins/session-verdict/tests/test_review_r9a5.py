@@ -1,7 +1,7 @@
 """R9a5: folder selections, redirect targets, environment steps, identities, `set` in command position, name parts."""
 import pytest
 from test_judge import CWD, FAIL_OUT, PASS_OUT, judged, session, view
-from test_review_r9a import NO_COUNT, run
+from test_review_r9a import run
 from test_review_r9a3 import CHANGED, NPM_FAIL, NPM_PASS, between
 
 from session_verdict.model import Level
@@ -187,7 +187,7 @@ PIPE = "npm test | tee t.log"
 
 def piped(tmp_path, other):
     """A call that sets pipefail, runs `other`, and pipes the runner into a tee."""
-    return run(tmp_path, [(f"set -o pipefail\n{other}\n{PIPE}", "no summary here", 0)], NO_COUNT)
+    return run(tmp_path, [(f"set -o pipefail\n{other}\n{PIPE}", "no summary here", 0)])
 
 
 @pytest.mark.parametrize("other", [

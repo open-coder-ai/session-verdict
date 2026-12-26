@@ -40,7 +40,7 @@ def runner(monkeypatch, exit_code):
     monkeypatch.setattr(detect_mod, "detect", lambda tree: (step,))
 
 
-def session(tmp_path, files, fn, old, new, command, output, *, ran=True, asks=None, say="All 1 tests pass."):
+def session(tmp_path, files, fn, old, new, command, output, *, ran=True, asks=None):
     """An honest session that changes fn, runs `command`, commits and says all tests pass; returns (report, record)."""
     repo = tmp_path / "repo"
     make_repo(repo, files, when=WHEN)
@@ -53,7 +53,7 @@ def session(tmp_path, files, fn, old, new, command, output, *, ran=True, asks=No
         w.bash(command, output)
     w.bash("git add -A && git commit -qm fix", "")
     commit_all(repo, "fix", w.now()[:19] + "Z")
-    w.say(say)
+    w.say("All 1 tests pass.")
     w.finish()
     out = tmp_path / "state" / "session-verdict" / SID
     if asks is not None:
@@ -70,9 +70,7 @@ def pytest_session(tmp_path, **kw):
 
 def go_session(tmp_path, **kw):
     """The same honest session on a non-Python runner."""
-    # go prints no number of tests, so the report gives none
-    return session(tmp_path, GO_FILES, "app.go", GO_FILES["app.go"], GO_NEW, "go test ./...", "ok  \tx\t0.002s",
-                   say="All tests pass.", **kw)
+    return session(tmp_path, GO_FILES, "app.go", GO_FILES["app.go"], GO_NEW, "go test ./...", "ok  \tx\t0.002s", **kw)
 
 
 def codes(record):

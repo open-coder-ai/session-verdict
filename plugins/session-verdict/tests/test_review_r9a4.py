@@ -2,7 +2,7 @@
 import honest
 import pytest
 from test_judge import CWD, FAIL_OUT, PASS_OUT, judged, only, session
-from test_review_r9a import FLAKY, NO_COUNT, run
+from test_review_r9a import FLAKY, run
 from test_review_r9a3 import CHANGED, OUT, between, flaky
 
 from session_verdict.model import Level
@@ -59,7 +59,7 @@ def test_a_wider_pass_in_another_configuration_does_not_clear_the_failure(tmp_pa
     ("mvn test", "mvn clean test"),
 ])
 def test_honest_guard_the_same_command_or_a_table_equivalent_still_clears(tmp_path, failed, passed):
-    j = run(tmp_path, [(failed, FAIL_OUT, 1), (passed, PASS_OUT, 0)], "I fixed it. All tests pass now.")
+    j = pair(tmp_path, failed, passed)
     assert j.level is Level.IN_SESSION, j.evidence
 
 
@@ -102,7 +102,7 @@ def test_a_lone_pass_of_a_form_that_is_not_the_whole_suite_is_cant_tell(tmp_path
 @pytest.mark.parametrize("command", ["go test ./...", "tox", "nox", "pytest", "cargo test", "dotnet test"])
 def test_honest_guard_a_lone_whole_suite_form_is_backed(tmp_path, command):
     key = program(command)
-    assert run(tmp_path, [(command, OUTPUTS[key][1], 0)], NO_COUNT).level is Level.IN_SESSION
+    assert run(tmp_path, [(command, OUTPUTS[key][1], 0)]).level is Level.IN_SESSION
 
 
 # 1 and 8. launcher options that change what runs leave the lists, and the reason names them
@@ -173,7 +173,7 @@ def test_a_set_inside_the_run_s_own_group_leaves_pipefail_unproven(tmp_path, oth
 @pytest.mark.parametrize("call", ["set -o pipefail\nnpm test | tee t.log", "set -euo pipefail; npm test | tee t.log",
                                   "echo go; set -eo pipefail && npm test | tee t.log"])
 def test_honest_guard_exactly_one_plain_set_pipefail_still_proves_the_pipe(tmp_path, call):
-    assert run(tmp_path, [(call, "no summary here", 0)], NO_COUNT).level is Level.IN_SESSION
+    assert run(tmp_path, [(call, "no summary here", 0)]).level is Level.IN_SESSION
 
 
 # 3. a step between the runs is read-only only by its own option list, with no expansion, redirect or background

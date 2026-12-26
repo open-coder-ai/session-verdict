@@ -347,9 +347,9 @@ class _Reader:
                 continue
             shown, cut = self._kept(item["content"], _INSTRUCTION_CAP // 2)
             detail = {"text": shown, "cut": cut}
-            for key, field in (("file_type", "type"), ("path", "path")):
-                if isinstance(item.get(field), str):
-                    detail[key] = item[field]
+            for key, source in (("file_type", "type"), ("path", "path")):
+                if isinstance(item.get(source), str):
+                    detail[key] = item[source]
             self._add(self._event(record, Kind.INSTRUCTION, detail))
 
     def _system(self, record: RawRecord) -> None:

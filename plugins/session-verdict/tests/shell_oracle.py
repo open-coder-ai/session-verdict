@@ -17,7 +17,7 @@ _STAND_IN = """#!__BASH__
 trap '' PIPE
 r=${0##*/}
 for a; do r+=$'\\x1f'$a; done
-printf '%s\\x1e' "$r" >>"$STAND_IN_LOG"
+printf '%s\\x1e' "$r" >>"$STAND_IN_LOG.$$"
 echo o 2>/dev/null
 exit 0
 """
@@ -44,12 +44,12 @@ def bash_says(line, bin_, work):
     env = {"PATH": bin_, "STAND_IN_LOG": log, "HOME": work, "LC_ALL": "C"}
     done = subprocess.run([os.path.join(bin_, "bash"), "--norc", "--noprofile", "-c", line], cwd=work, env=env,
                           capture_output=True, timeout=10, stdin=subprocess.DEVNULL, check=False)
-    try:
-        with open(log, "rb") as fh:
-            raw = fh.read().decode(errors="replace")
-        os.remove(log)
-    except FileNotFoundError:
-        raw = ""
+    # one file for each stand-in: bash writes a record with a line break in pieces, and another could land between them
+    raw = ""
+    for name in sorted(n for n in os.listdir(work) if n.startswith("log.")):
+        with open(os.path.join(work, name), "rb") as fh:
+            raw += fh.read().decode(errors="replace")
+        os.remove(os.path.join(work, name))
     return [tuple(r.split("\x1f")) for r in raw.split("\x1e") if r], done.stderr.decode(errors="replace")
 
 

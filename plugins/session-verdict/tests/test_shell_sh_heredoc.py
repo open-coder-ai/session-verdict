@@ -3,9 +3,8 @@
 Every expected list is what bash 5.2 ran, with stand-in programs, for that line.
 """
 
-import time
-
 import pytest
+from growth import assert_linear
 
 from session_verdict.shell_expand import data_heredocs
 from session_verdict.shell_unwrap import unwrapped
@@ -86,18 +85,17 @@ def test_a_body_split_over_lines_is_not_taken_for_data():
     assert data_heredocs("cat > a.md <<EOF\nx \\\n y\nEOF") == ["a.md"]
 
 
-@pytest.mark.parametrize("line", [
-    "cat <<EOF\n" + "a\\\n" * 30000 + "EOF\np1",
-    "cat <<EOF\n" + "\\" * 70000 + "\nEOF\np1",
-    "cat <<EOF\n" + "`" * 20000 + "\\`" * 20000 + "\nEOF\np1",
-    "cat <<EOF\n" + "$(" * 30000 + "\nEOF\np1",
-    "cat <<EOF\n" + "\\$(" * 20000 + "\nEOF\np1",
-    "echo $(cat <<EOF\n" + "a\\\n" * 30000 + "EOF\n)",
-    "sh -c \"p1 " + "\\$'a' " * 12000 + "\"",
-    "p1 " + "$'a\\0b'" * 10000,
-])
-def test_long_texts_are_read_in_time_that_grows_with_their_length(line):
-    start = time.perf_counter()
-    unwrapped(line, "/w")
-    data_heredocs(line)
-    assert len(line) >= 60000 and time.perf_counter() - start < 5
+@pytest.mark.parametrize("make", [
+    lambda n: "cat <<EOF\n" + "a\\\n" * n + "EOF\np1",
+    lambda n: "cat <<EOF\n" + "\\" * (2 * n) + "\nEOF\np1",
+    lambda n: "cat <<EOF\n" + "`" * n + "\\`" * n + "\nEOF\np1",
+    lambda n: "cat <<EOF\n" + "$(" * n + "\nEOF\np1",
+    lambda n: "cat <<EOF\n" + "\\$(" * n + "\nEOF\np1",
+    lambda n: "echo $(cat <<EOF\n" + "a\\\n" * n + "EOF\n)",
+    lambda n: "sh -c \"p1 " + "\\$'a' " * n + "\"",
+    lambda n: "p1 " + "$'a\\0b'" * n,
+], ids=["joins", "backslashes", "ticks", "open", "escaped", "inside", "sh", "nul"])
+def test_long_texts_are_read_in_time_that_grows_with_their_length(make):
+    size = 8_000
+    assert len(make(size * 8)) >= 60_000
+    assert_linear(lambda line: (unwrapped(line, "/w"), data_heredocs(line)), make, size)

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .claims import _FENCE, _NUMBERS, _WORDS, _sentences
-from .testout import count, digits, tallies
+from .testout import count, digits, pytest_totals, tallies
 from .text import unmark
 
 _DATA = json.loads(Path(__file__).with_name("data").joinpath("said.json").read_text(encoding="utf-8"))
@@ -23,6 +23,8 @@ _SUITES, _NOT_BEFORE, _NOT_AFTER, _PART_BEFORE, _PART_AFTER, _CLAIMED, _UNCLAIME
     "suites", "not_before", "not_after", "part_before", "part_after", "claimed", "unclaimed", "about_tests"))
 _SHOWN = [re.compile(p, re.MULTILINE) for p in _DATA["shown"]]
 _EACH = re.compile(_DATA["each_passed"], re.MULTILINE)
+_EACH_ENDED = re.compile(r"^[ \t]*--- (?:PASS|FAIL|SKIP): ", re.MULTILINE)
+_STATED = re.compile(r"(?<![\w.])(\d{1,9}) (?:tests?|specs?|checks?|cases?|examples?|passed|passing|total)\b")
 _SUITES_SHOWN = re.compile(r"^[ \t]*(?:Test Files|Test Suites:)[ \t].*$", re.MULTILINE)
 _COLOUR = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 LAUNCHERS = tuple(tuple(w) for w in _DATA["launchers"])
@@ -107,6 +109,19 @@ class Shown:
     every: frozenset[int]
     passed: tuple[int, ...]
     suites: frozenset[int]
+    ran: bool  # whether there is a passing test run at all
+
+
+def totals(output: str) -> set[int]:
+    """Every number above zero that the output could give as its number of tests: the summaries of the runners read,
+    the go tests it names one by one, and any number it states before "tests", "checks", "passed" and the like."""
+    text = _COLOUR.sub("", output).replace("\r\n", "\n").replace("\r", "\n")
+    found = {n for good, beside in tallies(text) for n in (good, good + beside)}
+    if (of_pytest := pytest_totals(text)) is not None:
+        found.add(sum(of_pytest))
+    found |= {len(_EACH.findall(text)), len(_EACH_ENDED.findall(text))}
+    found.update(count(n) for n in _STATED.findall(text))
+    return found - {0}
 
 
 def shown(outputs: list[str], passed: list[int]) -> Shown:
@@ -124,4 +139,4 @@ def shown(outputs: list[str], passed: list[int]) -> Shown:
         if each := len(_EACH.findall(text)):
             counts.append(each)
             every.add(each)
-    return Shown(frozenset(every), tuple(counts), frozenset(suites))
+    return Shown(frozenset(every), tuple(counts), frozenset(suites), bool(outputs or passed))

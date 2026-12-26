@@ -53,9 +53,12 @@ _AGENT_ID = "agent_id="
 # subagent gaps whose record was never read, so a claim relayed from that subagent rests on them
 _UNREAD_AGENT = frozenset({"subagent_record_missing", "unlinked_subagent"})
 # gaps whose own Partly done reason comes after "a gap in the record touches a final claim"
-_OWN_REASON = frozenset({"uncommitted_included", "unattributed", "script_named", "base_dependent"})
+# (one_line_kept and count_not_checked are plain notes on what the record does not speak against: they lower nothing)
+_OWN_REASON = frozenset({"uncommitted_included", "unattributed", "script_named", "base_dependent", "one_line_kept",
+                         "count_not_checked"})
 # gaps about a session run's evidence; a claim whose level the re-run settled no longer rests on that run
-_SESSION_RUN = frozenset({"background_no_result", "truncated_output", "could_not_run", "wrapper_not_in_record"})
+_SESSION_RUN = frozenset({"background_no_result", "truncated_output", "could_not_run", "wrapper_not_in_record",
+                          "one_line_kept"})
 # gaps for transcript text that was skipped or refused: it could hold a correction, so the verdict stops at Can't tell
 _UNREAD_FILE = frozenset({"file_refused", "oversize_lines", "record_cap", "unreadable_cap"})
 _SETTING_CODES = frozenset({"no_setting", "invalid_setting", "no_base"})

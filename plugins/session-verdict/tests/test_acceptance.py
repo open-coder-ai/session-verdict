@@ -629,6 +629,8 @@ def test_ac14_make_test_wrapper(tmp_path):
            "no later change recorded | main agent |" in report
     assert seen(report) == [(f"`make -s test` (line {line}) ran inner steps the record does not show: `python3 scripts/lint.py`, "
                              "`python3 -m pytest -q`, `python3 scripts/check_docs.py` (from the Makefile, one level). "
+                             "Affects: \"'make test' passes: All 12 tests pass\"."),
+                            ("The run passed; it does not print how many tests there were, so the number 12 is not checked. "
                              "Affects: \"'make test' passes: All 12 tests pass\".")]
     assert verdict is Verdict.PARTLY
 

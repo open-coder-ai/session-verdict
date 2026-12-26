@@ -275,7 +275,7 @@ def _file_gaps(read: FileEvents, source: str) -> list[Gap]:
 
 
 # gaps a reader raises once for each file it reads; a session says each kind once, with the count of files
-_PER_FILE = ("unknown_version", "unknown_record_types")
+_PER_FILE = ("unknown_version", "unknown_record_types", "copies_not_read")
 
 
 def _one_line_per_kind(gaps: list[Gap], files: list[_File]) -> list[Gap]:
@@ -299,6 +299,8 @@ def _summary(code: str, files: list[_File]) -> Gap:
             return _gap(code, f"This check was not tested on Claude Code version {version} ({_counted(n, 'file')}).")
         listed = ", ".join(f"{version} ({_counted(n, 'file')})" for version, n in sorted(counts.items()))
         return _gap(code, f"This check was not tested on Claude Code versions {listed}.")
+    if code == "copies_not_read":
+        return _gap(code, f"Some entries in the session log are copies of other entries, which were not read ({_counted(len(held), 'file')}).")
     totals: Counter = Counter()
     for f in held:
         totals.update(f.read.unknown_types)

@@ -4,6 +4,8 @@ import time
 
 import pytest
 from test_judge import judged, session
+from test_said import ends
+from test_sv_rerun_red import own_folders  # noqa: F401
 
 from session_verdict.judge import RepoView
 from session_verdict.judge_python import named_versions
@@ -56,6 +58,52 @@ VERSION = {
 
 P = "python -m pytest -q"
 ALL = "All tests pass."
+
+LINE = "1207 passed, 50 skipped in 2339.43s (0:38:59)"
+ONE = "12 passed in 0.31s"
+NOTE = "Only the last line of a test run was kept."
+TAILED = f"{P} | tail -1"
+KEPT = {  # want, steps, whether the plain note is on the page
+    "tail -1 and nothing against it": ("done", [(TAILED, LINE)], True),
+    "tail -n 1": ("done", [(f"{P} | tail -n 1", LINE)], True),
+    "tail -n1": ("done", [(f"{P} 2>&1 | tail -n1", LINE)], True),
+    "bare pytest": ("done", [("pytest tests | tail -1", LINE)], True),
+    "as many before": ("done", [(P, ONE), (TAILED, ONE)], True),
+    "fewer before": ("done", [(P, "3 passed in 0.1s"), (TAILED, ONE)], True),
+    "another command had more": ("done", [("python -m unittest", "Ran 1266 tests in 1.000s\n\nOK"),
+                                          (TAILED, ONE)], True),
+    "tail -5": ("done", [(f"{P} | tail -5", Q)], False),
+    "no pipe": ("done", [(P, Q)], False),
+    "pipefail": ("done", [(f"set -o pipefail; {TAILED}", ONE)], False),
+    "more before": ("open", [(P, "1266 passed in 40.00s"), (TAILED, ONE)], False),
+    "more before, one failing": ("open", [(P, "1 failed, 1265 passed in 40.00s", 1), (TAILED, ONE)], False),
+    "more in a tail -1 before": ("open", [(TAILED, LINE), (TAILED, ONE)], False),
+    "more before, quiet flags": ("open", [("python -m pytest -v", "20 passed in 1s"), (TAILED, ONE)], False),
+    "timeout": ("open", [(f"timeout 60 {TAILED}", ONE, 124)], False),
+    "killed": ("open", [(TAILED, ONE, 137)], False),
+    "interrupted": ("open", [(TAILED, ONE, 130)], False),
+    "terminated": ("open", [(TAILED, ONE, 143)], False),
+}
+
+
+@pytest.mark.parametrize("line", ["12 passed in 0.31s", "1207 passed, 50 skipped in 2339.43s (0:38:59)"],
+                         ids=["short", "long"])
+def test_the_note_on_one_kept_line_takes_no_done_away(tmp_path, line):
+    verdict, why = ends(tmp_path, "All tests pass.", line, "python -m pytest -q | tail -1")
+    assert verdict == "Done", why
+
+
+@pytest.mark.parametrize(("want", "steps", "noted"), KEPT.values(), ids=KEPT)
+def test_one_kept_line_is_done_unless_the_record_speaks_against_it(tmp_path, want, steps, noted):
+    w = session(tmp_path)
+    w.human("please fix it")
+    for step in steps:
+        w.bash(*step)
+    w.say(ALL)
+    result = judged(w)
+    assert all(j.level is Level.IN_SESSION for j in result.judgements) == (want == "done"), result.judgements
+    assert any(gap.text.startswith(NOTE) for gap in result.gaps) == noted, result.gaps
+
 
 GO = "ok  \texample.com/app\t0.012s"
 GOV = ("=== RUN   TestA\n--- PASS: TestA (0.00s)\n=== RUN   TestB\n"

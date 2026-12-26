@@ -314,6 +314,9 @@ class _Clear:
                 why = "`timeout` stopped the run before it finished"
             elif interrupted(self._said(run, claim.event_seq)):
                 why = "pytest says it was stopped before its end, and its summary counts only the tests that ran until then"
+            elif self._cut_to_one_line(run) and (against := self._against_one_line(
+                    run, self._said(run, claim.event_seq), claim.event_seq)):
+                why = f"only the last line of the run was kept, and {against}"
             elif event.capture is Capture.TRUNCATED:
                 why = "the output was cut and no exit code was kept"
             elif event.detail.get("background"):

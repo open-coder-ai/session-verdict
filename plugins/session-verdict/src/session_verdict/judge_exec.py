@@ -32,9 +32,22 @@ from .shell import (
     same_path,
     used_words,
 )
-from .testout import SINKS, crashed, final_pass, interrupted, single_summary, summarize, tail_ok
+from .testout import (
+    SINKS,
+    crashed,
+    final_pass,
+    interrupted,
+    one_line_kept,
+    pytest_totals,
+    single_summary,
+    summarize,
+    tail_ok,
+)
 from .text import inline, redact
 
+_VERBOSITY = ("-q", "-v", "-vv", "--quiet", "--verbose")
+# what a call that a signal or `timeout` ended exits with
+_STOPPED_CODES = (124, 130, 137, 143)
 _TIMEOUT = re.compile(r"(?<![\w/.=-])timeout\s+(?:-\S+\s+)*\d")
 _KILL = re.compile(r"\s(?:-s|--signal|-k|--kill-after)\b")
 
@@ -333,6 +346,33 @@ class _Exec(_Call):
                 odd.append(text.partition("=")[0])
         return list(dict.fromkeys(odd))
 
+    def _cut_to_one_line(self, run: _Run) -> bool:
+        """Whether only the last line of this pytest run's output was kept, and its exit code was not."""
+        commands, i, stages = self._commands(run.event), run.index, []
+        while commands[i].connector == "|" and i + 1 < len(commands):
+            i += 1
+            stages.append(commands[i].argv)
+        return self._piped(run) and one_line_kept(runner_words(self._argv(run)), stages)
+
+    def _against_one_line(self, run: _Run, output: str, bound: int) -> str:
+        """What in the record speaks against a run of which only the last line was kept; empty when nothing does. A run
+        stopped early counts fewer tests than the same command did before."""
+        code = run.event.detail.get("exit_code")
+        if code in _STOPPED_CODES:
+            return f"the call ended with exit code {code}, as a stopped one does"
+        counted = pytest_totals(output)
+        if counted is None:
+            return ""
+        words = [w for w in runner_words(self._argv(run)) if w not in _VERBOSITY]
+        for other in self._found(self._targets("test"), bound, None, False):
+            if (other.event.seq, other.index) >= (run.event.seq, run.index) or self._cwd(other) != self._cwd(run) \
+                    or [w for w in runner_words(self._argv(other)) if w not in _VERBOSITY] != words:
+                continue
+            found = pytest_totals(self._said(other, bound))
+            if found is not None and sum(found) > sum(counted):
+                return f"an earlier run of the same command counted {sum(found)} tests, this one {sum(counted)}"
+        return ""
+
     def _final_pass(self, run: _Run, output: str) -> bool:
         """Whether a run that feeds a pipe printed its runner's whole passing summary and only a tee, a cat or, behind a
         runner with one whole-run summary, a line-count tail follows."""
@@ -412,6 +452,8 @@ class _Exec(_Call):
             return ("pass" if echoed == 0 else "never_ran" if echoed in _NEVER_RAN else "fail"), echoed
         if green and interrupted(output):
             return "unproven", None  # the summary counts only what ran until the run was stopped
+        if green and self._cut_to_one_line(run) and self._against_one_line(run, output, bound):
+            return "unproven", None  # the one line kept may be a stopped run's, and the record says so
         if green and (not self._piped(run) or self._final_pass(run, output)):
             # a vendor shell event that carries no exit code (exit_evidence none) never passes on its output text alone
             if event.detail.get("exit_evidence") == EXIT_EVIDENCE[2]:

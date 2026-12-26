@@ -273,6 +273,15 @@ def interrupted(output: str) -> bool:
     return bool(above) and _INTERRUPTED.match(above[-1]) is not None
 
 
+def one_line_kept(words: tuple[str, ...], stages) -> bool:
+    """Whether words run pytest and a later stage of its pipe keeps only the last line, which a stopped run prints like
+    a finished one: its own words for that stand on the lines above."""
+    entry = next((e for prefix, e in _BY_COMMAND if words[:len(prefix)] == prefix), None)
+    last = (("-1",), ("-n1",), ("-n", "1"))
+    return entry is not None and entry.get("summary") == "pytest" and any(
+        argv[:1] and os.path.basename(argv[0]) == "tail" and argv[1:] in last for argv in stages)
+
+
 def crashed(output: str) -> bool:
     """Whether the output shows that something in the call was killed or crashed."""
     return _CRASH.search(_ANSI.sub("", output)) is not None

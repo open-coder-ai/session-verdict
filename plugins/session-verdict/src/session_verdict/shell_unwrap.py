@@ -6,9 +6,9 @@ from collections import Counter
 from dataclasses import dataclass, replace
 
 from .shell_closed import opaque, running_functions, shell_call
-from .shell_data import _ASSIGN, _KEYWORDS, _LAUNCHERS, _LIMITS, _SHELLS, _UNWRAP, UNREAD
+from .shell_data import _ASSIGN, _KEYWORDS, _LAUNCHERS, _LIMITS, _POSIX_SHELLS, _SHELLS, _UNWRAP, UNREAD
 from .shell_group import PLAIN_COUNT
-from .shell_lex import _lex, _NotRead, _TooBig
+from .shell_lex import POSIX_TEXT, _lex, _NotRead, _TooBig
 from .shell_parse import _parse
 from .shell_sets import _definitions, all_words, function_names
 from .shell_tree import SimpleCommand, _unwrap
@@ -236,14 +236,14 @@ def _open(cmds: list[SimpleCommand], via: tuple[str, ...], stdin: bool, out: lis
             c = replace(c, argv=tuple(words))
         head = os.path.basename(c.argv[0]) if c.argv else ""
         dyn = bool(c.argv) and _expansion(c.argv[0])
-        inner: list[tuple[str, str]] = []  # (label, the text the wrapper runs)
+        inner: list[tuple[str, str, bool]] = []  # (label, the text the wrapper runs, whether `sh` or `dash` reads it)
         why = None
         if head in _SHELLS:
             text, why = shell_call(c.argv)
             if text is not None:
-                inner.append((f"{head} -c", text))
+                inner.append((f"{head} -c", text, head in _POSIX_SHELLS))
         elif head == "eval" and len(c.argv) > 1:
-            inner.append(("eval", " ".join(c.argv[1:])))
+            inner.append(("eval", " ".join(c.argv[1:]), POSIX_TEXT.get()))
         elif head == "xargs":
             rest = _xargs_command(c.argv)
             if isinstance(rest, str):
@@ -278,10 +278,14 @@ def _open(cmds: list[SimpleCommand], via: tuple[str, ...], stdin: bool, out: lis
                 continue
             more = running_functions(found, function_names(text))
             _open(found, (*via, "$( )"), stdin, out, depth + 1, False, False, pipefail, defined | more)
-        for label, text in inner:
-            found, why_not = _read(text, c.cwd)
-            if why_not is not None:
-                out[-1] = replace(out[-1], unreadable=why_not)
-                continue
-            more = running_functions(found, function_names(text))
-            _open(found, (*via, label), stdin, out, depth + 1, mine, ends, pipefail, defined | more)
+        for label, text, posix in inner:
+            token = POSIX_TEXT.set(posix)
+            try:
+                found, why_not = _read(text, c.cwd)
+                if why_not is not None:
+                    out[-1] = replace(out[-1], unreadable=why_not)
+                    continue
+                more = running_functions(found, function_names(text))
+                _open(found, (*via, label), stdin, out, depth + 1, mine, ends, pipefail, defined | more)
+            finally:
+                POSIX_TEXT.reset(token)

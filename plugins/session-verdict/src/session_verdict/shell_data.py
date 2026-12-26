@@ -42,6 +42,7 @@ _NO_WRITE = frozenset({_NULL, "/dev/stdout", "/dev/stderr", "/dev/tty"})
 _GIT_VALUE_OPTS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"}
 _KEYWORDS = json.loads(Path(__file__).with_name("data").joinpath("shell_keywords.json").read_text(encoding="utf-8"))
 _SHELLS = frozenset(_KEYWORDS["shells"])
+_POSIX_SHELLS = frozenset(_KEYWORDS["posix_shells"])
 _REDEFINERS = frozenset(_KEYWORDS["redefiners"])
 _SET_COMMANDS = frozenset({"set", "shopt"})
 # words that, as a command, can run what the text does not show or change the shell's options (closed world)

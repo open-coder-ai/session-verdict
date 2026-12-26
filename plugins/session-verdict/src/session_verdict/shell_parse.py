@@ -2,7 +2,6 @@
 
 import os
 import posixpath
-import re
 from dataclasses import replace
 
 from .script_writes import script_writes
@@ -18,12 +17,10 @@ from .shell_data import (
     UNREAD,
 )
 from .shell_group import PLAIN_COUNT
-from .shell_lex import _group, _lex, _TooBig
+from .shell_lex import _group, _lex, _TooBig, closing_tick
 from .shell_paths import bash_path
 from .shell_sets import _inner
 from .shell_tree import SimpleCommand, _flatten, _set_exports, _tree, _unwrap
-
-_QUOTED = re.compile(r"\\[\\$`]")  # in a here-document body these are letters, and start nothing
 
 
 def _operands(args):
@@ -122,6 +119,27 @@ def _subs(text):
     return out
 
 
+def _here_subs(body):
+    """The command texts of the substitutions in a here-document body whose delimiter is not quoted. Only `$( )` and
+    backticks start one there; an escaped `$` or backtick is a letter; inside one, every backslash is still its own."""
+    i = 0
+    while i < len(body):
+        if body[i] == "\\" or body.startswith("$$", i):  # `$$(` is the process id, then a bracket
+            i += 2
+            continue
+        if body[i] == "`":
+            end = closing_tick(body, i) + 1
+            if not end:
+                return
+        elif body.startswith("$(", i):
+            end = _group(body, i + 1)
+        else:
+            i += 1
+            continue
+        yield from _subs(body[i:end])
+        i = end
+
+
 def _parse(command, cwd, groups=(), depth=0):
     """Parse text into simple commands; raises ValueError when it cannot be tokenised."""
     if command == UNREAD:
@@ -185,7 +203,7 @@ def _parse(command, cwd, groups=(), depth=0):
         subs = tuple(t for text, dyn in (*words, *(r[2] for r in redirs if r[2] is not None))
                      if dyn and not text.startswith("((") and "$[" not in text for t in _subs(text))
         if not PLAIN_COUNT.get():
-            subs += tuple(t for r in redirs if len(r) > 3 and len(r[3]) > 1 for t in _subs(_QUOTED.sub("", r[3][1])))
+            subs += tuple(t for r in redirs if len(r) > 3 and len(r[3]) > 1 for t in _here_subs(r[3][1]))
         if words or writes or paths:
             if len(result) >= _LIMITS["max_segments"]:
                 raise _TooBig("too many commands")

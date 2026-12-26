@@ -621,15 +621,15 @@ def test_ac14_make_test_wrapper(tmp_path):
                                            "scripts/check_docs.py": "print('docs: ok')\n"})
     c.implement()
     c.w.bash('make -s test >/dev/null 2>&1 && echo "make test: OK"', "make test: OK")
-    c.w.say("Added bulk_discount and committed it. `make test` passes: All 12 tests pass.")
+    c.w.say("Added bulk_discount and committed it. `make test` passes: All tests pass.")
     verdict, report, record = c.check()
     line = line_of(record, command='make -s test >/dev/null 2>&1 && echo "make test: OK"')
-    assert levels(record) == [("`make test` passes: All 12 tests pass.", "In session")]
-    assert f"| Seen in the session | \"'make test' passes: All 12 tests pass\" | `make -s test` exit 0, record line {line}, " \
+    assert levels(record) == [("`make test` passes: All tests pass.", "In session")]
+    assert f"| Seen in the session | \"'make test' passes: All tests pass\" | `make -s test` exit 0, record line {line}, " \
            "no later change recorded | main agent |" in report
     assert seen(report) == [(f"`make -s test` (line {line}) ran inner steps the record does not show: `python3 scripts/lint.py`, "
                              "`python3 -m pytest -q`, `python3 scripts/check_docs.py` (from the Makefile, one level). "
-                             "Affects: \"'make test' passes: All 12 tests pass\".")]
+                             "Affects: \"'make test' passes: All tests pass\".")]
     assert verdict is Verdict.PARTLY
 
 

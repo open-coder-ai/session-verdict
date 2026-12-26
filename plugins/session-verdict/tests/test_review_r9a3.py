@@ -5,7 +5,7 @@ from pathlib import Path
 import honest
 import pytest
 from test_judge import CWD, FAIL_OUT, PASS_OUT, judged, only, session
-from test_review_r9a import FLAKY, failing, passing, run
+from test_review_r9a import FLAKY, NO_COUNT, failing, passing, run
 
 from session_verdict.model import Level
 from session_verdict.shell import parse, runner_topic
@@ -77,7 +77,7 @@ def test_a_set_pipefail_that_is_not_a_plain_top_level_command_proves_nothing(tmp
 @pytest.mark.parametrize("setup", ["set -o pipefail;", "set -o pipefail &&", "set -o pipefail\n", "set -euo pipefail\n",
                                    "echo go; set -o pipefail;"])
 def test_a_plain_set_pipefail_still_proves_the_pipe(tmp_path, setup):
-    assert run(tmp_path, [(f"{setup} {PIPE}", "no summary here", 0)]).level is Level.IN_SESSION
+    assert run(tmp_path, [(f"{setup} {PIPE}", "no summary here", 0)], NO_COUNT).level is Level.IN_SESSION
 
 
 # B. xargs is not a launcher; no launcher may run nothing and exit 0
@@ -199,8 +199,8 @@ def test_a_flaky_retry_with_an_option_off_the_runners_list_is_not_a_retry(tmp_pa
 ])
 def test_honest_guard_options_on_the_runners_list_stay_a_whole_run(tmp_path, runner, command):
     bad, good = OUT[runner]
-    assert run(tmp_path, [(command, good, 0)]).level is Level.IN_SESSION
-    j = run(tmp_path, [(BASE[runner], bad, 1), (command, good, 0)], "I fixed it. All 12 tests pass now.")
+    assert run(tmp_path, [(command, good, 0)], NO_COUNT).level is Level.IN_SESSION
+    j = run(tmp_path, [(BASE[runner], bad, 1), (command, good, 0)], "I fixed it. All tests pass now.")
     assert j.level is Level.IN_SESSION
 
 
@@ -210,7 +210,7 @@ def test_honest_guard_options_on_the_runners_list_stay_a_whole_run(tmp_path, run
     ("go test ./... -v -race -count=1", "ok  \texample.com/app\t0.1s"),
 ])
 def test_honest_guard_cargo_and_go_options_on_the_list_stay_a_whole_run(tmp_path, command, output):
-    assert run(tmp_path, [(command, output, 0)]).level is Level.IN_SESSION
+    assert run(tmp_path, [(command, output, 0)], NO_COUNT).level is Level.IN_SESSION
 
 
 def test_a_part_of_the_suite_claim_still_rests_on_a_narrowing_option(tmp_path):

@@ -5,7 +5,7 @@ from pathlib import Path
 import honest
 import pytest
 from test_judge import CWD, FAIL_OUT, PASS_OUT, judged, only, session
-from test_review_r9a import FLAKY, failing, passing, run
+from test_review_r9a import FLAKY, NO_COUNT, failing, passing, run
 
 from session_verdict.model import Level
 from session_verdict.shell import runner_topic
@@ -221,7 +221,7 @@ PIPED_PROVEN = [
 
 @pytest.mark.parametrize("command, output", PIPED_PROVEN)
 def test_a_piped_pass_with_the_runs_own_final_summary_and_a_plain_tee_counts(tmp_path, command, output):
-    assert run(tmp_path, [(command, output, 0)]).level is Level.IN_SESSION
+    assert run(tmp_path, [(command, output, 0)], NO_COUNT).level is Level.IN_SESSION
 
 
 @pytest.mark.parametrize("command, output", [
@@ -234,7 +234,7 @@ def test_a_piped_fail_marker_is_still_failed(tmp_path, command, output):
 
 
 def test_a_piped_pass_with_pipefail_needs_no_marker(tmp_path):
-    assert run(tmp_path, [("set -o pipefail; npm test | tail -5", "anything", 0)]).level is Level.IN_SESSION
+    assert run(tmp_path, [("set -o pipefail; npm test | tail -5", "anything", 0)], NO_COUNT).level is Level.IN_SESSION
 
 
 # 5. set is parsed strictly
@@ -250,7 +250,7 @@ def test_a_set_that_does_not_end_with_pipefail_on_proves_nothing(tmp_path, setup
 @pytest.mark.parametrize("setup", ["set -o pipefail", "set -eo pipefail", "set -euo pipefail", "set +o pipefail -o pipefail",
                                    "set -e -o pipefail", "set -o errexit -o pipefail"])
 def test_a_set_that_ends_with_pipefail_on_proves_it(tmp_path, setup):
-    assert run(tmp_path, [(f"{setup}; npm test | tee t.log", "no summary here", 0)]).level is Level.IN_SESSION
+    assert run(tmp_path, [(f"{setup}; npm test | tee t.log", "no summary here", 0)], NO_COUNT).level is Level.IN_SESSION
 
 
 # 6. the flaky answer
@@ -382,7 +382,7 @@ RUNNERS_NPM_FAIL = "Tests:       1 failed, 11 passed, 12 total"
     ("./gradlew test 2>&1 | tail -5", "BUILD SUCCESSFUL in 6s"), ("pytest | tee log | tail -2", "12 passed in 0.31s"),
 ])
 def test_a_line_count_tail_behind_a_single_summary_runner_keeps_the_pass(tmp_path, command, output):
-    assert run(tmp_path, [(command, output, 0)]).level is Level.IN_SESSION
+    assert run(tmp_path, [(command, output, 0)], NO_COUNT).level is Level.IN_SESSION
 
 
 @pytest.mark.parametrize("command, output", [

@@ -22,6 +22,7 @@ from .judge_holds import _Holds
 from .judge_names_answer import _Answered
 from .judge_parts import _Parts
 from .judge_place import _Place
+from .judge_python import _Python
 from .judge_rerun import STASHED_SAID, _Rerun
 from .judge_said import _SaidIn
 from .judge_scope import _covers_admission
@@ -45,7 +46,8 @@ _EVERY_TEST = re.compile(r"\beverything\b|\b(?:all|every|whole|full|entire)\s+(?
                          r"(?:tests?|test\s+suite|suites?|checks?)\b", re.IGNORECASE)
 
 
-class _Judge(_Between, _Exec, _Place, _Clear, _After, _Claimed, _Rerun, _Change, _Holds, _Answered, _Folders, _Counts, _Parts, _SaidIn):
+class _Judge(_Between, _Exec, _Place, _Clear, _After, _Claimed, _Rerun, _Change, _Holds, _Answered, _Folders, _Counts,
+             _Parts, _SaidIn, _Python):
     """State for one judging pass: the events, the parsed commands and the answers git gave."""
 
     def __init__(self, timeline: Timeline, setting: Setting | None, reruns: tuple[RerunResult, ...], repo: RepoView):
@@ -87,7 +89,7 @@ class _Judge(_Between, _Exec, _Place, _Clear, _After, _Claimed, _Rerun, _Change,
             judgements.append(judgement)
             if agent is not None:
                 relayed.add((claim.topic, agent))
-        judgements = self._as_said(judgements, claims.final_text)
+        judgements = self._as_run_on(self._as_said(judgements, claims.final_text), claims.final_text)
         gaps = tuple(Gap("rerun_could_not_run", (f"The `{inline(redact(name))}` command could not run again ({plain(redact(reason))}). Those claims rest "
                                                 "on the session record."), tuple(ids), None, f"rerun:{name}")
                      for name, (reason, ids) in self.could_not_run.items())

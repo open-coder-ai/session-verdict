@@ -575,7 +575,7 @@
       "^test result: ok\\. 0 passed;",
       "^(?:#|ℹ) tests 0$",
       "^> Task (?::[\\w.-]+)*:(?:test\\w*|\\w+Test) NO-SOURCE$",
-      "^\\[INFO\\] No tests to run\\.",
+      "^\\[INFO\\] No tests to run\\.", "^\\[INFO\\] Tests are skipped\\.",
       "^(?:\\[(?:INFO|WARNING)\\] )?Tests run: 0, Failures: 0, Errors: 0",
       "^No tests found, exiting with code 0",
       "^No test files found, exiting with code 0",

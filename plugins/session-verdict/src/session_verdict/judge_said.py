@@ -115,7 +115,11 @@ def _unmatched(number: Number, named: list[Number], runs: Shown) -> str | None:
         if not runs.suites or number.value in runs.suites:
             return None
         return f"the report says {number.value} test files or suites, the run shows {max(runs.suites)}"
-    if not runs.passed or number.value in runs.every or _made_up(number.value, list(runs.passed)):
+    if not runs.passed:
+        if not runs.ran or number.part or number.value in runs.loose:
+            return None
+        return f"the report says {number.value}, and no passing run shows how many tests ran"
+    if number.value in runs.every or _made_up(number.value, list(runs.passed)):
         return None
     if number.part and number.value <= sum(runs.passed):
         return None

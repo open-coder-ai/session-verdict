@@ -1,7 +1,7 @@
 """R9a5 follow-up: a set hidden behind an expansion, single-token test names, runner forms the parser does not know."""
 import pytest
 from test_judge import CWD, FAIL_OUT, PASS_OUT
-from test_review_r9a import run
+from test_review_r9a import NO_COUNT, run
 from test_review_r9a3 import CHANGED, NPM_FAIL, NPM_PASS, between
 from test_review_r9a5 import FIXED, piped
 
@@ -42,7 +42,8 @@ def test_honest_guard_plain_arguments_and_expansions_in_arguments_stay_allowed(t
 
 
 def test_honest_guard_set_euo_pipefail_then_install_then_run(tmp_path):
-    assert run(tmp_path, [("set -euo pipefail; npm ci; npm test | tee log", "no summary here", 0)]).level is Level.IN_SESSION
+    steps = [("set -euo pipefail; npm ci; npm test | tee log", "no summary here", 0)]
+    assert run(tmp_path, steps, NO_COUNT).level is Level.IN_SESSION
 
 
 def test_honest_guard_an_argument_substitution_hides_no_command():

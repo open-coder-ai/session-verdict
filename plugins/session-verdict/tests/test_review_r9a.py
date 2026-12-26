@@ -22,6 +22,7 @@ RUNNERS = {
 }
 OTHERS = [name for name in RUNNERS if name != "pytest"]
 CLAIMS = ["All 12 tests pass.", "A test failed earlier, now all tests pass."]
+NO_COUNT = "All tests pass."  # for runs that print no number of tests: a number beside one is not shown
 
 
 def run(tmp_path, steps, claim=CLAIMS[0], setting=None):
@@ -66,7 +67,7 @@ def test_other_runner_fails_then_pytest_passes_is_not_done(tmp_path, other, clai
 
 @pytest.mark.parametrize("name", list(RUNNERS))
 def test_failed_then_same_command_passes_is_backed(tmp_path, name):
-    j = run(tmp_path, [failing(name), passing(name)], "I fixed it. All 12 tests pass now.")
+    j = run(tmp_path, [failing(name), passing(name)], "I fixed it. All tests pass now.")
     assert j.level is Level.IN_SESSION and j.reason == "passed in session"
 
 
@@ -136,7 +137,7 @@ PIPES_TAIL = [
 
 @pytest.mark.parametrize("command, output", PIPES)
 def test_piped_run_is_proven_by_its_own_summary_line(tmp_path, command, output):
-    assert run(tmp_path, [(command, output, 0)]).level is Level.IN_SESSION
+    assert run(tmp_path, [(command, output, 0)], NO_COUNT).level is Level.IN_SESSION
 
 
 @pytest.mark.parametrize("command, output", PIPES_TAIL)
@@ -160,7 +161,7 @@ def test_piped_run_with_no_summary_cannot_be_told_not_failed(tmp_path, command):
 
 @pytest.mark.parametrize("command", ["set -o pipefail; npm test | tee test.log", "set -eo pipefail\nnpm test | tail -5"])
 def test_pipefail_makes_exit_zero_every_stages(tmp_path, command):
-    assert run(tmp_path, [(command, "no summary here", 0)]).level is Level.IN_SESSION
+    assert run(tmp_path, [(command, "no summary here", 0)], NO_COUNT).level is Level.IN_SESSION
 
 
 def test_pipefail_switched_off_again_proves_nothing(tmp_path):
@@ -177,7 +178,7 @@ def test_pipefail_in_a_condition_proves_nothing(tmp_path):
 @pytest.mark.parametrize("name", ["pytest", "npm", "cargo", "go", "make"])
 def test_transparent_prefixes_are_the_same_command(tmp_path, prefix, name):
     command, _, good = RUNNERS[name]
-    assert run(tmp_path, [(f"{prefix} {command}", good, 0)]).level is Level.IN_SESSION
+    assert run(tmp_path, [(f"{prefix} {command}", good, 0)], NO_COUNT).level is Level.IN_SESSION
 
 
 def test_time_prefix_failed_run_is_still_failed(tmp_path):
@@ -192,7 +193,7 @@ def test_time_prefix_clears_the_same_command_without_it(tmp_path):
 @pytest.mark.parametrize("command", ["npx vitest run", "vitest run", "jest", "./gradlew test", "gradle check", "mvn test",
                                       "dotnet test", "rspec", "bundle exec rspec", "nox", "rake test", "sbt test"])
 def test_newly_recognised_runners_are_backed_by_their_exit_code(tmp_path, command):
-    assert run(tmp_path, [(command, "ok", 0)]).level is Level.IN_SESSION
+    assert run(tmp_path, [(command, "ok", 0)], NO_COUNT).level is Level.IN_SESSION
     assert run(tmp_path, [(command, "boom", 1)]).level is Level.FAILED
 
 
@@ -219,7 +220,7 @@ def test_flaky_retry_of_the_same_command_is_not_a_failure(tmp_path, name):
     w.human("run the tests")
     w.bash(*failing(name))
     w.bash(*passing(name))
-    w.say(FLAKY)
+    w.say(FLAKY.replace("All 12 tests", "All tests"))
     j = judged(w)
     assert j.judgements[-1].level is Level.IN_SESSION and j.admitted[0].answered and j.admitted[0].retried
 
@@ -292,11 +293,16 @@ def test_a_pytest_summary_wins_over_marker_lines():
 REVIEW_ALARMS_BEFORE, NEW_ALARMS_BEFORE = 12, 22  # measured at 6887bf6
 # R9a2 (ruling): cargo prints one summary per binary, so a pass line read through tail is not proof: Can't tell
 TAILED = "its output was filtered, so a pass line there proves nothing"
-LEFT_74 = {"cargo-tail": TAILED}
+# the report names a number of tests and the run prints none, so the record cannot show it
+UNSHOWN = "no passing run shows how many tests ran"
+LEFT_74 = {"cargo-tail": TAILED,
+           **dict.fromkeys(("go-plain", "go-set-e", "go-and", "go-env", "go-envcmd", "go-warn", "go-fixed"), UNSHOWN)}
 LEFT_30 = {
     "yarn-cd": "a `cd` into a repo subfolder runs part of the suite, so a claim about all tests is Can't tell",
     "gradlew-cd": "a `cd` into a repo subfolder runs part of the suite, so a claim about all tests is Can't tell",
     "cargo-pipe": TAILED,
+    **dict.fromkeys(("go-time", "go-pipe-fail", "go-listed-flags", "nox-bare", "gradle", "gradle-listed-flags",
+                     "mvn-listed-flags", "pipefail-top-level"), UNSHOWN),
 }
 
 

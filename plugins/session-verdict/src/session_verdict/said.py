@@ -24,6 +24,8 @@ _SUITES, _NOT_BEFORE, _NOT_AFTER, _PART_BEFORE, _PART_AFTER, _CLAIMED, _UNCLAIME
 _SHOWN = [re.compile(p, re.MULTILINE) for p in _DATA["shown"]]
 _EACH = re.compile(_DATA["each_passed"], re.MULTILINE)
 _SUITES_SHOWN = re.compile(r"^[ \t]*(?:Test Files|Test Suites:)[ \t].*$", re.MULTILINE)
+_SPEAKS = re.compile(r"test|pass|check|spec|suite|case|example|assert|runs", re.IGNORECASE)
+_TOKEN = re.compile(r"(?<![\w.])\d[\w.]*")  # a whole word that starts with a digit, read in one pass
 _COLOUR = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 LAUNCHERS = tuple(tuple(w) for w in _DATA["launchers"])
 WRAPPERS = frozenset(_DATA["wrappers"])
@@ -107,11 +109,13 @@ class Shown:
     every: frozenset[int]
     passed: tuple[int, ...]
     suites: frozenset[int]
+    loose: frozenset[int]  # numbers on a line that speaks of tests or checks, for a runner whose counts are not read
+    ran: bool  # whether there is a passing test run at all
 
 
 def shown(outputs: list[str], passed: list[int]) -> Shown:
     """The numbers the outputs of the runs show, with the passed counts of the new runs."""
-    every, counts, suites = set(passed), list(passed), set()
+    every, counts, suites, loose = set(passed), list(passed), set(), set()
     for output in outputs:
         text = _COLOUR.sub("", output).replace("\r\n", "\n").replace("\r", "\n")
         for good, beside in tallies(text):
@@ -119,9 +123,12 @@ def shown(outputs: list[str], passed: list[int]) -> Shown:
             every |= {good, good + beside}
         for rx in _SHOWN:
             every.update(count(n) for m in rx.finditer(text) for n in re.findall(r"(?<![\d.])\d+(?![\d.]*\d|s\b)", m.group()))
+        for line in text.split("\n"):
+            if _SPEAKS.search(line):
+                loose.update(count(n.rstrip(".")) for n in _TOKEN.findall(line) if n.rstrip(".").isdigit())
         for m in _SUITES_SHOWN.finditer(text):
             suites.update(count(n) for n in re.findall(r"\d+", m.group()))
         if each := len(_EACH.findall(text)):
             counts.append(each)
             every.add(each)
-    return Shown(frozenset(every), tuple(counts), frozenset(suites))
+    return Shown(frozenset(every), tuple(counts), frozenset(suites), frozenset(loose), bool(outputs or passed))

@@ -28,6 +28,7 @@ _TALLIES = [(t.get("sum", False), re.compile(t["pattern"], re.MULTILINE), re.com
 _BESIDE = re.compile(r"\b(\d+) (?:skipped|xfailed|xpassed)\b|\bskipped=(\d+)")
 _INTERRUPTED = re.compile(_DATA["interrupted"])
 _THOUSANDS = re.compile(r"(?<![\d.,])\d{1,3}(?:[,\u00a0\u202f]\d{3})+(?![\d,]*\d)"
+                        r"|(?<![\w.,-])[1-9]\d{0,2}(?:\.\d{3})+(?= tests?\b)"
                         r"|(?<![\w.,-])(?<!\w )[1-9]\d{0,2}(?: \d{3})+(?= tests?\b)")
 # a piped run's own final summary: per runner, the lines that prove a pass; output that shows a kill or a crash proves none
 _PIPED = _DATA["piped"]
@@ -143,7 +144,7 @@ def digits(text: str) -> str:
     return _THOUSANDS.sub(lambda m: re.sub(r"\D", "", m.group()), text)
 
 
-def _plain_text(output: str) -> str:
+def plain_text(output: str) -> str:
     """The output without colours, with one kind of line end."""
     return _ANSI.sub("", output).replace("\r\n", "\n").replace("\r", "\n")
 
@@ -167,14 +168,14 @@ def _line_tallies(text: str) -> list[tuple[int, int]]:
 
 def tallies(output: str) -> list[tuple[int, int]]:
     """(passed, skipped or expected to fail) of every test summary the output shows."""
-    text = _plain_text(output)
+    text = plain_text(output)
     return _summary_tallies(text) + _line_tallies(text)
 
 
 def last_tally(output: str) -> tuple[int, int] | None:
     """(passed, skipped or expected to fail) of the summary that counts: pytest's or unittest's last one, else the last
     one of another runner; None when the output shows no count."""
-    text = _plain_text(output)
+    text = plain_text(output)
     found = _summary_tallies(text) or _line_tallies(text)
     return found[-1] if found else None
 
@@ -266,7 +267,7 @@ def final_pass(output: str, words: tuple[str, ...]) -> bool:
 def interrupted(output: str) -> bool:
     """Whether pytest says, on the line directly above the last summary, that the run was stopped before its end: the
     summary then counts only the tests that ran until there. What a test prints stands further up."""
-    text = _plain_text(output)
+    text = plain_text(output)
     ends = [start for start, _, runner, *_ in _summaries(text) if runner == "pytest"]
     above = text[:ends[-1]].splitlines() if ends else []
     return bool(above) and _INTERRUPTED.match(above[-1]) is not None

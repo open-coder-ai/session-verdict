@@ -195,7 +195,7 @@
   },
   "at_start": {
     "paths": [
-      "^(?:~|\\$HOME|/(?:home|Users)/[^/]+|/root)/\\.(?:bashrc|bash_profile|profile|zshrc|zprofile|zshenv)$",
+      "^(?:~[\\w.-]*|\\$HOME|\\$\\{HOME\\}|/(?:home|Users)/[^/]+|/root)/\\.(?:bashrc|bash_profile|profile|zshrc|zprofile|zshenv)$",
       "(?:^|/)\\.husky/[^/_][^/]*$",
       "(?:^|/)\\.git/hooks/[^/]+$",
       "^/etc/(?:cron[^/]*(?:/|$)|systemd/system/|profile(?:\\.d/|$))",
